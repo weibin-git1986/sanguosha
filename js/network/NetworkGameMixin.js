@@ -1,0 +1,2726 @@
+class NetworkGameMixin {
+    constructor(game) {
+        this.game = game;
+        this._targetSelectTimeout = null;
+        this._targetSelectOverlay = null;
+    }
+
+    _showPlayerPanelTargetSelect(options) {
+        const {
+            availableTargets,
+            maxTargets = 1,
+            title = '选择目标',
+            tipMessage = '请选择目标',
+            confirmLabel = '确认',
+            cancelLabel = '取消',
+            showSkip = false,
+            skipLabel = '跳过',
+            timeout = (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30),
+            onConfirm,
+            onCancel,
+            onSkip
+        } = options;
+
+        const game = this.game;
+        const localPlayer = game.players.find(p => p && p.id === game.localPlayerId);
+        if (!localPlayer) {
+            if (onCancel) onCancel();
+            return;
+        }
+
+        if (!availableTargets || availableTargets.length === 0) {
+            if (onCancel) onCancel();
+            return;
+        }
+
+        if (maxTargets === 1 && availableTargets.length === 1 && !showSkip) {
+            if (onConfirm) onConfirm([availableTargets[0].id]);
+            return;
+        }
+
+        const selectedTargetIds = [];
+
+        game.showTip(tipMessage);
+
+        const targetPlayers = availableTargets.map(t => game.players.find(p => p && p.id === t.id)).filter(p => p);
+
+        game.showSkillTargets(targetPlayers, (clickedPlayer) => {
+            const clickedId = clickedPlayer.id;
+            const idx = selectedTargetIds.indexOf(clickedId);
+            if (idx >= 0) {
+                selectedTargetIds.splice(idx, 1);
+            } else if (selectedTargetIds.length < maxTargets) {
+                selectedTargetIds.push(clickedId);
+            }
+            this._updateTargetSelectInfo(selectedTargetIds, maxTargets, title);
+        });
+
+        this._createTargetSelectButtons({
+            title,
+            maxTargets,
+            confirmLabel,
+            cancelLabel,
+            showSkip,
+            skipLabel,
+            selectedTargetIds,
+            onConfirm,
+            onCancel,
+            onSkip
+        });
+
+        this._targetSelectTimeout = setTimeout(() => {
+            this._cleanupPlayerPanelTargetSelect();
+            if (selectedTargetIds.length > 0 && onConfirm) {
+                onConfirm(selectedTargetIds);
+            } else if (onCancel) {
+                onCancel();
+            }
+        }, (timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30)) * 1000);
+    }
+
+    _updateTargetSelectInfo(selectedTargetIds, maxTargets, title) {
+        const infoEl = document.getElementById('online-target-select-info');
+        if (infoEl) {
+            infoEl.textContent = `${title} - 已选择: ${selectedTargetIds.length}/${maxTargets}`;
+        }
+        const confirmBtn = document.getElementById('online-target-confirm-btn');
+        if (confirmBtn) {
+            confirmBtn.disabled = selectedTargetIds.length === 0;
+            confirmBtn.style.opacity = selectedTargetIds.length > 0 ? '1' : '0.5';
+        }
+
+        const game = this.game;
+        game.players.forEach(player => {
+            if (player.isDead) return;
+            const container = game.getPlayerElement(player);
+            const panel = container ? container.querySelector('.player-panel') : null;
+            if (panel && panel.getAttribute('data-skill-target') === 'true') {
+                if (selectedTargetIds.includes(player.id)) {
+                    panel.classList.add('selected-target');
+                } else {
+                    panel.classList.remove('selected-target');
+                }
+            }
+        });
+    }
+
+    _createTargetSelectButtons(options) {
+        const {
+            title,
+            maxTargets,
+            confirmLabel,
+            cancelLabel,
+            showSkip,
+            skipLabel,
+            selectedTargetIds,
+            onConfirm,
+            onCancel,
+            onSkip
+        } = options;
+
+        this._removeTargetSelectButtons();
+
+        const btnContainer = document.createElement('div');
+        btnContainer.id = 'online-target-select-buttons';
+        btnContainer.style.cssText = `
+            position: fixed;
+            bottom: 140px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 12px;
+            z-index: 1000;
+            align-items: center;
+        `;
+
+        const infoEl = document.createElement('div');
+        infoEl.id = 'online-target-select-info';
+        infoEl.style.cssText = `
+            color: #ffd700;
+            font-size: 14px;
+            font-weight: bold;
+            text-shadow: 0 0 6px rgba(0,0,0,0.8);
+            white-space: nowrap;
+        `;
+        infoEl.textContent = `${title} - 已选择: 0/${maxTargets}`;
+        btnContainer.appendChild(infoEl);
+
+        const confirmBtn = document.createElement('button');
+        confirmBtn.id = 'online-target-confirm-btn';
+        confirmBtn.textContent = confirmLabel;
+        confirmBtn.style.cssText = `
+            padding: 10px 24px;
+            background: linear-gradient(135deg, #4a3520, #6b4c2a);
+            border: 2px solid #c8a84e;
+            border-radius: 10px;
+            color: #e8d5a3;
+            font-size: 15px;
+            cursor: pointer;
+            opacity: 0.5;
+        `;
+        confirmBtn.disabled = true;
+        confirmBtn.addEventListener('click', () => {
+            this._cleanupPlayerPanelTargetSelect();
+            if (onConfirm) onConfirm(selectedTargetIds);
+        });
+        btnContainer.appendChild(confirmBtn);
+
+        if (showSkip) {
+            const skipBtn = document.createElement('button');
+            skipBtn.id = 'online-target-skip-btn';
+            skipBtn.textContent = skipLabel;
+            skipBtn.style.cssText = `
+                padding: 10px 24px;
+                background: linear-gradient(135deg, #2a5a2a, #3a7a3a);
+                border: 2px solid #6abf6a;
+                border-radius: 10px;
+                color: #d0f0d0;
+                font-size: 15px;
+                cursor: pointer;
+            `;
+            skipBtn.addEventListener('click', () => {
+                this._cleanupPlayerPanelTargetSelect();
+                if (onSkip) onSkip();
+            });
+            btnContainer.appendChild(skipBtn);
+        }
+
+        const cancelBtn = document.createElement('button');
+        cancelBtn.id = 'online-target-cancel-btn';
+        cancelBtn.textContent = cancelLabel;
+        cancelBtn.style.cssText = `
+            padding: 10px 24px;
+            background: linear-gradient(135deg, #333, #555);
+            border: 2px solid #666;
+            border-radius: 10px;
+            color: #999;
+            font-size: 15px;
+            cursor: pointer;
+        `;
+        cancelBtn.addEventListener('click', () => {
+            this._cleanupPlayerPanelTargetSelect();
+            if (onCancel) onCancel();
+        });
+        btnContainer.appendChild(cancelBtn);
+
+        document.body.appendChild(btnContainer);
+    }
+
+    _removeTargetSelectButtons() {
+        const existing = document.getElementById('online-target-select-buttons');
+        if (existing) existing.remove();
+    }
+
+    _cleanupPlayerPanelTargetSelect() {
+        if (this._targetSelectTimeout) {
+            clearTimeout(this._targetSelectTimeout);
+            this._targetSelectTimeout = null;
+        }
+        this.game.clearTargetSelection();
+        this._removeTargetSelectButtons();
+    }
+
+    _getSuitSymbol(suit) {
+        if (!suit) return '';
+        if (typeof suit === 'object') return suit.name || suit.symbol || '';
+        const map = { 'heart': '♥', 'diamond': '♦', 'spade': '♠', 'club': '♣' };
+        return map[suit] || suit;
+    }
+
+    enrichCard(card) {
+        return GameNetworkAdapter.enrichCard(card);
+    }
+
+    onServerConnected(data) {
+        console.log('[Game] Connected to server:', data);
+        this.game.log('已连接到服务器', 'system');
+    }
+
+    onServerDisconnected(data) {
+        console.log('[Game] Disconnected from server:', data);
+        this.game.log('与服务器断开连接', 'system');
+        this.game.isOnlineMode = false;
+        this.game.updateUI();
+    }
+
+    onServerReconnecting(data) {
+        console.log('[Game] Reconnecting to server:', data);
+        this.game.log('正在重新连接服务器...', 'system');
+    }
+
+    onRoomCreated(data) {
+        console.log('[Game] Room created:', data);
+        if (data.success) {
+            this.game.log(`房间创建成功: ${data.room.id}`, 'system');
+            this.game.showOnlineRoomPanel(data.room);
+        } else {
+            this.game.log(`房间创建失败: ${data.error}`, 'system');
+        }
+    }
+
+    onRoomJoined(data) {
+        console.log('[Game] Room joined:', data);
+        if (data.success) {
+            this.game.log(`成功加入房间: ${data.room.id}`, 'system');
+            this.game.showOnlineRoomPanel(data.room);
+        } else {
+            this.game.log(`加入房间失败: ${data.error}`, 'system');
+        }
+    }
+
+    onRoomLeft(data) {
+        console.log('[Game] Room left:', data);
+        this.game.log('已离开房间', 'system');
+    }
+
+    onRoomUpdate(data) {
+        console.log('[Game] Room update:', data);
+        if (data.room) {
+            this.game.roomInfo = data.room;
+            this.game.updateOnlinePlayerList?.(data.room.players);
+        }
+    }
+
+    onRoomError(data) {
+        console.error('[Game] Room error:', data);
+        this.game.log(`房间错误: ${data.message}`, 'system');
+    }
+
+    onPlayerJoined(data) {
+        console.log('[Game] Player joined:', data);
+        this.game.log(`${data.player?.name || '未知玩家'} 加入了房间`, 'system');
+        if (data.room) {
+            this.game.updateOnlinePlayerList(data.room.players);
+        }
+    }
+
+    onPlayerLeft(data) {
+        console.log('[Game] Player left:', data);
+        this.game.log(`${data.playerId} 离开了房间`, 'system');
+        if (data.room) {
+            this.game.updateOnlinePlayerList(data.room.players);
+        }
+    }
+
+    onPlayerReady(data) {
+        console.log('[Game] Player ready:', data);
+        const player = this.game.players?.find(p => p && p.id === data.playerId);
+        if (player) {
+            player.isReady = data.ready;
+            this.game.log(`${player.name} ${data.ready ? '准备' : '取消准备'}了`, 'system');
+        }
+        if (data.room) {
+            this.game.updateOnlinePlayerList(data.room.players);
+        }
+    }
+
+    onAllReady(data) {
+        console.log('[Game] All players ready:', data);
+        this.game.log('所有玩家已准备，游戏即将开始！', 'system');
+    }
+
+    onHostTransfer(data) {
+        console.log('[Game] Host transferred:', data);
+        this.game.log(`房主已转移给 ${data.newHostId}`, 'system');
+        if (data.room) {
+            this.game.roomInfo = data.room;
+            this.game.updateOnlinePlayerList?.(data.room.players);
+            this.game.updateOnlineRoomPanel?.(data.room);
+        }
+    }
+
+    onPlayerDisconnected(data) {
+        console.log('[Game] Player disconnected:', data);
+        this.game.log(`${data.playerId} 断开了连接`, 'system');
+        if (data.room) {
+            this.game.updateOnlinePlayerList(data.room.players);
+        }
+    }
+
+    onAIPlayersAdded(data) {
+        console.log('[Game] AI players added:', data);
+        this.game.log(`房间已填充 ${data.aiCount} 个AI玩家`, 'system');
+        if (data.room) {
+            this.game.updateOnlinePlayerList(data.room.players);
+        }
+    }
+
+    onGameError(data) {
+        console.error('[Game] Game error:', data);
+        this.game.log(`游戏错误: ${data.message}`, 'system');
+    }
+
+    updateRoomUI(room) {
+        if (room) {
+            this.game.roomInfo = room;
+            this.game.updateUI();
+        }
+    }
+
+    onOnlineGameStart(data) {
+        console.log('[Game] onOnlineGameStart called with phase:', this.game.phase);
+
+        if (!this.game.deck) {
+            this.game.deck = new Deck(this.game);
+        }
+
+        if (this.game.phase !== 'hero_select') {
+            this.game.setupPlayerPositions(this.game.players.length);
+
+            const startScreen = document.getElementById('start-screen');
+            const gameContainer = document.getElementById('game-container');
+
+            if (startScreen) {
+                startScreen.style.display = 'none';
+            }
+            if (gameContainer) {
+                gameContainer.style.display = 'flex';
+            }
+
+            this.game.log('游戏开始！', 'system');
+            this.game.updateUI();
+        } else {
+            this.game.log('游戏开始！请选择武将', 'system');
+        }
+    }
+
+    onTurnStart(data) {
+        console.log('[Game] Turn start:', data);
+        if (!data) return;
+
+        if (this.game._gameEndHandled) {
+            console.log('[Game] Ignoring turn_start, game already ended');
+            return;
+        }
+
+        const { playerId, phase, turnCount } = data;
+
+        this.game.currentPlayerIndex = this.game.players.findIndex(p => p && p.id === playerId);
+        this.game.phase = phase;
+        this.game.turnCount = turnCount;
+
+        for (const p of this.game.players) {
+            p.tianyiActive = false;
+            p.tianyiWon = false;
+            p.shaDisabled = false;
+            p.shaCount = 0;
+            if (p.skills) {
+                for (const skill of p.skills) {
+                    if (skill.type !== 'limited') {
+                        skill.used = 0;
+                    }
+                }
+            }
+        }
+
+        const currentPlayer = this.game.players[this.game.currentPlayerIndex];
+        if (currentPlayer) {
+            currentPlayer.resetTurnLimits();
+        }
+
+        if (data.gameState && this.game.syncGameState) {
+            this.game.syncGameState(data.gameState);
+        }
+
+        const isLocalPlayerTurn = playerId === this.game.localPlayerId;
+        if (isLocalPlayerTurn) {
+            this.game.waitingForRemote = false;
+        } else {
+            this.game.waitingForRemote = true;
+        }
+
+        this.game.updateUI();
+    }
+
+    onTurnEnd(data) {
+        console.log('[Game] Turn end:', data);
+        if (!data) return;
+        
+        const { playerId } = data;
+        const isLocalPlayerTurn = playerId === this.game.localPlayerId;
+        if (!isLocalPlayerTurn) {
+            this.game.waitingForRemote = true;
+        }
+        
+        this.game.updateUI();
+    }
+
+    onPhaseChange(data) {
+        console.log('[Game] Phase change:', data);
+        if (!data) return;
+
+        // If game has ended, ignore phase change events
+        if (this.game._gameEndHandled) {
+            console.log('[Game] Ignoring phase_change, game already ended');
+            return;
+        }
+
+        const { playerId, phase, cards } = data;
+
+        this.game.phase = phase;
+
+        if (cards && cards.length > 0) {
+            const player = this.game.players.find(p => p && p.id === playerId);
+            if (player && !player.isDead) {
+                for (const card of cards) {
+                    player.drawCard(card);
+                }
+            }
+        }
+
+        const isLocalPlayerTurn = playerId === this.game.localPlayerId;
+        if (isLocalPlayerTurn && phase === 'play') {
+            this.game.waitingForRemote = false;
+        } else if (isLocalPlayerTurn && phase === 'discard') {
+            this.game.waitingForRemote = false;
+        }
+
+        this.game.updateUI();
+    }
+
+    getPhaseName(phase) {
+        const phaseNames = {
+            'idle': '等待',
+            'judge': '判定阶段',
+            'draw': '摸牌阶段',
+            'play': '出牌阶段',
+            'discard': '弃牌阶段',
+            'end': '回合结束'
+        };
+        return phaseNames[phase] || phase;
+    }
+
+    handleRemoteUseCard(data) {
+        console.log('[Game] Remote card use:', data);
+        const { playerId, cardId, card, targetIds, result, useAs, convertedBy, effectiveCardName } = data;
+
+        const effectiveKey = useAs || card?.key;
+
+        const player = this.game.players.find(p => p && p.id === playerId);
+        if (!player) {
+            this.game.updateUI();
+            return;
+        }
+
+        if (card && playerId !== this.game.localPlayerId && playerId !== this.game.humanPlayer?.id) {
+            const targets = ((targetIds || data.targets) || []).map(tid => this.game.players.find(p => p && p.id === tid)).filter(p => p);
+            const playerEl = this.game.getPlayerElement(player);
+
+            if (effectiveKey === 'shunshou' && result && result.gained) {
+                if (playerEl) {
+                    this.game.animateCardFly(result.gained, playerEl, null, 800, targets, player);
+                }
+            } else if (effectiveKey === 'tiesuo') {
+                targets.forEach(t => {
+                    const targetEl = this.game.getPlayerElement(t);
+                    if (targetEl && this.game.playChainBindAnimation) {
+                        this.game.playChainBindAnimation(t);
+                    }
+                });
+            } else if (effectiveKey === 'lebusishu' || effectiveKey === 'bingliang' || effectiveKey === 'shandian') {
+                if (effectiveKey === 'shandian') {
+                    if (!player.judging) player.judging = [];
+                    if (!player.judging.some(c => c.key === 'shandian')) {
+                        player.judging.push({ key: 'shandian', name: '闪电', id: card.id || 'shandian_' + Date.now() });
+                    }
+                } else {
+                    const target = targets[0];
+                    if (target) {
+                        if (!target.judging) target.judging = [];
+                        if (!target.judging.some(c => c.key === effectiveKey)) {
+                            target.judging.push({ key: effectiveKey, name: card.name, id: card.id || effectiveKey + '_' + Date.now() });
+                        }
+                    }
+                }
+            }
+        }
+
+        if (result) {
+            if (result.hanbingDiscard) {
+                this.game.showSkillEffect?.(player, '寒冰剑', { equipKey: '寒冰剑', animationType: 'active' });
+            }
+        }
+
+        this.game.updateUI();
+    }
+
+    handleRemoteDiscard(data) {
+        console.log('[Game] Remote discard:', data);
+        const { playerId, cards, cardIds, remainingCards } = data;
+        const player = this.game.players.find(p => p && p.id === playerId);
+        if (player) {
+            if (playerId === this.game.localPlayerId || playerId === this.game.humanPlayer?.id) {
+                this.game.discardCount = remainingCards || (cards ? cards.length : 1);
+                this.game.updateUI();
+                return;
+            }
+            const discardCards = cards || [];
+            if (discardCards.length > 0) {
+                const playerEl = this.game.getPlayerElement(player);
+                if (playerEl) {
+                    this.game.animateCardsToDiscard(discardCards, playerEl);
+                }
+            }
+        }
+        if (remainingCards !== undefined) {
+            this.game.discardCount = remainingCards;
+        } else if (data.discardCount !== undefined) {
+            this.game.discardCount = data.discardCount;
+        }
+        this.game.updateUI();
+    }
+
+    handleRemoteUseSkill(data) {
+        console.log('[Game] Remote skill use:', data);
+        const skillId = data.skillId || data.skill;
+        const { playerId, targetIds, result } = data;
+
+        const player = this.game.players.find(p => p && p.id === playerId);
+        if (player && playerId !== this.game.localPlayerId) {
+            const skill = player.skills.find(s => {
+                const id = s.id || s.name;
+                return id === skillId || s.name === skillId;
+            });
+            if (skill && result && result.success !== false) {
+                skill.used = (skill.used || 0) + 1;
+            }
+        }
+
+        if (player && this.game.showSkillEffect) {
+            if (typeof soundManager !== 'undefined') {
+                soundManager.playSkill();
+            }
+            const targets = ((targetIds || data.targets) || []).map(tid => this.game.players.find(p => p && p.id === tid)).filter(p => p);
+            
+            // 拼音到中文的映射表
+            const nameMap = {
+                // 装备
+                'guanshi': '贯石斧', 'qinglong': '青龙偃月刀', 'qilin': '麒麟弓',
+                'hanbing': '寒冰剑', 'bagua': '八卦阵', 'tengjia': '藤甲',
+                'renwang': '仁王盾', 'qinggang': '青釭剑', 'zhangba': '丈八蛇矛',
+                'fangtian': '方天画戟', 'zhuque': '朱雀羽扇', 'baiyin': '白银狮子',
+                'gudingdao': '古锭刀', 'cixiong': '雌雄双股剑', 'zhuge': '诸葛连弩',
+                // 武将技能
+                'wusheng': '武圣', 'longdan': '龙胆', 'qixi': '奇袭',
+                'guose': '国色', 'lianhuan': '连环', 'luanji': '乱击',
+                'guanxing': '观星', 'luoyi': '裸衣',
+                'lianying': '连营', 'biyue': '闭月', 'juece': '绝策',
+                'guicai': '鬼才', 'tiandu': '天妒', 'guidao': '鬼道',
+                'huangtian': '黄天', 'kongcheng': '空城', 'mengjin': '猛进',
+                'yingzi': '英姿', 'rende': '仁德', 'jijiang': '激将',
+                'jizhi': '集智', 'qingnang': '青囊', 'kurou': '苦肉',
+                'tianyi': '天义', 'jieyin': '结姻', 'dingpin': '定品',
+                'beige': '悲歌', 'fanjian': '反间', 'zhiheng': '制衡',
+                'wuxie': '无懈可击', 'tuxi': '突袭', 'yiji': '遗计',
+                'ganglie': '刚烈', 'fankui': '反馈',
+                'leiji': '雷击',
+                'jianxiong': '奸雄', 'hujia': '护驾', 'badao': '霸刀',
+                'wushuang': '无双',
+                'fangzhu': '放逐', 'shensu': '神速', 'qingcheng': '倾城',
+                'qianxun': '谦逊',
+                'guhuo': '蛊惑', 'jijiu': '急救', 'jiushi': '酒诗',
+                'luanwu': '乱武', 'weimu': '帷幕', 'shuangxiong': '双雄',
+                'paoxiao': '咆哮',
+                'faen': '法恩', 'niepan': '涅槃', 'wansha': '完杀',
+                'xiaoji': '枭姬', 'qianxi': '潜袭', 'jingce': '精策',
+                'duanchang': '断肠', 'hangshang': '行殇', 'songwei': '颂威',
+                'luoying': '落英',
+                'jiuyuan': '救援', 'qicai': '奇才', 'mashu': '马术', 'tieji': '铁骑',
+                'lijian': '离间',
+                'keji': '克己', 'shensu': '神速', 'benghuai': '崩坏',
+                'fencheng': '焚城', 'mieji': '灭计', 'zhaxiang': '诈降',
+                'shushen': '淑慎', 'shenwei': '神威', 'shenji': '神机',
+                'liuli': '流离', 'zhiyong': '智勇', 'yizhi': '遗智',
+                'benyu': '本能', 'shenxian': '神仙'
+            };
+            
+            let skillName = skillId;
+            let heroKey = null;
+            let equipKey = null;
+            
+            // 先尝试映射拼音到中文
+            if (nameMap[skillId]) {
+                skillName = nameMap[skillId];
+            }
+            
+            // 检查是否是装备
+            const equipNames = ['方天画戟', '贯石斧', '青龙偃月刀', '麒麟弓', '寒冰剑', '八卦阵', '朱雀羽扇', '丈八蛇矛', '藤甲', '仁王盾', '青釭剑', '白银狮子', '古锭刀', '雌雄双股剑', '诸葛连弩'];
+            if (equipNames.includes(skillName) || (typeof CARD_DATABASE !== 'undefined' && CARD_DATABASE[skillId])) {
+                equipKey = skillName;
+            } else if (typeof SKILL_DATABASE !== 'undefined') {
+                const skillMeta = SKILL_DATABASE[skillId] || Object.values(SKILL_DATABASE).find(s => s.id === skillId || s.name === skillName);
+                if (skillMeta) {
+                    if (skillMeta.name) skillName = skillMeta.name;
+                    heroKey = skillMeta.heroId || null;
+                }
+            }
+            
+            this.game.showSkillEffect(player, skillName, { targets, heroKey, equipKey, animationType: 'active' });
+        }
+
+        this.game.updateUI();
+    }
+
+    handleRemoteDamage(data) {
+        console.log('[Game] Remote damage:', data);
+        const { targetId, sourceId, amount, type, currentHp } = data;
+
+        const target = this.game.players.find(p => p && p.id === targetId);
+        if (target) {
+            target.hp = currentHp;
+
+            if (typeof soundManager !== 'undefined') {
+                soundManager.playDamage();
+            }
+            if (this.game.showDamage) {
+                this.game.showDamage(target, amount || 1);
+            }
+        }
+
+        this.game.updateUI();
+    }
+
+    handleCardStolen(data) {
+        console.log('[Game] Card stolen:', data);
+        const { sourceId, targetId, cardId, zone, gained } = data;
+
+        const source = this.game.players.find(p => p && p.id === sourceId);
+        const target = this.game.players.find(p => p && p.id === targetId);
+
+        if (source && target) {
+            if (zone === 'hand' && target.hand) {
+                target.hand = target.hand.filter(c => c.id !== cardId);
+                if (target.handCards) {
+                    target.handCards = target.handCards.filter(c => c.id !== cardId);
+                }
+                if (target.handCardCount !== undefined) {
+                    target.handCardCount = target.hand.length;
+                }
+            } else if (zone === 'judge' && target.judging) {
+                target.judging = target.judging.filter(c => (c.id || c.key) !== cardId);
+            }
+
+            if (gained) {
+                const gainedCard = this.game.enrichCard ? this.game.enrichCard(gained) : gained;
+                if (!gainedCard.getFullName) {
+                    gainedCard.getFullName = function() {
+                        const suitName = this.suit?.name || '';
+                        const rank = this.rank || '';
+                        const name = this.name || '未知';
+                        if (suitName && rank) {
+                            return `${suitName}${rank} ${name}`;
+                        }
+                        return name;
+                    };
+                }
+                if (source.hand) {
+                    source.hand.push(gainedCard);
+                }
+                if (source.handCards) {
+                    source.handCards.push(gainedCard);
+                }
+                if (source.handCardCount !== undefined) {
+                    source.handCardCount = source.hand.length;
+                }
+
+                if (zone === 'hand') {
+                    this.game.animateCardTransferFaceDown(gainedCard, target, source);
+                } else {
+                    this.game.animateCardTransfer(gainedCard, target, source);
+                }
+            }
+        }
+
+        this.game.updateUI();
+    }
+
+    handleCardRemoved(data) {
+        console.log('[Game] Card removed:', data);
+        const { targetId, cardId, zone, discarded } = data;
+
+        const target = this.game.players.find(p => p && p.id === targetId);
+
+        if (target) {
+            if (zone === 'hand' && target.hand) {
+                target.hand = target.hand.filter(c => c.id !== cardId);
+                if (target.handCards) {
+                    target.handCards = target.handCards.filter(c => c.id !== cardId);
+                }
+                if (target.handCardCount !== undefined) {
+                    target.handCardCount = target.hand.length;
+                }
+            } else if (zone === 'equip') {
+                const slots = ['weapon', 'armor', 'horseMinus', 'horsePlus'];
+                for (const slot of slots) {
+                    if (target.equips[slot] && target.equips[slot].id === cardId) {
+                        target.equips[slot] = null;
+                        break;
+                    }
+                }
+            } else if (zone === 'judge' && target.judging) {
+                target.judging = target.judging.filter(c => (c.id || c.key) !== cardId);
+            }
+        }
+
+        this.game.updateUI();
+    }
+
+    handleEquipEffect(data) {
+        console.log('[Game] Equip effect:', data);
+        const { playerId, equip, message, discarded } = data;
+
+        const player = this.game.players.find(p => p && p.id === playerId);
+        if (player && equip) {
+            if (this.game.showSkillEffect) {
+                this.game.showSkillEffect(player, equip, { equipKey: equip, animationType: 'active' });
+            }
+        }
+
+        this.game.updateUI();
+    }
+
+    getDamageTypeName(type) {
+        const typeNames = {
+            'normal': '普通',
+            'fire': '火焰',
+            'thunder': '雷电',
+            'poison': '毒'
+        };
+        return typeNames[type] || '普通';
+    }
+
+    handleRemotePlayerDeath(data) {
+        console.log('[Game] Remote player death:', data);
+        const { playerId, killerId, role, discardedCards } = data;
+
+        const player = this.game.players.find(p => p && p.id === playerId);
+        if (player) {
+            if (role) {
+                player.role = role;
+            }
+            player.isDead = true;
+        }
+
+        if (playerId === this.game.localPlayerId) {
+            this.game.waitingForRemote = true;
+            this.game._isProcessing = false;
+            this._cleanupPlayerPanelTargetSelect();
+            if (this.game.onlineUI) {
+                this.game.onlineUI.hideWaitingIndicator();
+            }
+            if (this.game.stopTurnTimer) {
+                this.game.stopTurnTimer();
+            }
+            if (this.game.closeResponseDialog) {
+                this.game.closeResponseDialog();
+            }
+        }
+
+        if (typeof soundManager !== 'undefined') {
+            soundManager.playDeath();
+        }
+
+        const playerElement = this.game.getPlayerElement(player);
+        if (playerElement) {
+            playerElement.style.transition = 'opacity 0.8s ease-out, filter 0.8s ease-out';
+            playerElement.style.opacity = '0.5';
+            playerElement.style.filter = 'grayscale(100%)';
+            setTimeout(() => {
+                if (playerElement) {
+                    playerElement.style.transition = '';
+                }
+            }, 900);
+        }
+
+        if (discardedCards && discardedCards.length > 0 && playerElement) {
+            const equipCards = discardedCards.filter(c => c.zone === 'equip');
+            const judgeCards = discardedCards.filter(c => c.zone === 'judge');
+            const handCount = discardedCards.filter(c => c.zone === 'hand').length;
+
+            for (const card of equipCards) {
+                const enriched = this.game._enrichCardForAnimation ? this.game._enrichCardForAnimation(card) : card;
+                this.game.animateDiscardCard(enriched, playerElement, 800);
+            }
+            for (const card of judgeCards) {
+                const enriched = this.game._enrichCardForAnimation ? this.game._enrichCardForAnimation(card) : card;
+                this.game.animateDiscardCard(enriched, playerElement, 800);
+            }
+            if (handCount > 0) {
+                for (let i = 0; i < Math.min(handCount, 5); i++) {
+                    this.game.animateDiscardCardFaceDown({}, playerElement, 800);
+                }
+            }
+        }
+
+        this.game.updateUI();
+    }
+
+    handleRemoteJudge(data) {
+        console.log('[Game] Remote judge:', data);
+        const { playerId, judgeCard, resultCard, card, judgeType, judgeEffectName } = data;
+
+        const player = this.game.players.find(p => p && p.id === playerId);
+        const judgmentCard = judgeCard || card;
+        const judgeResultCard = resultCard;
+
+        if (player && judgmentCard) {
+            this.showJudgeAnimation(player, judgmentCard, judgeResultCard, judgeEffectName || judgmentCard.name);
+        }
+
+        this.game.updateUI();
+    }
+
+    showJudgeAnimation(player, judgeCard, resultCard, judgeEffectName = null) {
+        const container = document.getElementById('judge-animation-container');
+        const judgeCardFront = document.getElementById('judge-card-front');
+        const judgeInfo = document.getElementById('judge-info');
+        const judgeCardEl = document.getElementById('judge-card');
+        const judgeResult = document.getElementById('judge-result');
+
+        if (!container || !judgeCardFront) return;
+
+        const card = resultCard || judgeCard;
+        if (!card) return;
+
+        if (judgeEffectName) {
+            judgeInfo.textContent = `${player.name} 正在进行【${judgeEffectName}】判定`;
+            judgeInfo.style.display = 'block';
+        } else {
+            judgeInfo.textContent = `${player.name} 进行判定`;
+            judgeInfo.style.display = 'block';
+        }
+
+        judgeCardFront.innerHTML = this.game.renderCardFront(card);
+
+        if (judgeCardEl) judgeCardEl.classList.remove('flipped');
+        if (judgeResult) judgeResult.style.display = 'none';
+
+        container.classList.add('show');
+
+        setTimeout(() => {
+            if (judgeCardEl) judgeCardEl.classList.add('flipped');
+        }, 500);
+
+        setTimeout(() => {
+            if (judgeResult) {
+                const suitSymbol = this._getSuitSymbol(card.suit);
+                const rank = card.rank || card.number || '';
+                judgeResult.textContent = `${suitSymbol}${rank}`;
+                judgeResult.className = 'judge-result';
+                judgeResult.style.display = 'block';
+            }
+        }, 1500);
+
+        setTimeout(() => {
+            container.classList.remove('show');
+            if (judgeCardEl) judgeCardEl.classList.remove('flipped');
+            if (judgeResult) judgeResult.style.display = 'none';
+        }, 3500);
+    }
+
+    handleRemoteJudgeResult(data) {
+        console.log('[Game] Remote judge result:', data);
+        const { playerId, judgeCard, resultCard, effective, result, judgeEffectName } = data;
+
+        const card = resultCard || result || judgeCard;
+        const player = this.game.players.find(p => p && p.id === playerId);
+
+        if (card) {
+            this.showJudgeResultAnimation(player, card, effective, judgeEffectName || judgeCard?.name);
+        }
+
+        if (player && judgeCard) {
+            if (player.judging) {
+                const cardKey = judgeCard.key || (judgeCard.id ? 'unknown' : null);
+                if (cardKey) {
+                    player.judging = player.judging.filter(c => c.key !== cardKey);
+                }
+            }
+        }
+
+        this.game.updateUI();
+    }
+
+    showJudgeResultAnimation(player, card, effective, judgeEffectName = null) {
+        const container = document.getElementById('judge-animation-container');
+        const judgeCardFront = document.getElementById('judge-card-front');
+        const judgeInfo = document.getElementById('judge-info');
+        const judgeCardEl = document.getElementById('judge-card');
+        const judgeResult = document.getElementById('judge-result');
+
+        if (!container) return;
+
+        if (judgeEffectName) {
+            judgeInfo.textContent = `${player?.name || '?'} 【${judgeEffectName}】判定${effective ? '生效' : '失效'}`;
+            judgeInfo.style.display = 'block';
+        }
+
+        judgeCardFront.innerHTML = this.game.renderCardFront(card);
+
+        if (judgeCardEl) judgeCardEl.classList.add('flipped');
+
+        if (judgeResult) {
+            const suitSymbol = this._getSuitSymbol(card.suit);
+            const rank = card.rank || card.number || '';
+            judgeResult.textContent = `${suitSymbol}${rank} ${effective ? '✓ 生效' : '✗ 失效'}`;
+            judgeResult.className = `judge-result ${effective ? 'effective' : 'ineffective'}`;
+            judgeResult.style.display = 'block';
+        }
+
+        container.classList.add('show');
+
+        setTimeout(() => {
+            container.classList.remove('show');
+            if (judgeCardEl) judgeCardEl.classList.remove('flipped');
+            if (judgeResult) judgeResult.style.display = 'none';
+            if (judgeInfo) judgeInfo.style.display = 'none';
+        }, 2500);
+    }
+
+    handleRemoteResponse(data) {
+        console.log('[Game] Remote response:', data);
+        const { playerId, cardId, card, responseType, useAs, convertedBy, effectiveCardName } = data;
+
+        const player = this.game.players.find(p => p && p.id === playerId);
+        if (player && (responseType || card) && playerId !== this.game.localPlayerId) {
+            let responseCard = card || (cardId ? player.handCards?.find(c => c.id === cardId) : null);
+            const effectiveKey = useAs || responseCard?.key || responseType;
+
+            if (useAs && responseCard) {
+                const convertedType = ['sha', 'shan', 'tao', 'jiu', 'huosha', 'leisha', 'bing_sha'].includes(effectiveKey) ? 'basic' : 'trick';
+                responseCard = { ...responseCard, key: effectiveKey, name: effectiveCardName || effectiveKey, type: convertedType };
+            }
+            
+            if (typeof soundManager !== 'undefined') {
+                const useCard = responseCard || (responseType ? { key: responseType } : null);
+                if (useCard) {
+                    if (effectiveKey === 'sha' || effectiveKey === 'huosha' || effectiveKey === 'leisha') {
+                        soundManager.playSha();
+                    } else if (effectiveKey === 'shan') {
+                        soundManager.playShan();
+                    } else if (effectiveKey === 'tao') {
+                        soundManager.playTao();
+                    } else if (effectiveKey === 'wuxie') {
+                        soundManager.playTrick();
+                    } else if (responseCard?.type === 'trick' && !useAs) {
+                        soundManager.playTrick();
+                    }
+                    if (['sha', 'shan', 'tao', 'wuxie', 'huosha', 'leisha', 'bing_sha'].includes(effectiveKey)) {
+                        soundManager.playCardVoice(effectiveKey);
+                    }
+                }
+            }
+            
+            if (responseCard && this.game.animateResponseCard) {
+                this.game.animateResponseCard(responseCard, player);
+            }
+        }
+    }
+
+    onResponseRequired(data) {
+        try {
+            console.log('[Game] Response required:', data);
+
+            if (this.game._gameEndHandled) {
+                console.log('[Game] Ignoring response_required, game already ended');
+                return;
+            }
+
+            if (this.game.closeResponseDialog) {
+                this.game.closeResponseDialog();
+            }
+            if (this.game.closeYesNoDialog) {
+                this.game.closeYesNoDialog();
+            }
+            if (this.game.closeCardSelectDialog) {
+                this.game.closeCardSelectDialog();
+            }
+            this._cleanupPlayerPanelTargetSelect();
+
+            const { playerId, requestType, responseType, reason, sourcePlayerId, cards, yourPlayerId, shownCard, judgeResult, judgeEffectName, timeout, gameState } = data;
+
+            const matchLocalPlayer = playerId === this.game.localPlayerId ||
+                                     playerId === this.game.humanPlayer?.id ||
+                                     yourPlayerId === this.game.localPlayerId ||
+                                     yourPlayerId === this.game.humanPlayer?.id;
+
+            if (!matchLocalPlayer) {
+                console.log('[Game] Response required for other player, ignoring. playerId:', playerId, 'yourPlayerId:', yourPlayerId, 'localPlayerId:', this.game.localPlayerId);
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.unblockActionStream();
+                }
+                return;
+            }
+
+            // 同步最新的游戏状态（包含手牌信息）
+            if (gameState && this.game.syncGameState) {
+                console.log('[Game] onResponseRequired: syncing gameState before showing dialog');
+                this.game.syncGameState(gameState);
+            }
+
+            // 使用服务端传递的 timeout ，默认使用配置值
+            // 兼容处理：如果 timeout > 60，视为毫秒值，转换为秒
+            const defaultTimeout = window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30;
+            let responseTimeout = timeout || defaultTimeout;
+            if (responseTimeout > 60) {
+                responseTimeout = Math.ceil(responseTimeout / 1000);
+            }
+
+            // 本地玩家需要响应，隐藏等待指示器
+            this.game.waitingForRemote = false;
+            if (this.game.onlineUI) {
+                this.game.onlineUI.hideWaitingIndicator();
+            }
+            const remoteIndicator = document.getElementById('remote-waiting-indicator');
+            if (remoteIndicator) remoteIndicator.style.display = 'none';
+
+            if (responseType === 'tuxi_target') {
+                const { availableTargets, maxTargets } = data;
+                this._handleTuxiTargetResponse(reason, availableTargets, maxTargets, responseTimeout);
+            } else if (responseType === 'liuli') {
+                const { availableTargets } = data;
+                this._handleLiuliResponse(reason, availableTargets, sourcePlayerId, responseTimeout);
+            } else if (responseType === 'shan') {
+                this.game.showOnlineResponseDialog({
+                    responseType: 'shan',
+                    reason: reason,
+                    sourcePlayerId: sourcePlayerId,
+                    title: reason ? reason.split('，')[0] : '需要响应',
+                    message: reason,
+                    timeout: responseTimeout
+                });
+            } else if (responseType === 'sha') {
+                this.game.showOnlineResponseDialog({
+                    responseType: 'sha',
+                    reason: reason,
+                    sourcePlayerId: sourcePlayerId,
+                    title: reason ? reason.split('，')[0] : '需要响应',
+                    message: reason,
+                    timeout: responseTimeout
+                });
+            } else if (responseType === 'tao') {
+                this.game.showOnlineResponseDialog({
+                    responseType: 'tao',
+                    reason: reason,
+                    sourcePlayerId: sourcePlayerId,
+                    dyingPlayerId: data.dyingPlayerId,
+                    hasNiepanOption: data.hasNiepanOption,
+                    hasJiushiOption: data.hasJiushiOption,
+                    hasJijiuOption: data.hasJijiuOption,
+                    title: reason ? reason.split('，')[0] : '是否使用桃',
+                    message: reason,
+                    timeout: responseTimeout
+                });
+            } else if (responseType === 'jiushi') {
+                this.game.showOnlineResponseDialog({
+                    responseType: 'jiushi',
+                    reason: reason,
+                    sourcePlayerId: sourcePlayerId,
+                    title: '濒死自救',
+                    message: reason,
+                    timeout: responseTimeout
+                });
+            } else if (responseType === 'niepan') {
+                this.game.showOnlineResponseDialog({
+                    responseType: 'niepan',
+                    reason: reason,
+                    sourcePlayerId: sourcePlayerId,
+                    dyingPlayerId: data.dyingPlayerId,
+                    title: '涅槃',
+                    message: reason,
+                    timeout: responseTimeout
+                });
+            } else if (responseType === 'huogong_show') {
+                this.game.showOnlineResponseDialog({
+                    responseType: 'huogong_show',
+                    reason: reason,
+                    sourcePlayerId: sourcePlayerId,
+                    title: '火攻',
+                    message: reason,
+                    timeout: responseTimeout
+                });
+            } else if (responseType === 'huogong_match') {
+                this.game.showOnlineResponseDialog({
+                    responseType: 'huogong_match',
+                    reason: reason,
+                    sourcePlayerId: sourcePlayerId,
+                    shownCard: shownCard,
+                    title: '火攻',
+                    message: reason,
+                    timeout: responseTimeout
+                });
+            } else if (responseType === 'judge') {
+                this.game.log(reason || '铁骑判定', 'system');
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.unblockActionStream();
+                }
+            } else if (responseType === 'guohe_select') {
+                const { availableCards, targetId } = data;
+                this.showCardSelectDialog({
+                    responseType: 'guohe_select',
+                    title: '过河拆桥',
+                    message: reason || `请选择要弃置的卡牌`,
+                    availableCards: availableCards || [],
+                    timeout: responseTimeout,
+                    onSelect: (cardId) => {
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('guohe_select', cardId);
+                        }
+                    },
+                    onCancel: () => {
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('pass', null);
+                        }
+                    }
+                });
+            } else if (responseType === 'shunshou_select') {
+                const { availableCards, targetId } = data;
+                this.showCardSelectDialog({
+                    responseType: 'shunshou_select',
+                    title: '顺手牵羊',
+                    message: reason || `请选择要获得的卡牌`,
+                    availableCards: availableCards || [],
+                    timeout: responseTimeout,
+                    onSelect: (cardId) => {
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('shunshou_select', cardId);
+                        }
+                    },
+                    onCancel: () => {
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('pass', null);
+                        }
+                    }
+                });
+            } else if (responseType === 'hanbing_choice') {
+                const { availableCards, targetId } = data;
+                this.showYesNoDialog({
+                    responseType: 'hanbing_choice',
+                    title: '寒冰剑',
+                    message: reason || '是否使用【寒冰剑】效果，改为弃置目标2张牌而非造成伤害？',
+                    timeout: responseTimeout,
+                    onYes: () => {
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('use', null);
+                        }
+                    },
+                    onNo: () => {
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('pass', null);
+                        }
+                    }
+                });
+            } else if (responseType === 'mengjin_select') {
+                const { availableCards, targetId } = data;
+                const target = this.game.players.find(p => p && p.id === targetId);
+                const targetName = target ? target.name : '目标';
+                const enrichedCards = (availableCards || []).map(ac => {
+                    const card = GameNetworkAdapter.enrichCard(ac.card || ac);
+                    if (card && ac.zone) card._zone = ac.zone;
+                    if (card && ac.slot) card._slot = ac.slot;
+                    return card;
+                }).filter(c => c);
+                this.game.showOnlineResponseDialog({
+                    responseType: 'mengjin_select',
+                    reason: reason || `发动【猛进】弃置${targetName}的一张牌`,
+                    sourcePlayerId: sourcePlayerId,
+                    targetId: targetId,
+                    title: '猛进',
+                    message: reason || `发动【猛进】弃置${targetName}的一张牌`,
+                    availableCards: enrichedCards,
+                    timeout: responseTimeout
+                });
+            } else if (responseType === 'wuxie') {
+                this.game.showOnlineResponseDialog({
+                    responseType: 'wuxie',
+                    reason: reason || '是否使用【无懈可击】？',
+                    title: '是否使用【无懈可击】',
+                    message: reason || '是否使用【无懈可击】？',
+                    timeout: data.timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.WUXIE : 16)
+                });
+            } else if (responseType === 'guanshi_activate') {
+                this.showYesNoDialog({
+                    responseType: 'guanshi_activate',
+                    title: '贯石斧',
+                    message: reason || '贯石斧：是否弃置两张牌强制造成伤害？',
+                    timeout: responseTimeout,
+                    onYes: () => {
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('use', null);
+                        }
+                    },
+                    onNo: () => {
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('pass', null);
+                        }
+                    }
+                });
+            } else if (responseType === 'qinglong_continue') {
+                const { availableCards } = data;
+                this.game.showOnlineResponseDialog({
+                    responseType: 'qinglong_continue',
+                    reason: reason || '青龙偃月刀：是否继续出杀？',
+                    sourcePlayerId: sourcePlayerId,
+                    title: '青龙偃月刀',
+                    message: reason || '青龙偃月刀：是否继续出杀？',
+                    timeout: responseTimeout
+                });
+            } else if (responseType === 'qilin_discard') {
+                const { availableHorses } = data;
+                this.showYesNoDialog({
+                    responseType: 'qilin_discard',
+                    title: '麒麟弓',
+                    message: reason || '麒麟弓：是否弃置目标一张坐骑？',
+                    timeout: responseTimeout,
+                    onYes: () => {
+                        if (this.game.networkAdapter) {
+                            const slot = availableHorses && availableHorses.length > 0 ? availableHorses[0].slot : null;
+                            this.game.networkAdapter.sendResponse('qilin_discard', null, slot ? { slot } : null);
+                        }
+                    },
+                    onNo: () => {
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('pass', null);
+                        }
+                    }
+                });
+            } else if (responseType === 'wugu_select') {
+                const { revealedCards, cardOwners, selectedCards } = data;
+                if (this._wuguSelectTimer) {
+                    clearInterval(this._wuguSelectTimer);
+                    this._wuguSelectTimer = null;
+                }
+                const displayArea = document.getElementById('card-display-area');
+                if (displayArea && displayArea._cards) {
+                    this.game.updateCardDisplay({
+                        cardOwners: cardOwners || {},
+                        currentPlayerId: this.game.localPlayerId,
+                        isMyTurn: true,
+                        onCardSelect: (card) => {},
+                        onConfirm: (card) => {
+                            if (this._wuguSelectTimer) {
+                                clearInterval(this._wuguSelectTimer);
+                                this._wuguSelectTimer = null;
+                            }
+                            if (this.game.networkAdapter) {
+                                this.game.networkAdapter.sendResponse('wugu_select', card.id);
+                            }
+                        }
+                    });
+                } else {
+                    this.game.showCardDisplay({
+                        cards: revealedCards || [],
+                        title: '五谷丰登',
+                        cardOwners: cardOwners || {},
+                        isMyTurn: true,
+                        onCardSelect: (card) => {},
+                        onConfirm: (card) => {
+                            if (this._wuguSelectTimer) {
+                                clearInterval(this._wuguSelectTimer);
+                                this._wuguSelectTimer = null;
+                            }
+                            if (this.game.networkAdapter) {
+                                this.game.networkAdapter.sendResponse('wugu_select', card.id);
+                            }
+                        },
+                        mode: 'select'
+                    });
+                }
+                if (responseTimeout) {
+                    let timeLeft = responseTimeout;
+                    this._wuguSelectTimer = setInterval(() => {
+                        timeLeft--;
+                        if (timeLeft <= 0) {
+                            clearInterval(this._wuguSelectTimer);
+                            this._wuguSelectTimer = null;
+                            if (this.game.networkAdapter) {
+                                this.game.networkAdapter.sendResponse('pass', null);
+                            }
+                        }
+                    }, 1000);
+                }
+            } else if (responseType === 'fankui_select') {
+                const { availableCards, faceDownCount, targetPlayerId } = data;
+                const target = this.game.players.find(p => p && p.id === targetPlayerId);
+                const targetName = target ? target.name : '对方';
+                const enrichedCards = (availableCards || []).map(ac => GameNetworkAdapter.enrichCard(ac)).filter(c => c);
+                this.game.showOnlineResponseDialog({
+                    responseType: 'fankui_select',
+                    reason: reason || `发动【反馈】，请选择获取${targetName}的哪张牌`,
+                    sourcePlayerId: sourcePlayerId,
+                    targetPlayerId: targetPlayerId,
+                    title: '反馈',
+                    message: reason || `发动【反馈】，请选择获取${targetName}的哪张牌`,
+                    availableCards: enrichedCards,
+                    faceDownCount: faceDownCount || 0,
+                    timeout: responseTimeout
+                });
+            } else if (responseType === 'pindian_select') {
+                this.game.showOnlineResponseDialog({
+                    responseType: 'pindian_select',
+                    reason: reason || '请选择一张手牌进行拼点',
+                    sourcePlayerId: sourcePlayerId,
+                    title: '拼点',
+                    message: reason || '请选择一张手牌进行拼点',
+                    timeout: responseTimeout
+                });
+            } else if (responseType === 'guicai') {
+                const effectLabel = judgeEffectName ? `【${judgeEffectName}】` : '';
+                this.game.showOnlineResponseDialog({
+                    responseType: 'guicai',
+                    reason: reason || `${effectLabel}判定是否使用【鬼才】替换判定牌？`,
+                    sourcePlayerId: sourcePlayerId,
+                    title: judgeEffectName ? `鬼才 - ${judgeEffectName}判定` : '鬼才',
+                    message: reason || `${effectLabel}判定是否使用【鬼才】替换判定牌？`,
+                    timeout: responseTimeout
+                });
+            } else if (responseType === 'guidao') {
+                const effectLabel = judgeEffectName ? `【${judgeEffectName}】` : '';
+                this.game.showOnlineResponseDialog({
+                    responseType: 'guidao',
+                    reason: reason || `${effectLabel}判定是否使用【鬼道】用黑色牌替换判定牌？`,
+                    sourcePlayerId: sourcePlayerId,
+                    title: judgeEffectName ? `鬼道 - ${judgeEffectName}判定` : '鬼道',
+                    message: reason || `${effectLabel}判定是否使用【鬼道】用黑色牌替换判定牌？`,
+                    timeout: responseTimeout
+                });
+            } else if (responseType === 'leiji_target') {
+                const { availableTargets } = data;
+                this._handleLeijiTargetResponse(reason, availableTargets, responseTimeout);
+            } else if (responseType === 'juece_target') {
+                const { availableTargets } = data;
+                this._handleJueceTargetResponse(reason, availableTargets, responseTimeout);
+            } else if (responseType === 'bagua') {
+                this.showYesNoDialog({
+                    responseType: 'bagua',
+                    title: '八卦阵',
+                    message: reason || '是否发动【八卦阵】进行判定？',
+                    timeout: responseTimeout,
+                    onYes: () => {
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('use', null);
+                        }
+                    },
+                    onNo: () => {
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('pass', null);
+                        }
+                    }
+                });
+            } else if (responseType === 'yiji_distribute') {
+                const { availableTargets, cardId, cardName } = data;
+                this._handleYijiDistributeResponse(reason, availableTargets, cardId, cardName, responseTimeout);
+            } else if (responseType === 'beige') {
+                this.game.showOnlineResponseDialog({
+                    responseType: 'beige',
+                    reason: reason,
+                    title: '悲歌',
+                    message: reason || '是否发动【悲歌】弃置一张牌令受伤角色判定？',
+                    timeout: responseTimeout
+                });
+            } else if (responseType === 'beige_club_discard') {
+                const { availableCardIds, maxDiscard: clubMaxDiscard } = data;
+                const sourcePlayer = this.game.players.find(p => p && p.id === playerId);
+                if (!sourcePlayer) {
+                    console.warn('[NetworkGameMixin] beige_club_discard: source player not found');
+                    if (this.game.networkAdapter) {
+                        this.game.networkAdapter.sendResponse('pass', null);
+                    }
+                    return;
+                }
+                const handCards = sourcePlayer.handCards || sourcePlayer.hand || [];
+                const equipCards = sourcePlayer.equips ? Object.values(sourcePlayer.equips).filter(e => e !== null) : [];
+                const allCards = [...handCards, ...equipCards];
+                const availableCards = allCards.filter(c => availableCardIds && availableCardIds.includes(c.id));
+                const actualMax = Math.min(clubMaxDiscard || 2, availableCards.length);
+                if (actualMax <= 0) {
+                    if (this.game.networkAdapter) {
+                        this.game.networkAdapter.sendResponse('pass', null);
+                    }
+                    return;
+                }
+                if (this.game.onlineUI) {
+                    this.game.onlineUI.startResponseTimer(responseTimeout);
+                }
+                this.game.openMultiCardSelectDialog(
+                    '悲歌',
+                    reason || '判定为梅花，请选择要弃置的牌',
+                    availableCards,
+                    actualMax,
+                    (result) => {
+                        if (this.game.onlineUI) {
+                            this.game.onlineUI.stopResponseTimer();
+                        }
+                        if (result.confirmed && result.cards && result.cards.length > 0) {
+                            const selectedIds = result.cards.slice(0, actualMax).map(c => c.id);
+                            if (this.game.networkAdapter) {
+                                this.game.networkAdapter.sendResponse('beige_club_discard', null, { cardIds: selectedIds });
+                            }
+                        } else {
+                            if (this.game.networkAdapter) {
+                                this.game.networkAdapter.sendResponse('pass', null);
+                            }
+                        }
+                    }
+                );
+            } else if (responseType === 'guanxing_arrange') {
+                // 确保guanxingData已设置，如果没有则从当前数据中获取
+                console.log('[NetworkGameMixin] onResponseRequired: guanxing_arrange, data:', data);
+                if (!this.game._guanxingData && data.guanxingCards) {
+                    console.log('[NetworkGameMixin] _guanxingData not set, recovering from guanxingCards...');
+                    const cards = data.guanxingCards.map(c => GameNetworkAdapter.enrichCard(c)).filter(c => c);
+                    const playerId = data.playerId || data.yourPlayerId || this.game.localPlayerId;
+                    let player = this.game.players.find(p => p && (p.id === playerId || p.id === this.game.localPlayerId));
+                    if (!player) {
+                        player = this.game.players.find(p => p && p.id === this.game.localPlayerId);
+                    }
+                    if (player && cards && cards.length > 0) {
+                        console.log('[NetworkGameMixin] Recovered _guanxingData successfully!');
+                        this.game._guanxingData = {
+                            playerId: playerId,
+                            cards: [...cards],
+                            viewCount: data.viewCount || cards.length,
+                            player: player
+                        };
+                    }
+                }
+                this.game.showGuanxingArrangeDialog();
+            } else if (responseType === 'fanjian_suit') {
+                const { options: suitOptions, sourcePlayerId: fanjianPlayerId } = data;
+                this._handleFanjianSuitResponse(reason, suitOptions, fanjianPlayerId, responseTimeout);
+            } else if (responseType === 'fanjian_card') {
+                const { sourcePlayerId: fanjianPlayerId, sourceHandCardCount } = data;
+                this._handleFanjianCardResponse(reason, fanjianPlayerId, sourceHandCardCount, responseTimeout);
+            } else if (responseType) {
+                const skillResponseTypeMap = {
+                    'fangzhu_ask': 'fangzhu'
+                };
+                const lookupKey = skillResponseTypeMap[responseType] || responseType;
+                const skillMeta = typeof SKILL_DATABASE !== 'undefined' ? SKILL_DATABASE[lookupKey] : null;
+                if (skillMeta) {
+                    this._handleSkillResponseWithRevealCheck(responseType, skillMeta.name, reason, responseTimeout, sourcePlayerId, lookupKey);
+                } else {
+                    this.game.showOnlineResponseDialog({
+                        responseType: responseType,
+                        reason: reason,
+                        sourcePlayerId: sourcePlayerId,
+                        title: responseType,
+                        message: reason || `是否响应？`,
+                        timeout: responseTimeout,
+                        yesText: data.yesText,
+                        noText: data.noText
+                    });
+                }
+            } else if (requestType === 'play_phase') {
+                const localPlayer = this.game.players.find(p => p && p.id === this.game.localPlayerId);
+                if (localPlayer && localPlayer.isDead) {
+                    this.game.log('你已阵亡，跳过出牌阶段', 'system');
+                    if (this.game.networkAdapter) {
+                        this.game.networkAdapter.sendResponse('pass', null);
+                    }
+                    return;
+                }
+                this.game.phase = 'play';
+                this.game.waitingForRemote = false;
+                this.game.updatePlayPhaseUI();
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.unblockActionStream();
+                }
+            } else if (requestType === 'discard') {
+                this.game.log('请选择要弃置的卡牌', 'system');
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.unblockActionStream();
+                }
+            }
+
+            this.game.updateUI();
+        } catch (error) {
+            console.error('[Game] onResponseRequired error:', error);
+            if (this.game.networkAdapter) {
+                this.game.networkAdapter.sendResponse('pass', null);
+            }
+        }
+    }
+
+    _handleLeijiTargetResponse(reason, availableTargets, timeout) {
+        this._showPlayerPanelTargetSelect({
+            availableTargets: availableTargets || [],
+            maxTargets: 1,
+            title: '雷击',
+            tipMessage: reason || '请选择雷击目标',
+            confirmLabel: '确认',
+            cancelLabel: '取消',
+            timeout: timeout,
+            onConfirm: (selectedTargetIds) => {
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.sendResponse('leiji_target', null, { targetId: selectedTargetIds[0] });
+                }
+            },
+            onCancel: () => {
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.sendResponse('pass', null);
+                }
+            }
+        });
+    }
+
+    _handleJueceTargetResponse(reason, availableTargets, timeout) {
+        this._showPlayerPanelTargetSelect({
+            availableTargets: availableTargets || [],
+            maxTargets: 1,
+            title: '绝策',
+            tipMessage: reason || '请选择绝策目标',
+            confirmLabel: '确认',
+            cancelLabel: '取消',
+            timeout: timeout,
+            onConfirm: (selectedTargetIds) => {
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.sendResponse('juece_target', null, { targetId: selectedTargetIds[0] });
+                }
+            },
+            onCancel: () => {
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.sendResponse('pass', null);
+                }
+            }
+        });
+    }
+
+    _handleYijiDistributeResponse(reason, availableTargets, cardId, cardName, timeout) {
+        this._showPlayerPanelTargetSelect({
+            availableTargets: availableTargets || [],
+            maxTargets: 1,
+            title: '遗计',
+            tipMessage: reason || `请选择将【${cardName || '牌'}】交给哪位玩家`,
+            confirmLabel: '确认分配',
+            cancelLabel: '取消',
+            showSkip: true,
+            skipLabel: '跳过（自己保留）',
+            timeout: timeout,
+            onConfirm: (selectedTargetIds) => {
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.sendResponse('yiji_distribute', null, { targetId: selectedTargetIds[0] });
+                }
+            },
+            onCancel: () => {
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.sendResponse('pass', null);
+                }
+            },
+            onSkip: () => {
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.sendResponse('pass', null);
+                }
+            }
+        });
+    }
+
+    _handleFanjianSuitResponse(reason, suitOptions, sourcePlayerId, timeout) {
+        const suitLabels = {
+            'spade': '黑桃',
+            'heart': '红桃',
+            'club': '梅花',
+            'diamond': '方块'
+        };
+        const suitSymbols = {
+            'spade': '♠',
+            'heart': '♥',
+            'club': '♣',
+            'diamond': '♦'
+        };
+        const suitColors = {
+            'spade': '#2c3e50',
+            'heart': '#e74c3c',
+            'club': '#2c3e50',
+            'diamond': '#e74c3c'
+        };
+
+        const sourcePlayer = this.game.players.find(p => p && p.id === sourcePlayerId);
+        const sourceName = sourcePlayer ? sourcePlayer.name : '周瑜';
+
+        this.closeCardSelectDialog();
+
+        const overlay = document.getElementById('modal-overlay');
+        const dialog = document.getElementById('card-select-dialog');
+        const titleEl = document.getElementById('card-select-title');
+        const messageEl = document.getElementById('card-select-message');
+        const cardsContainer = document.getElementById('card-select-cards');
+        const confirmBtn = document.getElementById('card-select-confirm');
+        const cancelBtn = document.getElementById('card-select-cancel');
+
+        if (!dialog || !titleEl || !messageEl || !cardsContainer || !confirmBtn || !cancelBtn) {
+            console.warn('[NetworkGameMixin] card-select-dialog elements missing for fanjian_suit, recreating...');
+            this.game._ensureCardSelectDialogExists();
+            return this._handleFanjianSuitResponse(reason, suitOptions, sourcePlayerId, timeout);
+        }
+
+        titleEl.textContent = '反间 - 选择花色';
+        messageEl.textContent = reason || `请猜测${sourceName}手牌的花色`;
+
+        cardsContainer.innerHTML = '';
+
+        let selectedSuit = null;
+
+        const suits = suitOptions || ['spade', 'heart', 'club', 'diamond'];
+        suits.forEach(suitKey => {
+            const suitEl = document.createElement('div');
+            suitEl.className = 'response-card-option';
+            suitEl.style.background = 'linear-gradient(145deg, #f5f5dc, #e8dcc0)';
+            suitEl.style.cursor = 'pointer';
+            suitEl.innerHTML = `
+                <div style="font-size: 48px; color: ${suitColors[suitKey]};">${suitSymbols[suitKey]}</div>
+                <div style="position: absolute; bottom: 10px; font-size: 14px; font-weight: bold; color: #2c1810;">${suitLabels[suitKey]}</div>
+            `;
+            suitEl.onclick = () => {
+                cardsContainer.querySelectorAll('.response-card-option').forEach(el => el.classList.remove('selected'));
+                suitEl.classList.add('selected');
+                selectedSuit = suitKey;
+            };
+            cardsContainer.appendChild(suitEl);
+        });
+
+        confirmBtn.onclick = () => {
+            if (!selectedSuit) {
+                this.game.showTip('请先选择一种花色！');
+                return;
+            }
+            this.closeCardSelectDialog();
+            if (this.game.networkAdapter) {
+                this.game.networkAdapter.sendResponse('fanjian_suit', null, { suit: selectedSuit });
+            }
+        };
+
+        cancelBtn.style.display = 'none';
+
+        if (overlay) overlay.classList.add('active');
+        if (dialog) dialog.classList.add('active');
+
+        if (timeout) {
+            let timeLeft = timeout;
+            let timerEl = document.getElementById('card-select-timer');
+            if (!timerEl) {
+                timerEl = document.createElement('div');
+                timerEl.id = 'card-select-timer';
+                timerEl.style.cssText = 'text-align:center;font-size:14px;color:#ffd700;margin-bottom:8px;';
+                titleEl.parentNode.insertBefore(timerEl, titleEl.nextSibling);
+            }
+            timerEl.style.display = '';
+            timerEl.textContent = `剩余时间: ${timeLeft}s`;
+            this._cardSelectTimer = setInterval(() => {
+                timeLeft--;
+                if (timerEl) timerEl.textContent = `剩余时间: ${timeLeft}s`;
+                if (timeLeft <= 0) {
+                    clearInterval(this._cardSelectTimer);
+                    this._cardSelectTimer = null;
+                    this.closeCardSelectDialog();
+                    const randomSuit = suits[Math.floor(Math.random() * suits.length)];
+                    if (this.game.networkAdapter) {
+                        this.game.networkAdapter.sendResponse('fanjian_suit', null, { suit: randomSuit });
+                    }
+                }
+            }, 1000);
+        }
+    }
+
+    _handleFanjianCardResponse(reason, sourcePlayerId, sourceHandCardCount, timeout) {
+        const sourcePlayer = this.game.players.find(p => p && p.id === sourcePlayerId);
+        const sourceName = sourcePlayer ? sourcePlayer.name : '周瑜';
+        const cardCount = sourceHandCardCount || (sourcePlayer ? sourcePlayer.handCards?.length : 0) || 1;
+
+        this.closeCardSelectDialog();
+
+        const overlay = document.getElementById('modal-overlay');
+        const dialog = document.getElementById('card-select-dialog');
+        const titleEl = document.getElementById('card-select-title');
+        const messageEl = document.getElementById('card-select-message');
+        const cardsContainer = document.getElementById('card-select-cards');
+        const confirmBtn = document.getElementById('card-select-confirm');
+        const cancelBtn = document.getElementById('card-select-cancel');
+
+        if (!dialog || !titleEl || !messageEl || !cardsContainer || !confirmBtn || !cancelBtn) {
+            console.warn('[NetworkGameMixin] card-select-dialog elements missing for fanjian_card, recreating...');
+            this.game._ensureCardSelectDialogExists();
+            return this._handleFanjianCardResponse(reason, sourcePlayerId, sourceHandCardCount, timeout);
+        }
+
+        titleEl.textContent = '反间 - 选择手牌';
+        messageEl.textContent = reason || `请选择获取${sourceName}的哪张手牌`;
+
+        cardsContainer.innerHTML = '';
+
+        let selectedCardIndex = null;
+
+        for (let i = 0; i < cardCount; i++) {
+            const cardEl = document.createElement('div');
+            cardEl.className = 'response-card-option';
+            cardEl.style.background = 'linear-gradient(145deg, #8B4513, #A0522D)';
+            cardEl.style.cursor = 'pointer';
+            cardEl.style.display = 'flex';
+            cardEl.style.alignItems = 'center';
+            cardEl.style.justifyContent = 'center';
+            cardEl.innerHTML = `
+                <div style="font-size: 28px; color: #ffd700;">?</div>
+                <div style="position: absolute; bottom: 8px; font-size: 12px; color: #f5f5dc;">第${i + 1}张</div>
+            `;
+            const cardIndex = i;
+            cardEl.onclick = () => {
+                cardsContainer.querySelectorAll('.response-card-option').forEach(el => el.classList.remove('selected'));
+                cardEl.classList.add('selected');
+                selectedCardIndex = cardIndex;
+            };
+            cardsContainer.appendChild(cardEl);
+        }
+
+        confirmBtn.onclick = () => {
+            if (selectedCardIndex === null) {
+                this.game.showTip('请先选择一张手牌！');
+                return;
+            }
+            this.closeCardSelectDialog();
+            if (this.game.networkAdapter) {
+                this.game.networkAdapter.sendResponse('fanjian_card', null, { cardIndex: selectedCardIndex });
+            }
+        };
+
+        cancelBtn.style.display = 'none';
+
+        if (overlay) overlay.classList.add('active');
+        if (dialog) dialog.classList.add('active');
+
+        if (timeout) {
+            let timeLeft = timeout;
+            let timerEl = document.getElementById('card-select-timer');
+            if (!timerEl) {
+                timerEl = document.createElement('div');
+                timerEl.id = 'card-select-timer';
+                timerEl.style.cssText = 'text-align:center;font-size:14px;color:#ffd700;margin-bottom:8px;';
+                titleEl.parentNode.insertBefore(timerEl, titleEl.nextSibling);
+            }
+            timerEl.style.display = '';
+            timerEl.textContent = `剩余时间: ${timeLeft}s`;
+            this._cardSelectTimer = setInterval(() => {
+                timeLeft--;
+                if (timerEl) timerEl.textContent = `剩余时间: ${timeLeft}s`;
+                if (timeLeft <= 0) {
+                    clearInterval(this._cardSelectTimer);
+                    this._cardSelectTimer = null;
+                    this.closeCardSelectDialog();
+                    const randomIndex = Math.floor(Math.random() * cardCount);
+                    if (this.game.networkAdapter) {
+                        this.game.networkAdapter.sendResponse('fanjian_card', null, { cardIndex: randomIndex });
+                    }
+                }
+            }, 1000);
+        }
+    }
+
+    _handleTuxiTargetResponse(reason, availableTargets, maxTargets, timeout) {
+        const max = maxTargets || 2;
+        this._showPlayerPanelTargetSelect({
+            availableTargets: availableTargets || [],
+            maxTargets: max,
+            title: '突袭',
+            tipMessage: reason || `请选择至多${max}名突袭目标`,
+            confirmLabel: '确认突袭',
+            cancelLabel: '取消',
+            timeout: timeout,
+            onConfirm: (selectedTargetIds) => {
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.sendResponse('tuxi_target', null, { targetIds: selectedTargetIds });
+                }
+            },
+            onCancel: () => {
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.sendResponse('pass', null);
+                }
+            }
+        });
+    }
+
+    _handleLiuliResponse(reason, availableTargets, sourcePlayerId, timeout) {
+        const localPlayer = this.game.players.find(p => p && p.id === this.game.localPlayerId);
+        if (!localPlayer) {
+            if (this.game.networkAdapter) {
+                this.game.networkAdapter.sendResponse('pass', null);
+            }
+            return;
+        }
+
+        const skill = localPlayer.skills && localPlayer.skills.find(s => s.name === 'liuli' || s.id === 'liuli');
+        const skillMeta = typeof SKILL_DATABASE !== 'undefined' ? SKILL_DATABASE['liuli'] : null;
+        const isHiddenHeroSkill = skill && skill.hidden && localPlayer.isDualHeroMode && localPlayer.dualHeroSubMode === 'an'
+            && (!skillMeta || skillMeta.revealBehavior === 'prompt');
+
+        if (isHiddenHeroSkill) {
+            const heroInfo = localPlayer.heroes && localPlayer.heroes.find(h => h.slot === skill.slot);
+            const heroName = heroInfo && heroInfo.data ? heroInfo.data.name : (skill.slot === 'primary' ? '主将' : '副将');
+            const slotLabel = skill.slot === 'primary' ? '主将' : '副将';
+
+            const overlay = document.createElement('div');
+            overlay.className = 'skill-reveal-overlay';
+            overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.7);z-index:10000;display:flex;align-items:center;justify-content:center;';
+
+            const dialog = document.createElement('div');
+            dialog.style.cssText = 'background:#2a1a0a;border:2px solid #c8a84e;border-radius:12px;padding:24px;min-width:320px;max-width:480px;text-align:center;color:#e8d5a3;font-family:"Microsoft YaHei",sans-serif;';
+
+            dialog.innerHTML = `
+                <div style="font-size:18px;font-weight:bold;margin-bottom:16px;color:#ffd700;">技能触发 - 流离</div>
+                <div style="font-size:14px;margin-bottom:16px;color:#b8a070;">你的${slotLabel}【${heroName}】处于暗将状态，发动【流离】将亮出该武将</div>
+                <div style="font-size:13px;margin-bottom:16px;color:#999;">${reason || ''}</div>
+                <button id="liuli-reveal-yes-btn" style="display:inline-block;padding:10px 24px;margin:8px;background:linear-gradient(135deg,#4a3520,#6b4c2a);border:1px solid #c8a84e;border-radius:8px;color:#e8d5a3;font-size:15px;cursor:pointer;">发动技能并亮将</button>
+                <button id="liuli-reveal-no-btn" style="display:inline-block;padding:10px 24px;margin:8px;background:linear-gradient(135deg,#333,#555);border:1px solid #666;border-radius:8px;color:#999;font-size:15px;cursor:pointer;">不发动</button>
+            `;
+
+            overlay.appendChild(dialog);
+            document.body.appendChild(overlay);
+
+            const revealTimeout = setTimeout(() => {
+                if (document.body.contains(overlay)) {
+                    document.body.removeChild(overlay);
+                    if (this.game.networkAdapter) {
+                        this.game.networkAdapter.sendResponse('pass', null);
+                    }
+                }
+            }, (timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30)) * 1000);
+
+            dialog.querySelector('#liuli-reveal-yes-btn').addEventListener('click', () => {
+                clearTimeout(revealTimeout);
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.sendRevealHero(skill.slot);
+                }
+                setTimeout(() => {
+                    this._showLiuliTargetSelect(availableTargets, timeout);
+                }, 1000);
+                document.body.removeChild(overlay);
+            });
+
+            dialog.querySelector('#liuli-reveal-no-btn').addEventListener('click', () => {
+                clearTimeout(revealTimeout);
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.sendResponse('pass', null);
+                }
+                document.body.removeChild(overlay);
+            });
+        } else {
+            this.showYesNoDialog({
+                responseType: 'liuli',
+                title: '流离',
+                message: reason || '是否发动【流离】将杀转移给其他角色？',
+                timeout: timeout,
+                onYes: () => {
+                    this._showLiuliTargetSelect(availableTargets, timeout);
+                },
+                onNo: () => {
+                    if (this.game.networkAdapter) {
+                        this.game.networkAdapter.sendResponse('pass', null);
+                    }
+                }
+            });
+        }
+    }
+
+    _showLiuliTargetSelect(availableTargets, timeout) {
+        if (!availableTargets || availableTargets.length === 0) {
+            this.game.log('没有可选择的流离目标', 'system');
+            if (this.game.networkAdapter) {
+                this.game.networkAdapter.sendResponse('pass', null);
+            }
+            return;
+        }
+
+        this._showPlayerPanelTargetSelect({
+            availableTargets: availableTargets,
+            maxTargets: 1,
+            title: '流离',
+            tipMessage: '请选择一名角色作为杀的新目标',
+            confirmLabel: '确认',
+            cancelLabel: '取消',
+            timeout: timeout,
+            onConfirm: (selectedTargetIds) => {
+                const targetId = selectedTargetIds[0];
+                this._showLiuliCardSelect(targetId, timeout);
+            },
+            onCancel: () => {
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.sendResponse('pass', null);
+                }
+            }
+        });
+    }
+
+    _showLiuliCardSelect(targetId, timeout) {
+        const localPlayer = this.game.players.find(p => p && p.id === this.game.localPlayerId);
+        const handCards = localPlayer.handCards || localPlayer.hand || [];
+        const equipCards = Object.values(localPlayer.equips || {}).filter(e => e !== null);
+        const allCards = [...handCards, ...equipCards];
+        if (!localPlayer || allCards.length === 0) {
+            if (this.game.networkAdapter) {
+                this.game.networkAdapter.sendResponse('liuli', null, { targetId });
+            }
+            return;
+        }
+
+        const availableCards = allCards.map(c => {
+            const isEquip = equipCards.includes(c);
+            return { card: c, zone: isEquip ? 'equip' : 'hand' };
+        });
+
+        this.showCardSelectDialog({
+            responseType: 'liuli_card',
+            title: '流离 - 选择弃置牌',
+            message: '请选择一张牌弃置（包括手牌和装备牌）',
+            availableCards: availableCards,
+            timeout: timeout,
+            showCardsFaceUp: true,
+            onSelect: (cardId) => {
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.sendResponse('liuli', cardId, { targetId });
+                }
+            },
+            onCancel: () => {
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.sendResponse('liuli', null, { targetId });
+                }
+            }
+        });
+    }
+
+    _handleSkillResponseWithRevealCheck(skillType, skillName, reason, timeout, sourcePlayerId, lookupKey) {
+        const localPlayer = this.game.players.find(p => p && p.id === this.game.localPlayerId);
+        if (!localPlayer) {
+            this.game.showOnlineResponseDialog({
+                responseType: skillType,
+                reason: reason,
+                sourcePlayerId: sourcePlayerId,
+                title: skillName,
+                message: reason || `是否发动【${skillName}】？`,
+                timeout: timeout
+            });
+            return;
+        }
+
+        const effectiveLookupKey = lookupKey || skillType;
+        const skillMeta = typeof SKILL_DATABASE !== 'undefined' ? SKILL_DATABASE[effectiveLookupKey] : null;
+        const skill = localPlayer.skills && localPlayer.skills.find(s => s.name === effectiveLookupKey || s.id === effectiveLookupKey || s.name === skillName);
+        const isHiddenHeroSkill = skill && skill.hidden && localPlayer.isDualHeroMode && localPlayer.dualHeroSubMode === 'an'
+            && (!skillMeta || skillMeta.revealBehavior === 'prompt');
+
+        if (isHiddenHeroSkill) {
+            const heroInfo = localPlayer.heroes && localPlayer.heroes.find(h => h.slot === skill.slot);
+            const heroName = heroInfo && heroInfo.data ? heroInfo.data.name : (skill.slot === 'primary' ? '主将' : '副将');
+            const slotLabel = skill.slot === 'primary' ? '主将' : '副将';
+
+            const overlay = document.createElement('div');
+            overlay.className = 'skill-reveal-overlay';
+            overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.7);z-index:10000;display:flex;align-items:center;justify-content:center;';
+
+            const dialog = document.createElement('div');
+            dialog.style.cssText = 'background:#2a1a0a;border:2px solid #c8a84e;border-radius:12px;padding:24px;min-width:320px;max-width:480px;text-align:center;color:#e8d5a3;font-family:"Microsoft YaHei",sans-serif;';
+
+            dialog.innerHTML = `
+                <div style="font-size:18px;font-weight:bold;margin-bottom:16px;color:#ffd700;">技能触发 - ${skillName}</div>
+                <div style="font-size:14px;margin-bottom:16px;color:#b8a070;">你的${slotLabel}【${heroName}】处于暗将状态，发动【${skillName}】将亮出该武将</div>
+                <div style="font-size:13px;margin-bottom:16px;color:#999;">${reason || ''}</div>
+                <button id="skill-reveal-yes-btn" style="display:inline-block;padding:10px 24px;margin:8px;background:linear-gradient(135deg,#4a3520,#6b4c2a);border:1px solid #c8a84e;border-radius:8px;color:#e8d5a3;font-size:15px;cursor:pointer;">发动技能并亮将</button>
+                <button id="skill-reveal-no-btn" style="display:inline-block;padding:10px 24px;margin:8px;background:linear-gradient(135deg,#333,#555);border:1px solid #666;border-radius:8px;color:#999;font-size:15px;cursor:pointer;">不发动</button>
+            `;
+
+            overlay.appendChild(dialog);
+            document.body.appendChild(overlay);
+
+            const revealTimeout = setTimeout(() => {
+                if (document.body.contains(overlay)) {
+                    console.log('[Game] Skill reveal prompt timed out');
+                    if (this.game.networkAdapter) {
+                        this.game.networkAdapter.sendResponse('pass', null);
+                    }
+                    document.body.removeChild(overlay);
+                }
+            }, (timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30)) * 1000);
+
+            dialog.querySelector('#skill-reveal-yes-btn').addEventListener('click', () => {
+                clearTimeout(revealTimeout);
+                console.log(`[Game] Player chose to reveal hero and use skill: ${skillType}`);
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.sendRevealHero(skill.slot);
+                }
+                setTimeout(() => {
+                    if (this.game.networkAdapter) {
+                        this.game.networkAdapter.sendResponse(skillType, null);
+                    }
+                }, 1000);
+                document.body.removeChild(overlay);
+            });
+
+            dialog.querySelector('#skill-reveal-no-btn').addEventListener('click', () => {
+                clearTimeout(revealTimeout);
+                console.log(`[Game] Player chose not to use skill: ${skillType}`);
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.sendResponse('pass', null);
+                }
+                document.body.removeChild(overlay);
+            });
+        } else {
+            this.game.showOnlineResponseDialog({
+                responseType: skillType,
+                reason: reason,
+                sourcePlayerId: sourcePlayerId,
+                title: skillName,
+                message: reason || `是否发动【${skillName}】？`,
+                timeout: timeout
+            });
+        }
+    }
+
+    onDiscardRequired(data) {
+        console.log('[Game] Discard required:', data);
+
+        if (this.game._gameEndHandled) {
+            console.log('[Game] Ignoring discard_required, game already ended');
+            return;
+        }
+
+        this._cleanupPlayerPanelTargetSelect();
+
+        const { playerId, handCardCount, handLimit, discardCount } = data;
+
+        if (playerId !== this.game.localPlayerId && playerId !== this.game.humanPlayer?.id) {
+            if (this.game.networkAdapter) {
+                this.game.networkAdapter.unblockActionStream();
+            }
+            return;
+        }
+
+        this.game.phase = 'discard';
+        this.game.waitingForRemote = false;
+        this.game._isProcessing = false;
+        this.game.log(`需要弃置 ${discardCount} 张牌（手牌${handCardCount}张，上限${handLimit}张）`, 'system');
+        
+        const localPlayer = this.game.humanPlayer;
+        if (!localPlayer || !localPlayer.handCards || localPlayer.handCards.length === 0) {
+            if (this.game.networkAdapter) {
+                this.game.networkAdapter.discardCards([]);
+            }
+            return;
+        }
+
+        this.game.askForDiscard(localPlayer, discardCount).then(result => {
+            let selectedCards;
+            let forcedAutomatic = false;
+            
+            if (result.confirmed && result.cards && result.cards.length > 0) {
+                selectedCards = result.cards;
+            } else {
+                selectedCards = localPlayer.handCards.slice(-discardCount);
+                forcedAutomatic = true;
+            }
+            
+            const cardIds = selectedCards.map(c => c.id);
+            
+            const playerEl = this.game.getPlayerElement(localPlayer);
+            if (playerEl && selectedCards.length > 1) {
+                this.game.animateCardsToDiscard(selectedCards, playerEl);
+            } else if (selectedCards.length === 1) {
+                this.game.animateDiscardCard(selectedCards[0], localPlayer);
+            }
+            
+            localPlayer.hand = localPlayer.hand.filter(c => !cardIds.includes(c.id));
+            localPlayer.handCards = localPlayer.hand;
+            if (localPlayer.handCardCount !== undefined) {
+                localPlayer.handCardCount = localPlayer.hand.length;
+            }
+            
+            this.game.log(forcedAutomatic 
+                ? `自动弃置了 ${selectedCards.length} 张牌` 
+                : `弃置了 ${selectedCards.length} 张牌`, 'system');
+            
+            if (this.game.networkAdapter) {
+                this.game.networkAdapter.discardCards(cardIds);
+            }
+            
+            this.game.updateUI();
+        });
+    }
+
+    onActionResult(data) {
+        console.log('[Game] Action result:', data);
+        if (!data.success && data.error) {
+            this.game.log(`操作失败: ${data.error}`, 'system');
+            if (this.game.rollbackOptimisticUpdate) {
+                this.game.rollbackOptimisticUpdate();
+            }
+        } else if (data.success) {
+            if (this.game._pendingOptimisticUpdate && this.game.confirmOptimisticUpdate) {
+                const pending = this.game._pendingOptimisticUpdate;
+                this.game.confirmOptimisticUpdate(pending.playerId, pending.cardId);
+            }
+        }
+        this.game._isProcessing = false;
+    }
+
+    onOnlineGameEnd(data) {
+        console.log('[Game] Online game end:', data);
+        const { winner, reason, players: serverPlayers, gameMode, turnCount } = data;
+
+        // 防止重复调用
+        if (this.game._gameEndHandled) {
+            console.log('[Game] Game end already handled, skipping duplicate');
+            return;
+        }
+        this.game._gameEndHandled = true;
+
+        // 同步服务端玩家统计到本地
+        if (serverPlayers && Array.isArray(serverPlayers)) {
+            for (const sp of serverPlayers) {
+                const localPlayer = this.game.players.find(p => p && p.id === sp.id);
+                if (localPlayer) {
+                    // 同步统计数据
+                    if (sp.stats) {
+                        localPlayer.stats = { ...localPlayer.stats, ...sp.stats };
+                    }
+                    // 同步角色信息
+                    if (sp.role) localPlayer.role = sp.role;
+                    if (sp.isDead !== undefined) localPlayer.isDead = sp.isDead;
+                }
+            }
+        }
+
+        // 更新 turnCount
+        if (turnCount !== undefined) {
+            this.game.turnCount = turnCount;
+        }
+
+        // 隐藏等待指示器
+        this.game.waitingForRemote = false;
+        if (this.game.onlineUI) {
+            this.game.onlineUI.hideWaitingIndicator();
+        }
+        const remoteIndicator = document.getElementById('remote-waiting-indicator');
+        if (remoteIndicator) remoteIndicator.style.display = 'none';
+
+        // 确定游戏模式
+        const effectiveGameMode = gameMode || this.game.gameMode;
+
+        // 根据模式调用对应的结算逻辑
+        if (effectiveGameMode === 'identity') {
+            this._handleOnlineIdentityGameEnd(winner, reason);
+        } else if (effectiveGameMode === '2v2') {
+            this._handleOnline2v2GameEnd(winner, reason);
+        } else {
+            // free 模式
+            this._handleOnlineFreeGameEnd(winner, reason);
+        }
+
+        this.game.gameState = 'ended';
+        this.game.log(`游戏结束！${reason || ''}`, 'system');
+    }
+
+    _handleOnlineIdentityGameEnd(winningSide, reason) {
+        const roleNames = {
+            lord: '主公',
+            loyalist: '忠臣',
+            rebel: '反贼',
+            traitor: '内奸'
+        };
+
+        let title, message, isVictory = false, winners = [];
+
+        if (winningSide === 'lord') {
+            title = '游戏结束';
+            message = '🎉 主公和忠臣获胜！';
+            winners = this.game.players.filter(p => p.role === 'lord' || p.role === 'loyalist');
+            isVictory = !this.game.humanPlayer.isDead && (this.game.humanPlayer.role === 'lord' || this.game.humanPlayer.role === 'loyalist');
+        } else if (winningSide === 'rebel') {
+            title = '游戏结束';
+            message = '🔥 反贼获胜！';
+            winners = this.game.players.filter(p => p.role === 'rebel');
+            isVictory = !this.game.humanPlayer.isDead && this.game.humanPlayer.role === 'rebel';
+        } else if (winningSide === 'traitor') {
+            title = '游戏结束';
+            const traitorWinner = this.game.players.find(p => p.role === 'traitor' && !p.isDead);
+            message = `👑 ${traitorWinner ? traitorWinner.name : '内奸'}获胜！`;
+            winners = traitorWinner ? [traitorWinner] : this.game.players.filter(p => p.role === 'traitor');
+            isVictory = !this.game.humanPlayer.isDead && this.game.humanPlayer.role === 'traitor';
+        } else {
+            title = '游戏结束';
+            message = reason || `${winningSide} 获胜`;
+            isVictory = false;
+        }
+
+        this.game.renderGameOverScreen(title, message, isVictory, winners, roleNames);
+    }
+
+    _handleOnline2v2GameEnd(winner, reason) {
+        let title, message, isVictory = false, winners = [];
+
+        const bluePlayers = this.game.players.filter(p => p.team === 'blue');
+        const redPlayers = this.game.players.filter(p => p.team === 'red');
+
+        if (winner === 'blue') {
+            title = '游戏结束';
+            message = '🏆 蓝队获胜！';
+            winners = bluePlayers;
+            isVictory = !this.game.humanPlayer.isDead && this.game.humanPlayer.team === 'blue';
+        } else if (winner === 'red') {
+            title = '游戏结束';
+            message = '🏆 红队获胜！';
+            winners = redPlayers;
+            isVictory = !this.game.humanPlayer.isDead && this.game.humanPlayer.team === 'red';
+        } else {
+            title = '游戏结束';
+            message = reason || `${winner} 获胜`;
+            winners = this.game.players.filter(p => !p.isDead);
+            isVictory = !this.game.humanPlayer.isDead && winners.some(p => p === this.game.humanPlayer);
+        }
+
+        this.game.renderGameOverScreen(title, message, isVictory, winners);
+    }
+
+    _handleOnlineFreeGameEnd(winner, reason) {
+        let title, message, isVictory = false, winners = [];
+
+        if (winner === 'none' || !winner) {
+            title = '平局';
+            message = '🤝 所有玩家同归于尽！';
+        } else {
+            // winner 可能是玩家 id
+            const winnerPlayer = this.game.players.find(p => p.id === winner);
+            if (winnerPlayer) {
+                title = '胜利！';
+                message = `👑 ${winnerPlayer.name} 获得胜利！`;
+                winners = [winnerPlayer];
+                isVictory = winnerPlayer === this.game.humanPlayer;
+            } else {
+                title = '游戏结束';
+                message = reason || '游戏结束';
+                winners = this.game.players.filter(p => !p.isDead);
+                isVictory = !this.game.humanPlayer.isDead;
+            }
+        }
+
+        this.game.renderGameOverScreen(title, message, isVictory, winners);
+    }
+
+    getWinnerName(winner) {
+        const winnerNames = {
+            'lord': '主公',
+            'loyalist': '忠臣',
+            'rebel': '反贼',
+            'traitor': '内奸'
+        };
+        return winnerNames[winner] || winner;
+    }
+
+    onGameLog(data) {
+        console.log('[Game] Game log:', data);
+        if (data.message) {
+            if (this.game.syncGameLogFromServer) {
+                this.game.syncGameLogFromServer([{
+                    timestamp: data.timestamp || Date.now(),
+                    message: data.message,
+                    type: data.type || 'system',
+                    data: data.data || null
+                }]);
+            } else if (this.game.log) {
+                const existingLog = this.game.gameLog?.find(l => l.timestamp === data.timestamp && l.message === data.message);
+                if (!existingLog) {
+                    this.game.log(data.message, data.type || 'system', data.data || null);
+                }
+            }
+        }
+    }
+
+    onLatencyUpdate(data) {
+        console.log('[Game] Latency:', data.latency);
+    }
+
+    showCardSelectDialog(options) {
+        const { responseType, title, message, availableCards, onSelect, onCancel, timeout, showCardsFaceUp } = options;
+
+        this.closeCardSelectDialog();
+
+        this._currentCardSelectDialog = {
+            onSelect,
+            onCancel,
+            responseType
+        };
+
+        this.game.showTip(message || `请选择一张卡牌`, 'info');
+
+        const selectCard = (card, isFromTarget = false) => {
+            if (this._cardSelectTimer) {
+                clearInterval(this._cardSelectTimer);
+                this._cardSelectTimer = null;
+            }
+            if (this._currentCardSelectDialog && this._currentCardSelectDialog.onSelect) {
+                this._currentCardSelectDialog.onSelect(card.id || card.cardId);
+                this._currentCardSelectDialog = null;
+                this.closeCardSelectDialog();
+            }
+        };
+
+
+
+        const overlay = document.getElementById('modal-overlay');
+        const dialog = document.getElementById('card-select-dialog');
+        const titleEl = document.getElementById('card-select-title');
+        const messageEl = document.getElementById('card-select-message');
+        const cardsContainer = document.getElementById('card-select-cards');
+        const confirmBtn = document.getElementById('card-select-confirm');
+        const cancelBtn = document.getElementById('card-select-cancel');
+
+        if (!dialog || !titleEl || !messageEl || !cardsContainer || !confirmBtn || !cancelBtn) {
+            console.warn('[NetworkGameMixin] card-select-dialog elements missing, recreating...');
+            this.game._ensureCardSelectDialogExists();
+            return this.showCardSelectDialog(options);
+        }
+
+        titleEl.textContent = title || '选择卡牌';
+        messageEl.textContent = message || '';
+
+        cardsContainer.innerHTML = '';
+
+        if (this._cardSelectTimer) {
+            clearInterval(this._cardSelectTimer);
+            this._cardSelectTimer = null;
+        }
+
+        let timerEl = document.getElementById('card-select-timer');
+        if (timeout) {
+            if (!timerEl) {
+                timerEl = document.createElement('div');
+                timerEl.id = 'card-select-timer';
+                timerEl.style.cssText = 'text-align:center;font-size:14px;color:#ffd700;margin-bottom:8px;';
+                titleEl.parentNode.insertBefore(timerEl, titleEl.nextSibling);
+            }
+            timerEl.style.display = '';
+            let timeLeft = timeout;
+            timerEl.textContent = `剩余时间: ${timeLeft}秒`;
+            timerEl.classList.remove('urgent');
+            this._cardSelectTimer = setInterval(() => {
+                timeLeft--;
+                timerEl.textContent = `剩余时间: ${timeLeft}秒`;
+                if (timeLeft <= 5) {
+                    timerEl.classList.add('urgent');
+                    timerEl.style.color = '#ff4444';
+                }
+                if (timeLeft <= 0) {
+                    clearInterval(this._cardSelectTimer);
+                    this._cardSelectTimer = null;
+                    if (this._currentCardSelectDialog && this._currentCardSelectDialog.onCancel) {
+                        this._currentCardSelectDialog.onCancel();
+                    }
+                    this._currentCardSelectDialog = null;
+                    this.closeCardSelectDialog();
+                }
+            }, 1000);
+        } else if (timerEl) {
+            timerEl.style.display = 'none';
+        }
+
+        const zoneLabels = {
+            'hand': '手牌',
+            'equip': '装备',
+            'judge': '判定'
+        };
+
+        availableCards.forEach(cardInfo => {
+            const card = cardInfo.card || cardInfo;
+            const cardEl = document.createElement('div');
+            const isHandCard = cardInfo.zone === 'hand';
+
+            let typeClass = '';
+            cardEl.className = `response-card-option`;
+
+            if (isHandCard && !showCardsFaceUp) {
+                cardEl.innerHTML = this.game.renderCardBack ? this.game.renderCardBack() : '<div class="card-back-image"></div>';
+                const zoneLabel = document.createElement('div');
+                zoneLabel.style.cssText = 'position:absolute;bottom:2px;left:50%;transform:translateX(-50%);font-size:9px;color:#d4a843;background:rgba(0,0,0,0.6);padding:1px 4px;border-radius:2px;white-space:nowrap;';
+                zoneLabel.textContent = '手牌';
+                cardEl.style.position = 'relative';
+                cardEl.appendChild(zoneLabel);
+            } else if (this.game.renderCardFront) {
+                cardEl.innerHTML = this.game.renderCardFront(card);
+            } else {
+                const suitColor = card.suit?.color === 'red' ? '#e74c3c' : '#2c3e50';
+                cardEl.innerHTML = `<div style="font-size: 14px; color: ${suitColor};">${card.suit?.name || ''} ${card.rank || ''}</div><div style="font-size: 12px; color: #333;">${card.name || card.key || ''}</div><div style="font-size: 8px; color: #888; margin-top: 2px;">${zoneLabels[cardInfo.zone] || cardInfo.zone || ''}</div>`;
+            }
+
+            cardEl.onclick = () => {
+                cardsContainer.querySelectorAll('.response-card-option').forEach(el => {
+                    el.classList.remove('selected');
+                });
+                cardEl.classList.add('selected');
+                selectCard(card, cardInfo.zone === 'hand');
+            };
+
+            cardsContainer.appendChild(cardEl);
+        });
+
+        cancelBtn.onclick = () => {
+            if (this._cardSelectTimer) {
+                clearInterval(this._cardSelectTimer);
+                this._cardSelectTimer = null;
+            }
+            if (this._currentCardSelectDialog && this._currentCardSelectDialog.onCancel) {
+                this._currentCardSelectDialog.onCancel();
+            }
+            this._currentCardSelectDialog = null;
+            this.closeCardSelectDialog();
+        };
+
+        overlay.classList.remove('hidden');
+        overlay.style.display = '';
+        dialog.classList.remove('hidden');
+        dialog.style.display = '';
+
+        this._cardSelectDialog = dialog;
+    }
+
+    showYesNoDialog(options) {
+        const { responseType, title, message, onYes, onNo, timeout, yesText, noText } = options;
+
+        this.closeYesNoDialog();
+
+        this._currentYesNoDialog = {
+            onYes,
+            onNo,
+            responseType
+        };
+
+        this.game.showTip(message || '', 'info');
+
+        const overlay = document.getElementById('modal-overlay');
+        const dialog = document.getElementById('response-dialog');
+        const titleEl = dialog?.querySelector('.response-title');
+        const messageEl = document.getElementById('response-message');
+        const cardsEl = document.getElementById('response-cards');
+        const confirmBtn = document.getElementById('response-confirm');
+        const cancelBtn = document.getElementById('response-cancel');
+        const timerEl = document.getElementById('response-timer');
+
+        if (!dialog || !messageEl || !confirmBtn || !cancelBtn) {
+            console.warn('[NetworkGameMixin] response-dialog elements missing, recreating...');
+            if (this.game._ensureResponseDialogExists) {
+                this.game._ensureResponseDialogExists();
+            }
+            return this.showYesNoDialog(options);
+        }
+
+        if (titleEl) {
+            titleEl.textContent = title || '确认';
+        }
+        messageEl.innerHTML = this.game._formatResponseMessage(message || '');
+        cardsEl.innerHTML = '';
+        cardsEl.style.display = 'none';
+
+        confirmBtn.textContent = yesText || '是';
+        cancelBtn.textContent = noText || '否';
+
+        if (this._yesNoTimer) {
+            clearInterval(this._yesNoTimer);
+            this._yesNoTimer = null;
+        }
+
+        if (timerEl && timeout) {
+            timerEl.style.display = '';
+            let timeLeft = timeout;
+            timerEl.textContent = `剩余时间: ${timeLeft}秒`;
+            timerEl.classList.remove('urgent');
+            this._yesNoTimer = setInterval(() => {
+                timeLeft--;
+                timerEl.textContent = `剩余时间: ${timeLeft}秒`;
+                if (timeLeft <= 5) {
+                    timerEl.classList.add('urgent');
+                }
+                if (timeLeft <= 0) {
+                    clearInterval(this._yesNoTimer);
+                    this._yesNoTimer = null;
+                    if (this._currentYesNoDialog && this._currentYesNoDialog.onNo) {
+                        this._currentYesNoDialog.onNo();
+                    }
+                    this._currentYesNoDialog = null;
+                    this.closeYesNoDialog();
+                }
+            }, 1000);
+        } else if (timerEl) {
+            timerEl.style.display = 'none';
+        }
+
+        confirmBtn.onclick = () => {
+            if (this._yesNoTimer) {
+                clearInterval(this._yesNoTimer);
+                this._yesNoTimer = null;
+            }
+            if (this._currentYesNoDialog && this._currentYesNoDialog.onYes) {
+                this._currentYesNoDialog.onYes();
+            }
+            this._currentYesNoDialog = null;
+            this.closeYesNoDialog();
+        };
+
+        cancelBtn.onclick = () => {
+            if (this._yesNoTimer) {
+                clearInterval(this._yesNoTimer);
+                this._yesNoTimer = null;
+            }
+            if (this._currentYesNoDialog && this._currentYesNoDialog.onNo) {
+                this._currentYesNoDialog.onNo();
+            }
+            this._currentYesNoDialog = null;
+            this.closeYesNoDialog();
+        };
+
+        overlay.classList.remove('hidden');
+        overlay.style.display = '';
+        dialog.classList.remove('hidden');
+        dialog.style.display = '';
+
+        this._yesNoDialog = dialog;
+    }
+
+    closeCardSelectDialog() {
+        if (this._cardSelectTimer) {
+            clearInterval(this._cardSelectTimer);
+            this._cardSelectTimer = null;
+        }
+        const overlay = document.getElementById('modal-overlay');
+        const dialog = document.getElementById('card-select-dialog');
+
+        if (overlay) {
+            overlay.classList.add('hidden');
+            overlay.style.display = 'none';
+        }
+        if (dialog) {
+            dialog.classList.add('hidden');
+            dialog.style.display = 'none';
+        }
+
+        this._cardSelectDialog = null;
+    }
+
+    closeYesNoDialog() {
+        if (this._yesNoTimer) {
+            clearInterval(this._yesNoTimer);
+            this._yesNoTimer = null;
+        }
+        const overlay = document.getElementById('modal-overlay');
+        const dialog = document.getElementById('response-dialog');
+
+        if (overlay) {
+            overlay.classList.add('hidden');
+            overlay.style.display = 'none';
+        }
+        if (dialog) {
+            dialog.classList.add('hidden');
+            dialog.style.display = 'none';
+        }
+
+        this._yesNoDialog = null;
+        this._currentYesNoDialog = null;
+    }
+
+    showWuguSelectDialog(options) {
+        const { revealedCards, cardOwners, onSelect, onCancel } = options;
+        if (this._wuguSelectTimer) {
+            clearInterval(this._wuguSelectTimer);
+            this._wuguSelectTimer = null;
+        }
+        this.game.showCardDisplay({
+            cards: revealedCards || [],
+            title: '五谷丰登',
+            cardOwners: cardOwners || {},
+            isMyTurn: true,
+            onCardSelect: (card) => {},
+            onConfirm: (card) => {
+                if (this._wuguSelectTimer) {
+                    clearInterval(this._wuguSelectTimer);
+                    this._wuguSelectTimer = null;
+                }
+                if (onSelect) onSelect(card.id);
+            },
+            mode: 'select'
+        });
+    }
+
+    closeWuguSelectDialog() {
+        if (this._wuguSelectTimer) {
+            clearInterval(this._wuguSelectTimer);
+            this._wuguSelectTimer = null;
+        }
+        this.game.closeCardDisplay();
+    }
+
+    handleRemoteWuguSelected(data) {
+        console.log('[Game] Remote wugu selected:', data);
+        const { playerId, cardId, card, remainingCards, cardOwners, autoAssigned } = data;
+
+        const player = this.game.players.find(p => p && p.id === playerId);
+        if (player && card) {
+            if (autoAssigned) {
+                this.game.log(`${player.name} 超时未选择，自动获得【${card.name}】`, 'system');
+            } else {
+                this.game.log(`${player.name} 选择了【${card.name}】`, 'system');
+            }
+
+            if (this.game.animateCardFly) {
+                const playerEl = this.game.getPlayerElement(player);
+                if (playerEl) {
+                    this.game.animateCardFly(card, null, playerEl, 800);
+                }
+            }
+        }
+
+        if (cardOwners) {
+            this.game.updateCardDisplay({
+                cardOwners,
+                autoAssignedPlayerId: autoAssigned ? playerId : null,
+                statusMessage: player && card ? `${player.name} ${autoAssigned ? '超时自动获得' : '选择了'} 【${card.name}】` : null
+            });
+        }
+
+        this.game.updateUI();
+    }
+
+    handleRemoteWuguReveal(data) {
+        console.log('[Game] Remote wugu reveal:', data);
+        const { cards, selectingOrder } = data;
+        if (cards && cards.length > 0) {
+            this.game.log(`【五谷丰登】展示了 ${cards.length} 张牌`, 'card');
+            this.game.showCardDisplay({
+                cards,
+                title: '五谷丰登',
+                cardOwners: {},
+                currentPlayerId: selectingOrder && selectingOrder.length > 0 ? selectingOrder[0] : null,
+                isMyTurn: false,
+                mode: 'select'
+            });
+        }
+        this.game.updateUI();
+    }
+
+    handleRemoteWuguSelecting(data) {
+        console.log('[Game] Remote wugu selecting:', data);
+        const { playerId, cardOwners } = data;
+        const player = this.game.players.find(p => p && p.id === playerId);
+        this.game.updateCardDisplay({
+            cardOwners: cardOwners || {},
+            currentPlayerId: playerId,
+            isMyTurn: false,
+            statusMessage: player ? `等待 ${player.name} 选择...` : '等待其他玩家选择...'
+        });
+        this.game.updateUI();
+    }
+
+    handleRemoteWuguComplete(data) {
+        console.log('[Game] Remote wugu complete:', data);
+        if (this._wuguSelectTimer) {
+            clearInterval(this._wuguSelectTimer);
+            this._wuguSelectTimer = null;
+        }
+        this.game.closeCardDisplay();
+        this.game.updateUI();
+    }
+}
+
+window.NetworkGameMixin = NetworkGameMixin;

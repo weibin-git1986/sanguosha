@@ -1,0 +1,320 @@
+export class Player {
+    constructor(id, info = {}) {
+        this.id = id;
+        this.socketId = id;
+        this.name = info.name || `玩家${id.substring(0, 6)}`;
+        this.nickname = this.name;
+        this.heroKey = info.heroKey || null;
+        this.heroKeys = info.heroKeys || [];
+        this.isAI = info.isAI || false;
+        this.wasOriginallyAI = info.isAI || false;
+        this.isConnected = true;
+        this.isReady = false;
+        this.team = info.team || null;
+        this.role = null;
+        this.isDualHeroMode = info.isDualHeroMode || false;
+        this.dualHeroSubMode = info.dualHeroSubMode || null; // 'mingzhu' | 'an' | null
+
+        this.hp = 0;
+        this.maxHp = 0;
+        this.handCards = [];
+        this.equipments = {
+            weapon: null,
+            armor: null,
+            horseMinus: null,
+            horsePlus: null
+        };
+        this.judgeCards = [];
+        this.skills = [];
+        this.isDead = false;
+        this.faceUp = true;
+        this.chained = false;
+        this.flipped = false;
+        this.lastDamageSource = null;
+        this.lastDamageCard = null;
+        this.damageDealt = 0;
+        this.damageTaken = 0;
+        this.shaCount = 0;
+        this.shanCount = 0;
+        this.jiuUsed = false;
+        this.luoyiActive = false;
+        this.cardsUsedThisTurn = 0;
+        this.lostCardsThisTurn = 0;
+        this.rendeCardsGiven = 0;
+        
+        // 双武将模式相关状态
+        this.heroDisplayName = null;
+        this.heroes = [];
+        this.heroStatuses = [];
+    }
+
+    setHero(heroData) {
+        this.heroKey = heroData.id;
+        this.maxHp = heroData.hp;
+        this.hp = heroData.hp;
+        this.skills = (heroData.skills || []).map(s => {
+            if (typeof s === 'string') {
+                return { name: s, used: 0, type: 'passive', description: '' };
+            }
+            return { ...s, used: 0 };
+        });
+    }
+
+    setDualHeroes(primaryHero, secondaryHero, dualHeroSubMode = null) {
+        this.heroKeys = [primaryHero.id, secondaryHero.id];
+        this.heroKey = dualHeroSubMode === 'an' ? null : primaryHero.id;
+        this.isDualHeroMode = true;
+        this.dualHeroSubMode = dualHeroSubMode;
+        
+        // 初始化武将状态
+        this.heroes = [
+            { 
+                key: primaryHero.id, 
+                data: primaryHero, 
+                status: dualHeroSubMode === 'an' ? 'hidden' : 'revealed',
+                slot: 'primary' 
+            },
+            { 
+                key: secondaryHero.id, 
+                data: secondaryHero, 
+                status: 'hidden',
+                slot: 'secondary' 
+            }
+        ];
+        
+        this.heroStatuses = [
+            { key: primaryHero.id, status: dualHeroSubMode === 'an' ? 'hidden' : 'revealed' },
+            { key: secondaryHero.id, status: 'hidden' }
+        ];
+        
+        // 暗双将模式：初始未亮明武将时，血量按3点计算
+        if (dualHeroSubMode === 'an') {
+            this.maxHp = 3;
+            this.hp = 3;
+            this.heroDisplayName = '???/???';
+        } else {
+            const hp1 = primaryHero.hp;
+            const hp2 = secondaryHero.hp;
+            const maxHp = Math.max(hp1, hp2);
+            this.maxHp = (hp1 === hp2 && maxHp >= 4) ? maxHp + 1 : maxHp;
+            this.hp = this.maxHp;
+            this.heroDisplayName = `${primaryHero.name}/${secondaryHero.name}`;
+        }
+        
+        // 合并主将和副将的技能数组，创建新数组赋值给玩家的skills
+        const allSkills = [];
+        primaryHero.skills.forEach(s => {
+            allSkills.push({...s, used: 0, heroKey: primaryHero.id, slot: 'primary', hidden: dualHeroSubMode === 'an'});
+        });
+        secondaryHero.skills.forEach(s => {
+            allSkills.push({...s, used: 0, heroKey: secondaryHero.id, slot: 'secondary', hidden: true});
+        });
+        this.skills = allSkills;
+    }
+    
+    revealHero(slot) {
+        const heroInfo = this.heroes.find(h => h.slot === slot);
+        if (heroInfo && heroInfo.status === 'hidden') {
+            heroInfo.status = 'revealed';
+            const statusInfo = this.heroStatuses.find(s => s.key === heroInfo.key);
+            if (statusInfo) {
+                statusInfo.status = 'revealed';
+            }
+            this.skills.forEach(s => {
+                if (s.heroKey === heroInfo.key) {
+                    s.hidden = false;
+                }
+            });
+            
+            // 暗双将模式：亮主将时设置血量等属性
+            if (this.dualHeroSubMode === 'an' && slot === 'primary') {
+                this.heroKey = heroInfo.key;
+                let newMaxHp = heroInfo.data.hp;
+                if (this.role === 'lord') newMaxHp += 1;
+                const hpIncrease = newMaxHp - this.maxHp;
+                this.maxHp = newMaxHp;
+                if (hpIncrease > 0) {
+                    this.hp += hpIncrease;
+                } else {
+                    this.hp = Math.min(this.hp, this.maxHp);
+                }
+                this.faction = heroInfo.data.faction;
+                this.gender = heroInfo.data.gender;
+                const secondaryHero = this.heroes.find(h => h.slot === 'secondary');
+                const secondaryName = secondaryHero && secondaryHero.status === 'revealed' && secondaryHero.data ? secondaryHero.data.name : '???';
+                this.heroDisplayName = `${heroInfo.data.name}/${secondaryName}`;
+            }
+            
+            // 暗双将模式：亮副将时调整血量
+            if (this.dualHeroSubMode === 'an' && slot === 'secondary') {
+                const primaryHero = this.heroes.find(h => h.slot === 'primary');
+                if (primaryHero && primaryHero.data) {
+                    const hp1 = primaryHero.data.hp;
+                    const hp2 = heroInfo.data.hp;
+                    const maxHp = Math.max(hp1, hp2);
+                    let newMaxHp = (hp1 === hp2 && maxHp >= 4) ? maxHp + 1 : maxHp;
+                    if (this.role === 'lord') newMaxHp += 1;
+                    const hpIncrease = newMaxHp - this.maxHp;
+                    this.maxHp = newMaxHp;
+                    if (hpIncrease > 0) {
+                        this.hp += hpIncrease;
+                    } else {
+                        this.hp = Math.min(this.hp, this.maxHp);
+                    }
+                    this.heroDisplayName = `${primaryHero.data.name}/${heroInfo.data.name}`;
+                }
+            }
+            
+            return true;
+        }
+        return false;
+    }
+    
+    isHeroRevealed(slot) {
+        const heroInfo = this.heroes.find(h => h.slot === slot);
+        return heroInfo && heroInfo.status === 'revealed';
+    }
+    
+    canUseSkill(skill) {
+        if (!this.isDualHeroMode) return true;
+        
+        const heroInfo = this.heroes.find(h => h.key === skill.heroKey);
+        if (!heroInfo) return false;
+        
+        return heroInfo.status === 'revealed';
+    }
+
+    drawCards(count, deck) {
+        const drawn = [];
+        for (let i = 0; i < count; i++) {
+            const card = deck.draw();
+            if (card) {
+                this.handCards.push(card);
+                drawn.push(card);
+            }
+        }
+        return drawn;
+    }
+
+    hasCard(cardKey) {
+        return this.handCards.some(c => c.key === cardKey);
+    }
+
+    removeCard(cardKey) {
+        const index = this.handCards.findIndex(c => c.key === cardKey || c.id === cardKey);
+        if (index !== -1) {
+            return this.handCards.splice(index, 1)[0];
+        }
+        return null;
+    }
+
+    removeCards(cardKeys) {
+        const removed = [];
+        for (const key of cardKeys) {
+            const card = this.removeCard(key);
+            if (card) removed.push(card);
+        }
+        return removed;
+    }
+
+    getAttackRange() {
+        let range = 1;
+        if (this.equipments.weapon) {
+            range = this.equipments.weapon.range || 1;
+        }
+        return range;
+    }
+
+    hasSkill(skillId) {
+        return this.skills.some(s => {
+            if (typeof s === 'string') {
+                return s === skillId;
+            }
+            return s.id === skillId || s.name === skillId;
+        });
+    }
+
+    resetTurnState() {
+        this.shaCount = 0;
+        this.shanCount = 0;
+        this.jiuUsed = false;
+        this.luoyiActive = false;
+        this.cardsUsedThisTurn = 0;
+        // 重置技能使用次数
+        this.skills.forEach(s => {
+            if (typeof s !== 'string' && s.used !== undefined) {
+                s.used = 0;
+            }
+        });
+    }
+
+    toJSON() {
+        return {
+            id: this.id,
+            name: this.nickname,
+            heroName: this.heroDisplayName || (this.name !== this.nickname ? this.name : undefined),
+            heroKey: this.heroKey,
+            heroKeys: this.heroKeys,
+            isAI: this.isAI,
+            isReady: this.isReady,
+            team: this.team,
+            role: this.role,
+            hp: this.hp,
+            maxHp: this.maxHp,
+            handCardCount: this.handCards.length,
+            isDead: this.isDead,
+            skills: this.skills.map(s => s.name || s)
+        };
+    }
+
+    serializeState() {
+        return {
+            id: this.id,
+            name: this.nickname,
+            heroName: this.heroDisplayName || (this.name !== this.nickname ? this.name : undefined),
+            heroKey: this.heroKey,
+            heroKeys: this.heroKeys,
+            isDualHeroMode: this.isDualHeroMode,
+            dualHeroSubMode: this.dualHeroSubMode,
+            heroes: this.heroes.map(h => ({
+                key: h.key,
+                status: h.status,
+                slot: h.slot
+            })),
+            heroStatuses: this.heroStatuses,
+            hp: this.hp,
+            maxHp: this.maxHp,
+            handCards: this.handCards.map(c => c.toJSON ? c.toJSON() : c),
+            equipments: {
+                weapon: this.equipments.weapon?.toJSON ? this.equipments.weapon.toJSON() : this.equipments.weapon,
+                armor: this.equipments.armor?.toJSON ? this.equipments.armor.toJSON() : this.equipments.armor,
+                horseMinus: this.equipments.horseMinus?.toJSON ? this.equipments.horseMinus.toJSON() : this.equipments.horseMinus,
+                horsePlus: this.equipments.horsePlus?.toJSON ? this.equipments.horsePlus.toJSON() : this.equipments.horsePlus
+            },
+            judgeCards: this.judgeCards.map(c => c.toJSON ? c.toJSON() : c),
+            skills: this.skills.map(s => {
+                if (typeof s === 'string') {
+                    return { name: s, type: 'passive', description: '' };
+                }
+                return {
+                    name: s.name || '',
+                    description: s.description || '',
+                    trigger: s.trigger || '',
+                    type: s.type || 'passive',
+                    limit: s.limit || undefined,
+                    isLordSkill: s.isLordSkill || false,
+                    used: s.used || 0,
+                    heroKey: s.heroKey,
+                    slot: s.slot,
+                    hidden: s.hidden || false
+                };
+            }),
+            isDead: this.isDead,
+            faceUp: this.faceUp,
+            flipped: this.flipped,
+            chained: this.chained,
+            role: this.role,
+            team: this.team
+        };
+    }
+}

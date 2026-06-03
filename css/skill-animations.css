@@ -1,0 +1,413 @@
+/* 技能动画系统样式文件 */
+
+/* ==================== 主动技能动画 ==================== */
+
+.skill-animation-container {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 2600;
+}
+
+.skill-active-animation-wrapper {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+}
+
+.skill-active-avatar-container {
+    position: relative;
+    width: 120px;
+    height: 120px;
+    border-radius: 50%;
+    overflow: hidden;
+    border: 4px solid #ffd700;
+    box-shadow:
+        0 0 20px rgba(255, 215, 0, 0.6),
+        0 0 40px rgba(255, 215, 0, 0.4),
+        0 0 60px rgba(255, 215, 0, 0.2);
+}
+
+.skill-active-avatar {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    animation: skill-avatar-pulse 2s ease-in-out infinite;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.skill-active-avatar-placeholder {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(145deg, #8b4513, #a0522d);
+    color: #ffd700;
+    font-size: 48px;
+    font-weight: bold;
+    text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+}
+
+.skill-active-name {
+    margin-top: 20px;
+    padding: 12px 30px;
+    background: linear-gradient(145deg, rgba(0, 0, 0, 0.9), rgba(40, 30, 20, 0.95));
+    border: 3px solid #ffd700;
+    border-radius: 30px;
+    color: #ffd700;
+    font-size: 32px;
+    font-weight: bold;
+    text-shadow:
+        0 0 10px rgba(255, 215, 0, 0.8),
+        0 0 20px rgba(255, 215, 0, 0.6),
+        0 0 30px rgba(255, 215, 0, 0.4);
+    box-shadow:
+        0 0 20px rgba(255, 215, 0, 0.5),
+        inset 0 0 20px rgba(255, 215, 0, 0.1);
+    opacity: 0;
+    transform: scale(0.8);
+    white-space: nowrap;
+}
+
+/* 主动技能动画播放状态 */
+.skill-active-animation-playing .skill-active-avatar-container {
+    animation: skill-avatar-appear 0.5s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.skill-active-animation-playing .skill-active-name {
+    animation: skill-name-appear 0.5s cubic-bezier(0.4, 0, 0.2, 1) 0.2s forwards,
+               skill-name-glow 2s ease-in-out infinite 0.7s;
+}
+
+/* ==================== 被动技能动画 ==================== */
+
+.skill-passive-effect {
+    position: absolute;
+    top: -40px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 8px 20px;
+    background: linear-gradient(145deg, rgba(52, 152, 219, 0.9), rgba(41, 128, 185, 0.95));
+    border: 2px solid #5dade2;
+    border-radius: 20px;
+    color: #fff;
+    font-size: 18px;
+    font-weight: bold;
+    text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5);
+    box-shadow: 0 4px 15px rgba(52, 152, 219, 0.4);
+    animation: skill-passive-float 1.5s ease-out forwards;
+    z-index: 100;
+    white-space: nowrap;
+}
+
+/* ==================== 锁定技动画 ==================== */
+
+.skill-locked-effect {
+    position: absolute;
+    top: -40px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 8px 20px;
+    background: linear-gradient(145deg, rgba(142, 68, 173, 0.9), rgba(108, 52, 131, 0.95));
+    border: 2px solid #af7ac5;
+    border-radius: 20px;
+    color: #fff;
+    font-size: 18px;
+    font-weight: bold;
+    text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5);
+    box-shadow: 0 4px 15px rgba(142, 68, 173, 0.4);
+    animation: skill-locked-float 1.5s ease-out forwards;
+    z-index: 100;
+    white-space: nowrap;
+}
+
+.skill-locked-effect .locked-icon {
+    margin-right: 5px;
+}
+
+.skill-locked-glow {
+    animation: skill-locked-border-glow 2s ease-in-out infinite;
+}
+
+/* ==================== 目标指向箭头 ==================== */
+
+.skill-target-arrow-container {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 2500;
+}
+
+.skill-target-arrow {
+    filter: drop-shadow(0 0 5px rgba(231, 76, 60, 0.8));
+}
+
+@keyframes skill-arrow-draw {
+    to {
+        stroke-dashoffset: 0;
+    }
+}
+
+/* ==================== 关键帧动画 ==================== */
+
+@keyframes skill-avatar-appear {
+    0% {
+        transform: scale(0) rotate(-180deg);
+        opacity: 0;
+    }
+    50% {
+        transform: scale(1.1) rotate(0deg);
+    }
+    100% {
+        transform: scale(1) rotate(0deg);
+        opacity: 1;
+    }
+}
+
+@keyframes skill-avatar-pulse {
+    0%, 100% {
+        transform: scale(1);
+        filter: brightness(1);
+    }
+    50% {
+        transform: scale(1.05);
+        filter: brightness(1.1);
+    }
+}
+
+@keyframes skill-name-appear {
+    0% {
+        opacity: 0;
+        transform: scale(0.8) translateY(20px);
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+    }
+}
+
+@keyframes skill-name-glow {
+    0%, 100% {
+        text-shadow: 
+            0 0 10px rgba(255, 215, 0, 0.8),
+            0 0 20px rgba(255, 215, 0, 0.6),
+            0 0 30px rgba(255, 215, 0, 0.4);
+        box-shadow: 
+            0 0 20px rgba(255, 215, 0, 0.5),
+            inset 0 0 20px rgba(255, 215, 0, 0.1);
+    }
+    50% {
+        text-shadow: 
+            0 0 15px rgba(255, 215, 0, 1),
+            0 0 30px rgba(255, 215, 0, 0.8),
+            0 0 45px rgba(255, 215, 0, 0.6);
+        box-shadow: 
+            0 0 30px rgba(255, 215, 0, 0.8),
+            inset 0 0 30px rgba(255, 215, 0, 0.2);
+    }
+}
+
+@keyframes skill-passive-float {
+    0% {
+        opacity: 0;
+        transform: translateX(-50%) translateY(20px);
+    }
+    20% {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0);
+    }
+    80% {
+        opacity: 1;
+        transform: translateX(-50%) translateY(-10px);
+    }
+    100% {
+        opacity: 0;
+        transform: translateX(-50%) translateY(-30px);
+    }
+}
+
+@keyframes skill-locked-float {
+    0% {
+        opacity: 0;
+        transform: translateX(-50%) translateY(20px);
+    }
+    20% {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0);
+    }
+    80% {
+        opacity: 1;
+        transform: translateX(-50%) translateY(-10px);
+    }
+    100% {
+        opacity: 0;
+        transform: translateX(-50%) translateY(-30px);
+    }
+}
+
+@keyframes skill-locked-border-glow {
+    0%, 100% {
+        box-shadow: 
+            0 0 5px rgba(142, 68, 173, 0.5),
+            0 0 10px rgba(142, 68, 173, 0.3),
+            inset 0 0 5px rgba(142, 68, 173, 0.2);
+        border-color: rgba(142, 68, 173, 0.6);
+    }
+    50% {
+        box-shadow: 
+            0 0 15px rgba(142, 68, 173, 0.8),
+            0 0 30px rgba(142, 68, 173, 0.5),
+            inset 0 0 10px rgba(142, 68, 173, 0.3);
+        border-color: rgba(175, 122, 197, 0.9);
+    }
+}
+
+@keyframes skill-animation-fade-out {
+    to {
+        opacity: 0;
+        transform: scale(0.9);
+    }
+}
+
+/* ==================== 动画淡出效果 ==================== */
+
+.skill-animation-fading {
+    animation: skill-animation-fade-out 0.3s ease-out forwards;
+}
+
+/* ==================== 暂停状态 ==================== */
+
+.skill-animation-container.paused .skill-active-avatar-container,
+.skill-animation-container.paused .skill-active-name,
+.skill-animation-container.paused .skill-target-arrow {
+    animation-play-state: paused;
+}
+
+/* ==================== 响应式适配 ==================== */
+
+@media (max-width: 768px) {
+    .skill-active-avatar-container {
+        width: 80px;
+        height: 80px;
+        border-width: 3px;
+    }
+    
+    .skill-active-name {
+        font-size: 20px;
+        padding: 8px 20px;
+        margin-top: 15px;
+    }
+    
+    .skill-active-avatar-placeholder {
+        font-size: 32px;
+    }
+}
+
+@media (max-width: 480px) {
+    .skill-active-avatar-container {
+        width: 60px;
+        height: 60px;
+        border-width: 2px;
+    }
+    
+    .skill-active-name {
+        font-size: 16px;
+        padding: 6px 15px;
+        margin-top: 10px;
+    }
+    
+    .skill-active-avatar-placeholder {
+        font-size: 24px;
+    }
+}
+
+/* ==================== 性能优化 ==================== */
+
+.skill-active-animation-wrapper,
+.skill-passive-effect,
+.skill-locked-effect,
+.skill-target-arrow {
+    will-change: transform, opacity;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+}
+
+/* 减少动画偏好 */
+@media (prefers-reduced-motion: reduce) {
+    .skill-active-avatar-container,
+    .skill-active-name,
+    .skill-passive-effect,
+    .skill-locked-effect,
+    .skill-target-arrow {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
+}
+
+/* ==================== 技能箭头动画 ==================== */
+
+.skill-arrow-container {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 2400;
+    overflow: visible;
+}
+
+.skill-arrow-group {
+    will-change: opacity;
+}
+
+.skill-arrow-line {
+    will-change: stroke-dashoffset;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+}
+
+/* 友方目标箭头样式（绿色） */
+.skill-arrow-line.ally {
+    stroke: #27ae60;
+    filter: drop-shadow(0 0 3px rgba(39, 174, 96, 0.6));
+}
+
+/* 自身目标箭头样式（蓝色） */
+.skill-arrow-line.self {
+    stroke: #3498db;
+    filter: drop-shadow(0 0 3px rgba(52, 152, 219, 0.6));
+}
+
+/* 敌方目标箭头样式（红色） */
+.skill-arrow-line.enemy {
+    stroke: #e74c3c;
+    filter: drop-shadow(0 0 3px rgba(231, 76, 60, 0.6));
+}
+
+/* 箭头脉冲效果 */
+@keyframes skill-arrow-pulse {
+    0%, 100% {
+        opacity: 0.9;
+        filter: drop-shadow(0 0 3px rgba(231, 76, 60, 0.6));
+    }
+    50% {
+        opacity: 1;
+        filter: drop-shadow(0 0 6px rgba(231, 76, 60, 0.9));
+    }
+}
+
+.skill-arrow-line.pulse {
+    animation: skill-arrow-pulse 1s ease-in-out infinite;
+}

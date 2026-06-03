@@ -1,0 +1,2 @@
+const ACTION_CONCEPTS = window.SharedActionConcepts.ACTION_CONCEPTS;
+const ACTION_CONCEPT_CATEGORIES = window.SharedActionConcepts.ACTION_CONCEPT_CATEGORIES;

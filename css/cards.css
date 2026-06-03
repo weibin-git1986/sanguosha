@@ -1,0 +1,733 @@
+/* 卡牌样式文件 */
+
+/* ==================== 手牌外层包裹（卡名显示在下方） ==================== */
+.hand-card-wrapper {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin-left: 2px;
+    cursor: pointer;
+}
+
+.hand-card-wrapper:first-child {
+    margin-left: 0;
+}
+
+.hand-card-wrapper:hover .hand-card {
+    transform: translateY(var(--card-hand-hover-offset)) scale(var(--card-hand-hover-scale));
+    z-index: 100;
+    box-shadow: 0 20px 40px rgba(0,0,0,0.5), 0 0 15px rgba(255, 215, 0, 0.15);
+}
+
+.hand-card-zoom {
+    position: fixed;
+    z-index: 99999;
+    pointer-events: none;
+    transform: scale(2.2);
+    transform-origin: bottom center;
+    border-radius: 10px;
+    box-shadow: 0 0 30px rgba(255, 215, 0, 0.4), 0 20px 50px rgba(0,0,0,0.6);
+    transition: opacity 0.15s ease;
+    opacity: 0;
+}
+
+.hand-card-zoom.visible {
+    opacity: 1;
+}
+
+.hand-card-zoom .card-name {
+    display: block !important;
+    font-size: 14px;
+}
+
+.hand-card-zoom .card-type-icon {
+    font-size: 14px;
+}
+
+.hand-card-zoom .card-suit {
+    font-size: 18px;
+}
+
+.hand-card-zoom .card-rank {
+    font-size: 16px;
+}
+
+.hand-card-zoom .card-special-display {
+    font-size: 20px;
+}
+
+.hand-card.selected {
+    box-shadow: 0 0 20px rgba(255, 215, 0, 0.9), 0 10px 30px rgba(0,0,0,0.4);
+    transform: translateY(var(--card-hand-selected-offset)) scale(var(--card-hand-selected-scale));
+    z-index: 100;
+}
+
+.hand-card-name {
+    font-size: 11px;
+    font-weight: bold;
+    color: #2c1810;
+    text-align: center;
+    white-space: nowrap;
+    margin-top: 3px;
+    max-width: var(--card-hand-width);
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* ==================== 卡牌类型底色 ==================== */
+.hand-card {
+    width: var(--card-hand-width);
+    height: var(--card-hand-height);
+    border: none;
+    border-radius: 8px;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    position: relative;
+    box-shadow: 0 4px 8px rgba(0,0,0,0.3);
+    flex-shrink: 0;
+    overflow: hidden;
+}
+
+/* 手牌内隐藏 card-name，名称由 wrapper 下方的 label 显示 */
+.hand-card .card-name {
+    display: none;
+}
+
+/* ==================== 卡牌内部元素 ==================== */
+.card-suit {
+    position: absolute;
+    top: var(--card-suit-rank-top);
+    left: var(--card-suit-rank-left);
+    font-size: 12px;
+    z-index: 2;
+    text-shadow: 0 0 3px rgba(255,255,255,0.9), 0 0 6px rgba(255,255,255,0.6);
+}
+
+.card-rank {
+    position: absolute;
+    top: var(--card-suit-rank-top);
+    right: var(--card-suit-rank-left);
+    font-size: 10px;
+    font-weight: bold;
+    z-index: 2;
+    text-shadow: 0 0 3px rgba(255,255,255,0.9), 0 0 6px rgba(255,255,255,0.6);
+}
+
+.card-front-inner {
+    position: relative;
+    width: 100%;
+    height: 100%;
+}
+
+.card-has-image .card-text-overlay {
+    display: none;
+}
+
+.card-front-inner:not(.card-has-image) .card-image-area {
+    display: none;
+}
+
+/* 图片区域 — 填满整张卡 */
+.card-image-area {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+.card-image-area.card-element-fire {
+    background: rgba(255, 100, 50, 0.12);
+}
+
+.card-image-area.card-element-thunder {
+    background: rgba(100, 50, 255, 0.12);
+}
+
+.card-image-area.card-element-ice {
+    background: rgba(50, 180, 255, 0.12);
+}
+
+.card-image {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    pointer-events: none;
+}
+
+.card-name {
+    position: absolute;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 11px;
+    font-weight: bold;
+    color: #2c1810;
+    text-align: center;
+    white-space: nowrap;
+    z-index: 2;
+    text-shadow: 0 0 3px rgba(255,255,255,0.8), 0 0 6px rgba(255,255,255,0.5);
+}
+
+.card-type-icon {
+    position: absolute;
+    bottom: var(--card-type-icon-bottom);
+    right: var(--card-type-icon-right);
+    font-size: 11px;
+    color: #666;
+    z-index: 2;
+}
+
+.card-special-display {
+    position: absolute;
+    bottom: var(--card-type-icon-bottom);
+    left: var(--card-suit-rank-left);
+    font-size: 10px;
+    font-weight: bold;
+    color: #c0392b;
+    z-index: 2;
+}
+
+/* ==================== 弃牌区 ==================== */
+.discard-card {
+    width: var(--card-discard-width);
+    height: var(--card-discard-height);
+    border: none;
+    border-radius: 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    color: #2c1810;
+    position: relative;
+    margin: 5px;
+    overflow: hidden;
+    box-shadow: 0 4px 8px rgba(0,0,0,0.3);
+}
+
+.discard-card.animate-in {
+    animation: discardIn 0.5s ease;
+}
+
+.discard-card .card-name {
+    font-weight: bold;
+    font-size: 14px;
+    margin-bottom: 5px;
+}
+
+.discard-card .card-suit {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    font-size: 14px;
+}
+
+.discard-card .card-rank {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    font-size: 12px;
+    font-weight: bold;
+}
+
+.discard-card .card-source {
+    font-size: 10px;
+    color: #666;
+    text-align: center;
+    line-height: 1.2;
+}
+
+/* ==================== 飞行卡牌 ==================== */
+.flying-card {
+    position: fixed;
+    width: 80px;
+    height: 112px;
+    border: none;
+    border-radius: 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    color: #2c1810;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    z-index: 1001;
+    transition: all 0.8s cubic-bezier(0.4, 0, 0.2, 1);
+    overflow: hidden;
+}
+
+.flying-card .card-suit {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    font-size: 12px;
+}
+
+.flying-card .card-rank {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    font-size: 10px;
+    font-weight: bold;
+}
+
+.flying-card .card-image-area {
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.flying-card .card-name {
+    display: none;
+}
+
+.card-stay {
+    animation: cardStay 1s ease forwards;
+}
+
+.card-highlight {
+    box-shadow: 0 0 30px rgba(255, 215, 0, 0.8), 0 10px 30px rgba(0,0,0,0.5);
+}
+
+.card-flying {
+    position: fixed;
+    width: 90px;
+    height: 126px;
+    border: none;
+    border-radius: 10px;
+    z-index: 1000;
+    pointer-events: none;
+    animation: cardFlyToDeck 0.8s ease-in-out forwards;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    overflow: hidden;
+}
+
+.card-flying .card-suit {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    font-size: 12px;
+}
+
+.card-flying .card-rank {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    font-size: 10px;
+    font-weight: bold;
+}
+
+.card-flying .card-image-area {
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.card-flying .card-name {
+    display: none;
+}
+
+/* ==================== 对手手牌 ==================== */
+.opponent-hand {
+    display: flex;
+    gap: 3px;
+    margin-top: 8px;
+    justify-content: center;
+    min-height: 30px;
+}
+
+.opponent-card-back {
+    width: var(--card-opponent-back-width);
+    height: var(--card-opponent-back-height);
+    background: url('../images/cards/kapaibeimian.jpg') center/cover;
+    border: 1px solid var(--color-gold);
+    border-radius: 3px;
+    position: relative;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+}
+
+.opponent-card-count {
+    font-size: 11px;
+    color: var(--color-gold-bright);
+    text-align: center;
+    margin-top: 3px;
+}
+
+/* ==================== 判定区卡牌 ==================== */
+.judging-card {
+    width: 32px;
+    height: 42px;
+    border-radius: 6px;
+    font-size: 11px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    font-weight: bold;
+    text-shadow: 1px 1px 2px rgba(0,0,0,0.5);
+    box-shadow:
+        0 2px 4px rgba(0,0,0,0.3),
+        inset 0 1px 0 rgba(255,255,255,0.3),
+        inset 0 -1px 0 rgba(0,0,0,0.2);
+    border: 2px solid rgba(255,255,255,0.4);
+    position: relative;
+    overflow: hidden;
+    gap: 1px;
+}
+
+.judging-card-suitrank {
+    font-size: 9px;
+    line-height: 1;
+    opacity: 0.9;
+}
+
+.judging-card-name {
+    font-size: 11px;
+    line-height: 1;
+}
+
+.judging-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 50%;
+    background: linear-gradient(to bottom, rgba(255,255,255,0.25), transparent);
+    border-radius: 4px 4px 0 0;
+    pointer-events: none;
+}
+
+.judging-lebusishu {
+    background: linear-gradient(145deg, #ff6b6b, #c0392b);
+    border-color: rgba(255,200,200,0.5);
+}
+
+.judging-bingliang {
+    background: linear-gradient(145deg, #a0522d, #6b3a1a);
+    border-color: rgba(255,220,180,0.5);
+}
+
+.judging-shandian {
+    width: 38px;
+    background: linear-gradient(145deg, #b565d9, #7d3c98);
+    border-color: rgba(230,200,255,0.5);
+    font-size: 10px;
+    letter-spacing: 1px;
+}
+
+/* 判定区翻转动画中隐藏图片，显示文字 */
+.judge-card-front .card-image-area {
+    display: none;
+}
+
+.judge-card-front .card-text-overlay {
+    display: block !important;
+}
+
+/* ==================== 响应卡牌选项 ==================== */
+.response-card-option {
+    width: var(--card-hand-width);
+    height: var(--card-hand-height);
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    position: relative;
+    box-shadow: 0 4px 8px rgba(0,0,0,0.3);
+    margin: 5px;
+    flex-shrink: 0;
+    overflow: hidden;
+}
+
+.response-card-option:hover {
+    transform: translateY(-15px) scale(1.05);
+    z-index: 100;
+    box-shadow: 0 15px 30px rgba(0,0,0,0.5);
+}
+
+.response-card-option.selected {
+    box-shadow: 0 0 20px rgba(255, 215, 0, 0.9), 0 10px 30px rgba(0,0,0,0.4);
+    transform: translateY(-20px) scale(1.1);
+    z-index: 100;
+}
+
+.response-card-option .card-name {
+    display: none;
+}
+
+/* ==================== 通用卡牌展示框 ==================== */
+.card-display-area {
+    position: fixed;
+    top: 10%;
+    left: 50%;
+    transform: translate(-50%, 0) scale(0.9);
+    background: linear-gradient(145deg, rgba(44, 24, 16, 0.95), rgba(60, 40, 30, 0.95));
+    border: 3px solid #ffd700;
+    border-radius: 15px;
+    padding: 20px;
+    box-shadow: 0 0 30px rgba(255, 215, 0, 0.5), 0 10px 40px rgba(0, 0, 0, 0.5);
+    z-index: 1000;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    min-width: 400px;
+    max-width: 80vw;
+    opacity: 0;
+    transition: all 0.3s ease;
+}
+
+.card-display-area.show {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+}
+
+.card-display-title {
+    color: var(--color-gold-bright);
+    font-size: 20px;
+    font-weight: bold;
+    margin-bottom: 15px;
+    text-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+}
+
+.card-display-status {
+    font-size: 16px;
+    margin-bottom: 10px;
+    text-align: center;
+    font-weight: bold;
+}
+
+.card-display-cards {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+    padding: 10px;
+}
+
+.card-display-card {
+    width: var(--card-hand-width);
+    height: var(--card-hand-height);
+    border: none;
+    border-radius: 8px;
+    position: relative;
+    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.3);
+    animation: cardDisplayAppear 0.3s ease forwards;
+    opacity: 0;
+    transform: translateY(-20px);
+    overflow: hidden;
+}
+
+@keyframes cardDisplayAppear {
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.card-display-card.selected {
+    opacity: 0.5;
+    filter: grayscale(80%);
+    transform: scale(0.95);
+    box-shadow: none;
+}
+
+.card-display-card .card-name {
+    display: none;
+}
+
+.card-display-card-owner {
+    position: absolute;
+    bottom: 2px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0, 0, 0, 0.7);
+    color: var(--color-gold-bright);
+    padding: 1px 4px;
+    border-radius: 3px;
+    font-size: 9px;
+    font-weight: bold;
+    white-space: nowrap;
+}
+
+.card-display-card-owner.auto-assigned {
+    color: #ff9800;
+}
+
+.card-display-card.selectable {
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.card-display-card.selectable:hover {
+    transform: translateY(-5px) scale(1.05);
+    box-shadow: 0 8px 16px rgba(255, 215, 0, 0.4);
+}
+
+.card-display-card.highlighted {
+    transform: translateY(-8px) scale(1.08);
+    box-shadow: 0 0 20px rgba(255, 215, 0, 0.8), 0 8px 20px rgba(0, 0, 0, 0.4);
+}
+
+.card-display-confirm-btn {
+    margin-top: 15px;
+    padding: 10px 30px;
+    font-size: 16px;
+    background: linear-gradient(145deg, #666, #555);
+    color: #aaa;
+    border: none;
+    border-radius: 8px;
+    cursor: not-allowed;
+    transition: all 0.3s ease;
+}
+
+.card-display-confirm-btn.active {
+    background: linear-gradient(145deg, #27ae60, #2ecc71);
+    color: white;
+    cursor: pointer;
+    box-shadow: 0 4px 10px rgba(46, 204, 113, 0.4);
+}
+
+.card-display-confirm-btn.active:hover {
+    background: linear-gradient(145deg, #2ecc71, #27ae60);
+    transform: translateY(-2px);
+    box-shadow: 0 6px 15px rgba(46, 204, 113, 0.5);
+}
+
+/* ==================== 五谷丰登亮牌区域 ==================== */
+.wugu-reveal-area {
+    position: fixed;
+    top: 10%;
+    left: 50%;
+    transform: translate(-50%, 0) scale(0.9);
+    background: linear-gradient(145deg, rgba(44, 24, 16, 0.95), rgba(60, 40, 30, 0.95));
+    border: 3px solid #ffd700;
+    border-radius: 15px;
+    padding: 20px;
+    box-shadow: 0 0 30px rgba(255, 215, 0, 0.5), 0 10px 40px rgba(0, 0, 0, 0.5);
+    z-index: 1000;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    min-width: 400px;
+    max-width: 80vw;
+    opacity: 0;
+    transition: all 0.3s ease;
+}
+
+.wugu-reveal-area.show {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+}
+
+.wugu-title {
+    color: var(--color-gold-bright);
+    font-size: 20px;
+    font-weight: bold;
+    margin-bottom: 15px;
+    text-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+}
+
+.wugu-cards-container {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+    padding: 10px;
+}
+
+.wugu-card {
+    width: var(--card-hand-width);
+    height: var(--card-hand-height);
+    border: none;
+    border-radius: 8px;
+    position: relative;
+    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.3);
+    animation: wuguCardAppear 0.3s ease forwards;
+    opacity: 0;
+    transform: translateY(-20px);
+    overflow: hidden;
+}
+
+@keyframes wuguCardAppear {
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.wugu-card.selected {
+    opacity: 0.5;
+    filter: grayscale(80%);
+    transform: scale(0.95);
+    box-shadow: none;
+}
+
+.wugu-card-owner {
+    position: absolute;
+    bottom: 2px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0, 0, 0, 0.7);
+    color: var(--color-gold-bright);
+    padding: 1px 4px;
+    border-radius: 3px;
+    font-size: 9px;
+    font-weight: bold;
+    white-space: nowrap;
+}
+
+.wugu-card.selectable {
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.wugu-card.selectable:hover {
+    transform: translateY(-5px) scale(1.05);
+    box-shadow: 0 8px 16px rgba(255, 215, 0, 0.4);
+}
+
+.wugu-card.highlighted {
+    transform: translateY(-8px) scale(1.08);
+    box-shadow: 0 0 20px rgba(255, 215, 0, 0.8), 0 8px 20px rgba(0, 0, 0, 0.4);
+}
+
+.wugu-status {
+    font-size: 16px;
+    margin-bottom: 10px;
+    text-align: center;
+    font-weight: bold;
+}
+
+.wugu-confirm-btn {
+    margin-top: 15px;
+    padding: 10px 30px;
+    font-size: 16px;
+    background: linear-gradient(145deg, #666, #555);
+    color: #aaa;
+    border: none;
+    border-radius: 8px;
+    cursor: not-allowed;
+    transition: all 0.3s ease;
+}
+
+.wugu-confirm-btn.active {
+    background: linear-gradient(145deg, #27ae60, #2ecc71);
+    color: white;
+    cursor: pointer;
+    box-shadow: 0 4px 10px rgba(46, 204, 113, 0.4);
+}
+
+.wugu-confirm-btn.active:hover {
+    background: linear-gradient(145deg, #2ecc71, #27ae60);
+    transform: translateY(-2px);
+    box-shadow: 0 6px 15px rgba(46, 204, 113, 0.5);
+}

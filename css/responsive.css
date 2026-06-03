@@ -1,0 +1,1462 @@
+/* 响应式样式文件 - 完整升级版 */
+
+/* ==================== CSS变量响应式覆盖 ==================== */
+/* 基准变量在 main.css :root 中定义，此处仅覆盖各断点值 */
+
+/* 超大桌面 1920px+ */
+@media (min-width: 1921px) {
+    :root {
+        --card-hand-width: 85px;
+        --card-hand-height: 119px;
+        --card-discard-width: 75px;
+        --card-discard-height: 105px;
+        --card-response-width: 110px;
+        --card-response-height: 154px;
+        --card-avatar-width: 100px;
+        --card-avatar-height: 100px;
+        --card-hand-margin-left: 4px;
+        --hand-area-left: 350px;
+        --hand-area-right: 350px;
+        --hand-area-min-height: 140px;
+        --top-bar-height: 70px;
+        --player-position-width: 200px;
+        --player-panel-min-width: 160px;
+        --player-panel-max-width: 200px;
+        --player-panel-padding: 8px 12px;
+        --player-avatar-size: 50px;
+        --game-log-width: 280px;
+        --center-area-padding-right: 320px;
+        --pile-gap: 40px;
+        --pile-area-min-width: 150px;
+        --hero-avatar-size: 50px;
+        --info-item-padding: 8px 20px;
+        --dialog-min-width: 500px;
+        --hero-grid-min-width: 250px;
+        --btn-padding: 15px 40px;
+        --btn-font-size: 18px;
+        --title-font-size: 28px;
+        --start-title-size: 96px;
+        --start-btn-padding: 25px 80px;
+        --start-btn-font-size: 28px;
+        --phase-indicator-top: 80px;
+        --phase-indicator-padding: 12px 40px;
+        --phase-font-size: 22px;
+    }
+
+    .game-title { font-size: var(--title-font-size); }
+    .start-title { font-size: var(--start-title-size); }
+    .start-btn { padding: var(--start-btn-padding); font-size: var(--start-btn-font-size); }
+    .action-btn { padding: var(--btn-padding); font-size: var(--btn-font-size); }
+    .hand-card { margin-left: 2px; }
+    .hand-card:first-child { margin-left: 0; }
+}
+
+/* 大桌面 1441px - 1920px */
+@media (min-width: 1441px) and (max-width: 1920px) {
+    :root {
+        --card-hand-width: 75px;
+        --card-hand-height: 105px;
+        --card-discard-width: 65px;
+        --card-discard-height: 91px;
+        --card-response-width: 100px;
+        --card-response-height: 140px;
+        --card-avatar-width: 95px;
+        --card-avatar-height: 95px;
+        --card-hand-margin-left: 4px;
+        --hand-area-left: 300px;
+        --hand-area-right: 300px;
+        --hand-area-min-height: 130px;
+        --top-bar-height: 65px;
+        --player-position-width: 180px;
+        --player-panel-min-width: 140px;
+        --player-panel-max-width: 180px;
+        --player-panel-padding: 6px 10px;
+        --player-avatar-size: 44px;
+        --game-log-width: 250px;
+        --center-area-padding-right: 280px;
+        --pile-gap: 35px;
+        --pile-area-min-width: 130px;
+        --hero-avatar-size: 44px;
+        --info-item-padding: 6px 18px;
+        --dialog-min-width: 450px;
+        --hero-grid-min-width: 220px;
+        --btn-padding: 14px 35px;
+        --btn-font-size: 17px;
+        --title-font-size: 26px;
+        --start-title-size: 84px;
+        --start-btn-padding: 22px 70px;
+        --start-btn-font-size: 26px;
+    }
+
+    .game-title { font-size: var(--title-font-size); }
+    .start-title { font-size: var(--start-title-size); }
+    .start-btn { padding: var(--start-btn-padding); font-size: var(--start-btn-font-size); }
+    .action-btn { padding: var(--btn-padding); font-size: var(--btn-font-size); }
+    .hand-card { margin-left: 2px; }
+    .hand-card:first-child { margin-left: 0; }
+}
+
+/* 中等桌面 1025px - 1440px */
+@media (min-width: 1025px) and (max-width: 1440px) {
+    :root {
+        --hand-area-left: 250px;
+        --hand-area-right: 250px;
+    }
+
+    #center-area { max-width: calc(100% - 400px); }
+    .center-piles { padding-right: 180px; }
+    .hand-card { margin-left: 2px; }
+    .hand-card:first-child { margin-left: 0; }
+}
+
+/* 小桌面 769px - 1024px */
+@media (min-width: 769px) and (max-width: 1024px) {
+    :root {
+        --card-hand-width: 60px;
+        --card-hand-height: 84px;
+        --card-discard-width: 55px;
+        --card-discard-height: 77px;
+        --card-response-width: 80px;
+        --card-response-height: 112px;
+        --card-avatar-width: 80px;
+        --card-avatar-height: 80px;
+        --card-hand-margin-left: -14px;
+        --hand-area-bottom: 12px;
+        --hand-area-left: 180px;
+        --hand-area-right: 180px;
+        --hand-area-min-height: 105px;
+        --hand-area-padding: 8px 15px;
+        --action-bar-bottom: 8px;
+        --top-bar-height: 50px;
+        --player-position-width: 140px;
+        --player-panel-min-width: 100px;
+        --player-panel-max-width: 140px;
+        --player-panel-padding: 4px 6px;
+        --player-avatar-size: 32px;
+        --game-log-width: 180px;
+        --center-area-padding-right: 200px;
+        --pile-gap: 25px;
+        --pile-area-min-width: 100px;
+        --hero-avatar-size: 32px;
+        --info-item-padding: 4px 12px;
+        --info-item-font-size: 12px;
+        --dialog-min-width: 350px;
+        --hero-grid-min-width: 180px;
+        --btn-padding: 10px 25px;
+        --btn-font-size: 14px;
+        --title-font-size: 20px;
+        --start-title-size: 56px;
+        --start-btn-padding: 16px 50px;
+        --start-btn-font-size: 20px;
+        --phase-indicator-top: 60px;
+        --phase-indicator-padding: 8px 25px;
+        --phase-font-size: 16px;
+    }
+
+    .game-title { font-size: var(--title-font-size); }
+    .start-title { font-size: var(--start-title-size); letter-spacing: 6px; }
+    .start-btn { padding: var(--start-btn-padding); font-size: var(--start-btn-font-size); border-radius: 40px; }
+    .action-btn { padding: var(--btn-padding); font-size: var(--btn-font-size); border-radius: 20px; }
+    .info-item { padding: var(--info-item-padding); font-size: var(--info-item-font-size); }
+    .player-panel { width: 100%; padding: var(--player-panel-padding); }
+    .hero-avatar { width: var(--player-avatar-size); height: var(--player-avatar-size); font-size: 14px; }
+    #top-bar { height: var(--top-bar-height); padding: 0 15px; }
+    .center-piles { padding-right: var(--center-area-padding-right); gap: var(--pile-gap); }
+    .pile-area { min-width: var(--pile-area-min-width); padding: 12px; }
+    .pile-label { font-size: 14px; }
+    .pile-count { font-size: 28px; }
+    #game-log { width: var(--game-log-width); }
+    .hand-area { bottom: var(--hand-area-bottom); left: var(--hand-area-left); right: var(--hand-area-right); min-height: var(--hand-area-min-height); padding: var(--hand-area-padding); }
+    .hand-card { margin-left: 2px; }
+    .hand-card:first-child { margin-left: 0; }
+    #action-bar, #action-buttons { bottom: calc(var(--hand-area-bottom) + var(--hand-area-min-height) + 20px); padding: 8px 15px; gap: 10px; }
+    .phase-indicator { top: var(--phase-indicator-top); padding: var(--phase-indicator-padding); }
+    .phase-text { font-size: var(--phase-font-size); }
+    .response-dialog { min-width: var(--dialog-min-width); padding: 25px 30px; }
+    .hero-grid-optimized { grid-template-columns: repeat(auto-fill, minmax(var(--hero-grid-min-width), 1fr)); gap: 15px; }
+    .hero-avatar-optimized { width: 75px; height: 75px; font-size: 32px; }
+    .hero-name-optimized { font-size: 18px; }
+    #game-info-panel { min-width: 120px; font-size: 11px; }
+    #center-area { max-width: calc(100% - 300px); }
+    .center-piles { padding-right: 150px; }
+}
+
+/* 平板设备 481px - 768px */
+@media (min-width: 481px) and (max-width: 768px) {
+    :root {
+        --card-hand-width: 50px;
+        --card-hand-height: 70px;
+        --card-discard-width: 45px;
+        --card-discard-height: 63px;
+        --card-opponent-back-width: 16px;
+        --card-opponent-back-height: 22px;
+        --card-response-width: 70px;
+        --card-response-height: 98px;
+        --card-avatar-width: 70px;
+        --card-avatar-height: 70px;
+        --card-suit-rank-top: 2px;
+        --card-suit-rank-left: 2px;
+        --card-type-icon-bottom: 2px;
+        --card-type-icon-right: 2px;
+        --card-hand-margin-left: -12px;
+        --card-hand-hover-offset: -12px;
+        --card-hand-selected-offset: -15px;
+        --card-hand-hover-scale: 1.08;
+        --card-hand-selected-scale: 1.12;
+        --hand-area-bottom: 80px;
+        --hand-area-left: 15px;
+        --hand-area-right: 15px;
+        --hand-area-min-height: 90px;
+        --hand-area-padding: 8px 10px;
+        --action-bar-bottom: 10px;
+        --action-bar-gap: 8px;
+        --top-bar-height: 45px;
+        --player-position-width: 120px;
+        --player-panel-min-width: 90px;
+        --player-panel-max-width: 120px;
+        --player-panel-padding: 3px 5px;
+        --player-avatar-size: 28px;
+        --game-log-width: 150px;
+        --game-log-max-height: 60px;
+        --center-area-padding-right: 0;
+        --center-area-bottom: 200px;
+        --pile-gap: 15px;
+        --pile-area-min-width: 80px;
+        --pile-area-padding: 8px;
+        --hero-avatar-size: 28px;
+        --info-item-padding: 3px 8px;
+        --info-item-font-size: 10px;
+        --dialog-min-width: 300px;
+        --dialog-padding: 20px;
+        --hero-grid-min-width: 150px;
+        --btn-padding: 8px 18px;
+        --btn-font-size: 12px;
+        --title-font-size: 18px;
+        --start-title-size: 42px;
+        --start-btn-padding: 12px 35px;
+        --start-btn-font-size: 16px;
+        --phase-indicator-top: 55px;
+        --phase-indicator-padding: 6px 18px;
+        --phase-font-size: 14px;
+    }
+
+    .game-title { font-size: var(--title-font-size); }
+    .game-info { gap: 10px; }
+    .info-item { padding: var(--info-item-padding); font-size: var(--info-item-font-size); }
+    .start-title { font-size: var(--start-title-size); letter-spacing: 4px; margin-bottom: 20px; }
+    .start-btn { padding: var(--start-btn-padding); font-size: var(--start-btn-font-size); border-radius: 35px; border-width: 2px; }
+    #top-bar { height: var(--top-bar-height); padding: 0 10px; }
+    #main-area { padding-bottom: 250px; }
+    #center-area { bottom: var(--center-area-bottom); top: auto; left: 50% !important; transform: translate(-50%, -50%) !important; text-align: center; }
+    .center-piles { flex-direction: row; justify-content: center; flex-wrap: wrap; padding-right: 0; gap: 6px !important; }
+    .pile-area { min-width: var(--pile-area-min-width); padding: var(--pile-area-padding); border-radius: 10px; }
+    .pile-label { font-size: 12px; margin-bottom: 5px; }
+    .pile-count { font-size: 22px; }
+    .discard-pile { min-width: var(--pile-area-min-width); max-width: 120px; }
+    .discard-display { min-height: 50px; padding: 5px; }
+    #game-log { position: fixed; left: 10px; top: 55px; width: var(--game-log-width); max-height: var(--game-log-max-height); padding: 5px; font-size: 9px; background: rgba(0,0,0,0.9); border: 2px solid #8b4513; }
+    #game-log.expanded { max-height: 200px; }
+    #game-log.expanded .log-content-wrapper { max-height: 150px; }
+    .log-toggle-btn { font-size: 9px; padding: 3px; }
+    .hand-area { bottom: var(--hand-area-bottom); left: 80px !important; right: 80px !important; min-height: 90px !important; padding: 5px 10px !important; border-radius: 10px; }
+    .hand-card { width: var(--card-hand-width); height: var(--card-hand-height); margin-left: 2px; }
+    .hand-card:first-child { margin-left: 0; }
+    .hand-card:hover { transform: translateY(calc(var(--card-hand-hover-offset))) scale(var(--card-hand-hover-scale)); }
+    .hand-card.selected { transform: translateY(calc(var(--card-hand-selected-offset))) scale(var(--card-hand-selected-scale)); }
+    .card-name { font-size: 10px; }
+    .card-suit { font-size: 12px; }
+    .card-rank { font-size: 10px; }
+    #action-bar, #action-buttons { bottom: calc(var(--hand-area-bottom) + var(--hand-area-min-height) + 20px); padding: 8px 12px !important; gap: 8px !important; border-radius: 20px; }
+    .action-btn { padding: 8px 16px !important; font-size: 13px !important; border-radius: 18px; }
+    .btn-end { display: none; }
+    .phase-indicator { top: var(--phase-indicator-top); padding: var(--phase-indicator-padding); border-radius: 20px; }
+    .phase-icon { font-size: 18px; }
+    .phase-text { font-size: var(--phase-font-size); }
+    .phase-player { font-size: 11px; display: none; }
+    .player-panel { width: 100%; padding: var(--player-panel-padding); }
+    .hero-avatar { width: var(--player-avatar-size); height: var(--player-avatar-size); font-size: 12px; }
+    .hero-name { font-size: 11px; }
+    .faction-badge { font-size: 8px; padding: 1px 3px; }
+    .hp-bar { gap: 1px; }
+    .hp-point { width: 6px; height: 6px; }
+    .equip-area, .skill-area, .skill-buttons { display: none; }
+    #game-info-panel { position: fixed; bottom: 5px !important; right: 5px !important; padding: 4px 8px !important; font-size: 10px !important; min-width: 100px !important; }
+    #game-info-content { font-size: 9px; }
+    #game-tip { padding: 10px 20px; font-size: 13px; max-width: 300px; }
+    .response-dialog { min-width: var(--dialog-min-width); padding: var(--dialog-padding); border-radius: 15px; }
+    .response-title { font-size: 18px; margin-bottom: 15px; }
+    .response-message { font-size: 14px; margin-bottom: 15px; }
+    .response-cards { gap: 10px; margin: 10px 0; }
+    .response-buttons { gap: 12px; margin-top: 15px; }
+    .response-btn { padding: 8px 20px; font-size: 13px; border-radius: 18px; }
+    .hero-select-container { height: 85vh; }
+    .hero-select-header { flex-direction: column; gap: 10px; padding: 10px 15px; }
+    .hero-select-title { font-size: 24px; }
+    .faction-filters { flex-wrap: wrap; justify-content: center; }
+    .faction-filter-btn { padding: 6px 14px; font-size: 12px; }
+    .hero-grid-wrapper { padding: 10px; }
+    .hero-grid-optimized { grid-template-columns: repeat(auto-fill, minmax(var(--hero-grid-min-width), 1fr)); gap: 10px; }
+    .hero-card-optimized { padding: 12px; }
+    .hero-avatar-optimized { width: 60px; height: 60px; font-size: 26px; }
+    .hero-name-optimized { font-size: 15px; }
+    .hero-info-row { gap: 5px; }
+    .faction-badge-optimized { padding: 2px 8px; font-size: 10px; }
+    .hp-badge { padding: 2px 8px; font-size: 10px; }
+    .hero-description { display: none; }
+    .hero-select-footer { flex-direction: column; gap: 10px; padding: 10px 15px; }
+    .selected-hero-info { flex-direction: column; text-align: center; }
+    .hero-select-buttons { width: 100%; justify-content: center; }
+    .hero-select-btn { padding: 10px 25px; font-size: 14px; border-radius: 20px; }
+    .hero-count-info { font-size: 12px; }
+    #identity-player-select { width: 95%; }
+    #player-count-select { gap: 10px; }
+    #identity-config-info { font-size: 12px; padding: 10px; }
+}
+
+/* 手机设备 320px - 480px */
+@media (min-width: 320px) and (max-width: 480px) {
+    :root {
+        --card-hand-width: 45px;
+        --card-hand-height: 63px;
+        --card-discard-width: 40px;
+        --card-discard-height: 56px;
+        --card-opponent-back-width: 14px;
+        --card-opponent-back-height: 20px;
+        --card-response-width: 60px;
+        --card-response-height: 84px;
+        --card-avatar-width: 60px;
+        --card-avatar-height: 60px;
+        --card-suit-rank-top: 1px;
+        --card-suit-rank-left: 1px;
+        --card-type-icon-bottom: 1px;
+        --card-type-icon-right: 1px;
+        --card-hand-margin-left: -10px;
+        --card-hand-hover-offset: -10px;
+        --card-hand-selected-offset: -12px;
+        --card-hand-hover-scale: 1.1;
+        --card-hand-selected-scale: 1.15;
+        --hand-area-bottom: 70px;
+        --hand-area-left: 10px;
+        --hand-area-right: 10px;
+        --hand-area-min-height: 80px;
+        --hand-area-padding: 6px 8px;
+        --action-bar-bottom: 8px;
+        --action-bar-gap: 5px;
+        --top-bar-height: 40px;
+        --player-position-width: 100px;
+        --player-panel-min-width: 80px;
+        --player-panel-max-width: 100px;
+        --player-panel-padding: 2px 4px;
+        --player-avatar-size: 24px;
+        --game-log-width: 120px;
+        --game-log-max-height: 50px;
+        --center-area-padding-right: 0;
+        --center-area-bottom: 180px;
+        --pile-gap: 10px;
+        --pile-area-min-width: 70px;
+        --pile-area-padding: 6px;
+        --hero-avatar-size: 24px;
+        --info-item-padding: 2px 6px;
+        --info-item-font-size: 9px;
+        --dialog-min-width: 85%;
+        --dialog-padding: 15px;
+        --hero-grid-min-width: 130px;
+        --btn-padding: 6px 14px;
+        --btn-font-size: 11px;
+        --title-font-size: 14px;
+        --start-title-size: 32px;
+        --start-btn-padding: 10px 28px;
+        --start-btn-font-size: 14px;
+        --phase-indicator-top: 48px;
+        --phase-indicator-padding: 5px 12px;
+        --phase-font-size: 12px;
+    }
+
+    * { -webkit-tap-highlight-color: transparent; }
+    body { font-size: 12px; }
+    .game-title { font-size: var(--title-font-size); }
+    .game-info { gap: 5px; }
+    .info-item { padding: var(--info-item-padding); font-size: var(--info-item-font-size); }
+    #start-screen { padding: 10px; }
+    #mode-select { gap: 8px !important; margin-bottom: 10px !important; }
+    #mode-select > div:first-child { font-size: 16px !important; }
+    .start-title { font-size: var(--start-title-size); letter-spacing: 2px; margin-bottom: 10px; }
+    .mode-card { height: 110px !important; max-width: 280px !important; }
+    .mode-icon { font-size: 24px !important; margin-bottom: 2px !important; }
+    .mode-name { font-size: 16px !important; margin-bottom: 2px !important; }
+    .mode-desc { font-size: 10px !important; margin-bottom: 4px !important; }
+    .feature-tag { padding: 1px 6px !important; font-size: 9px !important; }
+    .mode-card-content { padding: 10px !important; }
+    .mode-cards { gap: 8px !important; }
+    .start-btn { padding: var(--start-btn-padding); font-size: var(--start-btn-font-size); border-radius: 25px; border-width: 2px; }
+    #top-bar { height: var(--top-bar-height); padding: 0 8px; }
+    .game-title { font-size: 14px; }
+    .game-info { display: none; }
+    #main-area { padding-bottom: 220px; }
+    #center-area { bottom: var(--center-area-bottom); top: 40% !important; left: 50% !important; transform: translate(-50%, -50%) !important; text-align: center; }
+    .center-piles { flex-direction: column; align-items: center; padding-right: 0; gap: var(--pile-gap); }
+    .pile-area { min-width: var(--pile-area-min-width); padding: var(--pile-area-padding); border-radius: 8px; }
+    .pile-label { font-size: 10px; margin-bottom: 3px; }
+    .pile-count { font-size: 18px; }
+    .discard-pile { min-width: var(--pile-area-min-width); max-width: 100px; }
+    .discard-display { min-height: 40px; padding: 4px; }
+    .discard-placeholder { font-size: 10px; }
+    #game-log { position: fixed; left: 8px; top: 48px; width: var(--game-log-width); max-height: var(--game-log-max-height); padding: 4px; font-size: 8px; border-radius: 6px; background: rgba(0,0,0,0.9); border: 2px solid #8b4513; }
+    #game-log.expanded { max-height: 150px; }
+    #game-log.expanded .log-content-wrapper { max-height: 100px; }
+    .log-toggle-btn { font-size: 8px; padding: 2px; }
+    .log-entry { font-size: 8px; }
+    .log-time { font-size: 8px; }
+    .hand-area { bottom: 60px !important; left: 10px !important; right: 10px !important; min-height: 75px !important; padding: 5px 8px !important; border-radius: 8px; }
+    .hand-card { width: var(--card-hand-width); height: var(--card-hand-height); margin-left: 2px; }
+    .hand-card:first-child { margin-left: 0; }
+    .hand-card:hover { transform: translateY(calc(var(--card-hand-hover-offset))) scale(var(--card-hand-hover-scale)); }
+    .hand-card.selected { transform: translateY(calc(var(--card-hand-selected-offset))) scale(var(--card-hand-selected-scale)); }
+    .card-name { font-size: 8px; }
+    .card-suit { font-size: 10px; }
+    .card-rank { font-size: 8px; }
+    #action-bar, #action-buttons { bottom: 5px !important; padding: 6px 8px !important; gap: 5px !important; border-radius: 15px; }
+    .action-btn { padding: 6px 12px !important; font-size: 12px !important; border-radius: 15px !important; }
+    .btn-end { display: none; }
+    .btn-confirm, .btn-cancel, .btn-skill { min-width: 50px; }
+    .phase-indicator { top: var(--phase-indicator-top); padding: var(--phase-indicator-padding); border-radius: 15px; }
+    .phase-icon { font-size: 14px; }
+    .phase-text { font-size: var(--phase-font-size); }
+    .phase-player { display: none; }
+    .player-panel { width: 100%; padding: var(--player-panel-padding); border-radius: 5px; }
+    .hero-avatar { width: var(--player-avatar-size); height: var(--player-avatar-size); font-size: 10px; border-width: 1px; }
+    .hero-name { font-size: 9px; }
+    .faction-badge { font-size: 7px; padding: 1px 2px; }
+    .hp-bar { gap: 1px; margin-top: 3px; }
+    .hp-point { width: 5px; height: 5px; }
+    .equip-area, .skill-area, .skill-buttons, .judging-area { display: none; }
+    #game-info-panel { position: fixed; bottom: 5px !important; right: 5px !important; padding: 4px 8px !important; font-size: 10px !important; min-width: 100px !important; border-radius: 6px; }
+    #game-info-content { font-size: 8px; line-height: 1.4; }
+    #game-tip { padding: 8px 15px; font-size: 11px; max-width: 250px; border-radius: 8px; }
+    .response-dialog { min-width: var(--dialog-min-width); max-width: 90%; padding: var(--dialog-padding); border-radius: 12px; }
+    .response-title { font-size: 16px; margin-bottom: 12px; }
+    .response-message { font-size: 12px; margin-bottom: 12px; }
+    .response-cards { gap: 8px; margin: 8px 0; flex-wrap: wrap; }
+    .response-buttons { gap: 10px; margin-top: 12px; }
+    .response-btn { padding: 6px 16px; font-size: 12px; border-radius: 15px; }
+    .hero-select-container { height: 88vh; }
+    .hero-select-header { flex-direction: column; gap: 8px; padding: 8px 10px; }
+    .hero-select-title { font-size: 18px; }
+    .faction-filters { flex-wrap: wrap; justify-content: center; gap: 5px; }
+    .faction-filter-btn { padding: 5px 10px; font-size: 11px; border-radius: 12px; }
+    .hero-grid-wrapper { padding: 8px; }
+    .hero-grid-optimized { grid-template-columns: repeat(auto-fill, minmax(var(--hero-grid-min-width), 1fr)); gap: 8px; }
+    .hero-card-optimized { padding: 8px; }
+    .hero-avatar-optimized { width: 50px; height: 50px; font-size: 22px; margin-bottom: 8px; border-width: 2px; }
+    .hero-name-optimized { font-size: 13px; margin-bottom: 5px; }
+    .hero-info-row { gap: 3px; margin-bottom: 5px; }
+    .faction-badge-optimized { padding: 2px 6px; font-size: 9px; }
+    .hp-badge { padding: 2px 6px; font-size: 9px; }
+    .hero-description, .hero-skills-optimized { display: none; }
+    .hero-select-footer { flex-direction: column; gap: 8px; padding: 8px 10px; }
+    .selected-hero-info { flex-direction: column; text-align: center; gap: 5px; }
+    .hero-select-buttons { width: 100%; justify-content: center; flex-wrap: wrap; gap: 8px; }
+    .hero-select-btn { padding: 8px 18px; font-size: 12px; border-radius: 15px; }
+    .hero-count-info { font-size: 10px; }
+    #identity-player-select { width: 95%; }
+    #identity-player-select > div:first-child { font-size: 18px; }
+    #player-count-select { gap: 8px; }
+    #identity-config-info { font-size: 10px; padding: 8px; }
+    #identity-config-info > div { font-size: 10px; }
+    #game-over-screen { padding: 20px; }
+    .game-over-title { font-size: 36px; }
+    .winner-display { font-size: 20px; }
+    .restart-btn { padding: 12px 30px; font-size: 16px; }
+    .opponent-hand, .role-badge { display: none; }
+}
+
+/* 横屏模式 */
+@media (orientation: landscape) and (max-height: 500px) {
+    :root {
+        --hand-area-bottom: 8px;
+        --hand-area-min-height: 60px;
+        --action-bar-bottom: 5px;
+        --top-bar-height: 35px;
+        --phase-indicator-top: 42px;
+    }
+
+    .start-title { font-size: 28px; margin-bottom: 10px; }
+    #mode-select { flex-direction: row !important; gap: 10px !important; }
+    .start-btn { padding: 8px 20px; font-size: 12px; }
+    .hero-select-container { height: 92vh; }
+    .hero-grid-optimized { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+    
+    /* 随机选将界面横屏优化 */
+    #random-hero-select-screen {
+        padding: 15px 10px !important;
+        gap: 8px !important;
+    }
+    
+    #random-select-title {
+        font-size: 18px !important;
+        margin-bottom: 5px !important;
+    }
+    
+    #random-identity-reveal {
+        padding: 8px !important;
+        font-size: 14px !important;
+        margin-bottom: 5px !important;
+    }
+    
+    #random-select-hint {
+        font-size: 12px !important;
+        margin-bottom: 5px !important;
+    }
+    
+    #random-hero-grid {
+        max-height: 45vh !important;
+        gap: 8px !important;
+        width: 98% !important;
+    }
+    
+    .random-hero-card {
+        padding: 8px !important;
+        min-height: 60px !important;
+    }
+    
+    .random-hero-card img,
+    .random-hero-card > div:first-child {
+        width: 35px !important;
+        height: 35px !important;
+        font-size: 14px !important;
+    }
+    
+    #random-selected-hero-info {
+        padding: 8px !important;
+        font-size: 12px !important;
+        margin-bottom: 5px !important;
+    }
+    
+    #random-hero-select-screen .mode-btn {
+        padding: 8px 20px !important;
+        font-size: 12px !important;
+        min-height: 36px !important;
+    }
+    
+    #random-hero-select-screen > div:last-child {
+        padding: 5px 0 !important;
+        gap: 12px !important;
+    }
+}
+
+/* 触摸设备优化 */
+@media (hover: none), (pointer: coarse) {
+    .hand-card {
+        min-width: 44px;
+        min-height: 44px;
+        margin-left: -8px;
+    }
+
+    .hand-card:hover {
+        transform: translateY(-5px);
+    }
+
+    .hand-card.selected {
+        transform: translateY(-10px);
+    }
+
+    .action-btn {
+        min-height: 44px;
+        min-width: 44px;
+        padding: 10px 20px;
+    }
+
+    .mode-card {
+        min-height: 60px;
+    }
+
+    .skill-btn {
+        min-height: 36px;
+        min-width: 36px;
+    }
+
+    .faction-filter-btn {
+        min-height: 40px;
+        min-width: 40px;
+        padding: 8px 16px;
+    }
+
+    .hero-card-optimized {
+        min-height: 80px;
+    }
+
+    .hand-card:active { transform: translateY(-15px) scale(1.1); }
+    .action-btn:active { transform: scale(0.95); }
+    .hero-card-optimized:active { transform: scale(0.98); }
+    .response-btn:active { transform: scale(0.95); }
+    .hero-select-btn:active { transform: scale(0.95); }
+    .start-btn:active { transform: scale(0.95); }
+    .restart-btn:active { transform: scale(0.95); }
+    .player-panel:active { transform: scale(0.98); }
+    .faction-filter-btn:active { transform: scale(0.95); }
+    .pile-area:active { transform: scale(0.98); }
+}
+
+/* 超小屏幕横屏模式 - 完全适配 */
+@media (orientation: landscape) and (max-height: 350px) {
+    /* 进一步压缩尺寸 */
+    :root {
+        --card-hand-width: 40px;
+        --card-hand-height: 56px;
+        --hand-area-min-height: 60px;
+        --hand-area-bottom: 4px;
+        --top-bar-height: 32px;
+        --player-position-width: 85px;
+        --player-panel-min-width: 75px;
+        --player-panel-max-width: 85px;
+        --player-avatar-size: 24px;
+    }
+    
+    /* 确保不滚动 */
+    html, body {
+        overflow: hidden !important;
+    }
+    
+    /* 主游戏容器 */
+    #main-area {
+        padding-bottom: 65px !important;
+        padding-top: 35px !important;
+        overflow: hidden !important;
+    }
+    
+    /* 顶部导航栏 */
+    #top-bar {
+        height: 32px !important;
+        padding: 0 6px !important;
+    }
+    
+    #top-bar .game-title {
+        font-size: 12px !important;
+    }
+    
+    /* 玩家面板进一步缩小 */
+    .player-panel {
+        min-width: 75px !important;
+        max-width: 85px !important;
+        padding: 3px 5px !important;
+    }
+    
+    .player-panel .hero-avatar {
+        width: 24px !important;
+        height: 24px !important;
+    }
+    
+    .player-panel .player-name {
+        font-size: 9px !important;
+    }
+    
+    .player-panel .hp-bar {
+        gap: 1px !important;
+    }
+    
+    .player-panel .hp-point {
+        width: 3px !important;
+        height: 3px !important;
+    }
+    
+    /* 玩家位置更紧凑 */
+    .player-position {
+        width: 85px !important;
+    }
+    
+    /* 顶部玩家 */
+    .player-position.top {
+        top: 36px !important;
+        left: 50% !important;
+        transform: translateX(-50%) scale(0.85) !important;
+    }
+    
+    .player-position.top-left {
+        top: 36px !important;
+        left: 8% !important;
+        transform: translateX(-50%) scale(0.8) !important;
+    }
+    
+    .player-position.top-right {
+        top: 36px !important;
+        right: 8% !important;
+        left: auto !important;
+        transform: translateX(50%) scale(0.8) !important;
+    }
+    
+    .player-position.top-center-left {
+        top: 36px !important;
+        left: 28% !important;
+        transform: translateX(-50%) scale(0.8) !important;
+    }
+    
+    .player-position.top-center-right {
+        top: 36px !important;
+        left: 72% !important;
+        transform: translateX(-50%) scale(0.8) !important;
+    }
+    
+    /* 左侧玩家 - 更紧凑垂直排列 */
+    .player-position.left {
+        left: 3px !important;
+        top: 45% !important;
+        transform: translateY(-50%) scale(0.8) !important;
+    }
+    
+    .player-position.left-top {
+        left: 3px !important;
+        top: 18% !important;
+        bottom: auto !important;
+        transform: scale(0.75) !important;
+    }
+    
+    .player-position.left-bottom {
+        left: 3px !important;
+        top: 72% !important;
+        bottom: auto !important;
+        transform: scale(0.75) !important;
+    }
+    
+    /* 右侧玩家 - 更紧凑垂直排列 */
+    .player-position.right {
+        right: 3px !important;
+        top: 45% !important;
+        transform: translateY(-50%) scale(0.8) !important;
+    }
+    
+    .player-position.right-top {
+        right: 3px !important;
+        top: 18% !important;
+        bottom: auto !important;
+        transform: scale(0.75) !important;
+    }
+    
+    .player-position.right-bottom {
+        right: 3px !important;
+        top: 72% !important;
+        bottom: auto !important;
+        transform: scale(0.75) !important;
+    }
+    
+    /* 底部玩家 */
+    .player-position.bottom {
+        bottom: 68px !important;
+        left: 50% !important;
+        transform: translateX(-50%) scale(0.85) !important;
+    }
+    
+    .player-position.bottom-left {
+        bottom: 68px !important;
+        left: 3% !important;
+        transform: scale(0.8) !important;
+    }
+    
+    .player-position.bottom-right {
+        bottom: 68px !important;
+        right: 3% !important;
+        left: auto !important;
+        transform: scale(0.8) !important;
+    }
+    
+    /* 手牌区域 */
+    .hand-area {
+        bottom: 4px !important;
+        left: 8px !important;
+        right: 8px !important;
+        min-height: 60px !important;
+        padding: 4px 8px !important;
+    }
+    
+    .hand-card {
+        width: 40px !important;
+        height: 56px !important;
+        margin-left: -14px !important;
+    }
+    
+    /* 操作按钮 */
+    #action-bar, #action-buttons {
+        bottom: 68px !important;
+        left: 50% !important;
+        transform: translateX(-50%) !important;
+        padding: 3px 6px !important;
+        gap: 4px !important;
+    }
+    
+    .action-btn {
+        padding: 4px 10px !important;
+        font-size: 10px !important;
+        min-width: 50px !important;
+        min-height: 30px !important;
+    }
+    
+    /* 中央区域 */
+    #center-area {
+        bottom: 78px !important;
+        top: 38px !important;
+    }
+    
+    .center-piles {
+        gap: 10px !important;
+    }
+    
+    .pile-area {
+        min-width: 55px !important;
+        padding: 5px !important;
+    }
+    
+    .pile-label {
+        font-size: 9px !important;
+    }
+    
+    .pile-count {
+        font-size: 16px !important;
+    }
+    
+    /* 其他UI元素 */
+    #game-log {
+        width: 100px !important;
+        max-height: 45px !important;
+        padding: 2px !important;
+        font-size: 7px !important;
+        top: 36px !important;
+        left: 6px !important;
+    }
+    
+    #game-info-panel {
+        bottom: 78px !important;
+        right: 6px !important;
+        padding: 2px 5px !important;
+        font-size: 8px !important;
+        min-width: 80px !important;
+    }
+    
+    .phase-indicator {
+        top: 36px !important;
+        padding: 3px 10px !important;
+        font-size: 10px !important;
+    }
+    
+    /* 随机选将界面 */
+    #random-hero-select-screen {
+        padding: 8px 8px !important;
+        gap: 4px !important;
+        overflow: hidden !important;
+    }
+    
+    #random-hero-grid {
+        max-height: 40vh !important;
+        gap: 6px !important;
+        grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)) !important;
+    }
+    
+    .random-hero-card {
+        padding: 6px !important;
+        min-height: 65px !important;
+    }
+    
+    .random-hero-card img,
+    .random-hero-card > div:first-child {
+        width: 30px !important;
+        height: 30px !important;
+        font-size: 12px !important;
+    }
+    
+    #random-hero-buttons {
+        position: sticky !important;
+        bottom: 0 !important;
+        padding: 5px 0 !important;
+        background: linear-gradient(to top, rgba(0,0,0,0.95) 70%, transparent) !important;
+        z-index: 100 !important;
+    }
+    
+    #random-hero-select-screen .mode-btn {
+        padding: 6px 14px !important;
+        font-size: 11px !important;
+        min-height: 34px !important;
+    }
+}
+
+/* 高DPI屏幕优化 */
+@media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 192dpi) {
+    .player-panel, .pile-area, .hand-area, #game-log, #top-bar { border-width: 1px; }
+}
+
+/* 打印样式 */
+@media print {
+    #game-log, #action-bar, #action-buttons, #card-animation-layer, #target-lines-layer { display: none !important; }
+    body { background: white; color: black; }
+}
+
+/* 玩家面板选择状态 */
+.player-panel.selectable {
+    border-color: #3498db;
+    cursor: pointer;
+    animation: selectable-pulse 1s infinite;
+    box-shadow: 0 0 15px rgba(52, 152, 219, 0.5);
+}
+
+.player-panel.selected-target {
+    border-color: #e74c3c;
+    box-shadow: 0 0 20px rgba(231, 76, 60, 0.8);
+    transform: scale(1.05);
+}
+
+.action-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* 极小屏幕 低于320px */
+@media (max-width: 319px) {
+    .game-title { font-size: 12px; }
+    .hand-card { width: 40px; height: 56px; margin-left: 2px; }
+    .hand-card:first-child { margin-left: 0; }
+    .card-name { font-size: 7px; }
+    .card-suit, .card-rank { font-size: 8px; }
+    .start-title { font-size: 24px; }
+    .start-btn { padding: 8px 20px; font-size: 12px; }
+    .mode-card { height: 90px !important; }
+    .mode-icon { font-size: 20px !important; }
+    .mode-name { font-size: 14px !important; }
+    .mode-desc { display: none; }
+    .feature-tag { font-size: 8px !important; padding: 1px 4px !important; }
+    .action-btn { padding: 5px 10px; font-size: 10px; }
+}
+
+/* 玩家面板响应式布局 - 解决重叠问题 */
+@media (max-width: 1200px) {
+    .player-position.top-left { left: 15%; }
+    .player-position.top-right { right: 15%; left: auto; }
+    .player-position.top-center-left { left: 32%; }
+    .player-position.top-center-right { left: 68%; }
+    .player-position.left-bottom { left: 180px; }
+    .player-position.right-bottom { right: 180px; }
+}
+
+@media (max-width: 1024px) {
+    .player-position.top-left { left: 12%; }
+    .player-position.top-right { right: 12%; }
+    .player-position.top-center-left { left: 30%; }
+    .player-position.top-center-right { left: 70%; }
+    .player-position.left-top { left: 8px; bottom: 240px; }
+    .player-position.left-bottom { left: 150px; top: 55px; }
+    .player-position.right-top { right: 150px; top: 55px; }
+    .player-position.right-bottom { right: 150px; top: 280px; }
+}
+
+@media (max-width: 768px) {
+    /* Compact panels instead of hiding */
+    .player-position {
+        min-width: auto !important;
+    }
+
+    .player-panel {
+        min-width: 80px !important;
+        max-width: 100px !important;
+        padding: 3px 5px !important;
+        font-size: 11px !important;
+    }
+
+    .player-panel .equip-area,
+    .player-panel .skill-area,
+    .player-panel .opponent-hand,
+    .player-panel .judging-area {
+        display: none !important;
+    }
+
+    .player-panel .hero-avatar {
+        width: 28px !important;
+        height: 28px !important;
+        min-width: 28px !important;
+    }
+
+    .player-panel .player-name {
+        font-size: 10px !important;
+    }
+
+    .hp-bar {
+        gap: 1px !important;
+    }
+
+    .hp-point {
+        width: 6px !important;
+        height: 6px !important;
+    }
+
+    .player-position.top { top: 8px; }
+    .player-position.top-left { left: 8%; top: 8px; }
+    .player-position.top-right { right: 8%; left: auto; top: 8px; }
+    .player-position.top-center-left { left: 22%; top: 8px; }
+    .player-position.top-center-right { left: 78%; top: 8px; }
+    .player-position.left { left: 3px; top: 45%; }
+    .player-position.right { right: 3px; top: 45%; }
+    /* Compact: reposition instead of hiding */
+    .player-position.left-top,
+    .player-position.left-bottom,
+    .player-position.right-top,
+    .player-position.right-bottom {
+        top: auto !important;
+        bottom: auto !important;
+    }
+    .player-position.left-top { left: 3px; top: 25%; }
+    .player-position.left-bottom { left: 3px; bottom: 200px; }
+    .player-position.right-top { right: 3px; top: 25%; }
+    .player-position.right-bottom { right: 3px; bottom: 200px; }
+    .player-position.bottom { bottom: 140px; left: 8px; }
+    .player-position.bottom-left { bottom: 140px; left: 8px; }
+    .player-position.bottom-right { bottom: 140px; right: 8px; left: auto; }
+}
+
+@media (max-width: 480px) {
+    /* Compact panels on very small screens */
+    .player-panel {
+        min-width: 65px !important;
+        max-width: 80px !important;
+        padding: 2px 3px !important;
+        font-size: 10px !important;
+    }
+
+    .player-panel .faction-badge {
+        display: none !important;
+    }
+
+    .player-panel .hero-avatar {
+        width: 22px !important;
+        height: 22px !important;
+        min-width: 22px !important;
+    }
+
+    .player-position.top { top: 45px; left: 50%; transform: translateX(-50%) scale(0.9); }
+    /* Compact: reposition instead of hiding */
+    .player-position.top-left { left: 2%; top: 45px; transform: scale(0.85); }
+    .player-position.top-right { right: 2%; left: auto; top: 45px; transform: scale(0.85); }
+    .player-position.top-center-left { left: 22%; top: 45px; transform: scale(0.85); }
+    .player-position.top-center-right { right: 22%; left: auto; top: 45px; transform: scale(0.85); }
+    .player-position.left { left: 2px; top: 40%; transform: translateY(-50%) scale(0.85); }
+    .player-position.right { right: 2px; top: 40%; transform: translateY(-50%) scale(0.85); }
+    .player-position.bottom { bottom: 130px; left: 5px; transform: scale(0.9); }
+    .player-position.bottom-left { bottom: 130px; left: 5px; transform: scale(0.85); }
+    .player-position.bottom-right { bottom: 130px; right: 5px; left: auto; transform: scale(0.85); }
+}
+
+@media (max-width: 360px) {
+    .player-position.left, .player-position.right { transform: translateY(-50%) scale(0.75); }
+    .player-position.top { transform: translateX(-50%) scale(0.8); }
+    .player-position.bottom { transform: scale(0.8); }
+}
+
+/* 多人游戏布局优化 */
+@media (max-width: 1024px) {
+    .player-position.top-center-left { left: 25%; }
+    .player-position.top-center-right { left: 75%; }
+}
+
+@media (max-width: 1200px) {
+    .player-position.left-bottom { left: 160px; top: 55px; }
+    .player-position.right-top { right: 160px; top: 55px; }
+}
+
+@media (max-width: 1400px) {
+    .player-position.left-top { left: 10px; bottom: 260px; }
+    .player-position.left-bottom { left: 140px; top: 50px; }
+    .player-position.right-top { right: 140px; top: 50px; }
+    .player-position.right-bottom { right: 140px; top: 300px; }
+}
+
+@media (max-width: 1100px) {
+    .player-position.left-top { left: 8px; bottom: 240px; }
+    .player-position.left-bottom { left: 120px; top: 48px; }
+    .player-position.right-top { right: 120px; top: 48px; }
+    .player-position.right-bottom { right: 120px; top: 280px; }
+}
+
+@media (max-width: 900px) {
+    /* Compact: reposition instead of hiding */
+    .player-position.left-top { left: 5px; bottom: 240px; top: auto; }
+    .player-position.right-bottom { right: 5px; top: 280px; bottom: auto; }
+}
+
+/* 横屏模式 - 完全适配横屏，不滚动 */
+@media (orientation: landscape) and (max-height: 500px) {
+    /* 调整根变量适应横屏 */
+    :root {
+        --card-hand-width: 44px;
+        --card-hand-height: 62px;
+        --hand-area-min-height: 65px;
+        --hand-area-bottom: 5px;
+        --top-bar-height: 35px;
+        --player-position-width: 95px;
+        --player-panel-min-width: 85px;
+        --player-panel-max-width: 95px;
+        --player-avatar-size: 26px;
+    }
+    
+    /* 确保页面不滚动 */
+    html, body {
+        overflow: hidden !important;
+    }
+    
+    /* 主游戏容器 */
+    #main-area {
+        padding-bottom: 70px !important;
+        padding-top: 40px !important;
+        overflow: hidden !important;
+    }
+    
+    /* 顶部导航栏 */
+    #top-bar {
+        height: 35px !important;
+        padding: 0 8px !important;
+    }
+    
+    #top-bar .game-title {
+        font-size: 14px !important;
+    }
+    
+    #top-bar .game-info {
+        display: none !important;
+    }
+    
+    /* 玩家面板优化 */
+    .player-panel {
+        min-width: 85px !important;
+        max-width: 95px !important;
+        padding: 4px 6px !important;
+    }
+    
+    .player-panel .hero-avatar {
+        width: 26px !important;
+        height: 26px !important;
+    }
+    
+    .player-panel .player-name {
+        font-size: 10px !important;
+    }
+    
+    .player-panel .faction-badge {
+        font-size: 7px !important;
+        padding: 1px 3px !important;
+    }
+    
+    .player-panel .hp-bar {
+        gap: 1px !important;
+    }
+    
+    .player-panel .hp-point {
+        width: 4px !important;
+        height: 4px !important;
+    }
+    
+    /* 隐藏非必要元素 */
+    .player-panel .equip-area,
+    .player-panel .skill-area,
+    .player-panel .opponent-hand,
+    .player-panel .judging-area,
+    .player-panel .skill-buttons {
+        display: none !important;
+    }
+    
+    /* ============================================
+       横屏玩家位置重排 - 紧凑布局，充分利用宽度
+       ============================================ */
+    .player-position {
+        width: 95px !important;
+    }
+    
+    /* 顶部玩家 */
+    .player-position.top {
+        top: 40px !important;
+        left: 50% !important;
+        transform: translateX(-50%) scale(0.9) !important;
+    }
+    
+    .player-position.top-left {
+        top: 40px !important;
+        left: 10% !important;
+        transform: translateX(-50%) scale(0.85) !important;
+    }
+    
+    .player-position.top-right {
+        top: 40px !important;
+        right: 10% !important;
+        left: auto !important;
+        transform: translateX(50%) scale(0.85) !important;
+    }
+    
+    .player-position.top-center-left {
+        top: 40px !important;
+        left: 30% !important;
+        transform: translateX(-50%) scale(0.85) !important;
+    }
+    
+    .player-position.top-center-right {
+        top: 40px !important;
+        left: 70% !important;
+        transform: translateX(-50%) scale(0.85) !important;
+    }
+    
+    /* 左侧玩家 - 垂直排列 */
+    .player-position.left {
+        left: 5px !important;
+        top: 45% !important;
+        transform: translateY(-50%) scale(0.85) !important;
+    }
+    
+    .player-position.left-top {
+        left: 5px !important;
+        top: 20% !important;
+        bottom: auto !important;
+        transform: scale(0.8) !important;
+    }
+    
+    .player-position.left-bottom {
+        left: 5px !important;
+        top: 70% !important;
+        bottom: auto !important;
+        transform: scale(0.8) !important;
+    }
+    
+    /* 右侧玩家 - 垂直排列 */
+    .player-position.right {
+        right: 5px !important;
+        top: 45% !important;
+        transform: translateY(-50%) scale(0.85) !important;
+    }
+    
+    .player-position.right-top {
+        right: 5px !important;
+        top: 20% !important;
+        bottom: auto !important;
+        transform: scale(0.8) !important;
+    }
+    
+    .player-position.right-bottom {
+        right: 5px !important;
+        top: 70% !important;
+        bottom: auto !important;
+        transform: scale(0.8) !important;
+    }
+    
+    /* 底部玩家 */
+    .player-position.bottom {
+        bottom: 75px !important;
+        left: 50% !important;
+        transform: translateX(-50%) scale(0.9) !important;
+    }
+    
+    .player-position.bottom-left {
+        bottom: 75px !important;
+        left: 5% !important;
+        transform: scale(0.85) !important;
+    }
+    
+    .player-position.bottom-right {
+        bottom: 75px !important;
+        right: 5% !important;
+        left: auto !important;
+        transform: scale(0.85) !important;
+    }
+    
+    /* ============================================
+       手牌区域优化
+       ============================================ */
+    .hand-area {
+        bottom: 5px !important;
+        left: 10px !important;
+        right: 10px !important;
+        min-height: 65px !important;
+        padding: 5px 10px !important;
+        border-radius: 10px !important;
+    }
+    
+    .hand-card {
+        width: 44px !important;
+        height: 62px !important;
+        margin-left: -12px !important;
+    }
+    
+    .hand-card:first-child {
+        margin-left: 0 !important;
+    }
+    
+    .hand-card .card-name {
+        font-size: 7px !important;
+    }
+    
+    .hand-card .card-suit {
+        font-size: 9px !important;
+    }
+    
+    .hand-card .card-rank {
+        font-size: 7px !important;
+    }
+    
+    /* ============================================
+       操作按钮区域
+       ============================================ */
+    #action-bar, #action-buttons {
+        bottom: 75px !important;
+        left: 50% !important;
+        transform: translateX(-50%) !important;
+        padding: 4px 8px !important;
+        gap: 6px !important;
+        border-radius: 12px !important;
+        position: fixed !important;
+    }
+    
+    .action-btn {
+        padding: 5px 12px !important;
+        font-size: 11px !important;
+        border-radius: 10px !important;
+        min-width: 55px !important;
+        min-height: 32px !important;
+    }
+    
+    /* ============================================
+       中央区域调整
+       ============================================ */
+    #center-area {
+        bottom: 85px !important;
+        top: 45px !important;
+        left: 50% !important;
+        transform: translateX(-50%) !important;
+    }
+    
+    .center-piles {
+        gap: 12px !important;
+        padding-right: 0 !important;
+        justify-content: center !important;
+    }
+    
+    .pile-area {
+        min-width: 60px !important;
+        padding: 6px !important;
+        border-radius: 6px !important;
+    }
+    
+    .pile-label {
+        font-size: 10px !important;
+        margin-bottom: 3px !important;
+    }
+    
+    .pile-count {
+        font-size: 18px !important;
+    }
+    
+    .discard-pile {
+        min-width: 60px !important;
+        max-width: 85px !important;
+    }
+    
+    .discard-display {
+        min-height: 40px !important;
+        padding: 4px !important;
+    }
+    
+    /* ============================================
+       其他UI元素
+       ============================================ */
+    #game-log {
+        width: 110px !important;
+        max-height: 50px !important;
+        padding: 3px !important;
+        font-size: 8px !important;
+        top: 40px !important;
+        left: 8px !important;
+    }
+    
+    #game-info-panel {
+        bottom: 85px !important;
+        right: 8px !important;
+        padding: 3px 6px !important;
+        font-size: 9px !important;
+        min-width: 90px !important;
+        border-radius: 5px !important;
+    }
+    
+    .phase-indicator {
+        top: 40px !important;
+        padding: 4px 12px !important;
+        border-radius: 10px !important;
+        font-size: 11px !important;
+    }
+    
+    .phase-icon {
+        font-size: 12px !important;
+    }
+    
+    .phase-text {
+        font-size: 11px !important;
+    }
+    
+    .phase-player {
+        display: none !important;
+    }
+    
+    #game-tip {
+        padding: 6px 12px !important;
+        font-size: 11px !important;
+        max-width: 220px !important;
+        top: 60% !important;
+    }
+    
+    /* ============================================
+       随机选将界面 - 横屏优化
+       ============================================ */
+    #random-hero-select-screen {
+        padding: 10px 10px !important;
+        gap: 6px !important;
+        overflow: hidden !important;
+    }
+    
+    #random-select-title {
+        font-size: 16px !important;
+        margin-bottom: 5px !important;
+    }
+    
+    #random-identity-reveal {
+        padding: 8px !important;
+        font-size: 13px !important;
+        margin-bottom: 5px !important;
+    }
+    
+    #random-select-hint {
+        font-size: 12px !important;
+        margin-bottom: 5px !important;
+    }
+    
+    #random-hero-grid {
+        max-height: 42vh !important;
+        gap: 8px !important;
+        grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)) !important;
+    }
+    
+    .random-hero-card {
+        padding: 8px !important;
+        min-height: 70px !important;
+    }
+    
+    .random-hero-card img,
+    .random-hero-card > div:first-child {
+        width: 32px !important;
+        height: 32px !important;
+        font-size: 13px !important;
+    }
+    
+    #random-selected-hero-info {
+        padding: 6px !important;
+        font-size: 11px !important;
+        margin-bottom: 5px !important;
+    }
+    
+    #random-hero-buttons {
+        position: sticky !important;
+        bottom: 0 !important;
+        padding: 6px 0 !important;
+        background: linear-gradient(to top, rgba(0,0,0,0.95) 70%, transparent) !important;
+        z-index: 100 !important;
+    }
+    
+    #random-hero-select-screen .mode-btn {
+        padding: 7px 16px !important;
+        font-size: 12px !important;
+        min-height: 36px !important;
+    }
+}

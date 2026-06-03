@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>双武将测试</title>
+</head>
+<body>
+    <h1>双武将系统测试</h1>
+    <div id="result"></div>
+    
+    <script src="shared/skills.js"></script>
+    <script src="shared/heroes.js"></script>
+    <script src="js/config/constants.js"></script>
+    <script src="js/config/heroes.js"></script>
+    <script>
+        function log(msg) {
+            document.getElementById('result').innerHTML += '<p>' + msg + '</p>';
+            console.log(msg);
+        }
+        
+        try {
+            log('测试开始...');
+            
+            // 测试常量
+            log('HERO_STATUS.HIDDEN = ' + HERO_STATUS.HIDDEN);
+            log('HERO_STATUS.REVEALED = ' + HERO_STATUS.REVEALED);
+            log('HERO_SLOT.PRIMARY = ' + HERO_SLOT.PRIMARY);
+            log('HERO_SLOT.SECONDARY = ' + HERO_SLOT.SECONDARY);
+            log('DUAL_HERO_CONFIG.RANDOM_HERO_OPTIONS_COUNT = ' + DUAL_HERO_CONFIG.RANDOM_HERO_OPTIONS_COUNT);
+            
+            // 测试血量计算
+            const testHeroes = [
+                { hp: 4 },
+                { hp: 4 }
+            ];
+            const calculatedHp = calculateDualHeroHP(testHeroes);
+            log('两个4血武将组合血量 = ' + calculatedHp + ' (应为5)');
+            
+            const testHeroes2 = [
+                { hp: 3 },
+                { hp: 4 }
+            ];
+            const calculatedHp2 = calculateDualHeroHP(testHeroes2);
+            log('3血+4血武将组合血量 = ' + calculatedHp2 + ' (应为4)');
+            
+            // 测试武将数据库
+            log('HERO_DATABASE 中武将数量 = ' + Object.keys(HERO_DATABASE).length);
+            
+            log('所有测试通过！');
+        } catch (e) {
+            log('错误: ' + e.message);
+            log('堆栈: ' + e.stack);
+        }
+    </script>
+</body>
+</html>

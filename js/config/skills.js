@@ -1,0 +1,5 @@
+const SKILL_EFFECT_CATEGORIES = window.SharedSkills.SKILL_EFFECT_CATEGORIES;
+const SKILL_TARGET_TYPES = window.SharedSkills.SKILL_TARGET_TYPES;
+const SKILL_TYPES = window.SharedSkills.SKILL_TYPES;
+const SKILL_REVEAL_BEHAVIOR = window.SharedSkills.SKILL_REVEAL_BEHAVIOR;
+const SKILL_DATABASE = window.SharedSkills.SKILL_DATABASE;

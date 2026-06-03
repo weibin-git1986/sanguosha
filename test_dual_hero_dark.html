@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>暗双将模式测试</title>
+    <style>
+        body {
+            font-family: 'Microsoft YaHei', sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            color: #fff;
+            margin: 0;
+            padding: 20px;
+            min-height: 100vh;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        
+        h1 {
+            text-align: center;
+            color: #ffd700;
+            margin-bottom: 30px;
+            font-size: 2.5em;
+        }
+        
+        .test-section {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 15px;
+            padding: 25px;
+            margin-bottom: 25px;
+            border: 1px solid rgba(255, 215, 0, 0.3);
+        }
+        
+        .test-section h2 {
+            color: #ffd700;
+            margin-top: 0;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .test-card {
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 15px;
+        }
+        
+        .test-card h3 {
+            color: #4ecdc4;
+            margin-top: 0;
+        }
+        
+        .test-result {
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 15px;
+        }
+        
+        .test-result.pass {
+            background: rgba(78, 205, 196, 0.2);
+            border-left: 4px solid #4ecdc4;
+            color: #4ecdc4;
+        }
+        
+        .test-result.fail {
+            background: rgba(231, 76, 60, 0.2);
+            border-left: 4px solid #e74c3c;
+            color: #e74c3c;
+        }
+        
+        .player-status {
+            display: flex;
+            gap: 20px;
+            flex-wrap: wrap;
+        }
+        
+        .player-card {
+            background: rgba(0, 0, 0, 0.4);
+            border-radius: 10px;
+            padding: 15px;
+            min-width: 200px;
+            border: 1px solid rgba(255, 215, 0, 0.2);
+        }
+        
+        .player-card h4 {
+            margin: 0 0 10px 0;
+            color: #ffd700;
+        }
+        
+        .hero-info {
+            margin-bottom: 10px;
+        }
+        
+        .hero-info span {
+            display: block;
+            font-size: 14px;
+            color: #aaa;
+        }
+        
+        .hero-info .status {
+            display: inline-block;
+            padding: 3px 8px;
+            border-radius: 5px;
+            font-size: 12px;
+            margin-top: 5px;
+        }
+        
+        .hero-info .status.hidden {
+            background: rgba(155, 89, 182, 0.3);
+            color: #9b59b6;
+        }
+        
+        .hero-info .status.revealed {
+            background: rgba(46, 204, 113, 0.3);
+            color: #2ecc71;
+        }
+        
+        .hp-bar {
+            width: 100%;
+            height: 20px;
+            background: #333;
+            border-radius: 10px;
+            overflow: hidden;
+            margin-top: 10px;
+        }
+        
+        .hp-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #e74c3c, #e67e22);
+            transition: width 0.3s;
+        }
+        
+        button {
+            background: linear-gradient(145deg, #3498db, #2980b9);
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: all 0.3s;
+            margin-right: 10px;
+            margin-bottom: 10px;
+        }
+        
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(52, 152, 219, 0.4);
+        }
+        
+        button:active {
+            transform: translateY(0);
+        }
+        
+        .log-area {
+            background: rgba(0, 0, 0, 0.5);
+            border-radius: 10px;
+            padding: 15px;
+            height: 200px;
+            overflow-y: auto;
+            font-family: monospace;
+            font-size: 14px;
+            color: #4ecdc4;
+        }
+        
+        .log-entry {
+            padding: 5px 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .log-entry:last-child {
+            border-bottom: none;
+        }
+        
+        .log-entry.system {
+            color: #95a5a6;
+        }
+        
+        .log-entry.skill {
+            color: #f39c12;
+        }
+        
+        .log-entry.event {
+            color: #3498db;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔮 暗双将模式测试</h1>
+        
+        <div class="test-section">
+            <h2>🎯 测试控制</h2>
+            <button onclick="initTest()">初始化测试玩家</button>
+            <button onclick="testDarkModeInit()">测试暗双将初始化</button>
+            <button onclick="testRevealPrimary()">测试亮主将</button>
+            <button onclick="testRevealSecondary()">测试亮副将</button>
+            <button onclick="testFirstRevealBonus()">测试首亮奖励</button>
+            <button onclick="testDynamicDivision()">测试2V2动态分队</button>
+            <button onclick="clearLog()">清除日志</button>
+        </div>
+        
+        <div class="test-section">
+            <h2>👥 玩家状态</h2>
+            <div id="player-status" class="player-status">
+                <div class="player-card">
+                    <h4>玩家1</h4>
+                    <div class="hero-info">
+                        <span>主将: <span id="p1-primary">未设置</span></span>
+                        <span>状态: <span id="p1-primary-status" class="status hidden">隐藏</span></span>
+                    </div>
+                    <div class="hero-info">
+                        <span>副将: <span id="p1-secondary">未设置</span></span>
+                        <span>状态: <span id="p1-secondary-status" class="status hidden">隐藏</span></span>
+                    </div>
+                    <div class="hero-info">
+                        <span>势力: <span id="p1-faction">未知</span></span>
+                    </div>
+                    <div class="hp-bar">
+                        <div id="p1-hp-fill" class="hp-fill" style="width: 100%"></div>
+                    </div>
+                    <span>血量: <span id="p1-hp">0</span>/<span id="p1-maxhp">0</span></span>
+                </div>
+                
+                <div class="player-card">
+                    <h4>玩家2</h4>
+                    <div class="hero-info">
+                        <span>主将: <span id="p2-primary">未设置</span></span>
+                        <span>状态: <span id="p2-primary-status" class="status hidden">隐藏</span></span>
+                    </div>
+                    <div class="hero-info">
+                        <span>副将: <span id="p2-secondary">未设置</span></span>
+                        <span>状态: <span id="p2-secondary-status" class="status hidden">隐藏</span></span>
+                    </div>
+                    <div class="hero-info">
+                        <span>势力: <span id="p2-faction">未知</span></span>
+                    </div>
+                    <div class="hp-bar">
+                        <div id="p2-hp-fill" class="hp-fill" style="width: 100%"></div>
+                    </div>
+                    <span>血量: <span id="p2-hp">0</span>/<span id="p2-maxhp">0</span></span>
+                </div>
+                
+                <div class="player-card">
+                    <h4>玩家3</h4>
+                    <div class="hero-info">
+                        <span>主将: <span id="p3-primary">未设置</span></span>
+                        <span>状态: <span id="p3-primary-status" class="status hidden">隐藏</span></span>
+                    </div>
+                    <div class="hero-info">
+                        <span>副将: <span id="p3-secondary">未设置</span></span>
+                        <span>状态: <span id="p3-secondary-status" class="status hidden">隐藏</span></span>
+                    </div>
+                    <div class="hero-info">
+                        <span>势力: <span id="p3-faction">未知</span></span>
+                    </div>
+                    <div class="hp-bar">
+                        <div id="p3-hp-fill" class="hp-fill" style="width: 100%"></div>
+                    </div>
+                    <span>血量: <span id="p3-hp">0</span>/<span id="p3-maxhp">0</span></span>
+                </div>
+                
+                <div class="player-card">
+                    <h4>玩家4</h4>
+                    <div class="hero-info">
+                        <span>主将: <span id="p4-primary">未设置</span></span>
+                        <span>状态: <span id="p4-primary-status" class="status hidden">隐藏</span></span>
+                    </div>
+                    <div class="hero-info">
+                        <span>副将: <span id="p4-secondary">未设置</span></span>
+                        <span>状态: <span id="p4-secondary-status" class="status hidden">隐藏</span></span>
+                    </div>
+                    <div class="hero-info">
+                        <span>势力: <span id="p4-faction">未知</span></span>
+                    </div>
+                    <div class="hp-bar">
+                        <div id="p4-hp-fill" class="hp-fill" style="width: 100%"></div>
+                    </div>
+                    <span>血量: <span id="p4-hp">0</span>/<span id="p4-maxhp">0</span></span>
+                </div>
+            </div>
+        </div>
+        
+        <div class="test-section">
+            <h2>📊 测试结果</h2>
+            <div id="test-results"></div>
+        </div>
+        
+        <div class="test-section">
+            <h2>📝 操作日志</h2>
+            <div id="log-area" class="log-area"></div>
+        </div>
+    </div>
+
+    <script>
+        let testPlayers = [];
+        let testGame = null;
+        
+        function log(message, type = 'system') {
+            const logArea = document.getElementById('log-area');
+            const entry = document.createElement('div');
+            entry.className = `log-entry ${type}`;
+            entry.innerHTML = `<span style="color:#95a5a6">[${new Date().toLocaleTimeString()}]</span> ${message}`;
+            logArea.appendChild(entry);
+            logArea.scrollTop = logArea.scrollHeight;
+        }
+        
+        function clearLog() {
+            document.getElementById('log-area').innerHTML = '';
+            log('日志已清除', 'system');
+        }
+        
+        function addTestResult(testName, passed, message) {
+            const resultsArea = document.getElementById('test-results');
+            const result = document.createElement('div');
+            result.className = `test-card`;
+            result.innerHTML = `
+                <h3>${testName}</h3>
+                <div class="test-result ${passed ? 'pass' : 'fail'}">
+                    ${passed ? '✓ 通过' : '✗ 失败'} - ${message}
+                </div>
+            `;
+            resultsArea.appendChild(result);
+        }
+        
+        function updatePlayerDisplay(playerIndex, player) {
+            const prefix = `p${playerIndex + 1}`;
+            
+            if (player.heroes[0]) {
+                document.getElementById(`${prefix}-primary`).textContent = player.heroes[0].data?.name || player.heroes[0].key || '???';
+                document.getElementById(`${prefix}-primary-status`).textContent = player.heroes[0].status === 'revealed' ? '已亮明' : '隐藏';
+                document.getElementById(`${prefix}-primary-status`).className = `status ${player.heroes[0].status}`;
+            }
+            
+            if (player.heroes[1]) {
+                document.getElementById(`${prefix}-secondary`).textContent = player.heroes[1].data?.name || player.heroes[1].key || '???';
+                document.getElementById(`${prefix}-secondary-status`).textContent = player.heroes[1].status === 'revealed' ? '已亮明' : '隐藏';
+                document.getElementById(`${prefix}-secondary-status`).className = `status ${player.heroes[1].status}`;
+            }
+            
+            document.getElementById(`${prefix}-faction`).textContent = player.faction || '未知';
+            document.getElementById(`${prefix}-hp`).textContent = player.hp || 0;
+            document.getElementById(`${prefix}-maxhp`).textContent = player.maxHp || 0;
+            
+            const hpFill = document.getElementById(`${prefix}-hp-fill`);
+            if (player.maxHp > 0) {
+                hpFill.style.width = `${(player.hp / player.maxHp) * 100}%`;
+            }
+        }
+        
+        function initTest() {
+            log('开始初始化测试玩家...', 'system');
+            
+            testPlayers = [];
+            
+            const mockHeroes = {
+                liubei: { id: 'liubei', name: '刘备', hp: 4, faction: 'shu', gender: 'male', skills: [] },
+                guanyu: { id: 'guanyu', name: '关羽', hp: 4, faction: 'shu', gender: 'male', skills: [] },
+                caocao: { id: 'caocao', name: '曹操', hp: 4, faction: 'wei', gender: 'male', skills: [] },
+                zhangfei: { id: 'zhangfei', name: '张飞', hp: 4, faction: 'shu', gender: 'male', skills: [] },
+                sunquan: { id: 'sunquan', name: '孙权', hp: 4, faction: 'wu', gender: 'male', skills: [] },
+                zhaoyun: { id: 'zhaoyun', name: '赵云', hp: 4, faction: 'shu', gender: 'male', skills: [] },
+                huangzhong: { id: 'huangzhong', name: '黄忠', hp: 4, faction: 'shu', gender: 'male', skills: [] },
+                machao: { id: 'machao', name: '马超', hp: 4, faction: 'shu', gender: 'male', skills: [] }
+            };
+            
+            window.HERO_DATABASE = mockHeroes;
+            window.HERO_STATUS = { HIDDEN: 'hidden', REVEALED: 'revealed' };
+            window.HERO_SLOT = { PRIMARY: 'primary', SECONDARY: 'secondary' };
+            
+            testPlayers.push(createTestPlayer(0, ['liubei', 'guanyu']));
+            testPlayers.push(createTestPlayer(1, ['caocao', 'zhangfei']));
+            testPlayers.push(createTestPlayer(2, ['sunquan', 'zhaoyun']));
+            testPlayers.push(createTestPlayer(3, ['huangzhong', 'machao']));
+            
+            log('测试玩家初始化完成', 'event');
+            
+            for (let i = 0; i < testPlayers.length; i++) {
+                updatePlayerDisplay(i, testPlayers[i]);
+            }
+        }
+        
+        function createTestPlayer(id, heroKeys) {
+            const player = {
+                id: `player_${id}`,
+                isAI: false,
+                isDualHeroMode: true,
+                dualHeroSubMode: 'an',
+                heroes: [
+                    {
+                        key: heroKeys[0],
+                        data: HERO_DATABASE[heroKeys[0]],
+                        status: HERO_STATUS.HIDDEN,
+                        slot: HERO_SLOT.PRIMARY
+                    },
+                    {
+                        key: heroKeys[1],
+                        data: HERO_DATABASE[heroKeys[1]],
+                        status: HERO_STATUS.HIDDEN,
+                        slot: HERO_SLOT.SECONDARY
+                    }
+                ],
+                heroStatuses: [
+                    { key: heroKeys[0], status: HERO_STATUS.HIDDEN },
+                    { key: heroKeys[1], status: HERO_STATUS.HIDDEN }
+                ],
+                hero: null,
+                heroData: null,
+                name: '???/???',
+                faction: '未知',
+                gender: '未知',
+                maxHp: 3,
+                hp: 3,
+                skills: [],
+                hand: []
+            };
+            
+            HERO_DATABASE[heroKeys[0]].skills.forEach(s => {
+                player.skills.push({...s, used: 0, heroKey: heroKeys[0], slot: HERO_SLOT.PRIMARY, hidden: true});
+            });
+            HERO_DATABASE[heroKeys[1]].skills.forEach(s => {
+                player.skills.push({...s, used: 0, heroKey: heroKeys[1], slot: HERO_SLOT.SECONDARY, hidden: true});
+            });
+            
+            return player;
+        }
+        
+        function testDarkModeInit() {
+            log('开始测试暗双将初始化...', 'system');
+            
+            let passed = true;
+            let message = '';
+            
+            if (testPlayers.length === 0) {
+                message = '请先初始化测试玩家';
+                passed = false;
+            } else {
+                const player = testPlayers[0];
+                
+                if (player.dualHeroSubMode !== 'an') {
+                    message += '双武将子模式不正确; ';
+                    passed = false;
+                }
+                
+                if (player.heroes[0].status !== 'hidden') {
+                    message += '主将初始状态不为隐藏; ';
+                    passed = false;
+                }
+                
+                if (player.heroes[1].status !== 'hidden') {
+                    message += '副将初始状态不为隐藏; ';
+                    passed = false;
+                }
+                
+                if (player.maxHp !== 3) {
+                    message += `初始血量上限应为3，实际为${player.maxHp}; `;
+                    passed = false;
+                }
+                
+                if (player.hp !== 3) {
+                    message += `初始血量应为3，实际为${player.hp}; `;
+                    passed = false;
+                }
+                
+                if (player.faction !== '未知') {
+                    message += `初始势力应为未知，实际为${player.faction}; `;
+                    passed = false;
+                }
+                
+                if (passed) {
+                    message = '暗双将初始化正确：双将隐藏、血量3点、势力未知';
+                }
+            }
+            
+            addTestResult('暗双将初始化测试', passed, message);
+            log(passed ? '暗双将初始化测试通过' : `暗双将初始化测试失败: ${message}`, passed ? 'skill' : 'system');
+        }
+        
+        function testRevealPrimary() {
+            log('开始测试亮主将...', 'system');
+            
+            let passed = true;
+            let message = '';
+            
+            if (testPlayers.length === 0) {
+                message = '请先初始化测试玩家';
+                passed = false;
+            } else {
+                const player = testPlayers[0];
+                const heroData = player.heroes[0].data;
+                
+                player.heroes[0].status = 'revealed';
+                player.hero = heroData;
+                player.heroData = heroData;
+                player.faction = heroData.faction;
+                player.gender = heroData.gender;
+                player.maxHp = heroData.hp;
+                player.hp = Math.min(player.hp, player.maxHp);
+                player.name = `${heroData.name}/???`;
+                
+                player.skills.forEach(s => {
+                    if (s.heroKey === player.heroes[0].key) {
+                        s.hidden = false;
+                    }
+                });
+                
+                updatePlayerDisplay(0, player);
+                
+                if (player.heroes[0].status !== 'revealed') {
+                    message += '主将状态未变为已亮明; ';
+                    passed = false;
+                }
+                
+                if (player.faction !== 'shu') {
+                    message += `势力应为shu，实际为${player.faction}; `;
+                    passed = false;
+                }
+                
+                if (player.maxHp !== 4) {
+                    message += `血量上限应为4，实际为${player.maxHp}; `;
+                    passed = false;
+                }
+                
+                if (passed) {
+                    message = '亮主将成功：状态变为已亮明、势力为蜀、血量上限4';
+                }
+            }
+            
+            addTestResult('亮主将测试', passed, message);
+            log(passed ? '亮主将测试通过' : `亮主将测试失败: ${message}`, passed ? 'skill' : 'system');
+        }
+        
+        function testRevealSecondary() {
+            log('开始测试亮副将...', 'system');
+            
+            let passed = true;
+            let message = '';
+            
+            if (testPlayers.length === 0) {
+                message = '请先初始化测试玩家';
+                passed = false;
+            } else {
+                const player = testPlayers[0];
+                
+                if (player.heroes[0].status !== 'revealed') {
+                    message = '请先亮主将';
+                    passed = false;
+                } else {
+                    const primaryHero = player.heroes[0].data;
+                    const secondaryHero = player.heroes[1].data;
+                    
+                    player.heroes[1].status = 'revealed';
+                    
+                    const newMaxHp = primaryHero.hp + secondaryHero.hp - 2;
+                    const hpIncrease = newMaxHp - player.maxHp;
+                    player.maxHp = newMaxHp;
+                    
+                    if (hpIncrease > 0) {
+                        player.hp += hpIncrease;
+                    } else {
+                        player.hp = Math.min(player.hp, player.maxHp);
+                    }
+                    
+                    player.name = `${primaryHero.name}/${secondaryHero.name}`;
+                    
+                    player.skills.forEach(s => {
+                        if (s.heroKey === player.heroes[1].key) {
+                            s.hidden = false;
+                        }
+                    });
+                    
+                    updatePlayerDisplay(0, player);
+                    
+                    if (player.heroes[1].status !== 'revealed') {
+                        message += '副将状态未变为已亮明; ';
+                        passed = false;
+                    }
+                    
+                    if (player.maxHp !== 6) {
+                        message += `血量上限应为6(4+4-2)，实际为${player.maxHp}; `;
+                        passed = false;
+                    }
+                    
+                    if (player.hp !== 5) {
+                        message += `血量应为5(3+2)，实际为${player.hp}; `;
+                        passed = false;
+                    }
+                    
+                    if (passed) {
+                        message = '亮副将成功：状态变为已亮明、血量上限6、血量增加2';
+                    }
+                }
+            }
+            
+            addTestResult('亮副将测试', passed, message);
+            log(passed ? '亮副将测试通过' : `亮副将测试失败: ${message}`, passed ? 'skill' : 'system');
+        }
+        
+        function testFirstRevealBonus() {
+            log('开始测试首亮奖励...', 'system');
+            
+            let passed = true;
+            let message = '';
+            
+            if (testPlayers.length === 0) {
+                message = '请先初始化测试玩家';
+                passed = false;
+            } else {
+                const player = testPlayers[1];
+                
+                let anyRevealed = testPlayers.some(p => 
+                    p.heroes.some(h => h.status === 'revealed')
+                );
+                
+                if (anyRevealed) {
+                    message = '已有玩家亮将，无法测试首亮奖励';
+                    passed = false;
+                } else {
+                    player.hand = [];
+                    player.hand.push({ id: 'card1', name: '杀' });
+                    player.hand.push({ id: 'card2', name: '闪' });
+                    player.hand.push({ id: 'card3', name: '桃' });
+                    
+                    player.heroes[0].status = 'revealed';
+                    player.faction = player.heroes[0].data.faction;
+                    player.maxHp = player.heroes[0].data.hp;
+                    player.hp = Math.min(player.hp, player.maxHp);
+                    
+                    updatePlayerDisplay(1, player);
+                    
+                    if (player.hand.length !== 3) {
+                        message += `手牌数量应为3，实际为${player.hand.length}; `;
+                        passed = false;
+                    }
+                    
+                    if (player.heroes[0].status !== 'revealed') {
+                        message += '主将状态未变为已亮明; ';
+                        passed = false;
+                    }
+                    
+                    if (passed) {
+                        message = '首亮奖励测试成功：获得3张手牌，主将亮明';
+                    }
+                }
+            }
+            
+            addTestResult('首亮奖励测试', passed, message);
+            log(passed ? '首亮奖励测试通过' : `首亮奖励测试失败: ${message}`, passed ? 'skill' : 'system');
+        }
+        
+        function testDynamicDivision() {
+            log('开始测试2V2动态分队...', 'system');
+            
+            let passed = true;
+            let message = '';
+            
+            if (testPlayers.length === 0) {
+                message = '请先初始化测试玩家';
+                passed = false;
+            } else {
+                testPlayers[2].heroes[0].status = 'revealed';
+                testPlayers[2].faction = 'wu';
+                testPlayers[2].maxHp = 4;
+                testPlayers[2].hp = 3;
+                
+                testPlayers[3].heroes[0].status = 'revealed';
+                testPlayers[3].faction = 'shu';
+                testPlayers[3].maxHp = 4;
+                testPlayers[3].hp = 3;
+                
+                updatePlayerDisplay(2, testPlayers[2]);
+                updatePlayerDisplay(3, testPlayers[3]);
+                
+                const revealedPlayers = testPlayers.filter(p => 
+                    p.heroes.some(h => h.status === 'revealed')
+                );
+                
+                if (revealedPlayers.length !== 4) {
+                    message = `应有4位玩家亮将，实际${revealedPlayers.length}位`;
+                    passed = false;
+                } else {
+                    const factionMap = {};
+                    revealedPlayers.forEach(p => {
+                        const hero = p.heroes.find(h => h.status === 'revealed');
+                        if (hero && hero.data) {
+                            const faction = hero.data.faction;
+                            if (!factionMap[faction]) {
+                                factionMap[faction] = [];
+                            }
+                            factionMap[faction].push(p);
+                        }
+                    });
+                    
+                    let redTeam = [];
+                    let blueTeam = [];
+                    
+                    for (const faction in factionMap) {
+                        if (factionMap[faction].length >= 2) {
+                            redTeam = factionMap[faction].slice(0, 2);
+                            blueTeam = testPlayers.filter(p => !redTeam.includes(p));
+                            break;
+                        }
+                    }
+                    
+                    if (redTeam.length === 0) {
+                        blueTeam = revealedPlayers.slice(2, 4);
+                        redTeam = revealedPlayers.slice(0, 2);
+                    }
+                    
+                    redTeam.forEach(p => p.team = 'red');
+                    blueTeam.forEach(p => p.team = 'blue');
+                    
+                    log(`红队: ${redTeam.map(p => p.name).join('、')}`, 'event');
+                    log(`蓝队: ${blueTeam.map(p => p.name).join('、')}`, 'event');
+                    
+                    if (redTeam.length !== 2 || blueTeam.length !== 2) {
+                        message = `分队结果不正确，红队${redTeam.length}人，蓝队${blueTeam.length}人`;
+                        passed = false;
+                    } else {
+                        message = `动态分队成功：红队(${redTeam.map(p => p.faction).join(',')}) vs 蓝队(${blueTeam.map(p => p.faction).join(',')})`;
+                    }
+                }
+            }
+            
+            addTestResult('2V2动态分队测试', passed, message);
+            log(passed ? '动态分队测试通过' : `动态分队测试失败: ${message}`, passed ? 'skill' : 'system');
+        }
+        
+        log('暗双将模式测试页面已加载', 'system');
+        log('请点击「初始化测试玩家」开始测试', 'system');
+    </script>
+</body>
+</html>

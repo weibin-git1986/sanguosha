@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>双武将动画测试</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            background: linear-gradient(135deg, #1a0f08 0%, #0a0e1a 100%);
+            color: #f5f5dc;
+            font-family: 'SimHei', 'Microsoft YaHei', sans-serif;
+            min-height: 100vh;
+        }
+
+        .test-container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        .test-header {
+            text-align: center;
+            margin-bottom: 40px;
+        }
+
+        .test-header h1 {
+            font-size: 36px;
+            color: #ffd700;
+            text-shadow: 0 0 20px rgba(255, 215, 0, 0.5);
+            margin-bottom: 10px;
+        }
+
+        .test-header p {
+            color: #aaa;
+        }
+
+        .test-section {
+            background: rgba(0, 0, 0, 0.5);
+            border: 2px solid #8b4513;
+            border-radius: 15px;
+            padding: 30px;
+            margin-bottom: 30px;
+        }
+
+        .test-section h2 {
+            font-size: 24px;
+            color: #ffd700;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .btn {
+            padding: 15px 30px;
+            font-size: 18px;
+            font-weight: bold;
+            border: none;
+            border-radius: 30px;
+            cursor: pointer;
+            transition: all 0.3s;
+            margin-right: 15px;
+            margin-bottom: 15px;
+        }
+
+        .btn-primary {
+            background: linear-gradient(145deg, #c0392b, #e74c3c);
+            color: white;
+            box-shadow: 0 5px 20px rgba(231, 76, 60, 0.4);
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 30px rgba(231, 76, 60, 0.6);
+        }
+
+        .btn-secondary {
+            background: linear-gradient(145deg, #2980b9, #3498db);
+            color: white;
+            box-shadow: 0 5px 20px rgba(52, 152, 219, 0.4);
+        }
+
+        .btn-secondary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 30px rgba(52, 152, 219, 0.6);
+        }
+
+        .player-panels {
+            display: flex;
+            justify-content: space-around;
+            margin-top: 30px;
+            flex-wrap: wrap;
+            gap: 20px;
+        }
+
+        .player-panel {
+            width: 150px;
+            height: 200px;
+            background: linear-gradient(145deg, rgba(26, 15, 8, 0.9), rgba(44, 30, 20, 0.8));
+            border: 2px solid #8b4513;
+            border-radius: 10px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            position: relative;
+        }
+
+        .player-panel.blue {
+            border-color: #3498db;
+        }
+
+        .player-panel.red {
+            border-color: #e74c3c;
+        }
+
+        .player-avatar {
+            width: 60px;
+            height: 60px;
+            border-radius: 50%;
+            background: #8b4513;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            font-weight: bold;
+            color: #ffd700;
+        }
+
+        .player-name {
+            font-size: 14px;
+            color: #f5f5dc;
+            text-align: center;
+        }
+
+        .player-team {
+            font-size: 12px;
+            color: #aaa;
+        }
+
+        .test-info {
+            margin-top: 20px;
+            padding: 15px;
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 8px;
+            font-size: 14px;
+            color: #aaa;
+        }
+
+        .test-info code {
+            background: rgba(255, 215, 0, 0.1);
+            padding: 2px 6px;
+            border-radius: 4px;
+            color: #ffd700;
+        }
+    </style>
+    <link rel="stylesheet" href="css/animations.css">
+</head>
+<body>
+    <div class="test-container">
+        <div class="test-header">
+            <h1>⚔️ 双武将动画测试</h1>
+            <p>测试亮将动画和分队动画效果</p>
+        </div>
+
+        <div class="test-section">
+            <h2>🎭 亮将动画测试</h2>
+            <button class="btn btn-primary" onclick="testRevealHero('primary')">测试亮出主将</button>
+            <button class="btn btn-secondary" onclick="testRevealHero('secondary')">测试亮出副将</button>
+            <div class="test-info">
+                <strong>说明：</strong>点击按钮后，屏幕中央会显示武将图像从下往上逐渐显现，然后发出闪光效果，下方显示"玩家亮出了主将/副将"和金色发光的武将名字。
+            </div>
+        </div>
+
+        <div class="test-section">
+            <h2>👥 分队动画测试</h2>
+            <button class="btn btn-primary" onclick="testTeamFormation()">测试分队动画</button>
+            <div class="player-panels">
+                <div id="player-panel-1" class="player-panel blue">
+                    <div class="player-avatar">👤</div>
+                    <div class="player-name">玩家1</div>
+                    <div class="player-team">蓝队</div>
+                </div>
+                <div id="player-panel-2" class="player-panel red">
+                    <div class="player-avatar">👤</div>
+                    <div class="player-name">玩家2</div>
+                    <div class="player-team">红队</div>
+                </div>
+                <div id="player-panel-3" class="player-panel blue">
+                    <div class="player-avatar">👤</div>
+                    <div class="player-name">玩家3</div>
+                    <div class="player-team">蓝队</div>
+                </div>
+                <div id="player-panel-4" class="player-panel red">
+                    <div class="player-avatar">👤</div>
+                    <div class="player-name">玩家4</div>
+                    <div class="player-team">红队</div>
+                </div>
+            </div>
+            <div class="test-info">
+                <strong>说明：</strong>点击按钮后，会依次连接蓝队和红队的玩家面板，显示酷炫的连线动画和发光效果。
+            </div>
+        </div>
+    </div>
+
+    <script src="js/managers/SkillAnimationManager.js"></script>
+
+    <script>
+        const mockPlayer = {
+            name: '测试玩家'
+        };
+
+        const mockHero = {
+            id: 'guanyu',
+            name: '关羽',
+            avatar: 'images/heroes/guanyu.jpg',
+            faction: 'shu'
+        };
+
+        const skillAnimationManager = new SkillAnimationManager({});
+
+        async function testRevealHero(heroType) {
+            console.log('测试亮将动画:', heroType);
+            await skillAnimationManager.playRevealHeroAnimation(mockPlayer, mockHero, heroType);
+            console.log('亮将动画完成');
+        }
+
+        async function testTeamFormation() {
+            console.log('测试分队动画');
+            const teams = {
+                blue: ['1', '3'],
+                red: ['2', '4']
+            };
+            await skillAnimationManager.playTeamFormationAnimation(teams);
+            console.log('分队动画完成');
+        }
+    </script>
+</body>
+</html>

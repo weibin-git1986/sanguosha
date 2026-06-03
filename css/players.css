@@ -1,0 +1,1293 @@
+/* 玩家样式文件 */
+
+.player-position {
+    position: absolute;
+    width: var(--player-position-width, 160px); /* 固定宽度，防止内容变化导致 translateX(-50%) 偏移跳动 */
+    /* 仅对 opacity 做过渡，禁止位置动画导致面板跳动 */
+    transition: opacity 0.3s ease;
+    /* 移除 will-change: transform - 在某些浏览器中可能导致渲染层叠异常和位置跳动 */
+}
+
+.player-position.top {
+    top: 45px;
+    left: 50%;
+    transform: translateX(-50%);
+}
+
+.player-position.left {
+    left: 5px;
+    top: 35%;
+    transform: translateY(-50%);
+}
+
+.player-position.right {
+    right: 5px;
+    top: 50%;
+    transform: translateY(-50%);
+}
+
+.player-position.bottom {
+    bottom: 15px;
+    left: 12px;
+    z-index: 40;
+    max-width: 200px;
+}
+
+.player-position.top-left {
+    top: 45px;
+    left: 20%;
+    transform: translateX(-50%);
+}
+
+.player-position.top-right {
+    top: 45px;
+    right: 20%;
+    left: auto;
+    transform: translateX(50%);
+}
+
+.player-position.top-center-left {
+    top: 45px;
+    left: 35%;
+    transform: translateX(-50%);
+}
+
+.player-position.top-center-right {
+    top: 45px;
+    left: 65%;
+    transform: translateX(-50%);
+}
+
+.player-position.bottom-left {
+    bottom: 15px;
+    left: 12px;
+}
+
+.player-position.bottom-right {
+    bottom: 15px;
+    right: 12px;
+}
+
+.player-position.left-top {
+    left: 12px;
+    bottom: 350px;
+    top: auto;
+}
+
+.player-position.left-bottom {
+    left: 220px;
+    top: 90px;
+}
+
+.player-position.right-top {
+    right: 220px;
+    top: 90px;
+}
+
+.player-position.right-bottom {
+    right: 220px;
+    top: 320px;
+}
+
+.role-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 10px;
+    font-size: 11px;
+    font-weight: bold;
+    margin-left: 5px;
+}
+
+.role-lord { background: #ffd700; color: #2c1810; }
+.role-loyalist { background: #27ae60; color: white; }
+.role-rebel { background: #e74c3c; color: white; }
+.role-traitor { background: #9b59b6; color: white; }
+
+/* 2v2队伍徽章 */
+.role-badge-team {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 10px;
+    font-size: 11px;
+    font-weight: bold;
+    margin-left: 5px;
+}
+
+.role-badge-team.team-blue {
+    background: #3498db;
+    color: white;
+}
+
+.role-badge-team.team-red {
+    background: #e74c3c;
+    color: white;
+}
+
+.player-panel {
+    background: linear-gradient(145deg, #2c1810, #1a0f08);
+    border: 2px solid #8b4513;
+    border-radius: 8px;
+    padding: var(--player-panel-padding);
+    width: 100%; /* 填满父容器 .player-position 的固定宽度，防止内容变化导致面板宽度跳动 */
+    box-sizing: border-box;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.8);
+    position: relative;
+    /* 仅过渡视觉属性，禁止位置/尺寸动画导致跳动 */
+    transition: border-color 0.3s ease, box-shadow 0.3s ease;
+    cursor: pointer;
+}
+
+.player-panel:hover {
+    background: linear-gradient(145deg, #3a2216, #25150c);
+    border-color: #a0522d;
+    box-shadow: 0 6px 16px rgba(0,0,0,0.9), 0 0 10px rgba(160, 82, 45, 0.5);
+    transform: translateY(-2px);
+}
+
+/* 悬停时显示玩家详细信息 */
+.player-panel:hover .player-info {
+    position: relative;
+}
+
+.player-panel:hover .player-info::after {
+    content: attr(data-player-name);
+    position: absolute;
+    bottom: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0, 0, 0, 0.9);
+    color: #fff;
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-size: 12px;
+    white-space: nowrap;
+    z-index: 100;
+    margin-bottom: 5px;
+    border: 1px solid #8b4513;
+}
+
+.player-panel:hover .player-info::before {
+    content: '';
+    position: absolute;
+    bottom: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    border-width: 5px;
+    border-style: solid;
+    border-color: transparent transparent rgba(0, 0, 0, 0.9) transparent;
+    margin-bottom: -1px;
+    z-index: 101;
+}
+
+.player-panel.active {
+    border-color: #ffd700;
+    box-shadow: 0 0 15px rgba(255, 215, 0, 0.6);
+    animation: pulse 2s infinite;
+}
+
+/* ==================== 2v2模式队伍边框 - 敌友区分 ==================== */
+.player-panel.team-blue {
+    border-color: #3498db;
+    box-shadow: 0 0 8px rgba(52, 152, 219, 0.5);
+}
+
+.player-panel.team-blue.active {
+    border-color: #ffd700;
+    box-shadow: 0 0 15px rgba(255, 215, 0, 0.6), 0 0 8px rgba(52, 152, 219, 0.5);
+}
+
+.player-panel.team-red {
+    border-color: #e74c3c;
+    box-shadow: 0 0 8px rgba(231, 76, 60, 0.5);
+}
+
+.player-panel.team-red.active {
+    border-color: #ffd700;
+    box-shadow: 0 0 15px rgba(255, 215, 0, 0.6), 0 0 8px rgba(231, 76, 60, 0.5);
+}
+
+/* 队伍边框发光动画 */
+@keyframes team-glow-blue {
+    0%, 100% { box-shadow: 0 0 8px rgba(52, 152, 219, 0.5); }
+    50% { box-shadow: 0 0 15px rgba(52, 152, 219, 0.8); }
+}
+
+@keyframes team-glow-red {
+    0%, 100% { box-shadow: 0 0 8px rgba(231, 76, 60, 0.5); }
+    50% { box-shadow: 0 0 15px rgba(231, 76, 60, 0.8); }
+}
+
+.player-panel.team-blue:not(.active) {
+    animation: team-glow-blue 2s ease-in-out infinite;
+}
+
+.player-panel.team-red:not(.active) {
+    animation: team-glow-red 2s ease-in-out infinite;
+}
+
+/* ==================== 横置状态（铁索连环）UI - 适用于单双武将模式 ==================== */
+
+/* 横置状态指示器 - 面板顶部 */
+.chain-indicator {
+    position: absolute;
+    top: -12px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 32px;
+    height: 32px;
+    background: linear-gradient(135deg, #ff5722, #ff9800);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    font-size: 18px;
+    box-shadow: 0 0 15px rgba(255, 87, 34, 0.9), 0 2px 8px rgba(0, 0, 0, 0.5);
+    border: 2px solid #fff;
+    z-index: 20;
+    animation: chain-pulse 1.5s ease-in-out infinite;
+}
+
+.chain-indicator::before {
+    content: '⛓';
+}
+
+/* 横置状态面板发光效果 */
+.player-panel.chained {
+    animation: chained-glow 2s ease-in-out infinite;
+    border-color: #ff6b35;
+}
+
+/* 单武将模式 - 头像边框变色 */
+.player-panel.chained .hero-avatar {
+    border-color: #ff6b35;
+    box-shadow: 0 0 10px rgba(255, 107, 53, 0.5);
+}
+
+/* 双武将模式 - 横置状态 */
+.player-panel.chained .dual-hero-avatar-container {
+    position: relative;
+}
+
+/* 横置锁链环绕效果 - 双武将 */
+.player-panel.chained .dual-hero-avatar-container::before {
+    content: '';
+    position: absolute;
+    top: -5px;
+    left: -5px;
+    right: -5px;
+    bottom: -5px;
+    border: 2px dashed #ff6b35;
+    border-radius: 50%;
+    animation: chain-rotate 3s linear infinite;
+    pointer-events: none;
+}
+
+.player-panel.chained .dual-hero-avatar {
+    border-color: #ff6b35;
+    box-shadow: 0 0 8px rgba(255, 107, 53, 0.6);
+}
+
+/* 横置解除动画 */
+.player-panel.chained.removing .chain-indicator {
+    animation: chain-break 0.5s ease-in forwards;
+}
+
+/* ==================== 翻面状态UI - 适用于单双武将模式 ==================== */
+
+/* 翻面状态指示器 - 位于头像上方 */
+.flip-indicator {
+    position: absolute;
+    top: 50%;
+    left: calc(var(--player-avatar-size, 48px) / 2);
+    transform: translate(-50%, -50%);
+    width: calc(var(--player-avatar-size, 48px) * 0.75);
+    height: calc(var(--player-avatar-size, 48px) * 0.75);
+    background: linear-gradient(135deg, #2c3e50, #34495e);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #ecf0f1;
+    font-size: calc(var(--player-avatar-size, 48px) * 0.38);
+    font-weight: bold;
+    box-shadow: 0 0 15px rgba(44, 62, 80, 0.8), 0 2px 8px rgba(0, 0, 0, 0.5);
+    border: 2px solid #fff;
+    z-index: 15;
+    animation: flip-pulse 2s ease-in-out infinite;
+    pointer-events: none;
+}
+
+.flip-indicator::before {
+    content: '翻';
+}
+
+/* 单武将模式 - 翻面覆盖层 */
+.player-panel.flipped .hero-avatar {
+    position: relative;
+    opacity: 0.5;
+    filter: grayscale(0.5);
+}
+
+/* 双武将模式 - 翻面状态 */
+.player-panel.flipped .dual-hero-avatar {
+    opacity: 0.5;
+    filter: grayscale(0.5);
+}
+
+/* 翻面面板效果 */
+.player-panel.flipped {
+    border-color: #7f8c8d;
+    box-shadow: 0 0 15px rgba(127, 140, 141, 0.4);
+}
+
+/* 同时横置和翻面的组合效果 */
+.player-panel.chained.flipped {
+    border-color: #9b59b6;
+    animation: chained-flipped-glow 2s ease-in-out infinite;
+}
+
+/* 横置+翻面组合指示器 */
+.player-panel.chained.flipped .chain-indicator {
+    background: linear-gradient(135deg, #9b59b6, #8e44ad);
+    box-shadow: 0 0 15px rgba(155, 89, 182, 0.9);
+}
+
+.player-panel.selectable {
+    border-color: #3498db !important;
+    cursor: pointer;
+    box-shadow: 0 0 15px rgba(52, 152, 219, 0.7) !important;
+    animation: selectable-pulse 1.5s infinite;
+}
+
+.player-panel.selected-target {
+    border-color: #e74c3c !important;
+    box-shadow: 0 0 20px rgba(231, 76, 60, 0.8) !important;
+}
+
+.player-panel.dead {
+    opacity: 0.5;
+    filter: grayscale(100%);
+}
+
+.player-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+    position: relative;
+}
+
+.hero-avatar {
+    width: var(--player-avatar-size);
+    height: var(--player-avatar-size);
+    border-radius: 50%;
+    border: 2px solid #d4af37;
+    background: linear-gradient(135deg, #4a0000, #8b0000);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    font-weight: bold;
+    color: #ffd700;
+    flex-shrink: 0;
+    cursor: pointer;
+    transition: all 0.3s;
+}
+
+.hero-avatar:hover {
+    border-color: #ffd700;
+    box-shadow: 0 0 15px rgba(212, 175, 55, 0.6);
+    transform: scale(1.05);
+}
+
+.hero-avatar.shake {
+    animation: shake 0.5s ease-in-out;
+}
+
+.player-header.shake {
+    animation: shake 0.5s ease-in-out;
+}
+
+.player-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.hero-name-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.hero-name {
+    font-size: 13px;
+    font-weight: bold;
+    color: #ffd700;
+}
+
+.faction-badge {
+    display: inline-block;
+    padding: 1px 5px;
+    border-radius: 6px;
+    font-size: 10px;
+    font-weight: bold;
+}
+
+.faction-wei { background: #2c3e50; color: #ecf0f1; }
+.faction-shu { background: #c0392b; color: #f1c40f; }
+.faction-wu { background: #27ae60; color: #fff; }
+.faction-qun { background: #7f8c8d; color: #fff; }
+
+.hp-bar {
+    display: flex;
+    gap: 2px;
+    margin-top: 6px;
+}
+
+.hp-point {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #e74c3c;
+    border: 1px solid #c0392b;
+}
+
+.hp-point.lost {
+    background: #34495e;
+    border-color: #2c3e50;
+}
+
+.equip-area {
+    margin-top: 8px;
+    min-height: 28px;
+    display: flex;
+    gap: 4px;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    padding: 3px;
+    background: rgba(0, 0, 0, 0.2);
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.equip-slot {
+    width: 28px;
+    height: 28px;
+    border: 2px dashed rgba(150, 150, 150, 0.4);
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 9px;
+    font-weight: 600;
+    color: rgba(200, 200, 200, 0.6);
+    background: rgba(30, 30, 30, 0.5);
+    transition: all 0.2s ease;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+    flex-shrink: 0;
+}
+
+.equip-slot:hover {
+    border-color: rgba(200, 200, 200, 0.6);
+    background: rgba(50, 50, 50, 0.6);
+}
+
+.equip-slot.filled {
+    border-style: solid;
+    border-color: #d4af37;
+    background: linear-gradient(135deg, rgba(212, 175, 55, 0.25) 0%, rgba(180, 140, 40, 0.15) 100%);
+    cursor: pointer;
+    color: #f0d878;
+    box-shadow: 0 2px 8px rgba(212, 175, 55, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.equip-slot.filled:hover {
+    background: linear-gradient(135deg, rgba(212, 175, 55, 0.35) 0%, rgba(180, 140, 40, 0.25) 100%);
+    box-shadow: 0 3px 12px rgba(212, 175, 55, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+    transform: translateY(-1px);
+}
+
+.equip-slot.zhangba-active {
+    border-color: #f39c12 !important;
+    background: linear-gradient(135deg, rgba(243, 156, 18, 0.5) 0%, rgba(230, 126, 34, 0.35) 100%) !important;
+    box-shadow: 0 0 25px rgba(243, 156, 18, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.2) !important;
+    animation: zhangba-pulse 1s infinite !important;
+    color: #ffd700 !important;
+    font-weight: bold !important;
+    transform: scale(1.1);
+    z-index: 100;
+}
+
+.equip-slot.zhangba-active:hover {
+    background: linear-gradient(135deg, rgba(243, 156, 18, 0.6) 0%, rgba(230, 126, 34, 0.45) 100%) !important;
+    transform: scale(1.15);
+}
+
+.equip-slot.zhangba-inactive {
+    opacity: 0.4;
+    filter: grayscale(0.6);
+    border-style: dashed;
+}
+
+.skill-area {
+    margin-top: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.skill-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 3px 6px;
+    background: rgba(0, 0, 0, 0.3);
+    border-radius: 4px;
+    font-size: 11px;
+}
+
+.skill-item.active {
+    border-left: 2px solid #27ae60;
+}
+
+.skill-item.passive {
+    border-left: 2px solid #3498db;
+}
+
+.skill-item.locked {
+    border-left: 2px solid #e74c3c;
+}
+
+.skill-name {
+    color: #ffd700;
+    font-weight: bold;
+    font-size: 11px;
+}
+
+.skill-buttons {
+    display: flex;
+    gap: 5px;
+    margin-top: 10px;
+    flex-wrap: wrap;
+}
+
+.skill-btn {
+    padding: 5px 10px;
+    font-size: 12px;
+    background: linear-gradient(145deg, #8e44ad, #7d3c98);
+    color: white;
+    border: none;
+    border-radius: 15px;
+    cursor: pointer;
+    transition: all 0.3s;
+}
+
+.skill-btn:hover {
+    transform: scale(1.05);
+    box-shadow: 0 0 10px rgba(142, 68, 173, 0.5);
+}
+
+.skill-btn:disabled {
+    background: #555;
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+
+.skill-btn:hover:not(:disabled) {
+    transform: scale(1.05);
+    box-shadow: 0 2px 6px rgba(39, 174, 96, 0.5);
+}
+
+.skill-btn:disabled,
+.skill-btn.used {
+    background: #666;
+    cursor: not-allowed;
+}
+
+/* 双武将技能分栏布局 */
+.skill-area.dual-hero-skills {
+    display: flex;
+    flex-direction: row;
+    gap: 8px;
+}
+
+.skill-column {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.skill-column.primary-skills {
+    border-right: 1px solid rgba(139, 69, 19, 0.3);
+    padding-right: 4px;
+}
+
+.skill-column.secondary-skills {
+    padding-left: 4px;
+}
+
+/* 可发动的技能样式 */
+.skill-item.skill-activatable {
+    background: linear-gradient(135deg, rgba(39, 174, 96, 0.3), rgba(34, 153, 84, 0.2));
+    border: 1px solid rgba(39, 174, 96, 0.5);
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.skill-item.skill-activatable:hover {
+    background: linear-gradient(135deg, rgba(39, 174, 96, 0.5), rgba(34, 153, 84, 0.3));
+    transform: scale(1.02);
+    box-shadow: 0 2px 8px rgba(39, 174, 96, 0.3);
+}
+
+.skill-action {
+    font-size: 10px;
+    padding: 2px 8px;
+    background: linear-gradient(145deg, #8e44ad, #7d3c98);
+    color: white;
+    border-radius: 10px;
+    font-weight: bold;
+}
+
+.skill-action.used {
+    background: #666;
+}
+
+.skill-activatable .skill-action {
+    background: linear-gradient(145deg, #27ae60, #229954);
+}
+
+/* 已使用的技能样式 */
+.skill-item.skill-used {
+    background: linear-gradient(135deg, rgba(128, 128, 128, 0.4), rgba(100, 100, 100, 0.3));
+    border: 1px solid rgba(128, 128, 128, 0.5);
+    opacity: 0.7;
+}
+
+/* 限定技特殊样式 */
+.skill-item.skill-limited {
+    position: relative;
+}
+
+.skill-item.skill-limited::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    border-style: solid;
+    border-width: 0 12px 12px 0;
+    border-color: transparent #e74c3c transparent transparent;
+}
+
+.skill-item.skill-limited.skill-used::before {
+    border-color: transparent #666 transparent transparent;
+}
+
+.skill-item.skill-limited .skill-name {
+    font-weight: bold;
+}
+
+/* 已使用标签 */
+.used-label {
+    font-size: 9px;
+    color: #e74c3c;
+    background: rgba(231, 76, 60, 0.15);
+    padding: 1px 5px;
+    border-radius: 5px;
+    margin-left: 5px;
+    border: 1px solid rgba(231, 76, 60, 0.3);
+    font-weight: bold;
+}
+
+/* 限定技已使用时的更强反馈 */
+.skill-item.skill-limited.skill-used .used-label {
+    color: #7f8c8d;
+    background: rgba(127, 140, 141, 0.15);
+    border-color: rgba(127, 140, 141, 0.3);
+}
+
+/* 副将技能标识 */
+.skill-column.secondary-skills .skill-item {
+    border-left: 2px solid #3498db;
+}
+
+.skill-column.primary-skills .skill-item {
+    border-left: 2px solid #e74c3c;
+}
+
+.skill-activated {
+    position: absolute;
+    top: -30px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: linear-gradient(145deg, #8e44ad, #9b59b6);
+    color: white;
+    padding: 5px 15px;
+    border-radius: 15px;
+    font-size: 14px;
+    font-weight: bold;
+    animation: float 2s ease-in-out;
+    z-index: 100;
+    white-space: nowrap;
+}
+
+.judging-area {
+    position: absolute;
+    top: -40px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 5px;
+}
+
+/* ==================== 响应式玩家面板布局 - 解决重叠问题 ==================== */
+
+/* 中等桌面 - 调整玩家位置避免重叠 */
+@media (max-width: 1200px) {
+    .player-position.top-left {
+        left: 15%;
+    }
+
+    .player-position.top-right {
+        right: 15%;
+        left: auto;
+    }
+
+    .player-position.top-center-left {
+        left: 32%;
+    }
+
+    .player-position.top-center-right {
+        left: 68%;
+    }
+
+    .player-position.left-bottom {
+        left: 180px;
+    }
+
+    .player-position.right-bottom {
+        right: 180px;
+    }
+}
+
+/* 小桌面 - 进一步调整 */
+@media (max-width: 1024px) {
+    .player-position.top-left {
+        left: 12%;
+    }
+
+    .player-position.top-right {
+        right: 12%;
+    }
+
+    .player-position.top-center-left {
+        left: 30%;
+    }
+
+    .player-position.top-center-right {
+        left: 70%;
+    }
+
+    .player-position.left-top {
+        left: 8px;
+        bottom: 240px;
+    }
+
+    .player-position.left-bottom {
+        left: 150px;
+        top: 40px;
+    }
+
+    .player-position.right-top {
+        right: 150px;
+        top: 55px;
+    }
+
+    .player-position.right-bottom {
+        right: 150px;
+        top: 280px;
+    }
+}
+
+/* 平板设备 - 使用更紧凑的布局 */
+@media (max-width: 768px) {
+    /* 顶部玩家使用更分散的布局 */
+    .player-position.top {
+        top: 40px;
+    }
+
+    .player-position.top-left {
+        left: 8%;
+        top: 40px;
+    }
+
+    .player-position.top-right {
+        right: 8%;
+        left: auto;
+        top: 40px;
+    }
+
+    .player-position.top-center-left {
+        left: 28%;
+        top: 40px;
+    }
+
+    .player-position.top-center-right {
+        left: 72%;
+        top: 40px;
+    }
+
+    /* 左右两侧玩家调整 */
+    .player-position.left {
+        left: 3px;
+        top: 45%;
+    }
+
+    .player-position.right {
+        right: 3px;
+        top: 45%;
+    }
+
+    /* 角落玩家隐藏或调整 */
+    .player-position.left-top,
+    .player-position.left-bottom,
+    .player-position.right-top,
+    .player-position.right-bottom {
+        display: none;
+    }
+
+    /* 底部玩家 */
+    .player-position.bottom {
+        bottom: 140px;
+        left: 8px;
+    }
+
+    .player-position.bottom-left {
+        bottom: 140px;
+        left: 8px;
+    }
+
+    .player-position.bottom-right {
+        bottom: 140px;
+        right: 8px;
+        left: auto;
+    }
+}
+
+/* 手机设备 - 极简布局，只显示关键玩家 */
+@media (max-width: 480px) {
+    /* 只显示顶部中间和左右两侧的玩家 */
+    .player-position.top {
+        top: 45px;
+        left: 50%;
+        transform: translateX(-50%) scale(0.9);
+    }
+
+    .player-position.top-left,
+    .player-position.top-right,
+    .player-position.top-center-left,
+    .player-position.top-center-right {
+        display: none;
+    }
+
+    .player-position.left {
+        left: 2px;
+        top: 40%;
+        transform: translateY(-50%) scale(0.85);
+    }
+
+    .player-position.right {
+        right: 2px;
+        top: 40%;
+        transform: translateY(-50%) scale(0.85);
+    }
+
+    .player-position.bottom {
+        bottom: 130px;
+        left: 5px;
+        transform: scale(0.9);
+    }
+
+    .player-position.bottom-left,
+    .player-position.bottom-right {
+        display: none;
+    }
+
+    /* 隐藏非关键元素 */
+    .opponent-hand {
+        display: none;
+    }
+}
+
+/* 超小屏幕 - 进一步简化 */
+@media (max-width: 360px) {
+    .player-position.left,
+    .player-position.right {
+        transform: translateY(-50%) scale(0.75);
+    }
+
+    .player-position.top {
+        transform: translateX(-50%) scale(0.8);
+    }
+
+    .player-position.bottom {
+        transform: scale(0.8);
+    }
+}
+
+/* 玩家面板堆叠容器 - 用于多人游戏 */
+.players-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+@media (max-width: 768px) {
+    .players-stack {
+        gap: 3px;
+    }
+
+    .players-stack .player-panel {
+        transform: scale(0.9);
+        transform-origin: left center;
+    }
+}
+
+/* 玩家面板折叠状态 */
+.player-panel.collapsed {
+    width: 60px !important;
+    padding: 4px;
+}
+
+.player-panel.collapsed .hero-name,
+.player-panel.collapsed .faction-badge,
+.player-panel.collapsed .hp-bar,
+.player-panel.collapsed .equip-area,
+.player-panel.collapsed .skill-area {
+    display: none;
+}
+
+.player-panel.collapsed .hero-avatar {
+    width: 40px;
+    height: 40px;
+    margin: 0;
+}
+
+/* 当前回合玩家高亮 */
+.player-panel.current-turn {
+    border-color: #ffd700;
+    box-shadow: 0 0 20px rgba(255, 215, 0, 0.6);
+    z-index: 100;
+}
+
+/* 响应式下的玩家信息简化 */
+@media (max-width: 768px) {
+    .player-panel .equip-area {
+        display: none;
+    }
+
+    .player-panel .skill-area {
+        display: none;
+    }
+
+    .player-panel .opponent-hand {
+        display: none;
+    }
+
+    .hero-name {
+        font-size: 10px;
+    }
+
+    .faction-badge {
+        font-size: 8px;
+        padding: 1px 3px;
+    }
+}
+
+/* 横屏模式特殊处理 */
+@media (orientation: landscape) and (max-height: 500px) {
+    .player-position.top {
+        top: 50px;
+    }
+
+    .player-position.top-left,
+    .player-position.top-right,
+    .player-position.top-center-left,
+    .player-position.top-center-right {
+        top: 50px;
+    }
+
+    .player-position.left,
+    .player-position.right {
+        top: 50%;
+    }
+
+/* ==================== 武将图像背景模式 ==================== */
+
+/* 玩家面板 - 武将图像背景容器 */
+.player-panel.hero-image-mode {
+    position: relative;
+    overflow: hidden;
+}
+
+/* 武将背景图像层 - 内联样式已覆盖关键属性，此处作为备用 */
+.player-panel.hero-image-mode .hero-background-layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    opacity: 0.35;
+    z-index: 0;
+    pointer-events: none;
+}
+
+/* 暗角叠加层 - 增强文字可读性 */
+.player-panel.hero-image-mode .hero-vignette-layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: radial-gradient(ellipse at center, transparent 40%, rgba(0,0,0,0.6) 100%);
+    z-index: 1;
+    pointer-events: none;
+}
+
+/* 势力颜色渐变叠加层 */
+.player-panel.hero-image-mode .faction-gradient-layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    opacity: 0.3;
+    z-index: 1;
+    pointer-events: none;
+}
+
+.player-panel.hero-image-mode .faction-gradient-layer.faction-shu {
+    background: linear-gradient(135deg, rgba(146, 43, 33, 0.6) 0%, transparent 60%);
+}
+
+.player-panel.hero-image-mode .faction-gradient-layer.faction-wei {
+    background: linear-gradient(135deg, rgba(44, 62, 80, 0.6) 0%, transparent 60%);
+}
+
+.player-panel.hero-image-mode .faction-gradient-layer.faction-wu {
+    background: linear-gradient(135deg, rgba(25, 111, 61, 0.6) 0%, transparent 60%);
+}
+
+.player-panel.hero-image-mode .faction-gradient-layer.faction-qun {
+    background: linear-gradient(135deg, rgba(127, 140, 141, 0.6) 0%, transparent 60%);
+}
+
+/* 面板内容层 - 确保内容在背景之上 */
+.player-panel.hero-image-mode .player-header,
+.player-panel.hero-image-mode .equip-area,
+.player-panel.hero-image-mode .skill-area,
+.player-panel.hero-image-mode .hp-bar,
+.player-panel.hero-image-mode .chain-indicator,
+.player-panel.hero-image-mode .flip-indicator,
+.player-panel.hero-image-mode .turn-timer,
+.player-panel.hero-image-mode .judging-area {
+    position: relative;
+    z-index: 2;
+}
+
+.player-panel.hero-image-mode .player-info,
+.player-panel.hero-image-mode .hero-avatar,
+.player-panel.hero-image-mode .dual-hero-avatar-container {
+    position: relative;
+    z-index: 2;
+}
+
+/* 双武将模式 - 左右分栏背景 */
+.player-panel.hero-image-mode.has-dual-hero .hero-background-layer {
+    display: flex;
+}
+
+.player-panel.hero-image-mode.has-dual-hero .hero-background-layer .hero-bg-primary {
+    flex: 1;
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+}
+
+.player-panel.hero-image-mode.has-dual-hero .hero-background-layer .hero-bg-secondary {
+    flex: 1;
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+}
+
+.player-panel.hero-image-mode.has-dual-hero .hero-background-layer .hero-bg-default {
+    flex: 1;
+    background: linear-gradient(135deg, #2a2a2a 0%, #1a1a1a 50%, #333 100%);
+    background-position: center;
+}
+
+/* 默认暗将背景 */
+.hero-background-default {
+    background: linear-gradient(135deg, #2a2a2a 0%, #1a1a1a 50%, #333 100%) !important;
+}
+
+/* 武将头像框样式 - 新设计保留小头像但不作为主显示 */
+.hero-avatar-mini {
+    width: 36px !important;
+    height: 36px !important;
+    border-radius: 50% !important;
+    border: 2px solid #d4af37 !important;
+    background: linear-gradient(135deg, #4a0000, #8b0000) !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    font-size: 14px !important;
+    font-weight: bold !important;
+    color: #ffd700 !important;
+    flex-shrink: 0;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.6) !important;
+    transition: border-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+.hero-avatar-mini:hover {
+    border-color: var(--color-gold-bright) !important;
+    box-shadow: 0 0 12px rgba(212, 175, 55, 0.4) !important;
+}
+
+.hero-avatar-mini img {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    object-fit: cover;
+}
+
+/* ==================== 势力边框样式（选将界面） ==================== */
+
+/* 武将卡片 - 势力左边框高亮 */
+.hero-card-optimized.has-faction-border {
+    position: relative;
+    padding-left: 6px;
+}
+
+.hero-card-optimized.has-faction-border::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 4px;
+    border-radius: 8px 0 0 8px;
+    transition: all 0.3s ease;
+}
+
+.hero-card-optimized.has-faction-border.faction-wei::before {
+    background: linear-gradient(180deg, #3498db 0%, #2c3e50 50%, #3498db 100%);
+    box-shadow: 0 0 8px rgba(52, 152, 219, 0.5);
+}
+
+.hero-card-optimized.has-faction-border.faction-shu::before {
+    background: linear-gradient(180deg, #e74c3c 0%, #c0392b 50%, #e74c3c 100%);
+    box-shadow: 0 0 8px rgba(231, 76, 60, 0.5);
+}
+
+.hero-card-optimized.has-faction-border.faction-wu::before {
+    background: linear-gradient(180deg, #2ecc71 0%, #27ae60 50%, #2ecc71 100%);
+    box-shadow: 0 0 8px rgba(46, 204, 113, 0.5);
+}
+
+.hero-card-optimized.has-faction-border.faction-qun::before {
+    background: linear-gradient(180deg, #7f8c8d 0%, #5d6d7e 50%, #7f8c8d 100%);
+    box-shadow: 0 0 8px rgba(127, 140, 141, 0.5);
+}
+
+/* 武将卡片悬停时边框发光增强 */
+.hero-card-optimized.has-faction-border:hover::before {
+    width: 6px;
+    box-shadow: 0 0 15px rgba(212, 175, 55, 0.6);
+}
+
+/* 武将卡片选中状态边框 */
+.hero-card-optimized.has-faction-border.selected::before {
+    width: 6px;
+    background: linear-gradient(180deg, #ffd700 0%, #d4af37 50%, #ffd700 100%);
+    box-shadow: 0 0 20px rgba(255, 215, 0, 0.8);
+}
+
+/* 势力颜色文字高亮 */
+.hero-card-optimized .hero-name-optimized.faction-text-wei {
+    color: #3498db;
+}
+
+.hero-card-optimized .hero-name-optimized.faction-text-shu {
+    color: #e74c3c;
+}
+
+.hero-card-optimized .hero-name-optimized.faction-text-wu {
+    color: #2ecc71;
+}
+
+.hero-card-optimized .hero-name-optimized.faction-text-qun {
+    color: #95a5a6;
+}
+
+/* ==================== 势力指示器 ==================== */
+
+.faction-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 10px;
+    font-size: 11px;
+    font-weight: bold;
+}
+
+.faction-indicator.faction-wei {
+    background: rgba(52, 152, 219, 0.2);
+    border: 1px solid rgba(52, 152, 219, 0.5);
+    color: #3498db;
+}
+
+.faction-indicator.faction-shu {
+    background: rgba(231, 76, 60, 0.2);
+    border: 1px solid rgba(231, 76, 60, 0.5);
+    color: #e74c3c;
+}
+
+.faction-indicator.faction-wu {
+    background: rgba(46, 204, 113, 0.2);
+    border: 1px solid rgba(46, 204, 113, 0.5);
+    color: #2ecc71;
+}
+
+.faction-indicator.faction-qun {
+    background: rgba(127, 140, 141, 0.2);
+    border: 1px solid rgba(127, 140, 141, 0.5);
+    color: #7f8c8d;
+}
+
+/* ==================== 响应式适配 ==================== */
+
+@media (max-width: 768px) {
+    .player-panel.hero-image-mode {
+        --hero-bg-opacity: 0.15;
+        --hero-bg-blur: 2px;
+    }
+    
+    .hero-avatar-mini {
+        width: 30px !important;
+        height: 30px !important;
+        font-size: 12px !important;
+    }
+    
+    .hero-card-optimized.has-faction-border::before {
+        width: 3px;
+    }
+}

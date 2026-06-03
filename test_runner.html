@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>三国杀 - 单元测试</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Microsoft YaHei', Arial, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            color: #fff;
+            min-height: 100vh;
+            padding: 20px;
+        }
+        h1 {
+            text-align: center;
+            margin-bottom: 30px;
+            color: #ffd700;
+            text-shadow: 0 0 10px rgba(255, 215, 0, 0.5);
+        }
+        #results {
+            max-width: 900px;
+            margin: 0 auto;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+            padding: 20px;
+        }
+        .test-package {
+            margin-bottom: 20px;
+            background: rgba(0, 0, 0, 0.2);
+            border-radius: 8px;
+            padding: 15px;
+        }
+        .test-package h3 {
+            color: #3498db;
+            margin-bottom: 10px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .test-item {
+            padding: 8px 12px;
+            margin: 5px 0;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+        .test-item.pass {
+            background: rgba(39, 174, 96, 0.2);
+            border-left: 3px solid #27ae60;
+        }
+        .test-item.fail {
+            background: rgba(231, 76, 60, 0.2);
+            border-left: 3px solid #e74c3c;
+        }
+        .summary {
+            text-align: center;
+            font-size: 24px;
+            padding: 20px;
+            margin-top: 20px;
+            border-radius: 10px;
+        }
+        .summary.pass {
+            background: rgba(39, 174, 96, 0.3);
+            color: #2ecc71;
+        }
+        .summary.fail {
+            background: rgba(231, 76, 60, 0.3);
+            color: #e74c3c;
+        }
+        #loading {
+            text-align: center;
+            padding: 40px;
+            color: #3498db;
+        }
+    </style>
+</head>
+<body>
+    <h1>🧪 三国杀 - 单元测试</h1>
+    <div id="loading">正在加载测试...</div>
+    <div id="results" style="display: none;"></div>
+
+    <script src="shared/skills.js"></script>
+    <script src="shared/heroes.js"></script>
+    <script src="js/config/constants.js"></script>
+    <script src="js/config/cards.js"></script>
+    <script src="js/config/heroes.js"></script>
+    <script src="js/config/skills.js"></script>
+    <script src="js/utils/Utils.js"></script>
+    <script src="js/events/HookTypes.js"></script>
+    <script src="js/events/HookManager.js"></script>
+    <script src="js/skills/Skill.js"></script>
+    <script src="js/skills/SkillRegistry.js"></script>
+    <script src="js/core/CommandSystem.js"></script>
+    <script src="js/core/entities/StatusEffect.js"></script>
+    <script src="js/core/entities/Equipment.js"></script>
+    <script src="js/core/entities/HeroRegistry.js"></script>
+    <script src="js/interfaces/IEntity.js"></script>
+    <script src="js/ai/AIDecisionRegistry.js"></script>
+    <script src="js/ai/AIDecisionBase.js"></script>
+    <script src="js/ai/AIDecisionExamples.js"></script>
+
+    <!-- 技能处理器 -->
+    <script src="js/skills/handlers/SkillHandler.js"></script>
+    <script src="js/skills/handlers/DamageSkillHandlers.js"></script>
+    <script src="js/skills/handlers/ActiveSkillHandlers.js"></script>
+    <script src="js/skills/handlers/LockedSkillHandlers.js"></script>
+    <script src="js/skills/handlers/DrawPhaseSkillHandlers.js"></script>
+    <script src="js/skills/handlers/LordSkillHandlers.js"></script>
+
+    <script src="js/test/TestFramework.js"></script>
+    <script src="js/test/HookSystem.test.js"></script>
+    <script src="js/test/SkillSystem.test.js"></script>
+    <script src="js/test/CommandSystem.test.js"></script>
+    <script src="js/test/AIDecisionSystem.test.js"></script>
+
+    <script>
+        const resultsDiv = document.getElementById('results');
+        const loadingDiv = document.getElementById('loading');
+
+        async function runTests() {
+            const allResults = [];
+
+            const testModules = [
+                { name: 'Hook系统', src: 'js/test/HookSystem.test.js' },
+                { name: '技能系统', src: 'js/test/SkillSystem.test.js' },
+                { name: '命令系统', src: 'js/test/CommandSystem.test.js' },
+                { name: 'AI决策系统', src: 'js/test/AIDecisionSystem.test.js' },
+                { name: '技能处理器迁移', src: 'js/test/SkillHandlerMigration.test.js' }
+            ];
+
+            let html = '';
+
+            for (const module of testModules) {
+                html += `<div class="test-package"><h3>📦 ${module.name}</h3>`;
+
+                const testCases = testRunner.tests.filter(t => t.name.includes(module.name.split(' ')[0]) || module.name.includes('系统'));
+                let passed = 0;
+                let failed = 0;
+
+                for (const test of testCases) {
+                    try {
+                        await test.testFn();
+                        passed++;
+                        html += `<div class="test-item pass">✅ ${test.name}</div>`;
+                    } catch (error) {
+                        failed++;
+                        html += `<div class="test-item fail">❌ ${test.name}<br><small style="color: #e74c3c;">${error.message}</small></div>`;
+                    }
+                }
+
+                html += `<div style="margin-top: 10px; color: #7f8c8d;">通过: ${passed} | 失败: ${failed}</div>`;
+                html += '</div>';
+
+                allResults.push({ passed, failed });
+            }
+
+            const totalPassed = allResults.reduce((sum, r) => sum + r.passed, 0);
+            const totalFailed = allResults.reduce((sum, r) => sum + r.failed, 0);
+            const total = totalPassed + totalFailed;
+
+            resultsDiv.innerHTML = html;
+            resultsDiv.innerHTML += `
+                <div class="summary ${totalFailed === 0 ? 'pass' : 'fail'}">
+                    测试结果: ${totalPassed}/${total} 通过 ${totalFailed > 0 ? `(${totalFailed} 失败)` : '🎉'}
+                </div>
+            `;
+
+            loadingDiv.style.display = 'none';
+            resultsDiv.style.display = 'block';
+
+            console.log(`\n========================================`);
+            console.log(`测试结果: ${totalPassed}/${total} 通过`);
+            if (totalFailed > 0) {
+                console.log(`${totalFailed} 个测试失败`);
+            } else {
+                console.log('🎉 所有测试通过!');
+            }
+            console.log(`========================================\n`);
+        }
+
+        setTimeout(runTests, 100);
+    </script>
+</body>
+</html>
