@@ -64,8 +64,11 @@ export class DamageSystem {
         if (target.hp <= 0) {
             e.triggerTimingSync('onDying', { player: target, source });
             target.isDead = true;
-            const gameEnded = e.handlePlayerDeath(target, source);
-            if (gameEnded) return { success: true, remainingHp: target.hp, gameEnded: true };
+            // handlePlayerDeath 是 async,这里同步调用会立即返回 Promise (truthy)
+            // 修复: 不要用其返回值判断游戏结束(永远 truthy 会导致铁索连环传导被截断)
+            // 改为: 仅调用,然后在传导/propagateChainDamageSync 中通过 gameState 判断
+            e.handlePlayerDeath(target, source);
+            if (e.gameState === 'ended') return { success: true, remainingHp: target.hp, gameEnded: true };
         }
 
         if (e.gameState === 'ended') return { success: true, remainingHp: target.hp, gameEnded: true };
@@ -264,8 +267,10 @@ export class DamageSystem {
         if (target.hp <= 0) {
             e.triggerTimingSync('onDying', { player: target, source: null });
             target.isDead = true;
-            const gameEnded = e.handlePlayerDeath(target, null);
-            if (gameEnded) return { success: true, remainingHp: target.hp, gameEnded: true };
+            // handlePlayerDeath 是 async,这里同步调用会立即返回 Promise (truthy)
+            // 修复: 不要用其返回值判断游戏结束(永远 truthy)
+            e.handlePlayerDeath(target, null);
+            if (e.gameState === 'ended') return { success: true, remainingHp: target.hp, gameEnded: true };
         }
 
         return { success: true, remainingHp: target.hp };

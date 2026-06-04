@@ -1043,6 +1043,12 @@ class NetworkGameMixin {
 
             const { playerId, requestType, responseType, reason, sourcePlayerId, cards, yourPlayerId, shownCard, judgeResult, judgeEffectName, timeout, gameState } = data;
 
+            // 在分发响应弹窗前，把当前 responseType 同步到 networkAdapter，
+            // 这样 sendResponse 就能把正确的 type 一并发送给服务器。
+            if (this.game.networkAdapter && this.game.networkAdapter.setCurrentResponseType) {
+                this.game.networkAdapter.setCurrentResponseType(responseType);
+            }
+
             const matchLocalPlayer = playerId === this.game.localPlayerId ||
                                      playerId === this.game.humanPlayer?.id ||
                                      yourPlayerId === this.game.localPlayerId ||
@@ -1084,6 +1090,10 @@ class NetworkGameMixin {
             } else if (responseType === 'liuli') {
                 const { availableTargets } = data;
                 this._handleLiuliResponse(reason, availableTargets, sourcePlayerId, responseTimeout);
+            } else if (responseType === 'fangzhu') {
+                // 放逐：跳过 yes/no 弹窗，直接进入目标选择界面（与单机模式 showResponseDialog 一致）
+                const { availableTargets, lostHp } = data;
+                this._handleFangzhuResponse(reason, availableTargets, lostHp, responseTimeout);
             } else if (responseType === 'shan') {
                 this.game.showOnlineResponseDialog({
                     responseType: 'shan',
@@ -1240,6 +1250,11 @@ class NetworkGameMixin {
                     reason: reason || '是否使用【无懈可击】？',
                     title: '是否使用【无懈可击】',
                     message: reason || '是否使用【无懈可击】？',
+                    cardName: data.cardName,
+                    sourcePlayerId: data.sourcePlayerId,
+                    sourcePlayerName: data.sourcePlayerName,
+                    targetPlayerId: data.targetPlayerId,
+                    targetPlayerName: data.targetPlayerName,
                     timeout: data.timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.WUXIE : 16)
                 });
             } else if (responseType === 'guanshi_activate') {
@@ -1841,6 +1856,121 @@ class NetworkGameMixin {
         });
     }
 
+    _handleFangzhuResponse(reason, availableTargets, lostHp, timeout) {
+        const localPlayer = this.game.players.find(p => p && p.id === this.game.localPlayerId);
+        if (!localPlayer) {
+            if (this.game.networkAdapter) {
+                this.game.networkAdapter.sendResponse('pass', null);
+            }
+            return;
+        }
+
+        if (!availableTargets || availableTargets.length === 0) {
+            this.game.log('【放逐】没有可选的目标，自动跳过', 'system');
+            if (this.game.networkAdapter) {
+                this.game.networkAdapter.sendResponse('pass', null);
+            }
+            return;
+        }
+
+        // 同步当前 responseType 到 networkAdapter，确保 sendResponse 发送正确的 type
+        if (this.game.networkAdapter && this.game.networkAdapter.setCurrentResponseType) {
+            this.game.networkAdapter.setCurrentResponseType('fangzhu');
+        }
+
+        const skill = localPlayer.skills && localPlayer.skills.find(s => s.name === '放逐' || s.id === 'fangzhu');
+        const skillMeta = typeof SKILL_DATABASE !== 'undefined' ? SKILL_DATABASE['fangzhu'] : null;
+        const isHiddenHeroSkill = skill && skill.hidden && localPlayer.isDualHeroMode && localPlayer.dualHeroSubMode === 'an'
+            && (!skillMeta || skillMeta.revealBehavior === 'prompt');
+
+        const showTargetDialog = () => {
+            if (this.game.onlineUI) {
+                this.game.onlineUI.startResponseTimer(timeout);
+            }
+
+            const validTargetPlayers = availableTargets
+                .map(t => this.game.players.find(p => p && p.id === t.id))
+                .filter(p => p);
+
+            const tipMessage = reason || `【放逐】请选择一名其他角色翻面并摸${lostHp || 1}张牌`;
+            this.game.showTip(tipMessage);
+            this.game.showSkillTargets(validTargetPlayers, (target) => {
+                if (this.game.onlineUI) {
+                    this.game.onlineUI.stopResponseTimer();
+                }
+                this.game.clearTargetSelection();
+                this.game.clearTip();
+                if (target) {
+                    this.game.log(`你发动【放逐】，选择${target.name}翻面并摸${lostHp || 1}张牌`, 'skill');
+                    if (this.game.networkAdapter) {
+                        this.game.networkAdapter.sendResponse('fangzhu', null, { targetId: target.id });
+                    }
+                } else {
+                    this.game.log('你选择不发动【放逐】', 'system');
+                    if (this.game.networkAdapter) {
+                        this.game.networkAdapter.sendResponse('pass', null);
+                    }
+                }
+            });
+        };
+
+        if (isHiddenHeroSkill) {
+            const heroInfo = localPlayer.heroes && localPlayer.heroes.find(h => h.slot === skill.slot);
+            const heroName = heroInfo && heroInfo.data ? heroInfo.data.name : (skill.slot === 'primary' ? '主将' : '副将');
+            const slotLabel = skill.slot === 'primary' ? '主将' : '副将';
+
+            const overlay = document.createElement('div');
+            overlay.className = 'skill-reveal-overlay';
+            overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.7);z-index:10000;display:flex;align-items:center;justify-content:center;';
+
+            const dialog = document.createElement('div');
+            dialog.style.cssText = 'background:#2a1a0a;border:2px solid #c8a84e;border-radius:12px;padding:24px;min-width:320px;max-width:480px;text-align:center;color:#e8d5a3;font-family:"Microsoft YaHei",sans-serif;';
+
+            dialog.innerHTML = `
+                <div style="font-size:18px;font-weight:bold;margin-bottom:16px;color:#ffd700;">技能触发 - 放逐</div>
+                <div style="font-size:14px;margin-bottom:16px;color:#b8a070;">你的${slotLabel}【${heroName}】处于暗将状态，发动【放逐】将亮出该武将</div>
+                <div style="font-size:13px;margin-bottom:16px;color:#999;">${reason || ''}</div>
+                <button id="fangzhu-reveal-yes-btn" style="display:inline-block;padding:10px 24px;margin:8px;background:linear-gradient(135deg,#4a3520,#6b4c2a);border:1px solid #c8a84e;border-radius:8px;color:#e8d5a3;font-size:15px;cursor:pointer;">发动技能并亮将</button>
+                <button id="fangzhu-reveal-no-btn" style="display:inline-block;padding:10px 24px;margin:8px;background:linear-gradient(135deg,#333,#555);border:1px solid #666;border-radius:8px;color:#999;font-size:15px;cursor:pointer;">不发动</button>
+            `;
+
+            overlay.appendChild(dialog);
+            document.body.appendChild(overlay);
+
+            const revealTimeout = setTimeout(() => {
+                if (document.body.contains(overlay)) {
+                    document.body.removeChild(overlay);
+                    this.game.log('你选择不发动【放逐】', 'system');
+                    if (this.game.networkAdapter) {
+                        this.game.networkAdapter.sendResponse('pass', null);
+                    }
+                }
+            }, (timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30)) * 1000);
+
+            dialog.querySelector('#fangzhu-reveal-yes-btn').addEventListener('click', () => {
+                clearTimeout(revealTimeout);
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.sendRevealHero(skill.slot);
+                }
+                document.body.removeChild(overlay);
+                setTimeout(() => {
+                    showTargetDialog();
+                }, 1000);
+            });
+
+            dialog.querySelector('#fangzhu-reveal-no-btn').addEventListener('click', () => {
+                clearTimeout(revealTimeout);
+                document.body.removeChild(overlay);
+                this.game.log('你选择不发动【放逐】', 'system');
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.sendResponse('pass', null);
+                }
+            });
+        } else {
+            showTargetDialog();
+        }
+    }
+
     _handleLiuliResponse(reason, availableTargets, sourcePlayerId, timeout) {
         const localPlayer = this.game.players.find(p => p && p.id === this.game.localPlayerId);
         if (!localPlayer) {
@@ -2349,6 +2479,10 @@ class NetworkGameMixin {
             responseType
         };
 
+        if (this.game.networkAdapter && this.game.networkAdapter.setCurrentResponseType) {
+            this.game.networkAdapter.setCurrentResponseType(responseType);
+        }
+
         this.game.showTip(message || `请选择一张卡牌`, 'info');
 
         const selectCard = (card, isFromTarget = false) => {
@@ -2491,6 +2625,10 @@ class NetworkGameMixin {
             onNo,
             responseType
         };
+
+        if (this.game.networkAdapter && this.game.networkAdapter.setCurrentResponseType) {
+            this.game.networkAdapter.setCurrentResponseType(responseType);
+        }
 
         this.game.showTip(message || '', 'info');
 

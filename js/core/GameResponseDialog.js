@@ -87,6 +87,12 @@ class GameResponseDialog {
 
         dialog.innerHTML = `
             <div class="response-title">需要响应</div>
+            <div class="response-context hidden" id="response-context">
+                <span class="response-context-source" id="response-context-source"></span>
+                <span class="response-context-arrow">→</span>
+                <span class="response-context-target" id="response-context-target"></span>
+                <span class="response-context-card" id="response-context-card"></span>
+            </div>
             <div class="response-message" id="response-message">请选择是否响应</div>
             <div class="response-cards" id="response-cards"></div>
             <div class="response-buttons">
@@ -111,7 +117,7 @@ class GameResponseDialog {
 
     // ========== 响应弹窗 ==========
 
-    showResponseDialog(title, message, cards, timeout = (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30), hasJiushi = false, hasNiepan = false) {
+    showResponseDialog(title, message, cards, timeout = (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30), hasJiushi = false, hasNiepan = false, context = null) {
         const g = this.game;
         if (g.responseTimer) {
             clearInterval(g.responseTimer);
@@ -160,6 +166,36 @@ class GameResponseDialog {
             const titleEl = dialog.querySelector('.response-title');
             if (titleEl) titleEl.textContent = title;
             if (messageEl) messageEl.innerHTML = this._formatResponseMessage(message);
+
+            // 显示/隐藏上下文面板（源 → 目标 + 关联卡牌），用于无懈可击等场景
+            const contextEl = document.getElementById('response-context');
+            if (contextEl) {
+                const hasContext = context && (context.sourcePlayerName || context.targetPlayerName || context.cardName);
+                if (hasContext) {
+                    const sourceEl = document.getElementById('response-context-source');
+                    const targetEl = document.getElementById('response-context-target');
+                    const cardEl = document.getElementById('response-context-card');
+                    if (sourceEl) {
+                        sourceEl.textContent = context.sourcePlayerName || '';
+                        sourceEl.style.display = context.sourcePlayerName ? '' : 'none';
+                    }
+                    if (targetEl) {
+                        targetEl.textContent = context.targetPlayerName || '';
+                        targetEl.style.display = context.targetPlayerName ? '' : 'none';
+                    }
+                    if (cardEl) {
+                        cardEl.textContent = context.cardName ? `【${context.cardName}】` : '';
+                        cardEl.style.display = context.cardName ? '' : 'none';
+                    }
+                    const arrowEl = contextEl.querySelector('.response-context-arrow');
+                    if (arrowEl) {
+                        arrowEl.style.display = (context.sourcePlayerName && context.targetPlayerName) ? '' : 'none';
+                    }
+                    contextEl.classList.remove('hidden');
+                } else {
+                    contextEl.classList.add('hidden');
+                }
+            }
 
             if (cardsEl) {
                 cardsEl.innerHTML = '';
@@ -375,6 +411,11 @@ class GameResponseDialog {
 
         let { responseType, reason, sourcePlayerId, title, message, shownCard, timeout, yesText, noText } = options;
 
+        // 同步当前 responseType 到 networkAdapter，确保 sendResponse 发送正确的 type
+        if (g.networkAdapter && g.networkAdapter.setCurrentResponseType) {
+            g.networkAdapter.setCurrentResponseType(responseType);
+        }
+
         // 兼容处理：如果 timeout > 60，视为毫秒值，转换为秒
         if (timeout && timeout > 60) {
             timeout = Math.ceil(timeout / 1000);
@@ -489,7 +530,14 @@ class GameResponseDialog {
                 }
                 break;
             case 'tao':
-                cards = localPlayer.handCards.filter(c => c.key === 'tao' || c.key === 'jiu');
+                // 桃 响应：酒 仅在自身濒死时可作为桃使用（需通过【酒诗】技能或服务器端规则允许）
+                const dyingPlayerIdForTao = options.dyingPlayerId;
+                const isDyingSelfForTao = dyingPlayerIdForTao === localPlayer.id;
+                cards = localPlayer.handCards.filter(c => c.key === 'tao');
+                if (isDyingSelfForTao) {
+                    const jiuCards = localPlayer.handCards.filter(c => c.key === 'jiu' && !cards.includes(c));
+                    for (const c of jiuCards) cards.push(c);
+                }
                 const jijiuSkill2 = localPlayer.skills?.find(s => {
                     const skillName = typeof s === 'string' ? s : (s.name || '');
                     return skillName === 'jijiu' || skillName === '急救';
@@ -598,7 +646,7 @@ class GameResponseDialog {
         const niepanSkillForAutoPass = responseType === 'tao' ? localPlayer.skills?.find(s => (s.id || s.name) === 'niepan' || s.name === '涅槃') : null;
         const dyingPlayerIdForAutoPass = options.dyingPlayerId;
         const isDyingSelfForAutoPass = dyingPlayerIdForAutoPass === localPlayer.id;
-        const hasJiushiOption = (jiushiSkillForAutoPass && isDyingSelfForAutoPass && !localPlayer.flipped) || options.hasJiushiOption;
+        const hasJiushiOption = jiushiSkillForAutoPass && isDyingSelfForAutoPass && !localPlayer.flipped;
         const hasNiepanOption = (niepanSkillForAutoPass && isDyingSelfForAutoPass && (niepanSkillForAutoPass.used || 0) < (niepanSkillForAutoPass.limit || 1)) || options.hasNiepanOption;
 
         const hasJijiuOption = canUseJijiu || options.hasJijiuOption;
@@ -893,10 +941,17 @@ class GameResponseDialog {
             const niepanSkill = localPlayer.skills?.find(s => (s.id || s.name) === 'niepan' || s.name === '涅槃');
             const dyingPlayerId = options.dyingPlayerId;
             const isDyingSelf = dyingPlayerId === localPlayer.id;
-            const hasJiushiForTao = responseType === 'tao' && ((isDyingSelf && jiushiSkill && !localPlayer.flipped) || options.hasJiushiOption);
+            const hasJiushiForTao = responseType === 'tao' && isDyingSelf && jiushiSkill && !localPlayer.flipped;
             const hasNiepanForTao = responseType === 'tao' && ((isDyingSelf && niepanSkill && (niepanSkill.used || 0) < (niepanSkill.limit || 1)) || options.hasNiepanOption);
 
-            this.showResponseDialog(dialogTitle, dialogMessage, cards, timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30), hasJiushiForTao, hasNiepanForTao).then(result => {
+            // 组装上下文数据（用于无懈可击等场景显示 源 → 目标 + 关联卡牌）
+            const context = (options.sourcePlayerName || options.targetPlayerName || options.cardName) ? {
+                sourcePlayerName: options.sourcePlayerName || null,
+                targetPlayerName: options.targetPlayerName || null,
+                cardName: options.cardName || null
+            } : null;
+
+            this.showResponseDialog(dialogTitle, dialogMessage, cards, timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30), hasJiushiForTao, hasNiepanForTao, context).then(result => {
             if (g.onlineUI) {
                 g.onlineUI.stopResponseTimer();
             }

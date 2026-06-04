@@ -259,6 +259,8 @@ export class SkillExecutor {
                 }
                 const equipCard = Object.values(player.equipments).find(e => e && e.id === cardId);
                 if (equipCard) {
+                    // discardCard({from:'equip'}) 内部会调用 discardEquip,
+                    // 后者会发 equip_change 事件并触发 afterEquipLost 时点,无需手动发
                     await this.gameEngine.discardCard(player, equipCard, { reason: 'zhiheng', from: 'equip' });
                     discarded.push(equipCard);
                 }
@@ -271,6 +273,7 @@ export class SkillExecutor {
             }
             for (const equip of Object.values(player.equipments)) {
                 if (equip) {
+                    // 同上,discardCard 内部已经会发 equip_change,无需手动发
                     await this.gameEngine.discardCard(player, equip, { reason: 'zhiheng', from: 'equip' });
                     discarded.push(equip);
                 }
@@ -284,13 +287,6 @@ export class SkillExecutor {
             playerId: player.id,
             cards: drawn.map(c => c.toJSON ? c.toJSON() : c),
             cardCount: drawn.length
-        });
-
-        this.gameEngine.emit('equip_change', {
-            playerId: player.id,
-            slot: lostEquips.length > 0 ? lostEquips[0].slot : null,
-            card: null,
-            oldEquip: lostEquips.length > 0 ? (lostEquips[0].card.toJSON ? lostEquips[0].card.toJSON() : lostEquips[0].card) : null
         });
 
         return {

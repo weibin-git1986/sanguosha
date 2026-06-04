@@ -335,3 +335,117 @@ describe('SkillRegistry Handler Integration', () => {
         expect(result.custom).toBe(true);
     });
 });
+
+describe('FangzhuHandler (放逐)', () => {
+    let FangzhuHandler;
+    let handler;
+    let mockPlayer;
+    let mockAlly;
+    let mockEnemy;
+    let mockGame;
+    let mockMeta;
+    let mockDeck;
+
+    beforeEach(() => {
+        if (typeof FangzhuHandler === 'undefined' || !FangzhuHandler) {
+            try {
+                FangzhuHandler = require('../skills/handlers/LordSkillHandlers').FangzhuHandler;
+            } catch (e) {
+                FangzhuHandler = null;
+            }
+        }
+
+        // 曹丕 1/4 体力（已损失 3）
+        mockPlayer = {
+            id: 'caopi',
+            name: '曹丕',
+            hp: 1,
+            maxHp: 4,
+            isAI: false,
+            flipped: false,
+            hand: [],
+            async flip() { this.flipped = !this.flipped; return this.flipped; },
+            gainCards: function() { this.hand.push(...arguments); }
+        };
+        mockAlly = {
+            id: 'ally',
+            name: '友军',
+            hp: 2,
+            maxHp: 4,
+            isDead: false,
+            flipped: false,
+            hand: [],
+            async flip() { this.flipped = !this.flipped; return this.flipped; },
+            gainCards: function() { this.hand.push(...arguments); }
+        };
+        mockEnemy = {
+            id: 'enemy',
+            name: '敌军',
+            hp: 3,
+            maxHp: 4,
+            isDead: false,
+            flipped: false,
+            hand: [],
+            async flip() { this.flipped = !this.flipped; return this.flipped; },
+            gainCards: function() { this.hand.push(...arguments); }
+        };
+        mockDeck = {
+            discardPile: [],
+            draw: function(n) {
+                const cards = [];
+                for (let i = 0; i < n; i++) cards.push({ key: 'heart' });
+                return cards;
+            }
+        };
+        mockGame = {
+            players: [mockPlayer, mockAlly, mockEnemy],
+            deck: mockDeck,
+            ui: null
+        };
+        mockMeta = { id: 'fangzhu', name: '放逐', type: 'passive' };
+    });
+
+    it('should not trigger when no lost hp', async () => {
+        if (!FangzhuHandler) return;
+        const fullHpPlayer = { ...mockPlayer, hp: mockPlayer.maxHp };
+        handler = new FangzhuHandler(mockMeta, fullHpPlayer, mockGame);
+        const result = await handler.doExecute({ target: mockEnemy });
+        expect(result.triggered).toBe(false);
+        expect(result.reason).toBe('noLostHp');
+    });
+
+    it('should flip the player-selected target and let target draw lostHp cards', async () => {
+        if (!FangzhuHandler) return;
+        handler = new FangzhuHandler(mockMeta, mockPlayer, mockGame);
+
+        const result = await handler.doExecute({ target: mockEnemy });
+
+        expect(result.triggered).toBe(true);
+        expect(result.target).toBe(mockEnemy);
+        expect(result.lostHp).toBe(3);
+        expect(mockEnemy.flipped).toBe(true);
+        expect(mockEnemy.hand.length).toBe(3);
+    });
+
+    it('should let human player choose ally as target (自主选择任意角色)', async () => {
+        if (!FangzhuHandler) return;
+        handler = new FangzhuHandler(mockMeta, mockPlayer, mockGame);
+
+        const result = await handler.doExecute({ target: mockAlly });
+
+        expect(result.triggered).toBe(true);
+        expect(result.target).toBe(mockAlly);
+        expect(mockAlly.flipped).toBe(true);
+        expect(mockAlly.hand.length).toBe(3);
+    });
+
+    it('should not return noTarget when targets exist', async () => {
+        if (!FangzhuHandler) return;
+        handler = new FangzhuHandler(mockMeta, mockPlayer, mockGame);
+
+        const result = await handler.doExecute({});
+
+        expect(result.triggered).toBe(true);
+        expect(result.target).toBeDefined();
+    });
+});

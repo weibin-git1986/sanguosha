@@ -332,12 +332,30 @@ class NetworkClient {
     }
 
     sendResponse(response, cardId = null, extraData = null) {
-        const data = { response, cardId, responseType: response };
+        // 优先使用调用方显式传入的 responseType；否则使用当前跟踪的 responseType（由
+        // 最近的 response_required 事件/弹窗设置）；都没有时回退为 response 动作本身。
+        let type = response;
+        if (extraData && extraData.responseType) {
+            type = extraData.responseType;
+        } else if (this._currentResponseType) {
+            type = this._currentResponseType;
+        }
+        const data = { response, cardId, responseType: type };
         if (extraData) {
             Object.assign(data, extraData);
+            // 确保 extraData 中的 responseType 不会覆盖解析后的 type
+            data.responseType = type;
         }
         console.log('[NetworkClient] sendResponse:', data);
         return this.send('respond', data);
+    }
+
+    setCurrentResponseType(type) {
+        this._currentResponseType = type || null;
+    }
+
+    clearCurrentResponseType() {
+        this._currentResponseType = null;
     }
 
     discardCards(cardIds) {

@@ -27,7 +27,7 @@ class JijiangHandler extends LordSkillHandler {
         this.state.shuHeroUsed = true;
 
         if (this.game.ui) {
-            this.game.ui.showSkillAnimation(this.player, 'jijiang');
+            this.game.showSkillEffect(this.player, '激将');
         }
 
         return {
@@ -74,7 +74,7 @@ class HujiaHandler extends LordSkillHandler {
         this.state.weiHeroUsed = true;
 
         if (this.game.ui) {
-            this.game.ui.showSkillAnimation(this.player, 'hujia');
+            this.game.showSkillEffect(this.player, '护驾');
         }
 
         return {
@@ -123,69 +123,90 @@ class FangzhuHandler extends ActiveSkillHandler {
         super(skillMeta, player, game);
     }
 
+    // 放逐触发条件：你已损失体力值（>0），不需要手牌
     async canUseSkill(context = {}) {
-        return (this.player.hand || []).length > 0;
+        return (this.player.maxHp - this.player.hp) > 0;
     }
 
     async doExecute(context = {}) {
         const { target } = context;
 
+        // 计算已损失体力值
+        const lostHp = this.player.maxHp - this.player.hp;
+        if (lostHp <= 0) {
+            return { triggered: false, reason: 'noLostHp' };
+        }
+
+        // 获取所有合法目标（所有其他未死亡角色）
+        const validTargets = (this.game.players || []).filter(p =>
+            p !== this.player && !p.isDead
+        );
+
+        if (validTargets.length === 0) {
+            return { triggered: false, reason: 'noTarget' };
+        }
+
         let fangzhuTarget = target;
 
+        // AI 自动选择目标：优先敌方，没有敌方则选已损体力最多的友方
         if (!fangzhuTarget && this.player.isAI && this.player.advancedAI) {
-            const enemies = this.game.players.filter(p =>
-                !p.isDead && p !== this.player && !this.player.advancedAI.isAlly(this.game, p)
+            const enemies = validTargets.filter(p =>
+                !this.player.advancedAI.isAlly(this.game, p)
             );
             if (enemies.length > 0) {
                 enemies.sort((a, b) => a.hp - b.hp);
                 fangzhuTarget = enemies[0];
             } else {
-                const allies = this.game.players.filter(p =>
-                    !p.isDead && p !== this.player && this.player.advancedAI.isAlly(this.game, p)
+                const allies = validTargets.filter(p =>
+                    this.player.advancedAI.isAlly(this.game, p)
                 );
                 if (allies.length > 0) {
-                    allies.sort((a, b) => b.hp - a.hp);
-                    fangzhuTarget = allies[0];
+                    // 优先选择已损失体力最多的友方
+                    const injuredAllies = allies.filter(p => (p.maxHp - p.hp) > 0);
+                    if (injuredAllies.length > 0) {
+                        injuredAllies.sort((a, b) => (b.maxHp - b.hp) - (a.maxHp - a.hp));
+                        fangzhuTarget = injuredAllies[0];
+                    } else {
+                        fangzhuTarget = allies[0];
+                    }
                 }
             }
+        }
+
+        // 简单 AI 兜底：随机选择
+        if (!fangzhuTarget && this.player.isAI) {
+            fangzhuTarget = validTargets[Math.floor(Math.random() * validTargets.length)];
         }
 
         if (!fangzhuTarget || fangzhuTarget.isDead) {
             return { triggered: false, reason: 'noTarget' };
         }
 
-        const targetHand = fangzhuTarget.hand || [];
-        const discardCount = Math.min(targetHand.length, 1);
-        const discardedCards = [];
+        // 执行：目标翻面（await 触发的法恩等技能），目标摸lostHp张牌
+        await fangzhuTarget.flip();
 
-        for (let i = 0; i < discardCount; i++) {
-            const card = targetHand.pop();
-            if (card) {
-                discardedCards.push(card);
-                this.game.deck.discardPile.push(card);
-            }
-        }
-
-        const drawCount = 1;
         const drawnCards = [];
-
-        for (let i = 0; i < drawCount; i++) {
-            const card = this.game.deck.pop();
-            if (card) {
-                drawnCards.push(card);
-                this.player.gainCards(card);
+        if (typeof this.game.deck !== 'undefined' && typeof this.game.deck.draw === 'function') {
+            const cards = this.game.deck.draw(lostHp) || [];
+            cards.forEach(c => {
+                if (c) drawnCards.push(c);
+            });
+            // 使用 player.gainCards 维护手牌与动画
+            if (drawnCards.length > 0 && typeof fangzhuTarget.gainCards === 'function') {
+                fangzhuTarget.gainCards(...drawnCards);
             }
         }
 
         if (this.game.ui) {
-            this.game.ui.showSkillAnimation(this.player, 'fangzhu');
+            this.game.showSkillEffect(this.player, '放逐');
         }
 
         return {
             triggered: true,
-            discarded: discardedCards,
-            drawn: drawnCards,
-            target: fangzhuTarget
+            target: fangzhuTarget,
+            lostHp,
+            flipped: fangzhuTarget.flipped,
+            drawn: drawnCards
         };
     }
 
@@ -195,42 +216,63 @@ class FangzhuHandler extends ActiveSkillHandler {
     }
 }
 
-class SongweiHandler extends ActiveSkillHandler {
+class SongweiHandler extends LordSkillHandler {
     constructor(skillMeta, player, game) {
         super(skillMeta, player, game);
-        this.state.used = false;
     }
 
+    // 颂威触发条件：
+    // 1. 当前玩家是主公（LordSkillHandler.canUse 已校验）
+    // 2. 判定角色不是自己
+    // 3. 判定角色是魏势力
+    // 4. 判定牌为黑色（♠或♣）
     async canUseSkill(context = {}) {
-        return !this.state.used;
+        const judgeCard = context && context.judgeCard;
+        const judgePlayer = context && context.judgePlayer;
+
+        if (!judgeCard || !judgePlayer) return false;
+        if (judgePlayer === this.player) return false;
+        if (judgePlayer.faction !== 'wei') return false;
+        if (judgeCard.suit !== SUITS.SPADE && judgeCard.suit !== SUITS.CLUB) return false;
+        return true;
     }
 
     async doExecute(context = {}) {
-        this.state.used = true;
+        const judgePlayer = context && context.judgePlayer;
+        const judgeCard = context && context.judgeCard;
 
-        const otherPlayers = this.game.players.filter(p =>
-            !p.isDead && p !== this.player
-        );
+        // AI 默认发动；人类玩家弹确认框（"可以"语义）
+        let useSongwei = true;
+        if (!this.player.isAI) {
+            const targetName = judgePlayer ? judgePlayer.name : '其他魏势力角色';
+            useSongwei = await this.game.askForYesNo(
+                '颂威',
+                `${targetName}的判定牌为黑色，是否发动主公技【颂威】摸一张牌？`
+            );
+        }
 
-        for (const player of otherPlayers) {
-            const card = (player.hand || []).pop();
-            if (card) {
-                this.game.deck.discardPile.push(card);
-            }
+        if (!useSongwei) {
+            return { triggered: false, reason: 'cancelled' };
         }
 
         if (this.game.ui) {
-            this.game.ui.showSkillAnimation(this.player, 'songwei');
+            this.game.showSkillEffect(this.player, '颂威');
         }
+
+        const oldHandCount = (this.player.hand || []).length;
+        this.player.draw(this.game.deck, 1, this.game);
+        this.game.log(
+            `${this.player.name} 发动主公技【颂威】，摸一张牌${Utils.formatStateChange(this.player, { handBefore: oldHandCount })}`,
+            'skill'
+        );
+        this.game.updateUI();
 
         return {
             triggered: true,
-            affectedPlayers: otherPlayers.length
+            judgePlayer,
+            judgeCard,
+            drawn: 1
         };
-    }
-
-    reset() {
-        this.state.used = false;
     }
 
     static getHandlerClass(skillId) {
@@ -266,7 +308,7 @@ class LuoyingHandler extends PassiveSkillHandler {
         }
 
         if (game && game.ui) {
-            game.ui.showSkillAnimation(this.player, 'luoying');
+            game.showSkillEffect(this.player, '落英');
         }
 
         return {
@@ -335,7 +377,7 @@ class TianyiHandler extends ActiveSkillHandler {
         }
 
         if (this.game.ui) {
-            this.game.ui.showSkillAnimation(this.player, 'tianyi');
+            this.game.showSkillEffect(this.player, '天义');
         }
 
         return {
@@ -376,7 +418,7 @@ class XiaojiHandler extends PassiveSkillHandler {
             }
 
             if (drawnCards.length > 0 && this.game.ui) {
-                this.game.ui.showSkillAnimation(this.player, 'xiaoji');
+                this.game.showSkillEffect(this.player, '枭姬');
             }
 
             return {
@@ -538,7 +580,7 @@ class JueceHandler extends ActiveSkillHandler {
 
         this.game.log(`${this.player.name} 发动【绝策】，对${target.name}造成1点伤害`, 'skill');
         if (this.game.ui) {
-            this.game.ui.showSkillAnimation(this.player, 'juece');
+            this.game.showSkillEffect(this.player, '绝策');
         }
 
         await target.takeDamage(1, this.player, null, 'normal');
@@ -591,7 +633,7 @@ class MiejiHandler extends ActiveSkillHandler {
         }
 
         if (this.game.ui) {
-            this.game.ui.showSkillAnimation(this.player, 'mieji');
+            this.game.showSkillEffect(this.player, '灭计');
         }
 
         return {
@@ -630,7 +672,7 @@ class FenchengHandler extends ActiveSkillHandler {
         this.player.hp = 1;
 
         if (this.game.ui) {
-            this.game.ui.showSkillAnimation(this.player, 'fencheng');
+            this.game.showSkillEffect(this.player, '焚城');
         }
 
         return {

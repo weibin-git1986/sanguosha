@@ -45,6 +45,50 @@
     font-weight: bold;
 }
 
+/* 上下文面板：用于无懈可击等场景显示 "源 → 目标" + 关联卡牌 */
+.response-context {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin: 0 auto 16px;
+    padding: 8px 16px;
+    max-width: 90%;
+    background: linear-gradient(145deg, rgba(255, 215, 0, 0.12), rgba(255, 215, 0, 0.05));
+    border: 1px solid rgba(255, 215, 0, 0.35);
+    border-radius: 10px;
+    font-size: 16px;
+    line-height: 1.5;
+}
+
+.response-context.hidden {
+    display: none !important;
+}
+
+.response-context-source {
+    color: #3498db;
+    font-weight: bold;
+}
+
+.response-context-arrow {
+    color: #ffd700;
+    font-size: 18px;
+    font-weight: bold;
+    margin: 0 2px;
+}
+
+.response-context-target {
+    color: #f39c12;
+    font-weight: bold;
+}
+
+.response-context-card {
+    color: #2ecc71;
+    font-weight: bold;
+    margin-left: 4px;
+}
+
 .response-message {
     font-size: 18px;
     color: #fff;

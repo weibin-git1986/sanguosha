@@ -9,6 +9,11 @@ class GameUI {
     // ========== 卡牌渲染 ==========
 
     renderCardFront(card) {
+        // 委托给 CardRenderer 生成与手牌一致的 HTML（使用 .card-front-inner 等类），
+        // 避免单独维护另一套无样式的 .card-front 结构。
+        if (typeof CardRenderer !== 'undefined' && CardRenderer.renderFront) {
+            return CardRenderer.renderFront(card);
+        }
         if (!card) return '<div class="card-placeholder">?</div>';
         const suitSymbols = { heart: '♥', spade: '♠', club: '♣', diamond: '♦' };
         const suitColors = { heart: 'red', diamond: 'red', spade: 'black', club: 'black' };
@@ -1040,6 +1045,12 @@ class GameUI {
             document.body.appendChild(displayArea);
         }
 
+        // 取消上一轮关闭动画的延时（如果存在），保证重开能立即可见
+        if (displayArea._closeTimeout) {
+            clearTimeout(displayArea._closeTimeout);
+            displayArea._closeTimeout = null;
+        }
+
         displayArea.innerHTML = '';
         displayArea._cards = cards;
         displayArea._selectedCard = null;
@@ -1143,6 +1154,14 @@ class GameUI {
         const displayArea = document.getElementById('card-display-area');
         if (!displayArea) return;
 
+        // 取消上一轮关闭延时并确保元素处于可见状态（与 closeCardDisplay 配对）
+        if (displayArea._closeTimeout) {
+            clearTimeout(displayArea._closeTimeout);
+            displayArea._closeTimeout = null;
+        }
+        displayArea.style.display = 'flex';
+        displayArea.classList.add('show');
+
         const cards = displayArea._cards || [];
 
         const statusEl = displayArea.querySelector('.card-display-status');
@@ -1228,14 +1247,20 @@ class GameUI {
         const g = this.game;
         const displayArea = document.getElementById('card-display-area');
         if (displayArea) {
+            // 取消之前可能存在的关闭延时，避免与即将到来的 showCardDisplay 冲突
+            if (displayArea._closeTimeout) {
+                clearTimeout(displayArea._closeTimeout);
+                displayArea._closeTimeout = null;
+            }
             displayArea.classList.remove('show');
-            setTimeout(() => {
+            displayArea._closeTimeout = setTimeout(() => {
                 displayArea.style.display = 'none';
                 displayArea.innerHTML = '';
                 displayArea._cards = null;
                 displayArea._selectedCard = null;
                 displayArea._onConfirm = null;
                 displayArea._onCardSelect = null;
+                displayArea._closeTimeout = null;
             }, 300);
         }
     }

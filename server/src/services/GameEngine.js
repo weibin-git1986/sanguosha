@@ -1053,12 +1053,16 @@ export class GameEngine extends EventEmitter {
                 responseType: 'wuxie',
                 reason: message,
                 cardName: cardName,
+                sourcePlayerId: sourcePlayer ? sourcePlayer.id : null,
+                sourcePlayerName: sourcePlayer ? sourcePlayer.name : null,
+                targetPlayerId: targetPlayer ? targetPlayer.id : null,
+                targetPlayerName: targetPlayer ? targetPlayer.name : null,
                 timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.WUXIE,
                 gameState: this.getGameState(player.id)
             });
 
             const response = await this.waitForResponse(player.id, 'wuxie', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.WUXIE);
-            
+
             if ((response.response === 'use' || response.response === 'wuxie') && response.cardId) {
                 const wuxieCard = player.handCards.find(c => c.id === response.cardId);
                 if (wuxieCard) {
@@ -3318,7 +3322,9 @@ export class GameEngine extends EventEmitter {
                         const isRedCardNotTao = (respCard.color === 'red' || respCard.suit === 'heart' || respCard.suit === 'diamond') && respCard.key !== 'tao';
 
                         if (isJiuCard && !isSelf) {
-                            continue;
+                            // 酒不能救其他玩家（酒诗技能仅能自救），跳过本轮询问，交给下一名玩家
+                            this.log(`${this.getPlayerLogName(player)} 试图用【酒】救助${this.getPlayerLogName(target)}，但【酒】仅能自救`, 'system', { playerId: player.id, targetId: target.id });
+                            break;
                         }
 
                         if (isRedCardNotTao && hasJijiu && isNotPlayerTurn) {
@@ -3352,7 +3358,9 @@ export class GameEngine extends EventEmitter {
                 this.emit('player_saved', { playerId: target.id, currentHp: target.hp, reason: 'reveal_hero', gameState: this.getGameState() });
             } else {
                 target.isDead = true;
-                this.handlePlayerDeath(target, source);
+                // 必须 await: handlePlayerDeath 内部需要触发 onDeath 时点(行殇),
+                // 并等待行殇/断肠等技能结算完毕,才能让铁索连环传导伤害继续到下一名玩家
+                await this.handlePlayerDeath(target, source);
             }
         }
     }
@@ -4046,17 +4054,45 @@ export class GameEngine extends EventEmitter {
         const resultData = { playerId, response, cardId, responseType, convertedBy: extraData?.convertedBy || null, useAs: extraData?.useAs || null, heroSlot: extraData?.heroSlot || null, targetId: extraData?.targetId || null, targetIds: extraData?.targetIds || null, extraData };
 
         let callback = null;
+        let matchedKey = null;
         if (responseType) {
             const compoundKey = `${playerId}:${responseType}`;
             callback = this.responseCallbacks.get(compoundKey);
             if (callback) {
                 this.responseCallbacks.delete(compoundKey);
+                matchedKey = compoundKey;
             }
         }
         if (!callback) {
             callback = this.responseCallbacks.get(playerId);
             if (callback) {
                 this.responseCallbacks.delete(playerId);
+                matchedKey = playerId;
+            }
+        }
+
+        // 兜底：客户端对确认型响应（use/pass/弃/摸 等）会发送 action 作为 responseType，
+        // 导致与服务端用原始 responseType 注册的复合 key 不匹配。
+        // 当该玩家仅存在一个挂起的回调时，按"该玩家唯一的待处理响应"匹配，保证技能可正常触发。
+        if (!callback) {
+            const prefix = `${playerId}:`;
+            const matchingKeys = [];
+            for (const key of this.responseCallbacks.keys()) {
+                if (key === playerId || key.startsWith(prefix)) {
+                    matchingKeys.push(key);
+                }
+            }
+            if (matchingKeys.length === 1) {
+                matchedKey = matchingKeys[0];
+                callback = this.responseCallbacks.get(matchedKey);
+                if (callback) {
+                    this.responseCallbacks.delete(matchedKey);
+                    const originalType = matchedKey.includes(':') ? matchedKey.split(':').slice(1).join(':') : null;
+                    if (originalType) {
+                        resultData.responseType = originalType;
+                    }
+                    console.log(`[GameEngine] handleResponse: fell back to single pending callback key=${matchedKey}, responseType=${resultData.responseType}`);
+                }
             }
         }
 
@@ -5064,7 +5100,7 @@ export class GameEngine extends EventEmitter {
         const validTargets = this.players.filter(p => !p.isDead && p.id !== player.id);
         if (validTargets.length === 0) return;
 
-        let target = validTargets[0];
+        let target = null;
         if (!player.isAI) {
             this.emit('response_required', {
                 playerId: player.id,
@@ -5081,8 +5117,33 @@ export class GameEngine extends EventEmitter {
                     target = selectedTarget;
                 }
             }
+            // 玩家取消/未选择目标：不执行放逐效果
+            if (!target) {
+                this.log(`${this.getPlayerLogName(player)} 取消了【放逐】`, 'skill', {
+                    playerId: player.id,
+                    skill: 'fangzhu',
+                    cancelled: true
+                });
+                return;
+            }
         } else {
-            target = validTargets[Math.floor(Math.random() * validTargets.length)];
+            // AI：优先敌方（控制收益），没有敌方则选择已损失体力最多的友方（让其摸lostHp张牌）
+            const enemies = validTargets.filter(p => this.isTeammate(player.id, p.id) === false);
+            if (enemies.length > 0) {
+                enemies.sort((a, b) => a.hp - b.hp);
+                target = enemies[0];
+            } else {
+                const allies = validTargets.filter(p => this.isTeammate(player.id, p.id));
+                const injuredAllies = allies.filter(p => (p.maxHp - p.hp) > 0);
+                if (injuredAllies.length > 0) {
+                    injuredAllies.sort((a, b) => (b.maxHp - b.hp) - (a.maxHp - a.hp));
+                    target = injuredAllies[0];
+                } else if (allies.length > 0) {
+                    target = allies[0];
+                } else {
+                    target = validTargets[Math.floor(Math.random() * validTargets.length)];
+                }
+            }
         }
 
         target.flipped = !target.flipped;
@@ -5834,9 +5895,9 @@ export class GameEngine extends EventEmitter {
 
     async handleTimingModifyDamageAmount(context) {
         const { source, target, type, card } = context;
-        if (!source || source.isDead) return;
 
-        if (this.luoyiPlayers.has(source.id)) {
+        // 洛神(luoyi)对杀/决斗伤害+1,需要 source 才能判断发动者
+        if (source && !source.isDead && this.luoyiPlayers.has(source.id)) {
             const cardKey = card?.key;
             const isShaDamage = cardKey && ['sha', 'huosha', 'leisha', 'bing_sha'].includes(cardKey);
             const isJuedouDamage = cardKey === 'juedou';
@@ -5845,12 +5906,16 @@ export class GameEngine extends EventEmitter {
             }
         }
 
+        // ignoreArmor 与 source 相关(如青釭剑/天义),source 为 null 时取 false
         const ignoreArmor = source && this.ignoreArmorInDamage.has(source.id);
 
+        // 藤甲受火焰伤害+1 (type 为 fire 时,与 source 无关,例如南蛮/火攻等)
         if (type === 'fire' && target && target.equipments.armor && target.equipments.armor.key === 'tengjia' && !ignoreArmor) {
             context.amount += 1;
         }
 
+        // 白银狮子:任何大于1的伤害(无论是否来自杀)都限制为1点
+        // 修复:不能因 source 为 null 早退,否则闪电等无来源伤害不生效
         if (target && target.equipments.armor && target.equipments.armor.key === 'baiyin' && context.amount > 1 && !ignoreArmor) {
             context.amount = 1;
             this.log(`【白银狮子】防止了多余伤害，伤害降为1点`, 'system', { equip: 'baiyin', playerId: target.id });

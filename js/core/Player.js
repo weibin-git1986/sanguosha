@@ -1054,14 +1054,24 @@ class Player {
             const songwei = this.skills.find(s => s.name === '颂威' && s.isLordSkill);
             if (songwei && judgePlayer !== this) {
                 const canUseSongwei = await this.canUsePassiveSkill('颂威', game);
-                if (canUseSongwei && this.role === 'lord' && judgePlayer.faction === 'wei' && 
+                if (canUseSongwei && this.role === 'lord' && judgePlayer.faction === 'wei' &&
                     (judgeCard.suit === SUITS.SPADE || judgeCard.suit === SUITS.CLUB)) {
-                    game.log(`${this.name} 的主公技【颂威】触发！`, 'skill');
-                    game.showSkillEffect(this, '颂威');
-                    const oldHandCount = this.hand.length;
-                    this.draw(game.deck, 1, game);
-                    game.log(`${this.name} 摸了一张牌${Utils.formatStateChange(this, { handBefore: oldHandCount })}`, 'card');
-                    game.updateUI();
+                    // AI 默认发动；人类玩家弹确认框（"可以"语义）
+                    let useSongwei = true;
+                    if (!this.isAI) {
+                        useSongwei = await game.askForYesNo(
+                            '颂威',
+                            `${judgePlayer.name}的判定牌为黑色，是否发动主公技【颂威】摸一张牌？`
+                        );
+                    }
+                    if (useSongwei) {
+                        game.log(`${this.name} 的主公技【颂威】触发！`, 'skill');
+                        game.showSkillEffect(this, '颂威');
+                        const oldHandCount = this.hand.length;
+                        this.draw(game.deck, 1, game);
+                        game.log(`${this.name} 摸了一张牌${Utils.formatStateChange(this, { handBefore: oldHandCount })}`, 'card');
+                        game.updateUI();
+                    }
                 }
             }
         }
@@ -1388,10 +1398,34 @@ class Player {
                             if (target) useFangzhu = true;
                         }
                     } else if (this.advancedAI) {
-                        const enemies = this.advancedAI.getEnemies(game);
+                        // 放逐可以指定任意其他角色，因此AI需要同时考虑敌方和友方
+                        // 1) 优先选择威胁最大的敌方（DEBUFF_CONTROL效果：翻面使其跳过回合）
+                        // 2) 没有敌方时，选择已损失体力最多的友方（让其摸lostHp张牌）
+                        const allValidTargets = game.players.filter(p => p !== this && !p.isDead);
+                        const enemies = this.advancedAI.getEnemies(game).filter(p => p !== this && !p.isDead);
                         if (enemies.length > 0) {
                             const sortedEnemies = this.advancedAI.sortTargetsByPriority(enemies, SKILL_DATABASE['fangzhu'], game);
                             target = sortedEnemies[0];
+                            useFangzhu = true;
+                        } else {
+                            // 没有敌方时，尝试为已损失的友方补充手牌
+                            const allies = allValidTargets.filter(p => this.advancedAI.isAlly(game, p));
+                            const injuredAllies = allies.filter(p => (p.maxHp - p.hp) > 0);
+                            if (injuredAllies.length > 0) {
+                                injuredAllies.sort((a, b) => (b.maxHp - b.hp) - (a.maxHp - a.hp));
+                                target = injuredAllies[0];
+                                useFangzhu = true;
+                            } else if (allies.length > 0) {
+                                // 没有任何已损失体力的友方时，仍可选择一名友方
+                                target = allies[0];
+                                useFangzhu = true;
+                            }
+                        }
+                    } else if (this.isAI) {
+                        // 无 advancedAI 的简单 AI：随机选择一名其他角色
+                        const candidates = game.players.filter(p => p !== this && !p.isDead);
+                        if (candidates.length > 0) {
+                            target = candidates[Math.floor(Math.random() * candidates.length)];
                             useFangzhu = true;
                         }
                     }

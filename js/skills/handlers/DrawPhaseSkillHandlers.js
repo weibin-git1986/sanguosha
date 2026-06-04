@@ -53,7 +53,7 @@ class WushengHandler extends ActiveSkillHandler {
         selectedCard.name = '杀';
 
         if (this.game.ui) {
-            this.game.ui.showSkillAnimation(this.player, 'wusheng');
+            this.game.showSkillEffect(this.player, '武圣');
         }
 
         return {
@@ -114,7 +114,7 @@ class JianxiongHandler extends PassiveSkillHandler {
             this.player.gainCards(damagedCard);
 
             if (this.game.ui) {
-                this.game.ui.showSkillAnimation(this.player, 'jianxiong');
+                this.game.showSkillEffect(this.player, '奸雄');
             }
 
             return {
@@ -152,7 +152,7 @@ class GuicaiHandler extends PassiveSkillHandler {
             }
 
             if (this.game.ui) {
-                this.game.ui.showSkillAnimation(this.player, 'guicai');
+                this.game.showSkillEffect(this.player, '鬼才');
             }
 
             return {
@@ -199,7 +199,7 @@ class TianduHandler extends PassiveSkillHandler {
             this.player.gainCards(judgeCard);
 
             if (this.game.ui) {
-                this.game.ui.showSkillAnimation(this.player, 'tiandu');
+                this.game.showSkillEffect(this.player, '天妒');
             }
 
             return {

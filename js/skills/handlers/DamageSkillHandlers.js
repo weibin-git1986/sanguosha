@@ -60,7 +60,7 @@ class FankuiHandler extends PassiveSkillHandler {
             }
 
             if (this.game.ui) {
-                this.game.ui.showSkillAnimation(this.player, 'fankui');
+                this.game.showSkillEffect(this.player, '反馈');
             }
 
             return {
@@ -155,7 +155,7 @@ class YijiHandler extends PassiveSkillHandler {
             }
 
             if (drawnCards.length > 0 && this.game.ui) {
-                this.game.ui.showSkillAnimation(this.player, 'yiji');
+                this.game.showSkillEffect(this.player, '遗计');
             }
 
             let distributionTargets = [];
@@ -224,7 +224,7 @@ class LeijiHandler extends PassiveSkillHandler {
             this.game.dealDamage(leijiTarget, 2, this.player, card);
 
             if (this.game.ui) {
-                this.game.ui.showSkillAnimation(this.player, 'leiji');
+                this.game.showSkillEffect(this.player, '雷击');
             }
 
             return {
@@ -278,7 +278,7 @@ class GuidaoHandler extends PassiveSkillHandler {
                 await target.takeCardFromJudge(result.card, this.game, this.player, { reason: 'guidao' });
 
                 if (this.game.ui) {
-                    this.game.ui.showSkillAnimation(this.player, 'guidao');
+                    this.game.showSkillEffect(this.player, '鬼道');
                 }
 
                 return {
@@ -347,7 +347,7 @@ class HuangtianHandler extends PassiveSkillHandler {
             }
 
             if (drawnCards.length > 0 && this.game.ui) {
-                this.game.ui.showSkillAnimation(this.player, 'huangtian');
+                this.game.showSkillEffect(this.player, '黄天');
             }
 
             return {
