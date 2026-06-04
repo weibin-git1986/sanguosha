@@ -1035,6 +1035,10 @@ class NetworkGameMixin {
             if (this.game.closeCardSelectDialog) {
                 this.game.closeCardSelectDialog();
             }
+            // 关闭五谷丰登牌展示区，避免z-index冲突遮挡响应弹窗
+            if (this.game.closeCardDisplay) {
+                this.game.closeCardDisplay();
+            }
             this._cleanupPlayerPanelTargetSelect();
 
             const { playerId, requestType, responseType, reason, sourcePlayerId, cards, yourPlayerId, shownCard, judgeResult, judgeEffectName, timeout, gameState } = data;
@@ -2597,6 +2601,13 @@ class NetworkGameMixin {
         }
 
         this._cardSelectDialog = null;
+        // 同时清理 Game.js 的卡牌选择状态（因 mixin 覆盖了 Game.js 的同名方法）
+        this.game.cardSelectCallback = null;
+        this.game.cardSelectSelectedCard = null;
+        this.game.multiCardSelectCallback = null;
+        this.game.multiCardSelectSelectedCards = [];
+        this.game.suitSelectCallback = null;
+        this.game.selectedSuit = null;
     }
 
     closeYesNoDialog() {
@@ -2618,6 +2629,11 @@ class NetworkGameMixin {
 
         this._yesNoDialog = null;
         this._currentYesNoDialog = null;
+        // 同时清理 Game.js 的响应弹窗状态（因 mixin 覆盖了 Game.js 的同名方法）
+        // closeResponseDialog 会处理 responseTimer/responseCallback 等状态
+        if (this.game.responseDialog) {
+            this.game.responseDialog.closeResponseDialog();
+        }
     }
 
     showWuguSelectDialog(options) {

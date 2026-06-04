@@ -1,0 +1,1156 @@
+/**
+ * GameResponseDialog - 响应对话框系统
+ *
+ * 从 Game.js 提取的响应弹窗相关方法。
+ * 纯 DOM/视觉操作，通过 this.game 访问 Game 实例的响应状态（responseTimer, responseCallback 等）。
+ */
+class GameResponseDialog {
+    constructor(game) {
+        this.game = game;
+    }
+
+    // ========== 消息格式化 ==========
+
+    _formatResponseMessage(message) {
+        try {
+            if (!message) return message || '';
+            if (typeof message !== 'string') {
+                console.warn('[GameResponseDialog] _formatResponseMessage: non-string input:', typeof message, message);
+                return String(message);
+            }
+
+            let result = message;
+            const skillNames = SKILL_DATABASE ? Object.values(SKILL_DATABASE).map(s => s.name) : [];
+            const cardNames = CARD_DATABASE ? Object.values(CARD_DATABASE).map(c => c.name) : [];
+
+            result = result.replace(/【([^】]+)】/g, (match, content) => {
+                if (skillNames && skillNames.includes(content)) {
+                    return `<span class="msg-skill">【${content}】</span>`;
+                } else if (cardNames && cardNames.includes(content)) {
+                    return `<span class="msg-card">【${content}】</span>`;
+                } else {
+                    return `<span class="msg-card">【${content}】</span>`;
+                }
+            });
+
+            const actionWords = ['使用', '打出', '抵消', '救助', '发动', '选择', '弃置', '获得', '摸', '回复', '造成', '受到', '失去', '翻面', '横置', '重置'];
+            actionWords.forEach(word => {
+                const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                const regex = new RegExp(`(${escaped})`, 'g');
+                result = result.replace(regex, '<span class="msg-action">$1</span>');
+            });
+
+            const statusWords = ['濒死', '正面', '背面', '连环状态', '横置', '重置', '翻面'];
+            statusWords.forEach(word => {
+                const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                const regex = new RegExp(`(${escaped})`, 'g');
+                result = result.replace(regex, '<span class="msg-status">$1</span>');
+            });
+
+            const targetMarkers = ['对 ', '向 ', '给 '];
+            let tempResult = result;
+            targetMarkers.forEach(marker => {
+                const index = tempResult.indexOf(marker);
+                if (index !== -1) {
+                    let rest = tempResult.substring(index + marker.length);
+                    const endIndex = rest.search(/[，。？！、\s<>]/);
+                    const targetName = endIndex === -1 ? rest : rest.substring(0, endIndex);
+                    if (targetName && targetName.length > 1 && !targetName.includes('<') && !targetName.includes('>')) {
+                        result = result.replace(marker + targetName, `${marker}<span class="msg-target">${targetName}</span>`);
+                    }
+                }
+            });
+
+            const firstWordMatch = result.match(/^([^\s【】，。？！<]+)/);
+            if (firstWordMatch && !result.startsWith('<span')) {
+                const firstWord = firstWordMatch[1];
+                if (firstWord.length > 1 && !actionWords.includes(firstWord) && !firstWord.includes('【')) {
+                    result = result.replace(new RegExp(`^(${firstWord})([^<])`), '<span class="msg-user">$1</span>$2');
+                }
+            }
+
+            return result;
+        } catch (error) {
+            console.error('[GameResponseDialog] _formatResponseMessage error:', error, 'input:', message);
+            return message || '';
+        }
+    }
+
+    // ========== 响应弹窗 DOM 脚手架 ==========
+
+    _ensureResponseDialogExists() {
+        if (document.getElementById('response-dialog')) return;
+
+        const dialog = document.createElement('div');
+        dialog.id = 'response-dialog';
+        dialog.className = 'response-dialog hidden';
+
+        dialog.innerHTML = `
+            <div class="response-title">需要响应</div>
+            <div class="response-message" id="response-message">请选择是否响应</div>
+            <div class="response-cards" id="response-cards"></div>
+            <div class="response-buttons">
+                <button class="response-btn confirm" id="response-confirm" onclick="game.confirmResponse()">确定</button>
+                <button class="response-btn cancel" id="response-cancel" onclick="game.cancelResponse()">取消</button>
+            </div>
+            <div class="response-timer" id="response-timer"></div>
+        `;
+
+        const overlay = document.getElementById('modal-overlay');
+        if (overlay && overlay.parentNode) {
+            overlay.parentNode.insertBefore(dialog, overlay.nextSibling);
+        } else {
+            const gameContainer = document.getElementById('game-container');
+            if (gameContainer) {
+                gameContainer.appendChild(dialog);
+            } else {
+                document.body.appendChild(dialog);
+            }
+        }
+    }
+
+    // ========== 响应弹窗 ==========
+
+    showResponseDialog(title, message, cards, timeout = (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30), hasJiushi = false, hasNiepan = false) {
+        const g = this.game;
+        if (g.responseTimer) {
+            clearInterval(g.responseTimer);
+            g.responseTimer = null;
+        }
+        this.closeResponseDialog();
+
+        return new Promise((resolve) => {
+            let overlay = document.getElementById('modal-overlay');
+            let dialog = document.getElementById('response-dialog');
+            let messageEl = document.getElementById('response-message');
+            let cardsEl = document.getElementById('response-cards');
+            let timerEl = document.getElementById('response-timer');
+
+            if (!dialog) {
+                console.warn('[GameResponseDialog] showResponseDialog: response-dialog element not found, recreating...');
+                this._ensureResponseDialogExists();
+                dialog = document.getElementById('response-dialog');
+                overlay = document.getElementById('modal-overlay');
+                messageEl = document.getElementById('response-message');
+                cardsEl = document.getElementById('response-cards');
+                timerEl = document.getElementById('response-timer');
+            }
+
+            if (!dialog) {
+                console.error('[GameResponseDialog] showResponseDialog: failed to recreate response-dialog, auto-passing');
+                resolve({ confirmed: false, card: null });
+                return;
+            }
+
+            g.responseCallback = resolve;
+            g.responseSelectedCard = null;
+            g.isYesNoMode = false;
+
+            const confirmBtn = document.getElementById('response-confirm');
+            const cancelBtn = document.getElementById('response-cancel');
+            if (confirmBtn) {
+                confirmBtn.textContent = '确定';
+                confirmBtn.onclick = () => this.confirmResponse();
+            }
+            if (cancelBtn) {
+                cancelBtn.textContent = '取消';
+                cancelBtn.onclick = () => this.cancelResponse();
+            }
+
+            const titleEl = dialog.querySelector('.response-title');
+            if (titleEl) titleEl.textContent = title;
+            if (messageEl) messageEl.innerHTML = this._formatResponseMessage(message);
+
+            if (cardsEl) {
+                cardsEl.innerHTML = '';
+                cardsEl.style.display = '';
+            }
+            if (cards && cards.length > 0 && cardsEl) {
+                cards.forEach((card, index) => {
+                    const cardEl = document.createElement('div');
+
+                    cardEl.className = 'response-card-option';
+                    cardEl.dataset.index = index;
+                    cardEl.dataset.key = card.key;
+
+                    cardEl.innerHTML = g.renderCardFront(card);
+
+                    cardEl.onclick = () => this.selectResponseCard(cardEl, card);
+                    cardsEl.appendChild(cardEl);
+                });
+            }
+
+            const existingJiushiBtn = document.getElementById('jiushi-btn');
+            if (existingJiushiBtn) {
+                existingJiushiBtn.remove();
+            }
+
+            if (hasJiushi && cardsEl) {
+                const jiushiBtn = document.createElement('button');
+                jiushiBtn.id = 'jiushi-btn';
+                jiushiBtn.textContent = '发动【酒诗】';
+                jiushiBtn.style.cssText = `
+                    margin-top: 10px;
+                    padding: 8px 20px;
+                    background: linear-gradient(145deg, #27ae60, #229954);
+                    color: white;
+                    border: 2px solid #ffd700;
+                    border-radius: 8px;
+                    cursor: pointer;
+                    font-size: 14px;
+                    font-weight: bold;
+                `;
+                jiushiBtn.onclick = () => {
+                    this.closeResponseDialog();
+                    resolve({ confirmed: false, card: null, jiushi: true });
+                };
+                cardsEl.appendChild(jiushiBtn);
+            }
+
+            const existingNiepanBtn = document.getElementById('niepan-btn');
+            if (existingNiepanBtn) {
+                existingNiepanBtn.remove();
+            }
+
+            if (hasNiepan && cardsEl) {
+                const niepanBtn = document.createElement('button');
+                niepanBtn.id = 'niepan-btn';
+                niepanBtn.textContent = '发动【涅槃】';
+                niepanBtn.style.cssText = `
+                    margin-top: 10px;
+                    margin-left: 10px;
+                    padding: 8px 20px;
+                    background: linear-gradient(145deg, #e67e22, #d35400);
+                    color: white;
+                    border: 2px solid #ffd700;
+                    border-radius: 8px;
+                    cursor: pointer;
+                    font-size: 14px;
+                    font-weight: bold;
+                `;
+                niepanBtn.onclick = () => {
+                    this.closeResponseDialog();
+                    resolve({ confirmed: false, card: null, niepan: true });
+                };
+                cardsEl.appendChild(niepanBtn);
+            }
+
+            if (overlay) {
+                overlay.classList.remove('hidden');
+                overlay.style.display = '';
+            }
+            dialog.classList.remove('hidden');
+            dialog.style.display = '';
+
+            let timeLeft = timeout;
+            if (timerEl) {
+                timerEl.textContent = `剩余时间: ${timeLeft}秒`;
+                timerEl.classList.remove('urgent');
+            }
+
+            g.responseTimer = setInterval(() => {
+                timeLeft--;
+                if (timerEl) timerEl.textContent = `剩余时间: ${timeLeft}秒`;
+
+                if (timeLeft <= 5 && timerEl) {
+                    timerEl.classList.add('urgent');
+                }
+
+                if (timeLeft <= 0) {
+                    this.closeResponseDialog();
+                    resolve({ confirmed: false, card: null, timeout: true });
+                }
+            }, 1000);
+        });
+    }
+
+    selectResponseCard(cardEl, card) {
+        if (typeof soundManager !== 'undefined') soundManager.playSelect();
+
+        document.querySelectorAll('.response-card-option').forEach(el => {
+            el.classList.remove('selected');
+        });
+
+        cardEl.classList.add('selected');
+        this.game.responseSelectedCard = card;
+    }
+
+    confirmResponse() {
+        const g = this.game;
+        if (typeof soundManager !== 'undefined') soundManager.playConfirm();
+
+        const callback = g.responseCallback;
+        const selectedCard = g.responseSelectedCard;
+        const isYesNoMode = g.isYesNoMode || false;
+
+        if (!isYesNoMode && !selectedCard) {
+            g.showTip('请先选择一张卡牌！');
+            return;
+        }
+
+        this.closeResponseDialog();
+
+        if (callback) {
+            if (isYesNoMode) {
+                callback(true);
+            } else {
+                callback({
+                    confirmed: true,
+                    card: selectedCard,
+                    timeout: false
+                });
+            }
+        }
+    }
+
+    cancelResponse() {
+        const g = this.game;
+        if (typeof soundManager !== 'undefined') soundManager.playCancel();
+
+        const callback = g.responseCallback;
+        const isYesNoMode = g.isYesNoMode || false;
+
+        this.closeResponseDialog();
+
+        if (callback) {
+            if (isYesNoMode) {
+                callback(false);
+            } else {
+                callback({
+                    confirmed: false,
+                    card: null,
+                    timeout: false
+                });
+            }
+        }
+    }
+
+    closeResponseDialog() {
+        const g = this.game;
+        const overlay = document.getElementById('modal-overlay');
+        const dialog = document.getElementById('response-dialog');
+
+        if (overlay) {
+            overlay.classList.add('hidden');
+            overlay.style.display = 'none';
+        }
+        if (dialog) {
+            dialog.classList.add('hidden');
+            dialog.style.display = 'none';
+        }
+
+        const confirmBtn = document.getElementById('response-confirm');
+        const cancelBtn = document.getElementById('response-cancel');
+        if (confirmBtn) confirmBtn.textContent = '确定';
+        if (cancelBtn) cancelBtn.textContent = '取消';
+
+        const timerEl = document.getElementById('response-timer');
+        if (timerEl) timerEl.style.display = 'block';
+
+        if (g.responseTimer) {
+            clearInterval(g.responseTimer);
+            g.responseTimer = null;
+        }
+
+        g.responseCallback = null;
+        g.responseSelectedCard = null;
+        g.isYesNoMode = false;
+    }
+}
+
+    // ========== 在线响应弹窗 (从 Game.js 提取) ==========
+
+    showOnlineResponseDialog(options) {
+        const g = this.game;
+        this.closeResponseDialog();
+        if (g.closeYesNoDialog) {
+            g.closeYesNoDialog();
+        }
+        if (g.closeCardSelectDialog) {
+            g.closeCardSelectDialog();
+        }
+        // 关闭五谷丰登牌展示区，避免z-index冲突遮挡响应弹窗
+        if (g.closeCardDisplay) {
+            g.closeCardDisplay();
+        }
+
+        let { responseType, reason, sourcePlayerId, title, message, shownCard, timeout, yesText, noText } = options;
+
+        // 兼容处理：如果 timeout > 60，视为毫秒值，转换为秒
+        if (timeout && timeout > 60) {
+            timeout = Math.ceil(timeout / 1000);
+        }
+
+        // 确保获取最新的 humanPlayer 引用 - 总是从 players 数组中重新获取
+        if (g.localPlayerId) {
+            const freshPlayer = g.players.find(p => p && p.id === g.localPlayerId);
+            if (freshPlayer) {
+                if (g.humanPlayer !== freshPlayer) {
+                    console.log('[Game] showOnlineResponseDialog: refreshed humanPlayer reference');
+                }
+                g.humanPlayer = freshPlayer;
+            }
+        }
+
+        const localPlayer = g.humanPlayer;
+        if (!localPlayer) {
+            console.error('[Game] showOnlineResponseDialog: humanPlayer is null, auto-passing. localPlayerId:', g.localPlayerId, 'players:', g.players.map(p => p?.id));
+            if (g.networkAdapter) {
+                g.networkAdapter.sendResponse('pass', null);
+            }
+            return;
+        }
+
+        if (!localPlayer.handCards || !Array.isArray(localPlayer.handCards)) {
+            if (localPlayer.hand && Array.isArray(localPlayer.hand)) {
+                localPlayer.handCards = localPlayer.hand;
+            } else {
+                console.error('[Game] showOnlineResponseDialog: handCards missing, auto-passing. handCards:', localPlayer.handCards);
+                if (g.networkAdapter) {
+                    g.networkAdapter.sendResponse('pass', null);
+                }
+                return;
+            }
+        }
+
+        let cards = [];
+        let convertSkills = [];
+        let canUseJijiu = false;
+
+        if (g.onlineProxy) {
+            const proxy = g.onlineProxy;
+            if (proxy.adapter && proxy.adapter.skillExecutor) {
+                convertSkills = proxy.adapter.skillExecutor.getConvertSkills(localPlayer) || [];
+            }
+        }
+        if (convertSkills.length === 0 && g.skillManager) {
+            const longdanSkill = g.skillManager.getPlayerSkill(localPlayer, 'longdan');
+            if (longdanSkill) {
+                convertSkills.push({ skillId: 'longdan', convertTo: 'sha_or_shan', filter: 'all' });
+            }
+            const wushengSkill = g.skillManager.getPlayerSkill(localPlayer, 'wusheng');
+            if (wushengSkill) {
+                convertSkills.push({ skillId: 'wusheng', convertTo: 'sha', filter: 'red' });
+            }
+            const qixiSkill = g.skillManager.getPlayerSkill(localPlayer, 'qixi');
+            if (qixiSkill) {
+                convertSkills.push({ skillId: 'qixi', convertTo: 'guohe', filter: 'black' });
+            }
+            const lianhuanSkill = g.skillManager.getPlayerSkill(localPlayer, 'lianhuan');
+            if (lianhuanSkill) {
+                convertSkills.push({ skillId: 'lianhuan', convertTo: 'tiesuo', filter: 'club' });
+            }
+            const jijiuSkill = g.skillManager.getPlayerSkill(localPlayer, 'jijiu');
+            if (jijiuSkill) {
+                convertSkills.push({ skillId: 'jijiu', convertTo: 'tao', filter: 'red' });
+            }
+            const guoseSkill = g.skillManager.getPlayerSkill(localPlayer, 'guose');
+            if (guoseSkill) {
+                convertSkills.push({ skillId: 'guose', convertTo: 'lebusishu', filter: 'diamond' });
+            }
+        }
+
+        console.log(`[Game] showOnlineResponseDialog: responseType=${responseType}, handCards count=${localPlayer.handCards?.length || 0}, handCards keys=${localPlayer.handCards?.map(c => c.key).join(',') || 'none'}`);
+
+        switch (responseType) {
+            case 'shan':
+                cards = localPlayer.handCards.filter(c => c.key === 'shan');
+                for (const cs of convertSkills) {
+                    if (cs.skillId === 'longdan' && cs.convertTo === 'sha_or_shan') {
+                        const longdanShaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
+                        const shaAsShan = localPlayer.handCards.filter(c => longdanShaKeys.includes(c.key) && !cards.includes(c));
+                        for (const c of shaAsShan) {
+                            c._convertedBy = 'longdan';
+                            c._convertTo = 'shan';
+                            cards.push(c);
+                        }
+                    }
+                }
+                break;
+            case 'sha':
+                const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
+                cards = localPlayer.handCards.filter(c => shaKeys.includes(c.key));
+                for (const cs of convertSkills) {
+                    if (cs.skillId === 'wusheng' && cs.filter === 'red') {
+                        const redAsSha = localPlayer.handCards.filter(c => c.color === 'red' && !cards.includes(c));
+                        for (const c of redAsSha) {
+                            c._convertedBy = 'wusheng';
+                            c._convertTo = 'sha';
+                            cards.push(c);
+                        }
+                    }
+                    if (cs.skillId === 'longdan' && cs.convertTo === 'sha_or_shan') {
+                        const shanAsSha = localPlayer.handCards.filter(c => c.key === 'shan' && !cards.includes(c));
+                        for (const c of shanAsSha) {
+                            c._convertedBy = 'longdan';
+                            c._convertTo = 'sha';
+                            cards.push(c);
+                        }
+                    }
+                }
+                break;
+            case 'tao':
+                cards = localPlayer.handCards.filter(c => c.key === 'tao' || c.key === 'jiu');
+                const jijiuSkill2 = localPlayer.skills?.find(s => {
+                    const skillName = typeof s === 'string' ? s : (s.name || '');
+                    return skillName === 'jijiu' || skillName === '急救';
+                });
+                const isNotMyTurn = g.players[g.currentPlayerIndex] !== localPlayer;
+                canUseJijiu = options.hasJijiuOption || (jijiuSkill2 && isNotMyTurn);
+                if (canUseJijiu) {
+                    const redCards = localPlayer.handCards.filter(c => {
+                        const isRed = c.color === 'red' || (c.suit && (typeof c.suit === 'object' ? c.suit.color === 'red' : (c.suit === 'heart' || c.suit === 'diamond')));
+                        return isRed && !cards.includes(c);
+                    });
+                    for (const c of redCards) {
+                        c._convertedBy = 'jijiu';
+                        c._convertTo = 'tao';
+                        cards.push(c);
+                    }
+                }
+                break;
+            case 'jiushi':
+                cards = [];
+                break;
+            case 'guicai':
+                cards = [...localPlayer.handCards];
+                break;
+            case 'guidao':
+                cards = localPlayer.handCards.filter(c => {
+                    if (c.suit && typeof c.suit === 'object') {
+                        return c.suit.color === 'black';
+                    }
+                    return c.suit === 'spade' || c.suit === 'club' || c.color === 'black';
+                });
+                const equipBlackCards = Object.values(localPlayer.equips || {}).filter(e => e && (() => {
+                    if (e.suit && typeof e.suit === 'object') return e.suit.color === 'black';
+                    return e.suit === 'spade' || e.suit === 'club' || e.color === 'black';
+                })());
+                for (const ec of equipBlackCards) {
+                    ec._fromEquip = true;
+                    cards.push(ec);
+                }
+                break;
+            case 'huogong_show':
+                cards = localPlayer.handCards.slice();
+                break;
+            case 'huogong_match':
+                if (shownCard && shownCard.suit) {
+                    const targetSuit = typeof shownCard.suit === 'object' ? shownCard.suit.name : shownCard.suit;
+                    cards = localPlayer.handCards.filter(c => {
+                        const cardSuit = typeof c.suit === 'object' ? c.suit.name : c.suit;
+                        return cardSuit === targetSuit;
+                    });
+                } else {
+                    cards = localPlayer.handCards.slice();
+                }
+                break;
+            case 'wuxie':
+                cards = localPlayer.handCards.filter(c => c.key === 'wuxie');
+                break;
+            case 'ganglie':
+            case 'fankui':
+            case 'jianxiong':
+            case 'yiji':
+            case 'fangzhu_ask':
+            case 'jizhi':
+            case 'tiandu':
+            case 'guanxing':
+            case 'biyue':
+            case 'lianying':
+            case 'xiaoji':
+            case 'jingce':
+            case 'hangshang':
+            case 'mengjin':
+            case 'luoying':
+            case 'faen':
+            case 'songwei':
+            case 'qianxi':
+            case 'yingzi':
+                cards = [];
+                break;
+            case 'beige':
+                cards = [...localPlayer.handCards, ...Object.values(localPlayer.equips || {}).filter(e => e !== null)];
+                break;
+            case 'mengjin_select':
+                cards = (options.availableCards || []).map(ac => ac.card || ac).filter(c => c);
+                break;
+            case 'fankui_select':
+                cards = (options.availableCards || []).map(ac => ac.card || ac).filter(c => c);
+                break;
+            case 'qinglong_continue':
+                const qinglongShaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
+                cards = localPlayer.handCards.filter(c => qinglongShaKeys.includes(c.key));
+                break;
+            case 'discard':
+                cards = localPlayer.handCards.slice();
+                break;
+            default:
+                cards = localPlayer.handCards.slice();
+                break;
+        }
+
+        const sourcePlayer = g.players.find(p => p && p.id === sourcePlayerId);
+        const sourceName = sourcePlayer ? sourcePlayer.name : '对方';
+
+        const isYesNoType = ['ganglie', 'ganglie_choice', 'cixiong', 'zhuque_convert', 'fankui', 'jianxiong', 'tieji', 'tuxi', 'luoyi', 'leiji', 'yiji', 'fangzhu_ask', 'jizhi', 'tiandu', 'guanxing', 'biyue', 'lianying', 'xiaoji', 'jingce', 'hangshang', 'mengjin', 'luoying', 'faen', 'songwei', 'qianxi', 'yingzi', 'jiushi', 'niepan', 'bagua'].includes(responseType);
+
+        const jiushiSkillForAutoPass = responseType === 'tao' ? localPlayer.skills?.find(s => (s.id || s.name) === 'jiushi' || s.name === '酒诗') : null;
+        const niepanSkillForAutoPass = responseType === 'tao' ? localPlayer.skills?.find(s => (s.id || s.name) === 'niepan' || s.name === '涅槃') : null;
+        const dyingPlayerIdForAutoPass = options.dyingPlayerId;
+        const isDyingSelfForAutoPass = dyingPlayerIdForAutoPass === localPlayer.id;
+        const hasJiushiOption = (jiushiSkillForAutoPass && isDyingSelfForAutoPass && !localPlayer.flipped) || options.hasJiushiOption;
+        const hasNiepanOption = (niepanSkillForAutoPass && isDyingSelfForAutoPass && (niepanSkillForAutoPass.used || 0) < (niepanSkillForAutoPass.limit || 1)) || options.hasNiepanOption;
+
+        const hasJijiuOption = canUseJijiu || options.hasJijiuOption;
+
+        const isCardSelectType = ['fankui_select', 'mengjin_select', 'pindian_select'].includes(responseType);
+
+        if (cards.length === 0 && !isYesNoType && !hasJiushiOption && !hasNiepanOption && !hasJijiuOption && !isCardSelectType) {
+            console.log(`[Game] showOnlineResponseDialog: no available cards for responseType=${responseType}, auto-passing`);
+            g.log(`你没有可出的【${responseType === 'sha' ? '杀' : responseType === 'shan' ? '闪' : responseType === 'tao' ? '桃' : '牌'}】，自动跳过`, 'system');
+            if (g.networkAdapter) {
+                g.networkAdapter.sendResponse('pass', null);
+            }
+            return;
+        }
+
+        g.log(message || reason, 'system');
+
+        const dialogTitle = title || '需要响应';
+        const dialogMessage = message || reason || '请选择是否响应';
+
+        if (g.onlineUI) {
+            g.onlineUI.startResponseTimer(timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30));
+        }
+
+        if (isYesNoType) {
+            let yesBtnText = '是';
+            let noBtnText = '否';
+            let yesResponse = 'use';
+            let noResponse = 'pass';
+            let yesLog = `你选择发动【${dialogTitle}】`;
+            let noLog = '你选择不发动';
+
+            if (responseType === 'cixiong') {
+                yesBtnText = options.yesText || '弃置一张手牌';
+                noBtnText = options.noText || '让对方摸一张牌';
+                yesResponse = 'discard';
+                noResponse = 'draw';
+                yesLog = '你选择弃置一张手牌';
+                noLog = '你选择让对方摸一张牌';
+            } else if (responseType === 'ganglie_choice') {
+                yesBtnText = options.yesText || '弃置两张手牌';
+                noBtnText = options.noText || '受到1点伤害';
+                yesResponse = 'discard';
+                noResponse = 'damage';
+                yesLog = '你选择弃置两张手牌';
+                noLog = '你选择受到1点伤害';
+            } else if (responseType === 'zhuque_convert') {
+                yesBtnText = '当作火杀使用';
+                noBtnText = '使用普通杀';
+                yesResponse = 'convert';
+                noResponse = 'pass';
+                yesLog = '你选择将【杀】当作【火杀】使用';
+                noLog = '你选择使用普通【杀】';
+            }
+
+            g.showYesNoDialog({
+                responseType: responseType,
+                title: dialogTitle,
+                message: dialogMessage,
+                timeout: timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30),
+                yesText: yesBtnText,
+                noText: noBtnText,
+                onYes: () => {
+                    if (g.onlineUI) {
+                        g.onlineUI.stopResponseTimer();
+                    }
+                    g.log(yesLog, 'skill');
+                    if (g.networkAdapter) {
+                        g.networkAdapter.sendResponse(yesResponse, null);
+                    }
+                },
+                onNo: () => {
+                    if (g.onlineUI) {
+                        g.onlineUI.stopResponseTimer();
+                    }
+                    g.log(noLog, 'system');
+                    if (g.networkAdapter) {
+                        g.networkAdapter.sendResponse(noResponse, null);
+                    }
+                }
+            });
+        } else if (responseType === 'fangzhu') {
+            const availableTargets = options.availableTargets || [];
+            const lostHp = options.lostHp || 1;
+
+            if (availableTargets.length === 0) {
+                g.log(`没有可选的目标`, 'system');
+                if (g.networkAdapter) {
+                    g.networkAdapter.sendResponse('pass', null);
+                }
+                return;
+            }
+
+            if (g.onlineUI) {
+                g.onlineUI.startResponseTimer(timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30));
+            }
+
+            const validTargetPlayers = availableTargets.map(t => g.players.find(p => p && p.id === t.id)).filter(p => p);
+
+            g.showTip(`【放逐】请选择一名角色翻面并摸${lostHp}张牌`);
+            g.showSkillTargets(validTargetPlayers, (target) => {
+                if (g.onlineUI) {
+                    g.onlineUI.stopResponseTimer();
+                }
+                g.clearTargetSelection();
+                g.clearTip();
+                if (target) {
+                    g.log(`你发动【放逐】，选择${target.name}翻面并摸${lostHp}张牌`, 'skill');
+                    if (g.networkAdapter) {
+                        g.networkAdapter.sendResponse('fangzhu', null, { targetId: target.id });
+                    }
+                } else {
+                    g.log(`你选择不发动【放逐】`, 'system');
+                    if (g.networkAdapter) {
+                        g.networkAdapter.sendResponse('pass', null);
+                    }
+                }
+            });
+
+            g.skillCancelCallback = () => {
+                if (g.onlineUI) {
+                    g.onlineUI.stopResponseTimer();
+                }
+                g.clearTargetSelection();
+                g.clearTip();
+                g.log(`你选择不发动【放逐】`, 'system');
+                if (g.networkAdapter) {
+                    g.networkAdapter.sendResponse('pass', null);
+                }
+            };
+        } else if (responseType === 'ganglie_discard') {
+            const handCards = localPlayer.handCards || [];
+
+            if (handCards.length < 2) {
+                g.log(`你的手牌不足两张，无法弃置`, 'system');
+                if (g.networkAdapter) {
+                    g.networkAdapter.sendResponse('pass', null);
+                }
+                return;
+            }
+
+            if (g.onlineUI) {
+                g.onlineUI.startResponseTimer(timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30));
+            }
+
+            g.openMultiCardSelectDialog(
+                '刚烈',
+                '请选择两张手牌弃置',
+                handCards,
+                2,
+                (result) => {
+                    if (g.onlineUI) {
+                        g.onlineUI.stopResponseTimer();
+                    }
+                    if (result.confirmed && result.cards && result.cards.length === 2) {
+                        const cardNames = result.cards.map(c => c.getFullName ? c.getFullName() : `【${c.name || c.key}】`).join('、');
+                        g.log(`你选择弃置${cardNames}`, 'skill');
+                        if (g.networkAdapter) {
+                            g.networkAdapter.sendResponse('ganglie_discard', null, { cardIds: result.cards.map(c => c.id) });
+                        }
+                    } else {
+                        g.log(`你未选择足够的牌`, 'system');
+                        if (g.networkAdapter) {
+                            g.networkAdapter.sendResponse('pass', null);
+                        }
+                    }
+                }
+            );
+        } else if (responseType === 'beige') {
+            const handCards = localPlayer.handCards || [];
+            const equipCards = Object.values(localPlayer.equips || {}).filter(e => e !== null);
+            const allCards = [...handCards, ...equipCards];
+
+            if (allCards.length === 0) {
+                g.log(`你没有可弃置的牌，无法发动【悲歌】`, 'system');
+                if (g.networkAdapter) {
+                    g.networkAdapter.sendResponse('pass', null);
+                }
+                return;
+            }
+
+            if (g.onlineUI) {
+                g.onlineUI.startResponseTimer(timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30));
+            }
+
+            g.openCardSelectDialog(dialogTitle, dialogMessage + '（选择一张牌弃置，或取消不发动）', allCards, [], (result) => {
+                if (g.onlineUI) {
+                    g.onlineUI.stopResponseTimer();
+                }
+                if (result.confirmed && result.card) {
+                    g.log(`你发动【悲歌】，弃置${result.card.getFullName ? result.card.getFullName() : `【${result.card.name || result.card.key}】`}`, 'skill');
+                    if (g.networkAdapter) {
+                        g.networkAdapter.sendResponse('beige', result.card.id);
+                    }
+                } else {
+                    g.log(`你选择不发动【悲歌】`, 'system');
+                    if (g.networkAdapter) {
+                        g.networkAdapter.sendResponse('pass', null);
+                    }
+                }
+            });
+        } else if (responseType === 'mengjin_select') {
+            const rawAvailable = options.availableCards || [];
+            const faceUpCards = [];
+            const faceDownCards = [];
+            for (const ac of rawAvailable) {
+                const card = ac.card || ac;
+                const zone = ac._zone || ac.zone;
+                if (ac._slot) card._slot = ac._slot;
+                if (zone === 'hand') {
+                    faceDownCards.push(card);
+                } else {
+                    faceUpCards.push(card);
+                }
+            }
+            const allCards = [...faceUpCards, ...faceDownCards];
+
+            if (allCards.length === 0) {
+                g.log(`没有可弃置的牌`, 'system');
+                if (g.networkAdapter) {
+                    g.networkAdapter.sendResponse('pass', null);
+                }
+                return;
+            }
+
+            if (g.onlineUI) {
+                g.onlineUI.startResponseTimer(timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30));
+            }
+
+            g.openCardSelectDialog(dialogTitle, dialogMessage, allCards, faceDownCards, (result) => {
+                if (g.onlineUI) {
+                    g.onlineUI.stopResponseTimer();
+                }
+                if (result.confirmed && result.card) {
+                    g.log(`你选择弃置【${result.card.name || '暗牌'}】`, 'card');
+                    if (g.networkAdapter) {
+                        g.networkAdapter.sendResponse('mengjin_select', result.card.id);
+                    }
+                } else {
+                    g.log(`你选择不发动【猛进】`, 'system');
+                    if (g.networkAdapter) {
+                        g.networkAdapter.sendResponse('pass', null);
+                    }
+                }
+            });
+        } else if (responseType === 'fankui_select') {
+            const rawAvailable = options.availableCards || [];
+            const faceDownCount = options.faceDownCount || 0;
+            const faceUpCards = [];
+            const faceDownCards = [];
+            for (let i = 0; i < rawAvailable.length; i++) {
+                const card = rawAvailable[i];
+                if (i < faceDownCount) {
+                    faceDownCards.push(card);
+                } else {
+                    faceUpCards.push(card);
+                }
+            }
+            const allCards = [...faceUpCards, ...faceDownCards];
+
+            if (allCards.length === 0) {
+                g.log(`没有可获取的牌`, 'system');
+                if (g.networkAdapter) {
+                    g.networkAdapter.sendResponse('pass', null);
+                }
+                return;
+            }
+
+            if (g.onlineUI) {
+                g.onlineUI.startResponseTimer(timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30));
+            }
+
+            g.openCardSelectDialog(dialogTitle, dialogMessage, allCards, faceDownCards, (result) => {
+                if (g.onlineUI) {
+                    g.onlineUI.stopResponseTimer();
+                }
+                if (result.confirmed && result.card) {
+                    g.log(`你选择获得【${result.card.name || '暗牌'}】`, 'card');
+                    if (g.networkAdapter) {
+                        g.networkAdapter.sendResponse('fankui_select', result.card.id);
+                    }
+                } else {
+                    const randomCard = allCards[Math.floor(Math.random() * allCards.length)];
+                    g.log(`你选择获得【${randomCard.name || '暗牌'}】`, 'card');
+                    if (g.networkAdapter) {
+                        g.networkAdapter.sendResponse('fankui_select', randomCard.id);
+                    }
+                }
+            });
+        } else {
+            const jiushiSkill = localPlayer.skills?.find(s => (s.id || s.name) === 'jiushi' || s.name === '酒诗');
+            const niepanSkill = localPlayer.skills?.find(s => (s.id || s.name) === 'niepan' || s.name === '涅槃');
+            const dyingPlayerId = options.dyingPlayerId;
+            const isDyingSelf = dyingPlayerId === localPlayer.id;
+            const hasJiushiForTao = responseType === 'tao' && ((isDyingSelf && jiushiSkill && !localPlayer.flipped) || options.hasJiushiOption);
+            const hasNiepanForTao = responseType === 'tao' && ((isDyingSelf && niepanSkill && (niepanSkill.used || 0) < (niepanSkill.limit || 1)) || options.hasNiepanOption);
+
+            this.showResponseDialog(dialogTitle, dialogMessage, cards, timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30), hasJiushiForTao, hasNiepanForTao).then(result => {
+            if (g.onlineUI) {
+                g.onlineUI.stopResponseTimer();
+            }
+
+            console.log(`[Game] showOnlineResponseDialog result:`, result);
+            if (result.niepan) {
+                g.log(`你发动【涅槃】，弃置所有牌，回复体力至3点，摸3张牌`, 'skill');
+                if (g.networkAdapter) {
+                    g.networkAdapter.sendResponse('niepan', null);
+                }
+            } else if (result.jiushi) {
+                g.log(`你发动【酒诗】，将武将牌翻面，视为使用一张【酒】`, 'skill');
+                if (g.networkAdapter) {
+                    g.networkAdapter.sendResponse('jiushi', null);
+                }
+            } else if (result.confirmed && result.card) {
+                const convertedBy = result.card._convertedBy;
+                const convertTo = result.card._convertTo;
+                console.log(`[Game] Sending response: responseType=${convertTo || responseType}, cardId=${result.card.id}, cardName=${result.card.name}`);
+                if (responseType === 'mengjin_select') {
+                    g.log(`你选择弃置【${result.card.name}】`, 'card');
+                } else if (convertedBy) {
+                    g.log(`你发动【${g._getSkillName(convertedBy)}】将【${result.card.name}】当【${g._getCardName(convertTo)}】使用`, 'skill');
+                } else if (responseType === 'pindian_select') {
+                    g.log(`你选择了拼点牌【${result.card.name}】`, 'card');
+                } else {
+                    g.log(`你打出了【${result.card.name}】`, 'card');
+                }
+                if (g.networkAdapter) {
+                    const extraData = {};
+                    if (convertedBy) {
+                        extraData.convertedBy = convertedBy;
+                        extraData.useAs = convertTo;
+                    }
+                    g.networkAdapter.sendResponse(convertTo || responseType, result.card.id, Object.keys(extraData).length > 0 ? extraData : null);
+                }
+                if (responseType !== 'pindian_select' && responseType !== 'mengjin_select') {
+                    let animCard = result.card;
+                    if (convertTo) {
+                        animCard = { ...result.card, key: convertTo };
+                    }
+                    g.animateResponseCard(animCard, localPlayer);
+                }
+            } else {
+                g.log(`你选择不响应`, 'system');
+                if (g.networkAdapter) {
+                    g.networkAdapter.sendResponse('pass', null);
+                }
+            }
+        });
+        }
+    }
+
+    async askForResponse(player, responseType, reason, sourcePlayer = null, sourceCard = null, customMessage = null, neededPeaches = 0, hasJiushi = false, skipBagua = false) {
+        const g = this.game;
+        if (!g.skillManager) {
+            return { confirmed: false, card: null, noCard: true };
+        }
+
+        const lordSkill = await g.checkLordSkill(player, responseType, reason, sourcePlayer);
+        if (lordSkill && lordSkill.confirmed) {
+            return lordSkill;
+        }
+
+        // 八卦阵判定：当需要打出闪时（万箭齐发或杀），询问是否发动八卦阵
+        // skipBagua参数用于避免在handleShaResponse中重复触发八卦阵
+        if (!skipBagua && responseType === 'shan' && player.equips.armor && player.equips.armor.key === 'bagua') {
+            const isAOE = sourceCard && (sourceCard.key === 'wanjian');
+            const isSha = sourceCard && ['sha', 'huosha', 'leisha', 'bing_sha'].includes(sourceCard.key);
+
+            if (isAOE || isSha) {
+                let useBagua = false;
+                if (player.isAI) {
+                    useBagua = true;
+                } else {
+                    useBagua = await g.askForYesNo('八卦阵', '是否发动【八卦阵】进行判定？若判定为红色则视为打出【闪】。');
+                }
+
+                if (useBagua) {
+                    g.log('【八卦阵】效果触发，进行判定！', 'skill');
+                    g.showSkillEffect(player, '八卦阵', { equipKey: '八卦阵' });
+
+                    const judgeCard = await g.judge(player, null, null, '八卦阵');
+
+                    const judgeResultEl = document.getElementById('judge-result');
+                    const container = document.getElementById('judge-animation-container');
+
+                    if (judgeCard.isRed()) {
+                        const resultMsg = '红色！视为打出【闪】';
+                        g.log('判定结果为红色，视为打出【闪】！', 'system');
+
+                        if (judgeResultEl) {
+                            const suitColor = (typeof judgeCard.suit === 'object' ? judgeCard.suit.color : null) === 'red' ? '#e74c3c' : '#2c3e50';
+                            const suitSymbol = typeof judgeCard.suit === 'object' ? judgeCard.suit.name : judgeCard.suit;
+                            judgeResultEl.innerHTML = `【八卦阵】<span class="judge-suit-color" style="color:${suitColor}">${suitSymbol}${judgeCard.rank}</span> ${resultMsg}`;
+                            judgeResultEl.className = 'judge-result judge-show-suit';
+                        }
+                        if (container) {
+                            container.classList.add('show');
+                        }
+                        await Utils.delay(1500);
+                        if (container) {
+                            container.classList.remove('show');
+                        }
+
+                        await g.discardJudgeCard(judgeCard, player, 'judge');
+                        await Utils.delay(200);
+                        await g.triggerAfterUseShan(player, judgeCard);
+
+                        g.log(`${player.name} 【八卦阵】判定成功，视为打出【闪】`, 'system');
+                        return { confirmed: true, card: null, bagua: true };
+                    } else {
+                        const resultMsg = '黑色！需要打出【闪】';
+                        g.log('判定结果为黑色，需要打出【闪】！', 'system');
+
+                        if (judgeResultEl) {
+                            const suitColor = (typeof judgeCard.suit === 'object' ? judgeCard.suit.color : null) === 'red' ? '#e74c3c' : '#2c3e50';
+                            const suitSymbol = typeof judgeCard.suit === 'object' ? judgeCard.suit.name : judgeCard.suit;
+                            judgeResultEl.innerHTML = `【八卦阵】<span class="judge-suit-color" style="color:${suitColor}">${suitSymbol}${judgeCard.rank}</span> ${resultMsg}`;
+                            judgeResultEl.className = 'judge-result judge-show-suit';
+                        }
+                        if (container) {
+                            container.classList.add('show');
+                        }
+                        await Utils.delay(1500);
+                        if (container) {
+                            container.classList.remove('show');
+                        }
+
+                        await g.discardJudgeCard(judgeCard, player, 'judge');
+                        await Utils.delay(200);
+                    }
+                }
+            }
+        }
+
+        if (player.isAI) {
+            return g.aiAutoResponse(player, responseType, reason, sourcePlayer, sourceCard, hasJiushi);
+        }
+
+        const longdanSkill = g.skillManager.getPlayerSkill(player, 'longdan');
+        const wushengSkill = g.skillManager.getPlayerSkill(player, 'wusheng');
+        const jijiuSkill = g.skillManager.getPlayerSkill(player, 'jijiu');
+        const isNotPlayerTurn = g.players[g.currentPlayerIndex] !== player;
+
+        let cards = [];
+        let title = '';
+        let message = '';
+
+        switch (responseType) {
+            case 'shan':
+                const longdanShaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
+                if (longdanSkill) {
+                    cards = player.hand.filter(c => c.key === 'shan' || longdanShaKeys.includes(c.key));
+                } else {
+                    cards = player.hand.filter(c => c.key === 'shan');
+                }
+                title = '需要打出【闪】';
+                if (longdanSkill) {
+                    title += '（可使用【杀】）';
+                }
+                if (customMessage) {
+                    message = customMessage;
+                } else {
+                    message = `${sourcePlayer ? sourcePlayer.name : '有人'} 对你使用【杀】，是否打出【闪】？`;
+                }
+                if (longdanSkill) {
+                    message += '（你可以用【杀】当【闪】打出）';
+                }
+                break;
+
+            case 'sha':
+                const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
+                if (longdanSkill) {
+                    cards = player.hand.filter(c => shaKeys.includes(c.key) || c.key === 'shan');
+                } else if (wushengSkill) {
+                    cards = player.hand.filter(c => shaKeys.includes(c.key) || c.isRed());
+                } else {
+                    cards = player.hand.filter(c => shaKeys.includes(c.key));
+                }
+                title = '需要打出【杀】';
+                if (longdanSkill) {
+                    title += '（可使用【闪】）';
+                } else if (wushengSkill) {
+                    title += '（可使用红色牌）';
+                }
+                if (customMessage) {
+                    message = customMessage;
+                } else {
+                    message = `【${reason}】效果，是否打出【杀】？`;
+                }
+                if (longdanSkill) {
+                    message += '（你可以用【闪】当【杀】使用）';
+                } else if (wushengSkill) {
+                    message += '（你可以用红色牌当【杀】使用）';
+                }
+                break;
+                
+            case 'tao':
+                const isSavingSelf = player.name === reason;
+
+                if (jijiuSkill && isNotPlayerTurn) {
+                    if (isSavingSelf) {
+                        cards = player.hand.filter(c => c.key === 'tao' || c.key === 'jiu' || c.isRed());
+                    } else {
+                        cards = player.hand.filter(c => c.key === 'tao' || c.isRed());
+                    }
+                    title = isSavingSelf ? '是否使用【桃】或【酒】（可使用红色牌）' : '是否使用【桃】（可使用红色牌）';
+                } else {
+                    if (isSavingSelf) {
+                        cards = player.hand.filter(c => c.key === 'tao' || c.key === 'jiu');
+                        title = '是否使用【桃】或【酒】';
+                    } else {
+                        cards = player.hand.filter(c => c.key === 'tao');
+                        title = '是否使用【桃】';
+                    }
+                }
+
+                const peachInfo = neededPeaches > 0 ? `（还需要${neededPeaches}个【桃】才能救活）` : '';
+
+                if (customMessage) {
+                    message = customMessage + peachInfo;
+                } else {
+                    message = `${reason} 处于濒死状态${peachInfo}，是否使用${isSavingSelf ? '【桃】或【酒】' : '【桃】'}救助？`;
+                }
+                if (jijiuSkill && isNotPlayerTurn) {
+                    message += '（你可以用红色牌当【桃】使用）';
+                }
+                break;
+                
+            case 'wuxie':
+                cards = player.hand.filter(c => c.key === 'wuxie');
+                title = '是否使用【无懈可击】';
+                if (customMessage) {
+                    message = customMessage;
+                } else {
+                    message = `${sourcePlayer ? sourcePlayer.name : '有人'} 使用【${reason}】，是否使用【无懈可击】抵消？`;
+                }
+                break;
+                
+            default:
+                return { confirmed: false, card: null };
+        }
+
+        if (cards.length === 0 && !hasJiushi) {
+            return { confirmed: false, card: null, noCard: true };
+        }
+
+        const result = await this.showResponseDialog(title, message, cards, (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30), hasJiushi);
+        return result;
+    }
+    }
+
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = { GameResponseDialog };
+}
