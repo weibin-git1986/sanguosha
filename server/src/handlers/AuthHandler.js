@@ -1,5 +1,8 @@
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
+import { dirname, join } from 'path';
+import { fileURLToPath } from 'url';
 
 const JWT_SECRET = process.env.JWT_SECRET || (() => {
     if (process.env.NODE_ENV === 'production') {
@@ -9,6 +12,20 @@ const JWT_SECRET = process.env.JWT_SECRET || (() => {
     return 'sanguosha-dev-secret-do-not-use-in-production';
 })();
 const TOKEN_EXPIRY = '24h';
+
+// 持久化文件路径
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+const DATA_DIR = join(__dirname, '../../data');
+const USERS_FILE = join(DATA_DIR, 'users.json');
+
+if (!existsSync(DATA_DIR)) {
+    try {
+        mkdirSync(DATA_DIR, { recursive: true });
+    } catch (e) {
+        console.warn('[Auth] 无法创建 data 目录，将仅在内存中存储用户:', e.message);
+    }
+}
 
 export class AuthHandler {
     constructor(io, userStore) {
@@ -117,6 +134,7 @@ export class AuthHandler {
         }
 
         this.socketToUser.set(socket.id, user.id);
+        this.userToSocket.set(user.id, socket.id);  // I-4 修复
         this.authenticatedSockets.add(socket.id);
 
         return {
@@ -134,14 +152,15 @@ export class AuthHandler {
     }
 
     getSocketId(userId) {
-        for (const [socketId, uid] of this.socketToUser) {
-            if (uid === userId) return socketId;
-        }
-        return null;
+        // I-4 修复：O(1) Map 查表替代原 O(n) for 扫描
+        return this.userToSocket.get(userId) || null;
     }
 
     disconnectSocket(socketId) {
+        // I-4 修复：同步清理反向索引
+        const userId = this.socketToUser.get(socketId);
         this.socketToUser.delete(socketId);
+        if (userId) this.userToSocket.delete(userId);
         this.authenticatedSockets.delete(socketId);
     }
 
@@ -178,6 +197,67 @@ class InMemoryUserStore {
     constructor() {
         this.users = new Map();
         this.nextId = 1;
+        this._dirty = false;
+        this._saveTimer = null;
+        this._load();
+        this._scheduleAutoSave();
+    }
+
+    _load() {
+        if (!existsSync(USERS_FILE)) return;
+        try {
+            const raw = readFileSync(USERS_FILE, 'utf-8');
+            const data = JSON.parse(raw);
+            if (data && data.users && Array.isArray(data.users)) {
+                for (const u of data.users) {
+                    if (!u || !u.id || !u.username) continue;
+                    this.users.set(u.id, u);
+                    this.users.set(u.username, u);
+                    const match = u.id.match(/^user_(\d+)$/);
+                    if (match) {
+                        const n = parseInt(match[1], 10);
+                        if (n >= this.nextId) this.nextId = n + 1;
+                    }
+                }
+                console.log(`[Auth] 已从 ${USERS_FILE} 加载 ${data.users.length} 个用户`);
+            }
+        } catch (e) {
+            console.error('[Auth] 加载用户数据失败:', e.message);
+        }
+    }
+
+    _scheduleAutoSave() {
+        if (this._saveTimer) return;
+        this._saveTimer = setInterval(() => {
+            if (this._dirty) this._save();
+        }, 5000);
+        // unref 以避免进程退出时挂起
+        if (this._saveTimer.unref) this._saveTimer.unref();
+    }
+
+    _save() {
+        if (!existsSync(DATA_DIR)) {
+            try { mkdirSync(DATA_DIR, { recursive: true }); } catch (_) {}
+        }
+        try {
+            const arr = [];
+            const seen = new Set();
+            for (const u of this.users.values()) {
+                if (typeof u === 'string' || !u || !u.id) continue;
+                if (seen.has(u.id)) continue;
+                seen.add(u.id);
+                arr.push({
+                    id: u.id,
+                    username: u.username,
+                    password: u.password,
+                    createdAt: u.createdAt
+                });
+            }
+            writeFileSync(USERS_FILE, JSON.stringify({ users: arr }, null, 2), 'utf-8');
+            this._dirty = false;
+        } catch (e) {
+            console.error('[Auth] 保存用户数据失败:', e.message);
+        }
     }
 
     async create(userData) {
@@ -190,6 +270,7 @@ class InMemoryUserStore {
         };
         this.users.set(id, user);
         this.users.set(user.username, user);
+        this._dirty = true;
         return user;
     }
 
@@ -207,10 +288,14 @@ class InMemoryUserStore {
 
         const updated = { ...user, ...updates };
         this.users.set(id, updated);
+        // S-7 修复：始终让 username key 指向最新对象，避免双键索引不一致。
+        // 旧实现中只更新了 id key，username key 仍指向旧 user 对象（带旧 passwordHash），
+        // 导致 findByUsername 用旧 hash 校验登录。
         if (updated.username !== user.username) {
             this.users.delete(user.username);
-            this.users.set(updated.username, updated);
         }
+        this.users.set(updated.username, updated);
+        this._dirty = true;
         return updated;
     }
 
@@ -219,6 +304,7 @@ class InMemoryUserStore {
         if (user) {
             this.users.delete(id);
             this.users.delete(user.username);
+            this._dirty = true;
         }
         return true;
     }
@@ -266,6 +352,13 @@ export class RateLimiter {
     startAutoCleanup(intervalMs = 60000) {
         if (this._cleanupInterval) return;
         this._cleanupInterval = setInterval(() => this.cleanup(), intervalMs);
+    }
+
+    /**
+     * 立即释放某个 socket/user 的限流记录，避免内存中堆积已断开的条目
+     */
+    release(identifier) {
+        this.requests.delete(identifier);
     }
 
     stopAutoCleanup() {

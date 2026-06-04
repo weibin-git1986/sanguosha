@@ -58,6 +58,11 @@ class SkillRegistry {
         return Array.from(this._handlerClasses.keys());
     }
 
+    // I-6 修复：返回所有 [skillId, HandlerClass] 列表，让 SkillManager 作为单数据源驱动
+    getAllHandlerClasses() {
+        return Array.from(this._handlerClasses.entries());
+    }
+
     getSkillMeta(skillId) {
         return this.skills.get(skillId);
     }

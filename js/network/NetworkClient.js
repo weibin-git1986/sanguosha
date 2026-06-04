@@ -223,7 +223,7 @@ class NetworkClient {
     }
 
     handleMessage(type, data) {
-        console.log(`[NetworkClient] Received: ${type}`, data);
+        this._debugLog(`[NetworkClient] Received: ${type}`, data);
         const handlers = this.eventHandlers.get(type) || [];
         for (const handler of handlers) {
             try {
@@ -346,7 +346,7 @@ class NetworkClient {
             // 确保 extraData 中的 responseType 不会覆盖解析后的 type
             data.responseType = type;
         }
-        console.log('[NetworkClient] sendResponse:', data);
+        this._debugLog('[NetworkClient] sendResponse:', data);
         return this.send('respond', data);
     }
 

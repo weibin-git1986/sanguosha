@@ -1,0 +1,1 @@
+Get-ChildItem -Path 'c:\Users\Administrator\.trae-cn\worktrees\kimi_sanguosha\feat-review-game-flow-GLwmqD\server\src' -Recurse -Include *.js | ForEach-Object { $count = (Get-Content $_.FullName).Length; Write-Output ($_.FullName + ' ' + $count) }

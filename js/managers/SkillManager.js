@@ -36,12 +36,33 @@ class SkillManager {
         this.skillHandlers = new Map();
         this.skillHooks = new Map();
         this.handlerFactory = null;
+        // M-1 修复：name→id 反向索引（动态构建，避免与 SKILL_DATABASE 不同步）
+        this._nameToId = new Map();
         // 确保 SkillRegistry 已注册所有 Handler 类（单一真相源）
         if (typeof skillRegistry !== 'undefined') {
             skillRegistry.registerAllHandlerClasses();
         }
         this.initDefaultHandlers();
+        this._buildNameIndex();
         this.autoRegisterHooks();
+    }
+
+    /**
+     * M-1 修复：从 SKILL_DATABASE 动态构建 name→id 反向索引。
+     * 替代原 22 行硬编码 nameToId 对象。
+     * 支持中文名、英文 id、拼音别名（SKILL_DATABASE 中存在的所有 key）。
+     */
+    _buildNameIndex() {
+        this._nameToId = new Map();
+        if (typeof SKILL_DATABASE === 'undefined') return;
+        for (const skillId of Object.keys(SKILL_DATABASE)) {
+            const meta = SKILL_DATABASE[skillId];
+            if (!meta) continue;
+            // 注册中文名
+            if (meta.name) this._nameToId.set(meta.name, skillId);
+            // 注册 id 自身（向后兼容）
+            this._nameToId.set(skillId, skillId);
+        }
     }
 
     initHandlerFactory() {
@@ -64,91 +85,42 @@ class SkillManager {
             this.skillHandlers.set(skillId, adapter);
         };
 
-        const handlers = [
-            ['rende', 'rende'],
-            ['jijiang', 'jijiang'],
-            ['wusheng', 'wusheng'],
-            ['paoxiao', 'paoxiao'],
-            ['longdan', 'longdan'],
-            ['jianxiong', 'jianxiong'],
-            ['hujia', 'hujia'],
-            ['fankui', 'fankui'],
-            ['guicai', 'guicai'],
-            ['zhiheng', 'zhiheng'],
-            ['yingzi', 'yingzi'],
-            ['fanjian', 'fanjian'],
-            ['wushuang', 'wushuang'],
-            ['lijian', 'lijian'],
-            ['biyue', 'biyue'],
-            ['guanxing', 'guanxing'],
-            ['kongcheng', 'kongcheng'],
-            ['jizhi', 'jizhi'],
-            ['qicai', 'qicai'],
-            ['mashu', 'mashu'],
-            ['tieji', 'tieji'],
-            ['luoyi', 'luoyi'],
-            ['tiandu', 'tiandu'],
-            ['yiji', 'yiji'],
-            ['ganglie', 'ganglie'],
-            ['tuxi', 'tuxi'],
-            ['qianxun', 'qianxun'],
-            ['lianying', 'lianying'],
-            ['qixi', 'qixi'],
-            ['kurou', 'kurou'],
-            ['guose', 'guose'],
-            ['liuli', 'liuli'],
-            ['qingnang', 'qingnang'],
-            ['jijiu', 'jijiu'],
-            ['leiji', 'leiji'],
-            ['guidao', 'guidao'],
-            ['huangtian', 'huangtian'],
-            ['luanji', 'luanji'],
-            ['beige', 'beige'],
-            ['duanchang', 'duanchang'],
-            ['hangshang', 'hangshang'],
-            ['fangzhu', 'fangzhu'],
-            ['songwei', 'songwei'],
-            ['luoying', 'luoying'],
-            ['jiushi', 'jiushi'],
-            ['tianyi', 'tianyi'],
-            ['xiaoji', 'xiaoji'],
-            ['jieyin', 'jieyin'],
-            ['qianxi', 'qianxi'],
-            ['jiuyuan', 'jiuyuan'],
-            ['jingce', 'jingce'],
-            ['dingpin', 'dingpin'],
-            ['faen', 'faen'],
-            ['lianhuan', 'lianhuan'],
-            ['niepan', 'niepan'],
-            ['wansha', 'wansha'],
-            ['luanwu', 'luanwu'],
-            ['weimu', 'weimu'],
-            ['mengjin', 'mengjin'],
-            ['juece', 'juece'],
-            ['mieji', 'mieji'],
-            ['fencheng', 'fencheng'],
-            ['cardLost', 'cardLost']
-        ];
-
-        for (const [skillId, handlerKey] of handlers) {
-            const HandlerClass = getHandlerClassGlobal(skillId);
+        // I-6 修复：handlers 列表从 SkillRegistry 单一数据源驱动，删除 65 行硬编码。
+        // 新增/删除技能只需要改 SkillRegistry.registerHandlerClass（共享 heroes.js 也已统一）。
+        // cardLost 是非技能事件（卡牌丢失），独立保留。
+        const specialNonSkillIds = ['cardLost'];
+        const handlerEntries = (typeof skillRegistry !== 'undefined' && skillRegistry.getAllHandlerClasses)
+            ? skillRegistry.getAllHandlerClasses()
+            : [];
+        for (const [skillId, HandlerClass] of handlerEntries) {
             if (HandlerClass) {
                 registerHandler(skillId, HandlerClass);
-                console.log(`[SkillManager] Using Handler class for: ${skillId}`);
             } else {
-                const methodName = `handle${handlerKey.charAt(0).toUpperCase() + handlerKey.slice(1)}`;
+                const methodName = `handle${skillId.charAt(0).toUpperCase() + skillId.slice(1)}`;
                 if (this[methodName]) {
                     registerSkill(skillId, this[methodName].bind(this));
                 }
             }
         }
+        // 注册 cardLost 等特殊事件
+        for (const skillId of specialNonSkillIds) {
+            const methodName = `handle${skillId.charAt(0).toUpperCase() + skillId.slice(1)}`;
+            if (this[methodName]) {
+                registerSkill(skillId, this[methodName].bind(this));
+            }
+        }
+
+        const allRegisteredIds = new Set([
+            ...handlerEntries.map(([id]) => id),
+            ...specialNonSkillIds
+        ]);
 
         const syncOnlyTriggers = ['distanceBonus'];
-        for (const [skillId, handlerKey] of handlers) {
+        for (const skillId of allRegisteredIds) {
             const skillMeta = SKILL_META_MAP[skillId];
             if (!skillMeta) continue;
             if (syncOnlyTriggers.includes(skillMeta.trigger)) {
-                const methodName = `handle${handlerKey.charAt(0).toUpperCase() + handlerKey.slice(1)}`;
+                const methodName = `handle${skillId.charAt(0).toUpperCase() + skillId.slice(1)}`;
                 if (this[methodName]) {
                     this.skillHandlers.set(skillId, this[methodName].bind(this));
                 }
@@ -538,29 +510,12 @@ class SkillManager {
     }
     
     getSkillId(skillName) {
-        const nameToId = {
-            '仁德': 'rende', '激将': 'jijiang', '武圣': 'wusheng', '咆哮': 'paoxiao',
-            '龙胆': 'longdan', '奸雄': 'jianxiong', '护驾': 'hujia', '反馈': 'fankui',
-            '鬼才': 'guicai', '制衡': 'zhiheng', '救援': 'jiuyuan', '英姿': 'yingzi',
-            '反间': 'fanjian', '无双': 'wushuang', '离间': 'lijian', '闭月': 'biyue',
-            '观星': 'guanxing', '空城': 'kongcheng', '集智': 'jizhi', '奇才': 'qicai',
-            '马术': 'mashu', '铁骑': 'tieji', '裸衣': 'luoyi', '天妒': 'tiandu',
-            '遗计': 'yiji', '刚烈': 'ganglie', '突袭': 'tuxi', '谦逊': 'qianxun',
-            '连营': 'lianying', '奇袭': 'qixi', '苦肉': 'kurou', '国色': 'guose',
-            '流离': 'liuli', '青囊': 'qingnang', '急救': 'jijiu', '雷击': 'leiji',
-            '鬼道': 'guidao', '黄天': 'huangtian', '乱击': 'luanji', '悲歌': 'beige',
-            '断肠': 'duanchang', '行殇': 'hangshang', '放逐': 'fangzhu', '颂威': 'songwei',
-            '落英': 'luoying', '酒诗': 'jiushi', '天义': 'tianyi',
-            '枭姬': 'xiaoji', '结姻': 'jieyin', '潜袭': 'qianxi',
-            '精策': 'jingce', '定品': 'dingpin', '法恩': 'faen',
-            '连环': 'lianhuan', '涅槃': 'niepan', '完杀': 'wansha',
-            '乱武': 'luanwu', '帷幕': 'weimu',
-            // 庞德技能
-            '马术': 'mashu', '猛进': 'mengjin',
-            // 李儒技能
-            '绝策': 'juece', '灭计': 'mieji', '焚城': 'fencheng'
-        };
-        return nameToId[skillName] || skillName.toLowerCase();
+        // M-1 修复：从动态构建的 _nameToId 索引查询（数据单一真相源：SKILL_DATABASE）
+        if (this._nameToId && this._nameToId.has(skillName)) {
+            return this._nameToId.get(skillName);
+        }
+        // 兜底：小写匹配（向后兼容未在 SKILL_DATABASE 中的临时技能）
+        return skillName.toLowerCase();
     }
     
     async triggerSkill(player, skill, context = {}) {

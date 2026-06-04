@@ -1,16 +1,38 @@
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
+import vm from 'vm';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
+// 允许加载的白名单路径前缀（防止任意文件读取）
+const ALLOWED_PATH_PREFIXES = [
+    join(__dirname, '../../../shared/').replace(/\\/g, '/')
+];
+
+/**
+ * 安全地加载共享数据文件。
+ * 使用 vm.runInNewContext 在隔离的上下文中执行 JavaScript，
+ * 避免 new Function 直接访问宿主页闭包造成的代码注入风险。
+ * 同时限定只能加载白名单路径下的文件。
+ */
 function loadSharedData(relativePath, dataKey) {
     const filePath = join(__dirname, relativePath);
+    const normalizedPath = filePath.replace(/\\/g, '/');
+
+    if (!ALLOWED_PATH_PREFIXES.some(prefix => normalizedPath.startsWith(prefix))) {
+        throw new Error(`[安全] 不允许加载路径: ${relativePath}`);
+    }
+
     const content = readFileSync(filePath, 'utf-8');
-    const sandbox = {};
-    const fn = new Function('window', 'globalThis', content);
-    fn(sandbox, sandbox);
+    const sandbox = Object.create(null);
+    const context = vm.createContext(sandbox);
+    vm.runInContext(content, context, {
+        filename: filePath,
+        timeout: 1000,
+        displayErrors: true
+    });
     return sandbox[dataKey] || sandbox;
 }
 

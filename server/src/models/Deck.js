@@ -1,4 +1,5 @@
 import { DECK_CONFIG } from '../config/deck_config.js';
+import { secureShuffle } from '../utils/SecureRandom.js';
 
 const CARD_TEMPLATES = {
     sha: { key: 'sha', name: '杀', type: 'basic', usageType: 'target', needTarget: true, colorBySuit: true, targetType: 'enemy', description: '出牌阶段对攻击范围内的一名角色使用，造成1点伤害', damage: 1, element: 'normal' },
@@ -77,7 +78,7 @@ export class Card {
     }
 
     generateId() {
-        return 'card_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
+        return 'card_' + Date.now() + '_' + Math.random().toString(36).substring(2, 11);
     }
 
     toJSON() {
@@ -143,10 +144,7 @@ export class Deck {
     }
 
     shuffle() {
-        for (let i = this.cards.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [this.cards[i], this.cards[j]] = [this.cards[j], this.cards[i]];
-        }
+        secureShuffle(this.cards);
     }
 
     draw() {

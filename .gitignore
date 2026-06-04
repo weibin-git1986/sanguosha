@@ -1,0 +1,58 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Logs
+*.log
+server.log
+server.err
+server.out
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Data
+server/data/
+data/
+*.db
+*.sqlite
+*.sqlite3
+
+# IDE / Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Workbuddy memory
+.workbuddy/
+
+# Trae workspace
+.trae/
+.claude/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Test artifacts
+test_voice.mp3
+*.mp3
+!assets/sounds/voice/*.mp3
+
+# Build artifacts
+dist/
+build/
+*.zip
+*.tar.gz
+
+# Coverage
+coverage/
+.nyc_output/
+
+# Temporary files
+*.tmp
+*.bak
+*.pid

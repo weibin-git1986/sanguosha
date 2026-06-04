@@ -83,7 +83,7 @@ export class SkillExecutor {
         const handler = this.skillHandlers.get(skillId);
         if (!handler) {
             console.warn(`[SkillExecutor] No handler for skill: ${skillId}`);
-            return { success: true, message: `Skill ${skillId} executed` };
+            return { success: false, error: `未知技能: ${skillId}` };
         }
 
         const limitCheck = this.gameEngine.checkSkillLimit(skillId, player.id);
@@ -247,6 +247,7 @@ export class SkillExecutor {
         }
 
         let discarded = [];
+        const lostEquips = []; // S-1 修复：收集被弃置的装备供事件发射使用
         const handBefore = player.handCards.length;
 
         if (cardIds.length > 0) {
@@ -259,8 +260,8 @@ export class SkillExecutor {
                 }
                 const equipCard = Object.values(player.equipments).find(e => e && e.id === cardId);
                 if (equipCard) {
-                    // discardCard({from:'equip'}) 内部会调用 discardEquip,
-                    // 后者会发 equip_change 事件并触发 afterEquipLost 时点,无需手动发
+                    const slot = Object.entries(player.equipments).find(([k, v]) => v === equipCard)?.[0] || null;
+                    lostEquips.push({ card: equipCard, slot });
                     await this.gameEngine.discardCard(player, equipCard, { reason: 'zhiheng', from: 'equip' });
                     discarded.push(equipCard);
                 }
@@ -271,9 +272,9 @@ export class SkillExecutor {
                 await this.gameEngine.discardCard(player, card, { reason: 'zhiheng' });
                 discarded.push(card);
             }
-            for (const equip of Object.values(player.equipments)) {
+            for (const [slot, equip] of Object.entries(player.equipments)) {
                 if (equip) {
-                    // 同上,discardCard 内部已经会发 equip_change,无需手动发
+                    lostEquips.push({ card: equip, slot });
                     await this.gameEngine.discardCard(player, equip, { reason: 'zhiheng', from: 'equip' });
                     discarded.push(equip);
                 }
@@ -287,6 +288,16 @@ export class SkillExecutor {
             playerId: player.id,
             cards: drawn.map(c => c.toJSON ? c.toJSON() : c),
             cardCount: drawn.length
+        });
+
+        // S-1 修复：显式发 equip_change 事件携带被弃置的装备信息
+        // （discardCard({from:'equip'}) 内部虽然会发 equip_change，
+        //   但这里我们关心的是制衡意图下的"被弃置的装备"，与 discardEquip 的实现解耦更安全）
+        this.gameEngine.emit('equip_change', {
+            playerId: player.id,
+            slot: lostEquips.length > 0 ? lostEquips[0].slot : null,
+            card: null,
+            oldEquip: lostEquips.length > 0 ? (lostEquips[0].card.toJSON ? lostEquips[0].card.toJSON() : lostEquips[0].card) : null
         });
 
         return {
@@ -2621,7 +2632,10 @@ export class SkillExecutor {
 
     async executeJijiu(player, targets, additionalData = {}) {
         const card = additionalData.card;
-        if (player.isMyTurn && player.isMyTurn()) {
+        // M-3 修复：Player 模型无 isMyTurn 方法，原代码短路为 undefined 永远不进入分支。
+        // 改为通过 gameEngine.getCurrentPlayer() 判断当前回合。
+        const currentPlayerId = this.gameEngine.getCurrentPlayer()?.id;
+        if (currentPlayerId === player.id) {
             return { success: false, error: '回合外才能发动急救' };
         }
 

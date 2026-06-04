@@ -1,0 +1,769 @@
+/**
+ * I-11 修复：集中管理 networkClient.on 路由。
+ * 之前 60 个事件全部手写在 js/network/GameNetworkAdapter.js 第 217-985 行，难统一管理。
+ * 本类把 60 个 handler 抽成方法，对外只暴露 registerAll(networkClient)。
+ *
+ * 设计模式：每种事件对应一个 handler 方法，handler 通过 ctx (adapter) 访问
+ * this.game / this.queueAction / this.syncPlayersFromState / GameNetworkAdapter.enrichCard 等。
+ */
+class ClientEventRouter {
+    constructor(adapter) {
+        this.adapter = adapter;
+        this.game = adapter.game;
+        this.playerId = adapter.playerId;
+        this.queueAction = adapter.queueAction.bind(adapter);
+        this.syncPlayersFromState = adapter.syncPlayersFromState.bind(adapter);
+        this.unblockActionStream = adapter.unblockActionStream.bind(adapter);
+    }
+
+    registerAll(networkClient) {
+        // 简单转发（只调 this.game.onXxx）
+        const simpleEvents = {
+            'connected': (data) => this.game.onServerConnected?.(data),
+            'disconnected': (data) => {
+                this.adapter.isOnlineMode = false;
+                this.game.onServerDisconnected?.(data);
+            },
+            'reconnecting': (data) => this.game.onServerReconnecting?.(data),
+            'room_created': (data) => {
+                if (data.success) {
+                    this.adapter.roomId = data.room.id;
+                    this.adapter.playerId = data.playerId;
+                    this.adapter.isHost = true;
+                }
+                this.game.onRoomCreated?.(data);
+            },
+            'room_joined': (data) => {
+                if (data.success) {
+                    this.adapter.roomId = data.room.id;
+                    this.adapter.playerId = data.playerId;
+                    this.adapter.isHost = data.room.hostId === this.adapter.playerId;
+                }
+                this.game.onRoomJoined?.(data);
+            },
+            'room_left': (data) => {
+                this.adapter.roomId = null;
+                this.game.onRoomLeft?.(data);
+            },
+            'player_joined': (data) => this.game.onPlayerJoined?.(data),
+            'player_left': (data) => this.game.onPlayerLeft?.(data),
+            'player_ready': (data) => this.game.onPlayerReady?.(data),
+            'hero_selected': (data) => this.game.handleOnlineHeroSelected?.(data),
+            'hero_select_complete': (data) => this.game.handleOnlineHeroSelectComplete?.(data),
+            'room_update': (data) => this.game.onRoomUpdate?.(data),
+            'host_transfer': (data) => {
+                if (data.newHostId === this.adapter.playerId) {
+                    this.adapter.isHost = true;
+                }
+                this.game.onHostTransfer?.(data);
+            },
+            'ai_players_added': (data) => this.game.onAIPlayersAdded?.(data),
+            'all_ready': (data) => this.game.onAllReady?.(data),
+            'judge_retouch': (data) => this._onJudgeRetouch(data),
+            'player_flip': (data) => this._onPlayerFlip(data),
+            'player_disconnected': (data) => this._onPlayerDisconnected(data)
+        };
+        for (const [eventName, handler] of Object.entries(simpleEvents)) {
+            networkClient.on(eventName, handler);
+        }
+
+        // game_start 走 handleGameStart
+        networkClient.on('game_start', (data) => this.adapter.handleGameStart(data));
+
+        // hero_select_start
+        networkClient.on('hero_select_start', (data) => this._onHeroSelectStart(data));
+
+        // 复杂 handler（用 queueAction + enrichCard + gameState 同步）
+        const complexEvents = {
+            'turn_start': this._onTurnStart,
+            'turn_end': this._onTurnEnd,
+            'phase_change': this._onPhaseChange,
+            'card_played': this._onCardPlayed,
+            'card_draw': this._onCardDraw,
+            'card_used': this._onCardUsed,
+            'card_shown': this._onCardShown,
+            'cards_discarded': this._onCardsDiscarded,
+            'card_stolen': this._onCardStolen,
+            'card_taken_from_hand': this._onCardTakenFromHand,
+            'card_transfer': this._onCardTransfer,
+            'card_removed': this._onCardRemoved,
+            'skill_activated': this._onSkillActivated,
+            'fanjian_suit_selected': this._onFanjianSuitSelected,
+            'fanjian_card_reveal': this._onFanjianCardReveal,
+            'damage': this._onDamage,
+            'player_damaged': this._onPlayerDamaged,
+            'player_death': this._onPlayerDeath,
+            'heal': this._onHeal,
+            'judge_start': this._onJudgeStart,
+            'judge_result': this._onJudgeResult,
+            'player_dying': this._onPlayerDying,
+            'equip_change': this._onEquipChange,
+            'chain_bind': this._onChainBind,
+            'chain_unbind': this._onChainUnbind,
+            'lose_hp': this._onLoseHp,
+            'max_hp_change': this._onMaxHpChange,
+            'response_required': this._onResponseRequired,
+            'player_response': this._onPlayerResponse,
+            'sha_dodged': this._onShaDodged,
+            'chain_change': this._onChainChange,
+            'discard_required': this._onDiscardRequired,
+            'equip_effect': this._onEquipEffect,
+            'wugu_cards': this._onWuguCards,
+            'wugu_reveal': this._onWuguReveal,
+            'wugu_selecting': this._onWuguSelecting,
+            'guanxing_cards': this._onGuanxingCards,
+            'timing': this._onTiming,
+            'game_end': this._onGameEnd,
+            'game_log': this._onGameLog,
+            'game_error': this._onGameError,
+            'action_result': this._onActionResult,
+            'room_error': this._onRoomError,
+            'latency_update': this._onLatencyUpdate,
+            'wugu_selected': this._onWuguSelected,
+            'wugu_complete': this._onWuguComplete,
+            'pindian_start': this._onPindianStart,
+            'pindian_cards_selected': this._onPindianCardsSelected,
+            'pindian_result': this._onPindianResult,
+            'debug_card_added': this._onDebugCardAdded,
+            'debug_identity_set': this._onDebugIdentitySet,
+            'debug_hero_set': this._onDebugHeroSet,
+            'debug_dual_hero_set': this._onDebugDualHeroSet,
+            'debug_primary_hero_set': this._onDebugPrimaryHeroSet,
+            'debug_secondary_hero_set': this._onDebugSecondaryHeroSet,
+            'tianyi_win': this._onTianyiWin,
+            'tianyi_lose': this._onTianyiLose,
+            'reveal_hero_prompt': this._onRevealHeroPrompt,
+            'hero_revealed': this._onHeroRevealed,
+            'teams_assigned': this._onTeamsAssigned
+        };
+        for (const [eventName, handler] of Object.entries(complexEvents)) {
+            networkClient.on(eventName, (data) => handler.call(this, data));
+        }
+    }
+
+    // ============================================================
+    // 简单/转发 handler
+    // ============================================================
+    _onHeroSelectStart(data) {
+        if (!this.game.localPlayerId && this.adapter.playerId) {
+            this.game.localPlayerId = this.adapter.playerId;
+        }
+        if (data.gameMode) this.game.gameMode = data.gameMode;
+        if (data.heroSelectCount) this.game.heroSelectCount = data.heroSelectCount;
+        if (data.isDualHeroMode !== undefined) this.game.isDualHeroMode = data.isDualHeroMode;
+        if (data.dualHeroSubMode) this.game.dualHeroSubMode = data.dualHeroSubMode;
+        if (data.heroesPerPlayer) this.game.heroesPerPlayer = data.heroesPerPlayer;
+        if (this.game.handleOnlineHeroSelectStart) {
+            this.adapter._heroSelectScreenShown = true;
+            this.game.handleOnlineHeroSelectStart(data);
+        }
+    }
+
+    _onJudgeRetouch(data) {
+        if (data.originalCard) data.originalCard = GameNetworkAdapter.enrichCard(data.originalCard);
+        if (data.newCard) data.newCard = GameNetworkAdapter.enrichCard(data.newCard);
+        this.queueAction('judge_retouch', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.handleRemoteJudgeRetouch?.(data);
+        });
+    }
+
+    _onPlayerFlip(data) {
+        this.queueAction('player_flip', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.handleRemotePlayerFlip?.(data);
+        });
+    }
+
+    _onPlayerDisconnected(data) {
+        if (data.playerName) {
+            this.game.log(`${data.playerName} 断开连接，由AI接管`, 'system');
+        }
+        this.game.onPlayerDisconnected?.(data);
+    }
+
+    // ============================================================
+    // 复杂 handler（保留原 GameNetworkAdapter 全部逻辑）
+    // ============================================================
+    _onTurnStart(data) {
+        if (!data) return;
+        this.queueAction('turn_start', async () => {
+            if (data.gameState) {
+                this.syncPlayersFromState(data.gameState.players, data.gameState);
+                this.game.currentPlayerIndex = this.game.players.findIndex(p => p && p.id === data.playerId);
+            }
+            this.game.onTurnStart?.(data);
+            this.game.updateUI();
+        });
+    }
+
+    _onTurnEnd(data) {
+        this.queueAction('turn_end', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.onTurnEnd?.(data);
+            this.game.updateUI();
+        });
+    }
+
+    _onPhaseChange(data) {
+        if (!data) return;
+        this.queueAction('phase_change', async () => {
+            if (data.gameState) {
+                this.syncPlayersFromState(data.gameState.players, data.gameState);
+                this.game.currentPlayerIndex = this.game.players.findIndex(p => p && p.id === data.playerId);
+            }
+            this.game.onPhaseChange?.(data);
+            this.game.updateUI();
+        });
+    }
+
+    _onCardPlayed(data) {
+        if (data.card) data.card = GameNetworkAdapter.enrichCard(data.card);
+        this.queueAction('card_played', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.handleRemoteCardPlayed?.(data);
+        });
+    }
+
+    _onCardDraw(data) {
+        this.queueAction('card_draw', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            const player = this.game.players.find(p => p && p.id === data.playerId);
+            if (player && this.game.animateDrawCard) this.game.animateDrawCard(player, data.cardCount || 2);
+            this.game.updateUI();
+        });
+    }
+
+    _onCardUsed(data) {
+        if (data.card) data.card = GameNetworkAdapter.enrichCard(data.card);
+        this.queueAction('card_used', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            if (data.gameState?.gameLog && this.game.syncGameLogFromServer) {
+                this.game.syncNewLogEntriesOnly(data.gameState.gameLog);
+            }
+            const playerId = data.playerId;
+            const cardId = data.cardId;
+            const card = data.card;
+            if (playerId && cardId) {
+                const player = this.game.players.find(p => p && p.id === playerId);
+                if (player) {
+                    const hasError = data.result && data.result.error;
+                    if (!hasError) {
+                        if (player.handCards) {
+                            const idx = player.handCards.findIndex(c => c && c.id === cardId);
+                            if (idx !== -1) player.handCards.splice(idx, 1);
+                        }
+                        if (player.hand) {
+                            const idx = player.hand.findIndex(c => c && c.id === cardId);
+                            if (idx !== -1) player.hand.splice(idx, 1);
+                        }
+                        if (card && ['sha', 'huosha', 'leisha', 'bing_sha'].includes(data.useAs || card.key)) {
+                            player.shaCount = (player.shaCount || 0) + 1;
+                        }
+                    }
+                    if (player.handCards) player.handCardCount = player.handCards.length;
+                    else if (player.hand) player.handCardCount = player.hand.length;
+                }
+                if (playerId === this.adapter.playerId && this.game._pendingOptimisticUpdate) {
+                    this.game.confirmOptimisticUpdate?.(playerId, cardId);
+                }
+            }
+            this.game.handleRemoteUseCard?.(data);
+            this.game.handleRemoteCardUse?.(data);
+        });
+    }
+
+    _onCardShown(data) {
+        if (data.card) data.card = GameNetworkAdapter.enrichCard(data.card);
+        this.queueAction('card_shown', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            if (this.game.handleRemoteCardShown) await this.game.handleRemoteCardShown(data);
+        });
+    }
+
+    _onCardsDiscarded(data) {
+        if (data.cards) data.cards = data.cards.map(c => GameNetworkAdapter.enrichCard(c)).filter(c => c);
+        this.queueAction('cards_discarded', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.handleRemoteDiscard?.(data);
+        });
+    }
+
+    _onCardStolen(data) {
+        this.queueAction('card_stolen', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            if (this.game.handleCardStolen) this.game.handleCardStolen(data);
+            else this.game.handleRemoteCardStolen?.(data);
+        });
+    }
+
+    _onCardTakenFromHand(data) {
+        if (data.card) data.card = GameNetworkAdapter.enrichCard(data.card);
+        this.queueAction('card_taken_from_hand', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            const stolenData = {
+                sourceId: data.toId, targetId: data.fromId,
+                card: data.card, reason: data.reason, zone: 'hand'
+            };
+            this.game.handleRemoteCardStolen?.(stolenData);
+        });
+    }
+
+    _onCardTransfer(data) {
+        this.queueAction('card_transfer', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.handleRemoteCardTransfer?.(data);
+            this.game.handleCardTransfer?.(data);
+            this.game.updateUI();
+        });
+    }
+
+    _onCardRemoved(data) {
+        this.queueAction('card_removed', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.handleRemoteCardRemoved?.(data);
+            this.game.handleCardRemoved?.(data);
+        });
+    }
+
+    _onSkillActivated(data) {
+        if (data.result && data.result.usedAsSha && data.playerId) {
+            const player = this.game.players.find(p => p && p.id === data.playerId);
+            if (player) player.shaCount = (player.shaCount || 0) + 1;
+        }
+        this.queueAction('skill_activated', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            if (data.skillId === 'fanjian' && data.phase === 'start') {
+                this.game.handleFanjianStart?.(data);
+            } else if (data.skillId === 'fanjian' && data.phase === 'end') {
+                this.game.handleFanjianEnd?.(data);
+            } else {
+                this.game.handleRemoteUseSkill?.(data);
+            }
+        });
+    }
+
+    _onFanjianSuitSelected(data) {
+        this.queueAction('fanjian_suit_selected', async () => {
+            this.game.handleFanjianSuitSelected?.(data);
+        });
+    }
+
+    _onFanjianCardReveal(data) {
+        this.queueAction('fanjian_card_reveal', async () => {
+            if (this.game.handleFanjianCardReveal) await this.game.handleFanjianCardReveal(data);
+        });
+    }
+
+    _onDamage(data) {
+        this.queueAction('damage', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.handleRemoteDamage?.(data);
+        });
+    }
+
+    _onPlayerDamaged(data) {
+        this.queueAction('player_damaged', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.handleRemoteDamage?.(data);
+        });
+    }
+
+    _onPlayerDeath(data) {
+        if (data.discardedCards) {
+            data.discardedCards = data.discardedCards.map(c => {
+                const enriched = GameNetworkAdapter.enrichCard(c);
+                if (enriched && enriched !== c) return { ...enriched, zone: c.zone, slot: c.slot };
+                return c;
+            });
+        }
+        this.queueAction('player_death', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.onlineUI?.hideWaitingIndicator?.();
+            this.game.handleRemotePlayerDeath?.(data);
+        });
+    }
+
+    _onHeal(data) {
+        const targetId = data.targetId || data.playerId;
+        this.queueAction('heal', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            const amount = data.amount || 1;
+            const player = this.game.players.find(p => p && p.id === targetId);
+            if (player && this.game.showHeal) this.game.showHeal(player, amount);
+            if (this.game.onlineUI && data.source === 'tao' && targetId !== this.game.localPlayerId) {
+                this.game.onlineUI.hideWaitingIndicator();
+            }
+            this.game.updateUI();
+        });
+    }
+
+    _onJudgeStart(data) {
+        if (data.judgeCard) data.judgeCard = GameNetworkAdapter.enrichCard(data.judgeCard);
+        if (data.resultCard) data.resultCard = GameNetworkAdapter.enrichCard(data.resultCard);
+        this.queueAction('judge_start', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.handleRemoteJudge?.(data);
+        });
+    }
+
+    _onJudgeResult(data) {
+        if (data.judgeCard) data.judgeCard = GameNetworkAdapter.enrichCard(data.judgeCard);
+        if (data.resultCard) data.resultCard = GameNetworkAdapter.enrichCard(data.resultCard);
+        this.queueAction('judge_result', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.handleRemoteJudgeResult?.(data);
+        });
+    }
+
+    _onPlayerDying(data) {
+        this.queueAction('player_dying', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.handleRemotePlayerDying?.(data);
+            if (this.game.onlineUI && data.playerId !== this.game.localPlayerId) {
+                const dyingPlayer = this.game.players.find(p => p && p.id === data.playerId);
+                const playerName = dyingPlayer ? dyingPlayer.name : '对方';
+                this.game.onlineUI.showWaitingIndicator(playerName, 'dying');
+            }
+        });
+    }
+
+    _onEquipChange(data) {
+        this.queueAction('equip_change', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.handleRemoteEquipChange?.(data);
+        });
+    }
+
+    _onChainBind(data) {
+        this.queueAction('chain_bind', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.handleRemoteChainBind?.(data);
+        });
+    }
+
+    _onChainUnbind(data) {
+        this.queueAction('chain_unbind', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.handleRemoteChainUnbind?.(data);
+        });
+    }
+
+    _onLoseHp(data) {
+        this.queueAction('lose_hp', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.handleRemoteLoseHp?.(data);
+        });
+    }
+
+    _onMaxHpChange(data) {
+        this.queueAction('max_hp_change', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.handleRemoteMaxHpChange?.(data);
+        });
+    }
+
+    _onResponseRequired(data) {
+        try {
+            this.adapter.pendingResponse = data;
+            if (data.shownCard) data.shownCard = GameNetworkAdapter.enrichCard(data.shownCard);
+            this.queueAction('response_required', async () => {
+                if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+                this.game.onResponseRequired?.(data);
+            }, { blocking: true });
+        } catch (error) {
+            console.error('[GameNetworkAdapter] response_required handler error:', error);
+            this.adapter.networkClient.sendResponse('pass', null);
+            this.unblockActionStream();
+        }
+    }
+
+    _onPlayerResponse(data) {
+        if (data.card) data.card = GameNetworkAdapter.enrichCard(data.card);
+        this.queueAction('player_response', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.onlineUI?.hideWaitingIndicator?.();
+            this.game.handleRemoteResponse?.(data);
+        });
+    }
+
+    _onShaDodged(data) {
+        if (data.card) data.card = GameNetworkAdapter.enrichCard(data.card);
+        this.queueAction('sha_dodged', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.onlineUI?.hideWaitingIndicator?.();
+            this.game.handleRemoteShaDodged?.(data);
+        });
+    }
+
+    _onChainChange(data) {
+        this.queueAction('chain_change', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            if (data.playerId !== undefined && data.chained !== undefined) {
+                const player = this.game.players.find(p => p && p.id === data.playerId);
+                if (player) player.chained = data.chained;
+            }
+            this.game.updateUI();
+        });
+    }
+
+    _onDiscardRequired(data) {
+        this.queueAction('discard_required', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.onDiscardRequired?.(data);
+        }, { blocking: true });
+    }
+
+    _onEquipEffect(data) {
+        this.queueAction('equip_effect', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.handleRemoteEquipEffect?.(data);
+            this.game.handleEquipEffect?.(data);
+        });
+    }
+
+    _onWuguCards(data) {
+        this.queueAction('wugu_cards', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.handleRemoteWuguReveal?.(data);
+        });
+    }
+
+    _onWuguReveal(data) {
+        if (data.cards) data.cards = data.cards.map(c => GameNetworkAdapter.enrichCard(c)).filter(c => c);
+        this.queueAction('wugu_reveal', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.handleRemoteWuguReveal?.(data);
+        });
+    }
+
+    _onWuguSelecting(data) {
+        this.queueAction('wugu_selecting', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.handleRemoteWuguSelecting?.(data);
+        });
+    }
+
+    _onGuanxingCards(data) {
+        if (data.cards) data.cards = data.cards.map(c => GameNetworkAdapter.enrichCard(c)).filter(c => c);
+        this.queueAction('guanxing_cards', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.handleRemoteGuanxingCards?.(data);
+        }, { blocking: true });
+    }
+
+    _onTiming(data) {
+        this.queueAction('timing', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+        });
+    }
+
+    _onGameEnd(data) {
+        this.adapter._actionQueue = [];
+        this.adapter._isBlocked = false;
+        if (this.adapter._blockResolver) {
+            this.adapter._blockResolver();
+            this.adapter._blockResolver = null;
+        }
+        this.game.onOnlineGameEnd?.(data);
+    }
+
+    _onGameLog(data) {
+        if (!data?.message) return;
+        if (this.game.syncGameLogFromServer) {
+            this.game.syncGameLogFromServer([{
+                timestamp: data.timestamp || Date.now(),
+                message: data.message,
+                type: data.type || 'system',
+                data: data.data || null
+            }]);
+        } else if (this.game.log) {
+            const existingLog = this.game.gameLog?.find(l =>
+                l.message === data.message &&
+                Math.abs(l.timestamp - (data.timestamp || 0)) < 1000);
+            if (!existingLog) {
+                this.game.log(data.message, data.type || 'system', data.data || null);
+            }
+        }
+    }
+
+    _onGameError(data) {
+        console.error('[GameNetworkAdapter] Game error:', data);
+        this.game.onGameError?.(data);
+    }
+
+    _onActionResult(data) {
+        this.game.onActionResult?.(data);
+    }
+
+    _onRoomError(data) {
+        console.error('[GameNetworkAdapter] Room error:', data);
+        this.game.onRoomError?.(data);
+    }
+
+    _onLatencyUpdate(data) {
+        this.game.onLatencyUpdate?.(data);
+    }
+
+    _onWuguSelected(data) {
+        if (data.card) data.card = GameNetworkAdapter.enrichCard(data.card);
+        if (data.remainingCards) {
+            data.remainingCards = data.remainingCards.map(c => GameNetworkAdapter.enrichCard(c)).filter(c => c);
+        }
+        this.queueAction('wugu_selected', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.handleRemoteWuguSelected?.(data);
+        });
+    }
+
+    _onWuguComplete(data) {
+        this.queueAction('wugu_complete', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.handleRemoteWuguComplete?.(data);
+        });
+    }
+
+    _onPindianStart(data) {
+        this.queueAction('pindian_start', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.onlineUI?.showPindianStart?.(data);
+        });
+    }
+
+    _onPindianCardsSelected(data) {
+        this.queueAction('pindian_cards_selected', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.onlineUI?.showPindianAnimation?.(data);
+        });
+    }
+
+    _onPindianResult(data) {
+        this.queueAction('pindian_result', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            if (this.game.onlineUI) {
+                await new Promise(resolve => setTimeout(resolve, 1800));
+                this.game.onlineUI.showPindianResult?.(data);
+            }
+            this.game.updateUI();
+        });
+    }
+
+    _onDebugCardAdded(data) {
+        if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+        if (data.playerId === this.game.localPlayerId && data.card) {
+            this.game.log(`[调试] 获得卡牌: ${data.card.name || data.cardKey}`, 'system');
+        }
+        this.adapter._forceRefreshAllPlayerPanels?.();
+        this.game.updateUI();
+    }
+
+    _onDebugIdentitySet(data) {
+        if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+        const identityNames = { lord: '主公', loyalist: '忠臣', rebel: '反贼', traitor: '内奸' };
+        const player = this.game.players && this.game.players.find(p => p.id === data.playerId);
+        if (player) {
+            this.game.log(`[调试] ${player.name} 身份变更为 ${identityNames[data.identity] || data.identity}`, 'system');
+        }
+        this.adapter._forceRefreshAllPlayerPanels?.();
+        this.game.updateUI();
+    }
+
+    _onDebugHeroSet(data) {
+        if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+        const player = this.game.players && this.game.players.find(p => p.id === data.playerId);
+        if (player) {
+            const heroData = HERO_DATABASE[data.heroKey];
+            if (heroData) {
+                this.game.log(`[调试] ${player.name} 武将变更为 ${heroData.name}`, 'system');
+            }
+        }
+        this.adapter._forceRefreshAllPlayerPanels?.();
+        this.game.updateUI();
+    }
+
+    _onDebugDualHeroSet(data) {
+        if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+        const player = this.game.players && this.game.players.find(p => p.id === data.playerId);
+        if (player) {
+            const primaryName = HERO_DATABASE[data.primaryHeroKey]?.name || data.primaryHeroKey;
+            const secondaryName = HERO_DATABASE[data.secondaryHeroKey]?.name || data.secondaryHeroKey;
+            const subModeLabel = data.dualHeroSubMode === 'an' ? '暗双将' : '明双将';
+            this.game.log(`[调试] ${player.name} 武将变更为 ${primaryName}/${secondaryName}（${subModeLabel}）`, 'system');
+        }
+        this.adapter._forceRefreshAllPlayerPanels?.();
+        this.game.updateUI();
+    }
+
+    _onDebugPrimaryHeroSet(data) {
+        if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+        const player = this.game.players && this.game.players.find(p => p.id === data.playerId);
+        if (player) {
+            const heroData = HERO_DATABASE[data.heroKey];
+            if (heroData) {
+                this.game.log(`[调试] ${player.name} 主将变更为 ${heroData.name}`, 'system');
+            }
+        }
+        this.adapter._forceRefreshAllPlayerPanels?.();
+        this.game.updateUI();
+    }
+
+    _onDebugSecondaryHeroSet(data) {
+        if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+        const player = this.game.players && this.game.players.find(p => p.id === data.playerId);
+        if (player) {
+            const heroData = HERO_DATABASE[data.heroKey];
+            if (heroData) {
+                this.game.log(`[调试] ${player.name} 副将变更为 ${heroData.name}`, 'system');
+            }
+        }
+        this.adapter._forceRefreshAllPlayerPanels?.();
+        this.game.updateUI();
+    }
+
+    _onTianyiWin(data) {
+        this.queueAction('tianyi_win', async () => {
+            this.game.handleRemoteTianyiWin?.(data);
+            this.game.updateUI();
+        });
+    }
+
+    _onTianyiLose(data) {
+        this.queueAction('tianyi_lose', async () => {
+            this.game.handleRemoteTianyiLose?.(data);
+            this.game.updateUI();
+        });
+    }
+
+    _onRevealHeroPrompt(data) {
+        this.queueAction('reveal_hero_prompt', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.handleRevealHeroPrompt?.(data);
+        }, { blocking: true });
+    }
+
+    _onHeroRevealed(data) {
+        this.queueAction('hero_revealed', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.handleHeroRevealed?.(data);
+            this.adapter._forceRefreshAllPlayerPanels?.();
+            this.game.updateUI();
+        });
+    }
+
+    _onTeamsAssigned(data) {
+        this.queueAction('teams_assigned', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.handleTeamsAssigned?.(data);
+            this.adapter._forceRefreshAllPlayerPanels?.();
+            this.game.updateUI();
+        });
+    }
+}
+
+// 导出到全局（前端无构建工具，使用 globalThis 模式）
+if (typeof globalThis !== 'undefined') {
+    globalThis.ClientEventRouter = ClientEventRouter;
+}
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = { ClientEventRouter };
+}

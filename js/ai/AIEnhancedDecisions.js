@@ -13,7 +13,7 @@ class AIWuxieDecisionMaker {
     }
 
     log(level, message) {
-        const timestamp = new Date().toISOString().substr(11, 8);
+        const timestamp = new Date().toISOString().substring(11, 19);
         const logMessage = `[${timestamp}] [AI:${this.player.name}] [${level}] ${message}`;
         this.decisionLog.push(logMessage);
         if (level === 'ERROR') {

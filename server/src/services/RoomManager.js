@@ -1,11 +1,11 @@
 import { v4 as uuidv4 } from 'uuid';
 import { HERO_DATABASE } from '../config/heroes.js';
+import { secureShuffledCopy } from '../utils/SecureRandom.js';
 
-// Helper function to get random hero keys
+// 选将：使用加密学安全的 Fisher-Yates，避免熟悉 PRNG 的玩家预测
 function getRandomHeroKeys(count) {
-  const allHeroKeys = Object.keys(HERO_DATABASE);
-  const shuffled = [...allHeroKeys].sort(() => Math.random() - 0.5);
-  return shuffled.slice(0, count);
+    const allHeroKeys = Object.keys(HERO_DATABASE);
+    return secureShuffledCopy(allHeroKeys).slice(0, count);
 }
 
 export class Room {
@@ -28,7 +28,8 @@ export class Room {
   }
 
   addPlayer(socketId, playerInfo) {
-    if (this.players.size >= this.options.maxPlayers) {
+    const maxPlayers = (this.options && this.options.maxPlayers) || 8;
+    if (this.players.size >= maxPlayers) {
       return { success: false, error: '房间已满' };
     }
 
@@ -94,45 +95,53 @@ export class Room {
   }
 
   areAllPlayersReady() {
-    if (this.players.size < 2) return false;
-    return Array.from(this.players.values()).every(p => p.isReady || p.isAI);
+    const players = Array.from(this.players.values());
+    if (players.length < 2) return false;
+    return players.every(p => p.isReady || p.isAI);
   }
 
   allHumansReady() {
-    const humans = Array.from(this.players.values()).filter(p => !p.isAI);
-    return humans.every(p => p.isReady);
+    return this.getHumanPlayers().every(p => p.isReady);
   }
 
+  /**
+   * 是否可以开始游戏（统一入口）。
+   * 规则：
+   *  - 至少 1 名玩家
+   *  - 至少 1 名人类玩家
+   *  - 所有人类玩家已就绪
+   */
   canStartGame() {
-    const humanPlayers = Array.from(this.players.values()).filter(p => !p.isAI);
-    const aiPlayers = Array.from(this.players.values()).filter(p => p.isAI);
-    const totalPlayers = this.players.size;
-
-    if (totalPlayers < 1) return false;
-    if (humanPlayers.length < 1) return false;
-
-    return humanPlayers.every(p => p.isReady);
+    const humans = this.getHumanPlayers();
+    if (humans.length < 1) return false;
+    return humans.every(p => p.isReady);
   }
 
   fillWithAI(aiCount, aiNames = []) {
     const currentCount = this.players.size;
-    const needed = Math.min(aiCount, this.options.maxPlayers - currentCount);
+    const maxPlayers = (this.options && this.options.maxPlayers) || 8;
+    const needed = Math.min(Math.max(0, aiCount), maxPlayers - currentCount);
 
     const defaultAiNames = [
       '水镜先生', '常胜将军', '白马将军', '银甲武士', '铁面先锋', '玉面侠客', '神算子', '虎痴公子'
     ];
-    // const heroKeys = ['zhangfei', 'guanyu', 'zhaoyun', 'machao', 'huangzhong', 'weKEY', 'sunquan', 'ganning'];
-    //   '水镜先生', '常胜将军', '白马将军', '银甲武士', '铁面先锋', '玉面侠客', '神算子', '虎痴公子'
-    ;
 
+    if (needed <= 0) return 0;
 
-    // Get random hero keys for all AI players
+    // 武将数量不足时复用：循环使用全部武将池
+    const allHeroKeys = Object.keys(HERO_DATABASE);
+    if (allHeroKeys.length === 0) {
+      console.warn('[Room.fillWithAI] HERO_DATABASE 为空，无法为 AI 分配武将');
+      return 0;
+    }
+
     const randomHeroKeys = getRandomHeroKeys(needed);
 
     for (let i = 0; i < needed; i++) {
       const aiId = `ai_${this.id}_${Date.now()}_${i}`;
       const aiName = aiNames[i] || defaultAiNames[i % defaultAiNames.length];
-      const heroKey = randomHeroKeys[i];
+      // 当 getRandomHeroKeys 返回数量不足时，复用全部武将池
+      const heroKey = randomHeroKeys[i] ?? allHeroKeys[i % allHeroKeys.length];
 
       const result = this.addPlayer(aiId, {
         isAI: true,

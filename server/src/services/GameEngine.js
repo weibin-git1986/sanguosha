@@ -9,6 +9,7 @@ import { TurnManager } from './TurnManager.js';
 import { DamageSystem } from './DamageSystem.js';
 import { Utils } from '../utils/Utils.js';
 import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
+import { secureShuffle } from '../utils/SecureRandom.js';
 
 const SUIT_NAMES = {
     heart: '♥',
@@ -171,7 +172,8 @@ export class GameEngine extends EventEmitter {
     prepareHeroSelection() {
         const allHeroKeys = Object.keys(HERO_DATABASE);
         const candidatesPerPlayer = this.heroSelectCount || 6;
-        const shuffled = [...allHeroKeys].sort(() => Math.random() - 0.5);
+        // 选将使用加密学安全的 Fisher-Yates，防止熟悉 V8 PRNG 的玩家预测
+        const shuffled = secureShuffledCopy(allHeroKeys);
 
         const humanPlayers = this.players.filter(p => !p.isAI);
         const aiPlayers = this.players.filter(p => p.isAI);
@@ -1187,11 +1189,23 @@ export class GameEngine extends EventEmitter {
 
     nextPlayer() {
         const wasRoundEnd = this.currentPlayerIndex === this.roundStartIndex;
-        
+        // S-6 修复：全死局保护——所有玩家都死亡时直接结束游戏，避免 do/while 死循环
+        const aliveCount = this.players.filter(p => !p.isDead).length;
+        if (aliveCount === 0) {
+            this.log('所有玩家已阵亡，游戏结束', 'system');
+            this.gameState = 'ended';
+            this.phase = GAME_PHASES.IDLE;
+            return;
+        }
+
+        // S-6 修复：do/while 改为带迭代上限的 for 循环（极端死局下也安全）
+        const n = this.players.length;
+        let guard = 0;
         do {
-            this.currentPlayerIndex = (this.currentPlayerIndex + 1) % this.players.length;
-        } while (this.players[this.currentPlayerIndex].isDead && this.players.some(p => !p.isDead));
-        
+            this.currentPlayerIndex = (this.currentPlayerIndex + 1) % n;
+            guard++;
+        } while (this.players[this.currentPlayerIndex].isDead && guard < n);
+
         if (wasRoundEnd) {
             this.turnCount++;
             this.emit('round_end', {
@@ -1207,10 +1221,6 @@ export class GameEngine extends EventEmitter {
                 gameState: this.getGameState()
             });
         }
-    }
-
-    getCurrentPlayer() {
-        return this.players[this.currentPlayerIndex];
     }
 
     async executeDrawPhase(player) {
@@ -7193,6 +7203,11 @@ export class GameEngine extends EventEmitter {
         return card;
     }
 
+    /**
+     * M-4 修复：discardCard 是"通用牌移动到弃牌堆"函数，不仅是弃牌。
+     * 来源可以是手牌、装备区、判定区（options.from 区分）。
+     * 名称保留是为了向后兼容 50+ 处调用；新代码建议使用 moveCardToDiscard 别名。
+     */
     async discardCard(player, card, options = {}) {
         const { reason = 'discard', from = 'auto' } = options;
 
@@ -7226,6 +7241,12 @@ export class GameEngine extends EventEmitter {
         }
 
         return card;
+    }
+
+    // M-4 修复：discardCard 的语义化别名。语义即"把一张牌从任意区域移动到弃牌堆"。
+    // 保留 discardCard 是为了不破坏 50+ 处调用；新代码建议使用此别名。
+    async moveCardToDiscard(player, card, options = {}) {
+        return this.discardCard(player, card, options);
     }
 
     async discardCardFromHand(player, cards, options = {}) {
@@ -7515,6 +7536,11 @@ export class GameEngine extends EventEmitter {
             data
         };
         this.gameLog.push(logEntry);
+        // M-6 修复：gameLog 限长 FIFO 截断，避免长对局内存无限增长 + 序列化大对象传输
+        const MAX_GAME_LOG = 200;
+        if (this.gameLog.length > MAX_GAME_LOG) {
+            this.gameLog.splice(0, this.gameLog.length - MAX_GAME_LOG);
+        }
         console.log(`[Game ${type}]`, message);
         this.emit('game_log', { message, type, timestamp: logEntry.timestamp, data });
     }

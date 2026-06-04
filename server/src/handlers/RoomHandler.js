@@ -278,7 +278,7 @@ export class RoomHandler {
         try {
             const { roomId, count = 1 } = data;
             const room = this.roomManager.getRoom(roomId);
-            
+
             if (!room) {
                 socket.emit('ai_added', {
                     success: false,
@@ -295,9 +295,21 @@ export class RoomHandler {
                 return;
             }
 
-            const neededPlayers = room.options.playerCount - room.getPlayerCount();
-            const actualCount = Math.min(count, neededPlayers, room.options.maxPlayers - room.getPlayerCount());
-            
+            // 防御性默认值
+            if (!Number.isInteger(count) || count <= 0) {
+                socket.emit('ai_added', {
+                    success: false,
+                    message: 'AI 数量必须为正整数'
+                });
+                return;
+            }
+
+            const opts = room.options || {};
+            const playerCount = opts.playerCount ?? 5;
+            const maxPlayers = opts.maxPlayers ?? 8;
+            const neededPlayers = Math.max(0, playerCount - room.getPlayerCount());
+            const actualCount = Math.min(count, neededPlayers, maxPlayers - room.getPlayerCount());
+
             if (actualCount <= 0) {
                 socket.emit('ai_added', {
                     success: false,

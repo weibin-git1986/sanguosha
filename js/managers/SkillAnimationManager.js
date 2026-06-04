@@ -577,7 +577,7 @@ class SkillAnimationManager {
     }
     
     generateAnimationId() {
-        return `skill-anim-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+        return `skill-anim-${Date.now()}-${Math.random().toString(36).substring(2, 11)}`;
     }
     
     // ==================== 状态控制方法 ====================

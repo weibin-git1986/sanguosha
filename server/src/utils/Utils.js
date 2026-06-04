@@ -1,21 +1,7 @@
 export const Utils = {
-    randomInt(min, max) {
-        return Math.floor(Math.random() * (max - min + 1)) + min;
-    },
-    
-    shuffle(array) {
-        const newArray = [...array];
-        for (let i = newArray.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [newArray[i], newArray[j]] = [newArray[j], newArray[i]];
-        }
-        return newArray;
-    },
-    
-    generateId() {
-        return Date.now().toString(36) + Math.random().toString(36).substr(2);
-    },
-    
+    // I-3 修复：删除 randomInt/shuffle/generateId（用 Math.random()，与 secureShuffle 冲突）。
+    // 之前已通过 grep 确认 server/src 全项目 0 处调用。
+
     delay(ms) {
         return new Promise(resolve => setTimeout(resolve, ms));
     },

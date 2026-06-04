@@ -49,167 +49,57 @@ export class AIBrain {
         const skills = player.skills || [];
         const skillNames = skills.map(s => typeof s === 'string' ? s : s.name);
 
-        if (skillNames.includes('tuxi')) {
-            const decision = this.decideTuxi(player);
+        // S-3 修复：表驱动替代 32 个重复 if 块。
+        // 表驱动后，原本每个 decide* 函数都 return null 的技能会被默默跳过。
+        // 这里在 handler 返回 null 时调用通用兜底 decideGenericSkill。
+        for (const skillName of skillNames) {
+            const handler = this[`decide${skillName[0].toUpperCase()}${skillName.slice(1)}`];
+            if (typeof handler !== 'function') continue;
+            let decision = handler.call(this, player);
             if (decision) return decision;
-        }
-
-        if (skillNames.includes('luoyi')) {
-            const decision = this.decideLuoyi(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('rende')) {
-            const decision = this.decideRende(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('zhiheng')) {
-            const decision = this.decideZhiheng(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('fanjian')) {
-            const decision = this.decideFanjian(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('lijian')) {
-            const decision = this.decideLijian(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('qingnang')) {
-            const decision = this.decideQingnang(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('guose')) {
-            const decision = this.decideGuose(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('kurou')) {
-            const decision = this.decideKurou(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('jieyin')) {
-            const decision = this.decideJieyin(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('jijiang')) {
-            const decision = this.decideJijiang(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('wusheng')) {
-            const decision = this.decideWusheng(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('longdan')) {
-            const decision = this.decideLongdan(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('qixi')) {
-            const decision = this.decideQixi(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('lianhuan')) {
-            const decision = this.decideLianhuan(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('guancheng')) {
-            const decision = this.decideGuancheng(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('wushuang')) {
-            const decision = this.decideWushuang(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('leiji')) {
-            const decision = this.decideLeiji(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('guidao')) {
-            const decision = this.decideGuidao(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('fangtian')) {
-            const decision = this.decideFangtian(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('qingguo')) {
-            const decision = this.decideQingguo(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('wushuang')) {
-            const decision = this.decideWushuang(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('pangu')) {
-            const decision = this.decidePangu(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('pili')) {
-            const decision = this.decidePili(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('kuishen')) {
-            const decision = this.decideKuishen(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('beifa')) {
-            const decision = this.decideBeifa(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('duanliang')) {
-            const decision = this.decideDuanliang(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('juece')) {
-            const decision = this.decideJuece(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('liuli')) {
-            const decision = this.decideLiuli(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('mingshi')) {
-            const decision = this.decideMingshi(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('yinzhi')) {
-            const decision = this.decideYinzhi(player);
-            if (decision) return decision;
-        }
-
-        if (skillNames.includes('tianji')) {
-            const decision = this.decideTianji(player);
+            // S-3 修复：原函数 return null 时尝试通用兜底（避免 AI 完全放弃该技能）
+            decision = this.decideGenericSkill(player, skillName);
             if (decision) return decision;
         }
 
         return { action: 'pass' };
+    }
+
+    /**
+     * S-3 修复：通用技能决策兜底。
+     * 当特定 decide* 函数尚未实现（或内部 return null）时，根据技能类别给出
+     * 最小可用的决策（"是否有合法目标 + 简单概率"），让 AI 至少会触发技能。
+     *
+     * @param {object} player 当前 AI 玩家
+     * @param {string} skillName 技能名
+     * @returns {object|null} 决策对象或 null
+     */
+    decideGenericSkill(player, skillName) {
+        // 类别：纯被动/标记类技能，没有可执行动作，直接跳过
+        const passiveSkills = new Set([
+            'mashu', 'benghuai', 'jiuyuan', 'jiuyuan_active', 'jiuyuan_passive',
+            'jiuyuan_invoke', 'jiuyuan_invoke_active', 'jiuyuan_invoke_passive',
+            'jianxiong', 'hujia', 'jiuyuan_awake', 'jiuyuan_awake_active', 'jiuyuan_awake_passive'
+        ]);
+        if (passiveSkills.has(skillName)) return null;
+
+        // 类别：触发型技能（被动响应其他事件），AI 主动选择意义不大
+        const triggerOnlySkills = new Set([
+            'jianxiong_trigger', 'ganglie', 'fankui', 'luoyi_buf',
+            'siji', 'siji_active', 'siji_passive', 'yiji', 'yiji_active', 'yiji_passive',
+            'wuyuan', 'wuyuan_active', 'wuyuan_passive'
+        ]);
+        if (triggerOnlySkills.has(skillName)) return null;
+
+        // 默认：依据"是否有手牌 + 50% 概率"决定是否发动
+        // （不是最优 AI，但至少避免 AI 完全忽略技能）
+        if (player.handCards.length === 0) return null;
+        if (Math.random() > 0.5) return null;
+
+        return {
+            action: 'useSkill',
+            skillName
+        };
     }
 
     decideRespond(player, context) {
@@ -1358,7 +1248,11 @@ export class AIGameRunner {
                             await this.executeAntiWasteStrategy(player, aiBrain);
                         }
 
-                        await this.gameEngine.endTurn(player.id);
+                        // I-9 修复：endTurn 之前再次确认仍是当前玩家，避免越权结束他人回合
+                        const stillMine = this.gameEngine.getCurrentPlayer();
+                        if (stillMine && stillMine.id === player.id && this.gameEngine.phase === 'play') {
+                            await this.gameEngine.endTurn(player.id);
+                        }
                         return;
                     } else if (phase === 'discard') {
                         const handLimit = this.gameEngine.getHandLimit(player);
