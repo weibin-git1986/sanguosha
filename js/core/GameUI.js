@@ -2193,8 +2193,6 @@ class GameUI {
         return player.name;
     }
 
-    }
-
     _getRoleKey(player, isSelf) {
         const g = this.game;
         if (g.gameMode === '2v2' && player.role && player.team) return `2v2:${player.role}:${player.team}`;
@@ -2207,8 +2205,6 @@ class GameUI {
         return 'none';
     }
 
-
-}
     showGuanxingArrangeDialog() {
         const g = this.game;
         if (!g._guanxingData) {

@@ -4888,8 +4888,8 @@ class Game {
         console.log('[Game] handleRemoteGuanxingCards: _guanxingData set, cards count:', cards.length);
     }
 
-    showGuanxingArrangeDialog() { {
-        return this.ui.showGuanxingArrangeDialog() {;
+    showGuanxingArrangeDialog() {
+        return this.ui.showGuanxingArrangeDialog();
     }
 
     sortGuanxingCards(cards) {
@@ -8493,8 +8493,8 @@ class Game {
         return this.ui.renderOpponentHand(player);
     }
     
-    renderHandCards() { {
-        return this.ui.renderHandCards() {;
+    renderHandCards() {
+        return this.ui.renderHandCards();
     }
     
     outputAIStrategy(player) {
@@ -8639,30 +8639,30 @@ class Game {
         return this.ui._buildHeroBackgroundHtml(player, isSelf);
     }
     
-    renderPlayerPanel(container, player, isActive) { {
-        return this.ui.renderPlayerPanel(container, player, isActive) {;
+    renderPlayerPanel(container, player, isActive) {
+        return this.ui.renderPlayerPanel(container, player, isActive);
     }
     
     /**
      * 增量更新：只修改变化的子区域，不销毁重建DOM
      */
-    _updatePlayerPanelInPlace(panel, player, isActive, isSelf, container) { {
-        return this.ui._updatePlayerPanelInPlace(panel, player, isActive, isSelf, container) {;
+    _updatePlayerPanelInPlace(panel, player, isActive, isSelf, container) {
+        return this.ui._updatePlayerPanelInPlace(panel, player, isActive, isSelf, container);
     }
     
     /**
      * 全量构建：首次渲染，创建完整面板HTML
      */
-    _buildPlayerPanelFull(container, player, isActive, isSelf) { {
-        return this.ui._buildPlayerPanelFull(container, player, isActive, isSelf) {;
+    _buildPlayerPanelFull(container, player, isActive, isSelf) {
+        return this.ui._buildPlayerPanelFull(container, player, isActive, isSelf);
     }
     
     /**
      * 验证并修复面板容器的位置类完整性
      * 防止在濒死/恢复等状态切换过程中位置类被意外移除
      */
-    _verifyPositionClasses(panel, playerIndex) { {
-        return this.ui._verifyPositionClasses(panel, playerIndex) {;
+    _verifyPositionClasses(panel, playerIndex) {
+        return this.ui._verifyPositionClasses(panel, playerIndex);
     }
     
     _ensurePositionClass(panel, positionClass) {
@@ -8678,8 +8678,8 @@ class Game {
         }
     }
     
-    _ensureSlotPositionClass(panel, slotIndex, playerCount) { {
-        return this.ui._ensureSlotPositionClass(panel, slotIndex, playerCount) {;
+    _ensureSlotPositionClass(panel, slotIndex, playerCount) {
+        return this.ui._ensureSlotPositionClass(panel, slotIndex, playerCount);
     }
     
     _ensurePlayerPositionMap() {
@@ -8735,29 +8735,29 @@ class Game {
     /**
      * 生成装备区的hash key用于变化检测
      */
-    _getEquipsKey(player) { {
-        return this.ui._getEquipsKey(player) {;
+    _getEquipsKey(player) {
+        return this.ui._getEquipsKey(player);
     }
     
     /**
      * 生成判定区的hash key用于变化检测
      */
-    _getJudgingKey(player) { {
-        return this.ui._getJudgingKey(player) {;
+    _getJudgingKey(player) {
+        return this.ui._getJudgingKey(player);
     }
     
     /**
      * 生成技能区的hash key用于变化检测
      */
-    _getSkillsKey(player) { {
-        return this.ui._getSkillsKey(player) {;
+    _getSkillsKey(player) {
+        return this.ui._getSkillsKey(player);
     }
     
     /**
      * 获取玩家显示名称
      */
-    _getPlayerDisplayName(player, isSelf) { {
-        return this.ui._getPlayerDisplayName(player, isSelf) {;
+    _getPlayerDisplayName(player, isSelf) {
+        return this.ui._getPlayerDisplayName(player, isSelf);
     }
 
     _getPlayerLogName(player) {
@@ -8789,8 +8789,8 @@ class Game {
     /**
      * 生成身份/阵营徽章的hash key用于变化检测
      */
-    _getRoleKey(player, isSelf) { {
-        return this.ui._getRoleKey(player, isSelf) {;
+    _getRoleKey(player, isSelf) {
+        return this.ui._getRoleKey(player, isSelf);
     }
     
     /**
@@ -11780,8 +11780,8 @@ class Game {
         return this.ui.showHeal(player, amount);
     }
 
-    async showRevealCardDialog(options = {}) { {
-        return this.ui.showRevealCardDialog(options = {}) {;
+    async showRevealCardDialog(options = {}) {
+        return this.ui.showRevealCardDialog(options = {});
     }
 
     async showShownCard(player, card) {
@@ -13355,8 +13355,8 @@ class Game {
         dialog.style.display = '';
     }
 
-    async askForResponse(player, responseType, reason, sourcePlayer = null, sourceCard = null, customMessage = null, neededPeaches = 0, hasJiushi = false, skipBagua = false) { {
-        return this.responseDialog.askForResponse(player, responseType, reason, sourcePlayer = null, sourceCard = null, customMessage = null, neededPeaches = 0, hasJiushi = false, skipBagua = false) {;
+    async askForResponse(player, responseType, reason, sourcePlayer = null, sourceCard = null, customMessage = null, neededPeaches = 0, hasJiushi = false, skipBagua = false) {
+        return this.responseDialog.askForResponse(player, responseType, reason, sourcePlayer, sourceCard, customMessage, neededPeaches, hasJiushi, skipBagua);
     }
     
     async checkLordSkill(player, responseType, reason, sourcePlayer) {

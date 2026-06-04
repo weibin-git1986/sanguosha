@@ -356,7 +356,6 @@ class GameResponseDialog {
         g.responseSelectedCard = null;
         g.isYesNoMode = false;
     }
-}
 
     // ========== 在线响应弹窗 (从 Game.js 提取) ==========
 
