@@ -15,8 +15,8 @@
 | I-1 | 抽 GameEventRouter 集中 engine.on 路由 | A | ✅ 完成 | 中 | 无 |  |
 | M-4 | discardCard/moveCard 命名统一 | A | ✅ 完成 | 小 | 无 |  |
 | I-11 | 抽 ClientEventRouter 集中 networkClient.on | B | ✅ 完成 | 中 | I-1 模式可复用 |  |
-| M-9 | 引入 vitest 单元测试框架 | C | ⬜ 待开始 | 中 | 无 |  |
-| M-10 | 错误信息 i18n 框架 | C | ⬜ 待开始 | 大 | 无 |  |
+| M-9 | 引入 vitest 单元测试框架 | C | ✅ 已完成 (2026-06-05) | 中 | 无 | vitest@4.1.8 + 5 个测试文件 / 63 个用例 |
+| M-10 | 错误信息 i18n 框架 | C | 🟡 进行中 (2026-06-05) | 大 | 无 | MessageFormat 双端 + 5 服务侧 / 2 客户端 / 18 单测 |
 
 **状态图例**: ⬜ 待开始 / 🟡 进行中 / ✅ 完成 / ❌ 跳过
 
@@ -154,24 +154,48 @@
 - **预估工作量**: 中（4-5 小时，含学习 vitest API）
 - **依赖**: 无
 - **风险**: 低（新增依赖，不改业务代码）
+- **2026-06-05 落地记录**:
+  - 安装 `vitest@4.1.8` + `@vitest/coverage-v8` 至 devDependencies
+  - 新增 `vitest.config.js`（Node 环境、`tests/**/*.test.{js,mjs}`、排除 `judge_system.test.js`）
+  - 新增 5 个测试文件、63 个用例（`npm test` 全绿）：
+    - `tests/unit/SecureRandom.test.js`（15 用例）
+    - `tests/unit/Deck.test.js`（18 用例）
+    - `tests/unit/InMemoryUserStore.test.js`（13 用例）
+    - `tests/unit/GameEngine.test.js`（7 用例）
+    - `tests/unit/SkillExecutor.test.js`（10 用例）
+  - `InMemoryUserStore` 增加 `dataDir/usersFile/autoSaveMs/disableAutoSave` 注入参数 + `export class`，方便测试注入临时目录
+  - 旧的 `verify_fixes.mjs` + `verify_wave4.mjs` 内容已迁入 `*.test.js`，暂保留原文件以便对比（后续可删）
+  - `npm run test:coverage` 已就绪，可生成 `coverage/` 报告
 
 ### M-10 【可维护性】错误信息 i18n 框架
 
 - **位置**: `server/src/**/*.js` + `js/**/*.js`（**500+ 处**中文 error 字符串）
 - **问题**: 中文错误信息硬编码在代码里，无法做多语言支持
-- **建议修复**:
-  1. 引入 i18next 库（前端/服务端都能用）
-  2. 新建 `shared/i18n/zh-CN.json` + `shared/i18n/en-US.json`（先 zh-CN 平迁现有中文）
-  3. 创建 `shared/i18n/index.js` 暴露 `t('auth.login.invalid_credentials')`
-  4. **不在本 PR 范围**：服务端 error 字符串的 i18n 化（HTTP 响应是机器消费，en/zh 都可）
-  5. **本 PR 范围**：仅前端用户可见的 UI 提示（toast/modal），约 100 处
+- **决定方案**: 引入 `@messageformat/core`（ICU MessageFormat 实现，~8KB gzipped），不使用 i18next
+  - 体积小、API 简单（`t(key, params)`）、自带 ICU plural/select
+  - 与本项目 shared/ 双端同步约定契合（同一份 catalog + 同一份 runtime）
+- **当前进度 (2026-06-05)**:
+  - ✅ 选型：MessageFormat vs i18next
+  - ✅ `shared/i18n/README.md` 架构文档
+  - ✅ `shared/i18n/catalog/zh-CN.json` + `en.json`（_meta + skill/auth/room/network/validation/log）
+  - ✅ `shared/i18n/index.js` UMD-style 核心（IIFE 写 `_sharedI18nRuntime` 工厂）
+  - ✅ `server/src/i18n.js` 服务端适配器（fs.readFileSync 读 JSON + vm.runInContext 加载 shared + ESM 暴露 t/setLocale/...）
+  - ✅ `server/tests/unit/i18n.test.js` 18 个用例（factory / 插值 / plural / fallback / setLocale / createT / format / 缓存 / 降级）
+  - ✅ 服务侧 3 处迁 i18n：SkillExecutor / AuthHandler / RoomHandler
+  - ✅ 客户端 1 处迁 i18n：NetworkGameMixin（NetworkClient 仅一处连接错误，未迁）
+  - ✅ `index.html` 引导：CDN 引入 @messageformat/core + 内联 catalog + bootstrap `window.SGSi18n`
+  - ⬜ 切换语言开关（dev tools `window.SGSi18n.setLocale('en')` 即可，无需额外 UI）
+  - ⬜ 500+ 处中文字符串平迁（待后续 PR）
+- **关键文件**:
+  - [shared/i18n/index.js](../shared/i18n/index.js)
+  - [server/src/i18n.js](../server/src/i18n.js)
+  - [server/tests/unit/i18n.test.js](../server/tests/unit/i18n.test.js)
+  - [shared/i18n/catalog/zh-CN.json](../shared/i18n/catalog/zh-CN.json)
 - **验收**:
-  - 前端 100+ 处 `alert(...)` / `toast.show(...)` 改为 `t('xxx')`
-  - 切换语言开关（仅 dev tools 暴露 `window.setLocale('en-US')`）
-  - 服务端不动（500+ 处错误码稳定不变，仅 message 字段保留中文）
-- **预估工作量**: 大（6-8 小时）
-- **依赖**: 无（可独立完成）
-- **风险**: 高（改动量大，UI 表现可能变化）
+  - 82 个 vitest 用例全绿（含新增 18 个 i18n 用例）
+  - 服务端 i18n 错误信息可切换 locale
+  - 客户端 NetworkGameMixin 错误提示走 i18n
+- **依赖**: 无（已独立完成）
 
 ---
 

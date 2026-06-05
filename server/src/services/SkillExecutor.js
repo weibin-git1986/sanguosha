@@ -1,6 +1,7 @@
 import { Utils } from '../utils/Utils.js';
 import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
 import { SKILL_DATABASE } from '../config/heroes.js';
+import { t } from '../i18n.js';
 
 export class SkillExecutor {
     constructor(gameEngine) {
@@ -83,7 +84,7 @@ export class SkillExecutor {
         const handler = this.skillHandlers.get(skillId);
         if (!handler) {
             console.warn(`[SkillExecutor] No handler for skill: ${skillId}`);
-            return { success: false, error: `未知技能: ${skillId}` };
+            return { success: false, error: t('skill.unknown', { skillId }) };
         }
 
         const limitCheck = this.gameEngine.checkSkillLimit(skillId, player.id);
@@ -243,7 +244,7 @@ export class SkillExecutor {
         const cardIds = additionalData.cardIds || [];
         const hasAnyCard = player.handCards.length > 0 || Object.values(player.equipments).some(e => e !== null);
         if (cardIds.length === 0 && !hasAnyCard) {
-            return { success: false, error: '没有牌可以制衡' };
+            return { success: false, error: t('skill.zhiheng.noCards') };
         }
 
         let discarded = [];
@@ -2775,12 +2776,12 @@ export class SkillExecutor {
         // 改为通过 gameEngine.getCurrentPlayer() 判断当前回合。
         const currentPlayerId = this.gameEngine.getCurrentPlayer()?.id;
         if (currentPlayerId === player.id) {
-            return { success: false, error: '回合外才能发动急救' };
+            return { success: false, error: t('skill.jijiu.notYourTurn') };
         }
 
         const isRed = card?.isRed || (card?.suit?.color === 'red') || (card?.color === 'red');
         if (!isRed) {
-            return { success: false, error: '红色牌才能当桃使用' };
+            return { success: false, error: t('skill.jijiu.needRedCard') };
         }
 
         this.gameEngine.log(`${player.name} 发动【急救】`, 'skill');

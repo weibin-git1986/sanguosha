@@ -1,0 +1,71 @@
+{
+    "_meta": {
+        "locale": "en",
+        "description": "English placeholder catalog. Migrated keys mirror zh-CN.json. ICU MessageFormat syntax applies. Fill in the gaps as translations land.",
+        "version": "0.1.0"
+    },
+
+    "skill": {
+        "jijiu": {
+            "notYourTurn": "Jijiu can only be used outside your turn",
+            "needRedCard": "Jijiu requires a red card"
+        },
+        "zhiheng": {
+            "noCards": "No cards to discard for Zhiheng"
+        },
+        "wuzhong": {
+            "noDraw": "The deck is empty; Wuzhong cannot be used"
+        },
+        "unknown": "Unknown skill: {skillId}"
+    },
+
+    "auth": {
+        "rateLimited": "Too many requests, please try again later",
+        "usernameTaken": "Username {username} is already taken",
+        "usernameInvalid": "Username must be 3-20 characters",
+        "passwordInvalid": "Password must be at least 6 characters",
+        "passwordNeedLetter": "Password must contain at least one letter",
+        "passwordNeedDigit": "Password must contain at least one digit",
+        "emptyFields": "Username and password are required",
+        "userNotFound": "User does not exist",
+        "wrongPassword": "Wrong password"
+    },
+
+    "room": {
+        "full": "Room is full",
+        "notFound": "Room does not exist",
+        "aiAdded": "AI player {name} added",
+        "humanReady": "{name} is ready",
+        "alreadyIn": "You are already in a room",
+        "notInRoom": "You are not in a room",
+        "hostOnly": "Only the host can perform this action",
+        "cannotKickSelf": "You cannot kick yourself",
+        "aiCountInvalid": "AI count must be a positive integer",
+        "created": "Room created: {id}",
+        "createFailed": "Failed to create room: {error}",
+        "joined": "Joined room: {id}",
+        "joinFailed": "Failed to join room: {error}",
+        "left": "Left room",
+        "error": "Room error: {message}"
+    },
+
+    "network": {
+        "disconnected": "Disconnected from server",
+        "reconnecting": "Reconnecting... (attempt {count, plural, other {#}})",
+        "connectFailed": "Failed to connect to server: {reason}",
+        "timeout": "Request timed out",
+        "connected": "Connected to server {url}",
+        "gameError": "Game error: {message}"
+    },
+
+    "validation": {
+        "cardIdRequired": "cardId is required",
+        "targetRequired": "target is required",
+        "skillIdRequired": "skillId is required"
+    },
+
+    "log": {
+        "userLoaded": "[Auth] Loaded {count, plural, one {# user} other {# users}} from {file}",
+        "userSaveFailed": "[Auth] Failed to save user data: {reason}"
+    }
+}

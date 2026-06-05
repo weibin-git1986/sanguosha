@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
+import { t } from '../i18n.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || (() => {
     if (process.env.NODE_ENV === 'production') {
@@ -37,26 +38,26 @@ export class AuthHandler {
 
     async register(username, password) {
         if (!username || !password) {
-            return { success: false, error: '用户名和密码不能为空' };
+            return { success: false, error: t('auth.emptyFields') };
         }
 
         if (username.length < 3 || username.length > 20) {
-            return { success: false, error: '用户名长度必须在3-20个字符之间' };
+            return { success: false, error: t('auth.usernameInvalid') };
         }
 
         if (password.length < 8) {
-            return { success: false, error: '密码长度至少8个字符' };
+            return { success: false, error: t('auth.passwordInvalid') };
         }
         if (!/[A-Z]/.test(password) && !/[a-z]/.test(password)) {
-            return { success: false, error: '密码必须包含至少一个字母' };
+            return { success: false, error: t('auth.passwordNeedLetter') };
         }
         if (!/[0-9]/.test(password)) {
-            return { success: false, error: '密码必须包含至少一个数字' };
+            return { success: false, error: t('auth.passwordNeedDigit') };
         }
 
         const existingUser = await this.userStore.findByUsername(username);
         if (existingUser) {
-            return { success: false, error: '用户名已存在' };
+            return { success: false, error: t('auth.usernameTaken', { username }) };
         }
 
         const hashedPassword = await bcrypt.hash(password, 10);
@@ -77,17 +78,17 @@ export class AuthHandler {
 
     async login(username, password) {
         if (!username || !password) {
-            return { success: false, error: '用户名和密码不能为空' };
+            return { success: false, error: t('auth.emptyFields') };
         }
 
         const user = await this.userStore.findByUsername(username);
         if (!user) {
-            return { success: false, error: '用户名或密码错误' };
+            return { success: false, error: t('auth.userNotFound') };
         }
 
         const isValid = await bcrypt.compare(password, user.password);
         if (!isValid) {
-            return { success: false, error: '用户名或密码错误' };
+            return { success: false, error: t('auth.wrongPassword') };
         }
 
         const token = this.generateToken(user);
@@ -193,20 +194,26 @@ export class AuthHandler {
     }
 }
 
-class InMemoryUserStore {
-    constructor() {
+// 导出供单测使用
+export class InMemoryUserStore {
+    constructor(options = {}) {
         this.users = new Map();
         this.nextId = 1;
         this._dirty = false;
         this._saveTimer = null;
+        // 允许外部注入数据目录（测试场景），默认沿用模块级 DATA_DIR
+        this._dataDir = options.dataDir || DATA_DIR;
+        this._usersFile = options.usersFile || USERS_FILE;
+        this._autoSaveMs = options.autoSaveMs === undefined ? 5000 : options.autoSaveMs;
+        this._disableAutoSave = options.disableAutoSave === true;
         this._load();
-        this._scheduleAutoSave();
+        if (!this._disableAutoSave) this._scheduleAutoSave();
     }
 
     _load() {
-        if (!existsSync(USERS_FILE)) return;
+        if (!existsSync(this._usersFile)) return;
         try {
-            const raw = readFileSync(USERS_FILE, 'utf-8');
+            const raw = readFileSync(this._usersFile, 'utf-8');
             const data = JSON.parse(raw);
             if (data && data.users && Array.isArray(data.users)) {
                 for (const u of data.users) {
@@ -219,7 +226,7 @@ class InMemoryUserStore {
                         if (n >= this.nextId) this.nextId = n + 1;
                     }
                 }
-                console.log(`[Auth] 已从 ${USERS_FILE} 加载 ${data.users.length} 个用户`);
+                console.log(t('log.userLoaded', { count: data.users.length, file: this._usersFile }));
             }
         } catch (e) {
             console.error('[Auth] 加载用户数据失败:', e.message);
@@ -230,14 +237,14 @@ class InMemoryUserStore {
         if (this._saveTimer) return;
         this._saveTimer = setInterval(() => {
             if (this._dirty) this._save();
-        }, 5000);
+        }, this._autoSaveMs);
         // unref 以避免进程退出时挂起
         if (this._saveTimer.unref) this._saveTimer.unref();
     }
 
     _save() {
-        if (!existsSync(DATA_DIR)) {
-            try { mkdirSync(DATA_DIR, { recursive: true }); } catch (_) {}
+        if (!existsSync(this._dataDir)) {
+            try { mkdirSync(this._dataDir, { recursive: true }); } catch (_) {}
         }
         try {
             const arr = [];
@@ -253,7 +260,7 @@ class InMemoryUserStore {
                     createdAt: u.createdAt
                 });
             }
-            writeFileSync(USERS_FILE, JSON.stringify({ users: arr }, null, 2), 'utf-8');
+            writeFileSync(this._usersFile, JSON.stringify({ users: arr }, null, 2), 'utf-8');
             this._dirty = false;
         } catch (e) {
             console.error('[Auth] 保存用户数据失败:', e.message);

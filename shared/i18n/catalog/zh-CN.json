@@ -1,0 +1,71 @@
+{
+    "_meta": {
+        "locale": "zh-CN",
+        "description": "三国杀默认中文消息目录。本文件由 server 与 client 共用。占位符使用 ICU MessageFormat 语法：{name} 简单插值；{count, plural, ...} 复数；{gender, select, ...} 选择。",
+        "version": "0.1.0"
+    },
+
+    "skill": {
+        "jijiu": {
+            "notYourTurn": "回合外才能发动急救",
+            "needRedCard": "急救只能使用红色牌"
+        },
+        "zhiheng": {
+            "noCards": "没有牌可以制衡"
+        },
+        "wuzhong": {
+            "noDraw": "牌堆空了，无法发动无中生有"
+        },
+        "unknown": "未知技能：{skillId}"
+    },
+
+    "auth": {
+        "rateLimited": "操作过于频繁，请稍后再试",
+        "usernameTaken": "用户名 {username} 已被占用",
+        "usernameInvalid": "用户名长度应为 3-20 个字符",
+        "passwordInvalid": "密码长度至少为 6 个字符",
+        "passwordNeedLetter": "密码必须包含至少一个字母",
+        "passwordNeedDigit": "密码必须包含至少一个数字",
+        "emptyFields": "用户名和密码不能为空",
+        "userNotFound": "用户不存在",
+        "wrongPassword": "密码错误"
+    },
+
+    "room": {
+        "full": "房间已满",
+        "notFound": "房间不存在",
+        "aiAdded": "已添加 AI 玩家 {name}",
+        "humanReady": "{name} 已准备",
+        "alreadyIn": "你已经在房间中",
+        "notInRoom": "不在房间内",
+        "hostOnly": "只有房主才能执行此操作",
+        "cannotKickSelf": "不能踢出自己",
+        "aiCountInvalid": "AI 数量必须为正整数",
+        "created": "房间创建成功：{id}",
+        "createFailed": "房间创建失败：{error}",
+        "joined": "成功加入房间：{id}",
+        "joinFailed": "加入房间失败：{error}",
+        "left": "已离开房间",
+        "error": "房间错误：{message}"
+    },
+
+    "network": {
+        "disconnected": "与服务器断开连接",
+        "reconnecting": "正在重新连接…（第 {count, plural, other {# 次}}）",
+        "connectFailed": "连接服务器失败：{reason}",
+        "timeout": "请求超时",
+        "connected": "已连接到服务器{url}",
+        "gameError": "游戏错误：{message}"
+    },
+
+    "validation": {
+        "cardIdRequired": "缺少牌 ID",
+        "targetRequired": "缺少目标",
+        "skillIdRequired": "缺少技能 ID"
+    },
+
+    "log": {
+        "userLoaded": "[Auth] 已从 {file} 加载 {count, plural, other {# 个用户}}",
+        "userSaveFailed": "[Auth] 保存用户数据失败：{reason}"
+    }
+}

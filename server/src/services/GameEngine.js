@@ -9,7 +9,7 @@ import { TurnManager } from './TurnManager.js';
 import { DamageSystem } from './DamageSystem.js';
 import { Utils } from '../utils/Utils.js';
 import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
-import { secureShuffle } from '../utils/SecureRandom.js';
+import { secureShuffle, secureShuffledCopy } from '../utils/SecureRandom.js';
 
 const SUIT_NAMES = {
     heart: '♥',

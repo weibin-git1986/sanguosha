@@ -1,4 +1,5 @@
 import { HERO_DATABASE } from '../config/heroes.js';
+import { t } from '../i18n.js';
 
 export class RoomHandler {
     constructor(io, roomManager, gameEngine) {
@@ -18,7 +19,7 @@ export class RoomHandler {
                         success: true,
                         room: existingRoom.toJSON(),
                         playerId: socket.id,
-                        message: '你已经在房间中'
+                        message: t('room.alreadyIn')
                     });
                     return;
                 }
@@ -85,7 +86,7 @@ export class RoomHandler {
                         success: true,
                         room: existingRoom.toJSON(),
                         playerId: socket.id,
-                        message: '你已经在房间中'
+                        message: t('room.alreadyIn')
                     });
                     return;
                 }
@@ -181,7 +182,7 @@ export class RoomHandler {
             if (!room) {
                 socket.emit('room_error', {
                     code: 'NOT_IN_ROOM',
-                    message: '不在房间内'
+                    message: t('room.notInRoom')
                 });
                 return;
             }
@@ -215,11 +216,11 @@ export class RoomHandler {
         try {
             const { roomId, playerId } = data;
             const room = this.roomManager.getRoom(roomId);
-            
+
             if (!room) {
                 socket.emit('player_kicked', {
                     success: false,
-                    message: '房间不存在'
+                    message: t('room.notFound')
                 });
                 return;
             }
@@ -227,7 +228,7 @@ export class RoomHandler {
             if (room.hostId !== socket.id) {
                 socket.emit('player_kicked', {
                     success: false,
-                    message: '只有房主才能踢人'
+                    message: t('room.hostOnly')
                 });
                 return;
             }
@@ -235,7 +236,7 @@ export class RoomHandler {
             if (playerId === socket.id) {
                 socket.emit('player_kicked', {
                     success: false,
-                    message: '不能踢出自己'
+                    message: t('room.cannotKickSelf')
                 });
                 return;
             }
@@ -282,7 +283,7 @@ export class RoomHandler {
             if (!room) {
                 socket.emit('ai_added', {
                     success: false,
-                    message: '房间不存在'
+                    message: t('room.notFound')
                 });
                 return;
             }
@@ -290,7 +291,7 @@ export class RoomHandler {
             if (room.hostId !== socket.id) {
                 socket.emit('ai_added', {
                     success: false,
-                    message: '只有房主才能添加AI'
+                    message: t('room.hostOnly')
                 });
                 return;
             }
@@ -299,7 +300,7 @@ export class RoomHandler {
             if (!Number.isInteger(count) || count <= 0) {
                 socket.emit('ai_added', {
                     success: false,
-                    message: 'AI 数量必须为正整数'
+                    message: t('room.aiCountInvalid')
                 });
                 return;
             }
@@ -313,7 +314,7 @@ export class RoomHandler {
             if (actualCount <= 0) {
                 socket.emit('ai_added', {
                     success: false,
-                    message: '房间已满或人数已达标'
+                    message: t('room.full')
                 });
                 return;
             }
@@ -344,11 +345,11 @@ export class RoomHandler {
         try {
             const { roomId, options } = data;
             const room = this.roomManager.getRoom(roomId);
-            
+
             if (!room) {
                 socket.emit('room_options_updated', {
                     success: false,
-                    message: '房间不存在'
+                    message: t('room.notFound')
                 });
                 return;
             }
@@ -356,7 +357,7 @@ export class RoomHandler {
             if (room.hostId !== socket.id) {
                 socket.emit('room_options_updated', {
                     success: false,
-                    message: '只有房主才能修改设置'
+                    message: t('room.hostOnly')
                 });
                 return;
             }

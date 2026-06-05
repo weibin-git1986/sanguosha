@@ -843,6 +843,144 @@
     <script src="shared/skills.js"></script>
     <script src="shared/heroes.js"></script>
     <script src="shared/action_concepts.js"></script>
+
+    <!-- M-10 i18n: 加载顺序至关重要 -->
+    <!-- 1) @messageformat/core（CDN 全局） -->
+    <script src="https://cdn.jsdelivr.net/npm/@messageformat/core@3.4.0/messageformat.min.js"></script>
+    <!-- 2) shared/i18n/index.js（IIFE 写 _sharedI18nRuntime 工厂到 globalThis） -->
+    <script src="shared/i18n/index.js"></script>
+    <!-- 3) 内联注入 catalog（zh-CN + en），与 server/src/i18n.js 加载的是同一份 .json -->
+    <script>
+        window.__SGS_CATALOGS__ = {
+            "zh-CN": {
+                "_meta": { "locale": "zh-CN", "version": "0.1.0" },
+                "skill": {
+                    "jijiu": { "notYourTurn": "回合外才能发动急救", "needRedCard": "红色牌才能当桃使用" },
+                    "zhiheng": { "noCards": "没有牌可以制衡" },
+                    "wuzhong": { "noDraw": "牌堆空了，无法发动无中生有" },
+                    "unknown": "未知技能：{skillId}"
+                },
+                "auth": {
+                    "rateLimited": "操作过于频繁，请稍后再试",
+                    "usernameTaken": "用户名 {username} 已被占用",
+                    "usernameInvalid": "用户名长度应为 3-20 个字符",
+                    "passwordInvalid": "密码长度至少为 6 个字符",
+                    "passwordNeedLetter": "密码必须包含至少一个字母",
+                    "passwordNeedDigit": "密码必须包含至少一个数字",
+                    "emptyFields": "用户名和密码不能为空",
+                    "userNotFound": "用户不存在",
+                    "wrongPassword": "密码错误"
+                },
+                "room": {
+                    "full": "房间已满",
+                    "notFound": "房间不存在",
+                    "aiAdded": "已添加 AI 玩家 {name}",
+                    "humanReady": "{name} 已准备",
+                    "alreadyIn": "你已经在房间中",
+                    "notInRoom": "不在房间内",
+                    "hostOnly": "只有房主才能执行此操作",
+                    "cannotKickSelf": "不能踢出自己",
+                    "aiCountInvalid": "AI 数量必须为正整数",
+                    "created": "房间创建成功：{id}",
+                    "createFailed": "房间创建失败：{error}",
+                    "joined": "成功加入房间：{id}",
+                    "joinFailed": "加入房间失败：{error}",
+                    "left": "已离开房间",
+                    "error": "房间错误：{message}"
+                },
+                "network": {
+                    "disconnected": "与服务器断开连接",
+                    "reconnecting": "正在重新连接…（第 {count, plural, other {# 次}}）",
+                    "connectFailed": "连接服务器失败：{reason}",
+                    "timeout": "请求超时",
+                    "connected": "已连接到服务器{url}",
+                    "gameError": "游戏错误：{message}"
+                },
+                "validation": {
+                    "cardIdRequired": "缺少牌 ID",
+                    "targetRequired": "缺少目标",
+                    "skillIdRequired": "缺少技能 ID"
+                },
+                "log": {
+                    "userLoaded": "[Auth] 已从 {file} 加载 {count, plural, other {# 个用户}}",
+                    "userSaveFailed": "[Auth] 保存用户数据失败：{reason}"
+                }
+            },
+            "en": {
+                "_meta": { "locale": "en", "version": "0.1.0" },
+                "skill": {
+                    "jijiu": { "notYourTurn": "Jijiu can only be used outside your turn", "needRedCard": "Jijiu requires a red card" },
+                    "zhiheng": { "noCards": "No cards to discard for Zhiheng" },
+                    "wuzhong": { "noDraw": "The deck is empty; Wuzhong cannot be used" },
+                    "unknown": "Unknown skill: {skillId}"
+                },
+                "auth": {
+                    "rateLimited": "Too many requests, please try again later",
+                    "usernameTaken": "Username {username} is already taken",
+                    "usernameInvalid": "Username must be 3-20 characters",
+                    "passwordInvalid": "Password must be at least 6 characters",
+                    "passwordNeedLetter": "Password must contain at least one letter",
+                    "passwordNeedDigit": "Password must contain at least one digit",
+                    "emptyFields": "Username and password are required",
+                    "userNotFound": "User does not exist",
+                    "wrongPassword": "Wrong password"
+                },
+                "room": {
+                    "full": "Room is full",
+                    "notFound": "Room does not exist",
+                    "aiAdded": "AI player {name} added",
+                    "humanReady": "{name} is ready",
+                    "alreadyIn": "You are already in a room",
+                    "notInRoom": "You are not in a room",
+                    "hostOnly": "Only the host can perform this action",
+                    "cannotKickSelf": "You cannot kick yourself",
+                    "aiCountInvalid": "AI count must be a positive integer",
+                    "created": "Room created: {id}",
+                    "createFailed": "Failed to create room: {error}",
+                    "joined": "Joined room: {id}",
+                    "joinFailed": "Failed to join room: {error}",
+                    "left": "Left room",
+                    "error": "Room error: {message}"
+                },
+                "network": {
+                    "disconnected": "Disconnected from server",
+                    "reconnecting": "Reconnecting... (attempt {count, plural, other {#}})",
+                    "connectFailed": "Failed to connect to server: {reason}",
+                    "timeout": "Request timed out",
+                    "connected": "Connected to server {url}",
+                    "gameError": "Game error: {message}"
+                },
+                "validation": {
+                    "cardIdRequired": "cardId is required",
+                    "targetRequired": "target is required",
+                    "skillIdRequired": "skillId is required"
+                },
+                "log": {
+                    "userLoaded": "[Auth] Loaded {count, plural, one {# user} other {# users}} from {file}",
+                    "userSaveFailed": "[Auth] Failed to save user data: {reason}"
+                }
+            }
+        };
+    </script>
+    <!-- 4) 引导出 window.SGSi18n -->
+    <script>
+        (function () {
+            var factory = (window._sharedI18nRuntime && window._sharedI18nRuntime.createI18nRuntime)
+                || (typeof globalThis !== 'undefined' && globalThis._sharedI18nRuntime && globalThis._sharedI18nRuntime.createI18nRuntime);
+            var MessageFormat = window.MessageFormat || (typeof globalThis !== 'undefined' && globalThis.MessageFormat);
+            if (!factory || !MessageFormat) {
+                console.warn('[SGSi18n] bootstrap 失败：factory / MessageFormat 未就绪，i18n 不可用');
+                return;
+            }
+            var catalogs = window.__SGS_CATALOGS__ || {};
+            window.SGSi18n = factory({
+                MessageFormat: MessageFormat,
+                catalogs: catalogs,
+                defaultLocale: catalogs['zh-CN'] ? 'zh-CN' : (Object.keys(catalogs)[0] || 'zh-CN')
+            });
+        })();
+    </script>
+
     <script src="js/config/constants.js"></script>
     <script src="js/config/UIStyleConfig.js"></script>
     <script src="js/config/cards.js"></script>

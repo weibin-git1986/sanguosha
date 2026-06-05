@@ -1,3 +1,13 @@
+// M-10 i18n: 客户端 t() 辅助。
+// 依赖 window.SGSi18n（由 index.html 在 shared/i18n/index.js 之后引导出来）。
+// 若 SGSi18n 不可用（例如在纯本地模式下被使用），降级为 key 字符串，避免崩溃。
+function t(key, params) {
+    if (typeof window !== 'undefined' && window.SGSi18n && typeof window.SGSi18n.t === 'function') {
+        return window.SGSi18n.t(key, params);
+    }
+    return key;
+}
+
 class NetworkGameMixin {
     constructor(game) {
         this.game = game;
@@ -233,44 +243,44 @@ class NetworkGameMixin {
 
     onServerConnected(data) {
         console.log('[Game] Connected to server:', data);
-        this.game.log('已连接到服务器', 'system');
+        this.game.log(t('network.connected', { url: data && data.serverUrl ? data.serverUrl : '' }), 'system');
     }
 
     onServerDisconnected(data) {
         console.log('[Game] Disconnected from server:', data);
-        this.game.log('与服务器断开连接', 'system');
+        this.game.log(t('network.disconnected'), 'system');
         this.game.isOnlineMode = false;
         this.game.updateUI();
     }
 
     onServerReconnecting(data) {
         console.log('[Game] Reconnecting to server:', data);
-        this.game.log('正在重新连接服务器...', 'system');
+        this.game.log(t('network.reconnecting', { count: (data && data.attempt) || 1 }), 'system');
     }
 
     onRoomCreated(data) {
         console.log('[Game] Room created:', data);
         if (data.success) {
-            this.game.log(`房间创建成功: ${data.room.id}`, 'system');
+            this.game.log(t('room.created', { id: data.room.id }), 'system');
             this.game.showOnlineRoomPanel(data.room);
         } else {
-            this.game.log(`房间创建失败: ${data.error}`, 'system');
+            this.game.log(t('room.createFailed', { error: data.error || '' }), 'system');
         }
     }
 
     onRoomJoined(data) {
         console.log('[Game] Room joined:', data);
         if (data.success) {
-            this.game.log(`成功加入房间: ${data.room.id}`, 'system');
+            this.game.log(t('room.joined', { id: data.room.id }), 'system');
             this.game.showOnlineRoomPanel(data.room);
         } else {
-            this.game.log(`加入房间失败: ${data.error}`, 'system');
+            this.game.log(t('room.joinFailed', { error: data.error || '' }), 'system');
         }
     }
 
     onRoomLeft(data) {
         console.log('[Game] Room left:', data);
-        this.game.log('已离开房间', 'system');
+        this.game.log(t('room.left'), 'system');
     }
 
     onRoomUpdate(data) {
@@ -283,7 +293,7 @@ class NetworkGameMixin {
 
     onRoomError(data) {
         console.error('[Game] Room error:', data);
-        this.game.log(`房间错误: ${data.message}`, 'system');
+        this.game.log(t('room.error', { message: data.message || '' }), 'system');
     }
 
     onPlayerJoined(data) {
@@ -347,7 +357,7 @@ class NetworkGameMixin {
 
     onGameError(data) {
         console.error('[Game] Game error:', data);
-        this.game.log(`游戏错误: ${data.message}`, 'system');
+        this.game.log(t('network.gameError', { message: data.message || '' }), 'system');
     }
 
     updateRoomUI(room) {
