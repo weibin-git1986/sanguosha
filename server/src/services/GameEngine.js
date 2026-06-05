@@ -1820,6 +1820,120 @@ export class GameEngine extends EventEmitter {
         return nameMap[skillId] || skillId;
     }
 
+    /**
+     * 护驾（曹操主公技）：当曹操需要打出【闪】时，其他魏势力角色可以打出一张【闪】（视为曹操打出）
+     * @returns {Promise<{helper: Player, shanCard: Card} | null>}
+     */
+    async handleHujiaShanResponse(target, attacker) {
+        // 仅当目标是曹操（魏势力主公）时触发
+        if (!target || target.isDead) return null;
+        if (!target.hasSkill('护驾') || target.role !== 'lord' || target.faction !== 'wei') {
+            return null;
+        }
+
+        // 找出除曹操外的存活魏势力角色
+        const weiHelpers = this.players.filter(p =>
+            p.id !== target.id &&
+            !p.isDead &&
+            p.faction === 'wei'
+        );
+        if (weiHelpers.length === 0) return null;
+
+        // 依次询问魏势力角色
+        for (const helper of weiHelpers) {
+            // 快速跳过：没有闪就不弹窗
+            if (!helper.handCards || helper.handCards.find(c => c.key === 'shan') == null) {
+                continue;
+            }
+
+            let playShan = false;
+            let shanCardId = null;
+            let convertedBy = null;
+
+            if (helper.isAI) {
+                // AI 决策：魏势力身份 + 手牌 > 1 时倾向响应
+                const shanCard = helper.handCards.find(c => c.key === 'shan');
+                if (shanCard) {
+                    // 龙胆可把杀当闪
+                    let possibleCard = shanCard;
+                    if (!possibleCard && helper.hasSkill && helper.hasSkill('龙胆')) {
+                        const shaCard = helper.handCards.find(c => c.key === 'sha' || c.key === 'huosha' || c.key === 'leisha');
+                        if (shaCard) {
+                            possibleCard = shaCard;
+                            convertedBy = 'longdan';
+                        }
+                    }
+                    if (possibleCard) {
+                        const willHelp = helper.handCards.length > 1 || helper.hp > 1;
+                        if (willHelp) {
+                            playShan = true;
+                            shanCardId = possibleCard.id;
+                        }
+                    }
+                }
+            } else {
+                this.emit('response_required', {
+                    playerId: helper.id,
+                    responseType: 'hujia_shan',
+                    reason: `${target.name} 发动主公技【护驾】，是否帮忙打出【闪】？`,
+                    sourcePlayerId: attacker.id,
+                    lordId: target.id,
+                    timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT,
+                    gameState: this.getGameState(helper.id)
+                });
+
+                const resp = await this.waitForResponse(helper.id, 'hujia_shan', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
+                if (resp.response === 'shan' || resp.response === 'use' || resp.response === 'play' || resp.response === 'hujia_shan') {
+                    // 优先使用客户端指定的 cardId，其次回退到任意 shan
+                    let shanCard = resp.cardId ? helper.handCards.find(c => c.id === resp.cardId) : null;
+                    if (!shanCard) {
+                        shanCard = helper.handCards.find(c => c.key === 'shan');
+                    }
+                    // 龙胆：把杀当闪
+                    if (!shanCard && helper.hasSkill && helper.hasSkill('龙胆')) {
+                        const longdanSha = helper.handCards.find(c => c.key === 'sha' || c.key === 'huosha' || c.key === 'leisha');
+                        if (longdanSha) {
+                            shanCard = longdanSha;
+                            convertedBy = 'longdan';
+                        }
+                    }
+                    if (shanCard) {
+                        playShan = true;
+                        shanCardId = shanCard.id;
+                    }
+                }
+            }
+
+            if (playShan && shanCardId) {
+                const shanCard = helper.handCards.find(c => c.id === shanCardId);
+                if (!shanCard) continue;
+
+                this.checkAndRevealForSkill(helper, '护驾');
+                await this.playCardFromHand(helper, shanCard, { reason: 'play' });
+
+                if (convertedBy === 'longdan') {
+                    this.log(`${this.getPlayerLogName(helper)} 发动【龙胆】将【${shanCard.name}】当【闪】响应【护驾】`, 'skill');
+                } else {
+                    this.log(`${this.getPlayerLogName(helper)} 响应【护驾】打出【闪】`, 'skill', {
+                        playerId: helper.id,
+                        skill: 'hujia'
+                    });
+                }
+
+                this.emit('skill_activated', {
+                    playerId: target.id,
+                    skillId: 'hujia',
+                    targets: [helper.id, target.id],
+                    result: { helperId: helper.id, shanCardId, convertedBy: convertedBy || undefined }
+                });
+
+                return { helper, shanCard, convertedBy };
+            }
+        }
+
+        return null;
+    }
+
     async executeCardEffect(cardKey, player, targets, additionalData = {}, card = null) {
         // Ensure additionalData is always an object
         if (!additionalData || typeof additionalData !== 'object') {
@@ -2061,6 +2175,26 @@ export class GameEngine extends EventEmitter {
                 if (beforeShaCtx.autoDodged && i === 0) {
                     dodged = true;
                     break;
+                }
+
+                // 主公技【护驾】：优先询问其他魏势力角色是否帮忙打出【闪】
+                const hujiaResult = await this.handleHujiaShanResponse(target, attacker);
+                if (hujiaResult) {
+                    const { helper, shanCard, convertedBy } = hujiaResult;
+                    this.emit('player_response', {
+                        playerId: target.id,
+                        responseType: 'shan',
+                        card: shanCard.toJSON ? shanCard.toJSON() : shanCard,
+                        useAs: convertedBy ? 'shan' : undefined,
+                        convertedBy: convertedBy || undefined,
+                        effectiveCardName: convertedBy ? '闪' : undefined,
+                        viaSkill: '护驾',
+                        helperId: helper.id,
+                        gameState: this.getGameState()
+                    });
+                    dodged = true;
+                    await this.triggerTiming('afterShanPlayed', { player: target, card: shanCard });
+                    continue;
                 }
 
                 this.emit('response_required', {

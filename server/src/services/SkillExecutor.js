@@ -1303,8 +1303,9 @@ export class SkillExecutor {
             card = player.handCards.find(c => c.id === additionalData.cardIds[0]);
         }
         if (!card) {
+            // 黄天（张角主公技）：其他群势力角色可交给主公一张【闪】或【闪电】
             const validCards = player.handCards.filter(c => {
-                return c.key === 'shan' || c.key === 'wuxie';
+                return c.key === 'shan' || c.key === 'shandian';
             });
             card = validCards.length > 0 ? validCards[0] : player.handCards[0];
         }
@@ -1324,7 +1325,7 @@ export class SkillExecutor {
         return { success: true, transferredCard: this.serializeCard(card), targetId: zhangjiaoPlayer.id };
     }
 
-    executeJijiang(player, targets, additionalData = {}) {
+    async executeJijiang(player, targets, additionalData = {}) {
         const shuPlayers = this.gameEngine.players.filter(p =>
             !p.isDead &&
             p.id !== player.id &&
@@ -1335,21 +1336,159 @@ export class SkillExecutor {
             return { success: false, error: '没有蜀势力角色可以响应激将' };
         }
 
+        if (!targets || targets.length === 0) {
+            return { success: false, error: '激将需要指定目标' };
+        }
+        const target = targets[0];
+        if (target.isDead) {
+            return { success: false, error: '激将目标已死亡' };
+        }
+
         this.gameEngine.log(`${player.name} 发动【激将】，请求蜀国角色出杀`, 'skill', { playerId: player.id, skill: 'jijiang' });
         this.gameEngine.emit('skill_activated', {
             playerId: player.id,
             skillId: 'jijiang',
             message: '激将：请求蜀国角色出杀',
-            availableHelpers: shuPlayers.map(p => ({ id: p.id, name: p.name }))
+            targets: [target.id],
+            availableHelpers: shuPlayers.map(p => ({ id: p.id, name: p.name })),
+            timestamp: Date.now()
         });
 
-        return {
-            success: true,
-            triggered: true,
-            needSha: true,
-            availableHelpers: shuPlayers.map(p => ({ id: p.id, name: p.name })),
-            message: '激将：请求蜀国角色出杀'
-        };
+        // 依次询问蜀势力角色是否打出一张【杀】
+        const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
+        let jijiangSuccess = false;
+        let responseCard = null;
+        let responder = null;
+
+        for (const helper of shuPlayers) {
+            // 快速跳过：连一张【杀】或可转换的牌都没有
+            const hasUsable = (helper.handCards || []).some(c => shaKeys.includes(c.key));
+            const longdanSkill = (helper.hasSkill && helper.hasSkill('龙胆'));
+            const wushengSkill = (helper.hasSkill && helper.hasSkill('武圣'));
+            const hasShan = longdanSkill && (helper.handCards || []).some(c => c.key === 'shan');
+            const hasRed = wushengSkill && (helper.handCards || []).some(c => c.color === 'red' || c.suit === 'heart' || c.suit === 'diamond');
+            if (!hasUsable && !hasShan && !hasRed) {
+                continue;
+            }
+
+            let playSha = false;
+            let shaCardId = null;
+            let convertedBy = null;
+
+            if (helper.isAI) {
+                const aiResp = this.gameEngine.getAIResponse(helper, 'sha');
+                if (aiResp && aiResp.response === 'sha' && aiResp.cardId) {
+                    playSha = true;
+                    shaCardId = aiResp.cardId;
+                    convertedBy = aiResp.convertedBy || null;
+                }
+            } else {
+                this.gameEngine.emit('response_required', {
+                    playerId: helper.id,
+                    responseType: 'jijiang_sha',
+                    reason: `${player.name} 发动主公技【激将】，是否帮忙打出【杀】？`,
+                    lordId: player.id,
+                    targetId: target.id,
+                    timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT,
+                    gameState: this.gameEngine.getGameState(helper.id)
+                });
+
+                const resp = await this.gameEngine.waitForResponse(helper.id, 'jijiang_sha', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
+                if (resp.response === 'sha' || resp.response === 'use' || resp.response === 'jijiang_sha') {
+                    // 优先 cardId，回退到任意 sha
+                    let shaCard = resp.cardId ? helper.handCards.find(c => c.id === resp.cardId) : null;
+                    if (!shaCard) shaCard = helper.handCards.find(c => shaKeys.includes(c.key));
+                    // 龙胆：把闪当杀
+                    if (!shaCard && longdanSkill) {
+                        const shanCard = helper.handCards.find(c => c.key === 'shan');
+                        if (shanCard) {
+                            shaCard = shanCard;
+                            convertedBy = 'longdan';
+                        }
+                    }
+                    // 武圣：把红色牌当杀
+                    if (!shaCard && wushengSkill) {
+                        const redCard = helper.handCards.find(c => c.color === 'red' || c.suit === 'heart' || c.suit === 'diamond');
+                        if (redCard) {
+                            shaCard = redCard;
+                            convertedBy = 'wusheng';
+                        }
+                    }
+                    if (shaCard) {
+                        playSha = true;
+                        shaCardId = shaCard.id;
+                    }
+                }
+            }
+
+            if (playSha && shaCardId) {
+                const shaCard = helper.handCards.find(c => c.id === shaCardId);
+                if (!shaCard) continue;
+
+                this.gameEngine.checkAndRevealForSkill(helper, '激将');
+                // 从 helper 手牌中弃置此杀（视为打出）
+                await this.gameEngine.playCardFromHand(helper, shaCard, { reason: 'play' });
+
+                if (convertedBy === 'longdan') {
+                    this.gameEngine.log(`${this.gameEngine.getPlayerLogName(helper)} 发动【龙胆】将【${shaCard.name}】当【杀】响应【激将】`, 'skill');
+                } else if (convertedBy === 'wusheng') {
+                    this.gameEngine.log(`${this.gameEngine.getPlayerLogName(helper)} 发动【武圣】将【${shaCard.name}】当【杀】响应【激将】`, 'skill');
+                } else {
+                    this.gameEngine.log(`${this.gameEngine.getPlayerLogName(helper)} 响应【激将】打出【杀】`, 'skill', { playerId: helper.id, skill: 'jijiang' });
+                }
+
+                responseCard = shaCard;
+                responder = helper;
+                jijiangSuccess = true;
+                break;
+            }
+        }
+
+        if (!jijiangSuccess) {
+            this.gameEngine.log(`没有蜀势力角色响应【激将】`, 'skill', { playerId: player.id, skill: 'jijiang' });
+            return {
+                success: true,
+                triggered: true,
+                needSha: false,
+                successFlag: false,
+                availableHelpers: shuPlayers.map(p => ({ id: p.id, name: p.name })),
+                message: '激将：没有蜀势力角色出杀'
+            };
+        }
+
+        // 视为由刘备使用此杀对目标攻击
+        this.gameEngine.log(`${this.gameEngine.getPlayerLogName(player)} 通过【激将】对 ${this.gameEngine.getPlayerLogName(target)} 使用【杀】`, 'battle');
+
+        // 增加刘备的杀使用计数（视为由他使用）
+        const currentShaCount = this.gameEngine.shaCount.get(player.id) || 0;
+        this.gameEngine.shaCount.set(player.id, currentShaCount + 1);
+
+        // 调用 executeSha 触发后续闪避/伤害流程
+        try {
+            const shaResult = await this.gameEngine.executeSha(player, target, {
+                card: responseCard,
+                skipShaCount: true,           // 已在上方手动增加，避免重复计数
+                jijiangPlayed: true,          // 标记为激将触发的杀
+                jijiangHelperId: responder.id // 标记响应者（用于日志/UI）
+            }, responseCard);
+
+            return {
+                success: true,
+                triggered: true,
+                needSha: false,
+                successFlag: true,
+                helperId: responder.id,
+                targetId: target.id,
+                shaResult,
+                message: `激将成功：${responder.name} 提供了杀`
+            };
+        } catch (err) {
+            console.error('[SkillExecutor] executeJijiang executeSha error:', err);
+            return {
+                success: false,
+                error: `激将执行杀失败：${err.message}`
+            };
+        }
     }
 
     async executeJiushi(player) {
