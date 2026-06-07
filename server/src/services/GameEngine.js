@@ -667,92 +667,7 @@ export class GameEngine extends EventEmitter {
     }
 
     async executeZhangbaSkill(player, targets, additionalData = {}) {
-        const cardIds = additionalData.cardIds || [];
-        if (cardIds.length < 2) {
-            return { success: false, error: '丈八蛇矛需要2张手牌' };
-        }
-
-        if (targets.length === 0) {
-            return { success: false, error: '需要选择目标' };
-        }
-
-        const target = targets[0];
-        if (!target || target.isDead) {
-            return { success: false, error: '目标已死亡' };
-        }
-        if (!this.isInAttackRange(player, target)) {
-            return { success: false, error: '距离过远' };
-        }
-
-        const shaLimit = this.getShaLimit(player);
-        const currentShaCount = this.shaCount.get(player.id) || 0;
-        const isOwnPlayPhase = (this.phase === GAME_PHASES.PLAY && this.getCurrentPlayer().id === player.id);
-        if (isOwnPlayPhase && currentShaCount >= shaLimit) {
-            return { success: false, error: '杀的使用次数已用尽' };
-        }
-
-        const cardsToRemove = [];
-        for (const cid of cardIds) {
-            const card = player.handCards.find(c => c.id === cid);
-            if (card) {
-                cardsToRemove.push(card);
-            }
-        }
-
-        if (cardsToRemove.length < 2) {
-            return { success: false, error: '手牌不存在' };
-        }
-
-        for (const card of cardsToRemove) {
-            player.handCards = player.handCards.filter(c => c.id !== card.id);
-        }
-        await this.discardCards(cardsToRemove, player, 'use');
-
-        this.log(`${this.getPlayerLogName(player)} 发动【丈八蛇矛】，将2张手牌当杀使用`, 'skill', {
-            playerId: player.id,
-            skillId: 'zhangba',
-            targetIds: [target.id]
-        });
-
-        this.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'zhangba',
-            targets: [target.id],
-            result: { success: true, usedAsSha: true }
-        });
-
-        const zhangbaCard = {
-            key: 'sha',
-            name: '杀',
-            type: 'basic',
-            suit: 'special',
-            rank: 0,
-            id: 'zhangba_sha_' + Date.now(),
-            isConvertedCard: true,
-            convertedBy: 'zhangba',
-            convertedCards: cardsToRemove.map(c => ({ id: c.id, key: c.key, name: c.name, suit: c.suit, rank: c.rank }))
-        };
-
-        this.emit('card_played', {
-            playerId: player.id,
-            cardId: null,
-            card: zhangbaCard,
-            targets: [target.id],
-            gameState: this.getGameState()
-        });
-
-        const shaResult = await this.executeSha(player, target, { convertedBy: 'zhangba' }, zhangbaCard);
-
-        this.emit('card_use', {
-            playerId: player.id,
-            cardId: null,
-            card: zhangbaCard,
-            targets: [target.id],
-            result: shaResult,
-            gameState: this.getGameState()
-        });
-
-        return shaResult;
+        return await this.skillExecutor.executeZhangba(player, targets, additionalData);
     }
 
     getAdjacentPlayers(player) {
@@ -3450,7 +3365,18 @@ export class GameEngine extends EventEmitter {
                 if (resp.response === 'niepan') {
                     await this.executeNiepanDying(player, target);
                     break;
-                } else if (resp.response === 'jiushi') {
+                } else if (resp.response === 'jiushi' || this._isJiushiVirtualResponse(resp)) {
+                    // 酒诗 处理：兼容旧协议 (response='jiushi') 与新协议 (response='jiu' + virtual/viaSkill/useAs)
+                    // 见 shared/network_protocol.js#VIRTUAL_CARDS.jiu
+                    this.checkAndRevealForSkill(player, '酒诗');
+                    const jiushiSkill = player.skills?.find(s => s.name === '酒诗' || s.id === 'jiushi');
+                    if (jiushiSkill) {
+                        jiushiSkill.used = (jiushiSkill.used || 0) + 1;
+                    }
+                    const jiushiLimit = this.getSkillLimit('jiushi');
+                    if (jiushiLimit) {
+                        this.recordSkillUsed(player.id, 'jiushi', jiushiLimit.scope);
+                    }
                     player.flipped = true;
                     this.jiuUsedPlayers.set(player.id, true);
                     target.hp += 1;
@@ -3510,84 +3436,7 @@ export class GameEngine extends EventEmitter {
     }
 
     async executeNiepanDying(player, target) {
-        const limitCheck = this.checkSkillLimit('niepan', player.id);
-        if (!limitCheck.allowed) {
-            this.log(`${this.getPlayerLogName(player)} 尝试发动【涅槃】，但${limitCheck.reason}`, 'skill', { playerId: player.id, skillId: 'niepan' });
-            return;
-        }
-
-        this.checkAndRevealForSkill(player, '涅槃');
-
-        const niepanSkill = player.skills?.find(s => (s.name === '涅槃' || s.id === 'niepan'));
-        if (niepanSkill) {
-            niepanSkill.used = (niepanSkill.used || 0) + 1;
-        }
-
-        const limitInfo = this.getSkillLimit('niepan');
-        if (limitInfo) {
-            this.recordSkillUsed(player.id, 'niepan', limitInfo.scope);
-        }
-
-        this.log(`${this.getPlayerLogName(player)} 发动【涅槃】，弃置所有牌，回复体力至3点，摸3张牌`, 'skill', { playerId: player.id, skill: 'niepan' });
-        this.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'niepan',
-            targets: [],
-            message: '涅槃：濒死自救',
-            gameState: this.getGameState(),
-            timestamp: Date.now()
-        });
-
-        const discardedAll = [];
-
-        if (player.handCards && player.handCards.length > 0) {
-            for (const card of [...player.handCards]) {
-                await this.discardCard(player, card, { reason: 'niepan' });
-                discardedAll.push(card);
-            }
-        }
-
-        for (const slot of ['weapon', 'armor', 'horsePlus', 'horseMinus']) {
-            const card = player.equipments ? player.equipments[slot] : null;
-            if (card) {
-                await this.discardCard(player, card, { reason: 'niepan', from: 'equip' });
-                discardedAll.push(card);
-            }
-        }
-
-        if (player.judgeCards && player.judgeCards.length > 0) {
-            for (const card of [...player.judgeCards]) {
-                await this.discardCard(player, card, { reason: 'niepan', from: 'judge' });
-                discardedAll.push(card);
-            }
-        }
-
-        if (player.flipped) {
-            player.flipped = false;
-            this.emit('player_flip', { playerId: player.id, flipped: false });
-        }
-
-        player.chained = false;
-
-        const drawnCards = [];
-        for (let i = 0; i < 3; i++) {
-            const card = this.deck.draw();
-            if (card) {
-                drawnCards.push(card);
-                player.handCards.push(card);
-            }
-        }
-
-        player.hp = 3;
-
-        this.emit('card_draw', {
-            playerId: player.id,
-            cards: drawnCards.map(c => c.toJSON ? c.toJSON() : c),
-            cardCount: drawnCards.length,
-            gameState: this.getGameState(),
-            timestamp: Date.now()
-        });
-        this.emit('heal', { playerId: player.id, amount: 3, currentHp: player.hp, gameState: this.getGameState() });
+        return await this.skillExecutor.executeNiepan(player, [target], { target });
     }
 
     async checkAndPromptRevealHero(player, timing) {
@@ -4247,6 +4096,25 @@ export class GameEngine extends EventEmitter {
         }
     }
 
+    /**
+     * 检测响应是否为新协议下的"酒诗视为【酒】"虚拟牌响应。
+     *
+     * 新协议（2026-06 重构）：客户端不再发送 response='jiushi'，
+     * 而是发送 response='jiu' 并附带 extraData:
+     *   { virtual: { key, name, element? }, viaSkill: '酒诗', useAs: 'jiu' }
+     *
+     * 见 shared/network_protocol.js#VIRTUAL_CARDS.jiu
+     */
+    _isJiushiVirtualResponse(resp) {
+        if (!resp) return false;
+        const extra = resp.extraData || {};
+        const isJiushiViaSkill = extra.viaSkill === '酒诗' || extra.viaSkill === 'jiushi';
+        const isJiuVirtual = (resp.useAs === 'jiu') ||
+            (extra.virtual && extra.virtual.key === 'jiu') ||
+            resp.response === 'jiu';
+        return isJiushiViaSkill && isJiuVirtual;
+    }
+
     waitForResponse(playerId, responseType, timeout = TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT) {
         const player = this.getPlayer(playerId);
 
@@ -4491,6 +4359,118 @@ export class GameEngine extends EventEmitter {
         }
 
         return { playerId: player.id, response: 'pass', cardId: null };
+    }
+
+    /**
+     * P3 助手：统一"AI vs 人类响应分发"
+     * AI 玩家调用 aiDecide 取决策；人类玩家 emit + waitForResponse
+     * @param {object} player 玩家
+     * @param {object} options { responseType, reason, sourcePlayerId, targetPlayerId, dyingPlayerId, extraEmitData, virtualOptions, aiDecide, timeoutMs, countdownMs }
+     * @returns {Promise<object>} { response, cardId, cardIds?, virtual?, viaSkill?, useAs?, convertedBy?, raw }
+     */
+    async requestResponse(player, options = {}) {
+        const {
+            responseType,
+            reason,
+            sourcePlayerId,
+            targetPlayerId,
+            dyingPlayerId,
+            extraEmitData = {},
+            virtualOptions = null,
+            aiDecide = null,
+            timeoutMs = TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT,
+            countdownMs = TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
+        } = options;
+
+        if (!player) {
+            return { response: 'pass', cardId: null, cardIds: null, virtual: null, viaSkill: null, useAs: null, convertedBy: null, raw: null };
+        }
+
+        // AI 玩家：调用 aiDecide 取决策
+        if (player.isAI && aiDecide) {
+            const decision = await aiDecide();
+            if (!decision) {
+                return { response: 'pass', cardId: null, cardIds: null, virtual: null, viaSkill: null, useAs: null, convertedBy: null, raw: null };
+            }
+            if (decision.virtual) {
+                return {
+                    response: responseType,
+                    cardId: null,
+                    cardIds: null,
+                    virtual: decision.virtual,
+                    viaSkill: decision.viaSkill || null,
+                    useAs: decision.virtual.key || null,
+                    convertedBy: decision.convertedBy || null,
+                    raw: decision
+                };
+            }
+            return {
+                response: responseType,
+                cardId: decision.card?.id || null,
+                cardIds: decision.cardIds || (decision.extraCards ? [decision.card.id, ...decision.extraCards.map(c => c.id)] : null),
+                virtual: null,
+                viaSkill: null,
+                useAs: null,
+                convertedBy: decision.convertedBy || null,
+                raw: decision
+            };
+        }
+
+        // 人类玩家：emit + waitForResponse
+        const emitPayload = {
+            playerId: player.id,
+            responseType,
+            reason,
+            sourcePlayerId,
+            targetPlayerId,
+            dyingPlayerId,
+            timeout: countdownMs,
+            ...extraEmitData
+        };
+        if (virtualOptions) {
+            emitPayload.virtualOptions = virtualOptions;
+        }
+        this.emit('response_required', emitPayload);
+        const resp = await this.waitForResponse(player.id, responseType, timeoutMs);
+
+        if (!resp || resp.response === 'pass' || resp.response === 'disconnect' || resp.response === 'timeout') {
+            return {
+                response: resp?.response || 'pass',
+                cardId: null,
+                cardIds: null,
+                virtual: null,
+                viaSkill: null,
+                useAs: null,
+                convertedBy: null,
+                raw: resp
+            };
+        }
+
+        // 智能检测 isVirtualUse：resp.response 不等于 responseType，且不是 'use'/'pass'
+        const isVirtual = (resp.response !== responseType && resp.response !== 'use' && resp.virtual) || resp.viaSkill;
+        if (isVirtual) {
+            return {
+                response: resp.response,
+                cardId: null,
+                cardIds: null,
+                virtual: resp.virtual,
+                viaSkill: resp.viaSkill || null,
+                useAs: resp.virtual?.key || resp.useAs || null,
+                convertedBy: null,
+                raw: resp
+            };
+        }
+
+        return {
+            response: resp.response,
+            cardId: resp.cardId || null,
+            cardIds: resp.cardIds || null,
+            virtual: null,
+            viaSkill: null,
+            useAs: resp.useAs || null,
+            convertedBy: resp.convertedBy || null,
+            raw: resp
+        };
     }
 
     setCannotRespond(playerId, responseType) {
@@ -4881,100 +4861,7 @@ export class GameEngine extends EventEmitter {
     }
 
     async executeGanglie(player, source) {
-        if (!source) return { success: false, error: '需要指定伤害来源' };
-
-        this.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'ganglie',
-            targets: [source.id],
-            message: '刚烈：进行判定'
-        });
-
-        const ganglieJudgeCard = { name: '刚烈', key: 'ganglie', toJSON() { return { name: '刚烈', key: 'ganglie' }; } };
-        const judgeCard = await this.performJudge(player, ganglieJudgeCard);
-        if (!judgeCard) return { success: false, error: '牌堆为空' };
-
-        const cardSuit = typeof judgeCard.suit === 'object' ? judgeCard.suit.name : judgeCard.suit;
-
-        if (cardSuit !== 'heart') {
-            const canDiscard = source.handCards.length >= 2;
-            let choice = null;
-
-            if (!source.isAI) {
-                const options = [];
-                if (canDiscard) {
-                    options.push('弃置两张手牌');
-                }
-                options.push('受到1点伤害');
-
-                this.emit('response_required', {
-                    playerId: source.id,
-                    responseType: 'ganglie_choice',
-                    reason: `【刚烈】判定生效！请选择一项：弃置两张手牌，或受到1点伤害`,
-                    yesText: '弃置两张手牌',
-                    noText: '受到1点伤害',
-                    options: options,
-                    canDiscard: canDiscard,
-                    timeout: 15,
-                    gameState: this.getGameState(source.id)
-                });
-
-                const resp = await this.waitForResponse(source.id, 'ganglie_choice', 15000);
-                choice = resp.response === 'discard' ? 'discard' : 'damage';
-            } else {
-                choice = canDiscard ? 'discard' : 'damage';
-            }
-
-            if (choice === 'discard' && canDiscard) {
-                let cardsToDiscard = [];
-
-                if (!source.isAI) {
-                    this.emit('response_required', {
-                        playerId: source.id,
-                        responseType: 'ganglie_discard',
-                        reason: `【刚烈】请选择两张手牌弃置`,
-                        availableCards: source.handCards.map(c => c.toJSON ? c.toJSON() : c),
-                        requiredCount: 2,
-                        timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT,
-                        gameState: this.getGameState(source.id)
-                    });
-
-                    const discardResp = await this.waitForResponse(source.id, 'ganglie_discard', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
-                    if (discardResp.extraData && discardResp.extraData.cardIds && discardResp.extraData.cardIds.length >= 2) {
-                        for (const cardId of discardResp.extraData.cardIds.slice(0, 2)) {
-                            const card = source.handCards.find(c => c.id === cardId);
-                            if (card) {
-                                cardsToDiscard.push(card);
-                            }
-                        }
-                    }
-                } else {
-                    cardsToDiscard = source.handCards.slice(0, 2);
-                }
-
-                while (cardsToDiscard.length < 2 && source.handCards.length > 0) {
-                    const card = source.handCards.find(c => !cardsToDiscard.find(d => d.id === c.id));
-                    if (card) {
-                        cardsToDiscard.push(card);
-                    } else {
-                        break;
-                    }
-                }
-
-                const handBefore = source.handCards.length;
-                for (const card of cardsToDiscard) {
-                    await this.discardCard(source, card, { reason: 'ganglie' });
-                }
-                this.log(`${this.getPlayerLogName(player)} 发动【刚烈】判定非红桃，弃置${this.getPlayerLogName(source)}两张牌${Utils.formatStateChange(source, { handBefore })}`, 'skill', { playerId: player.id, skill: 'ganglie', result: 'discard', targetId: source.id });
-            } else {
-                await this.dealDamageAsync(source, player, 1, 'normal');
-                this.log(`${this.getPlayerLogName(player)} 发动【刚烈】判定非红桃，${this.getPlayerLogName(source)}受到1点伤害`, 'skill', { playerId: player.id, skill: 'ganglie', result: 'damage', targetId: source.id });
-            }
-        } else {
-            this.log(`${this.getPlayerLogName(player)} 发动【刚烈】判定红桃，无效`, 'skill', { playerId: player.id, skill: 'ganglie', result: 'invalid' });
-        }
-
-        return { success: true, judgeCard: judgeCard.toJSON ? judgeCard.toJSON() : judgeCard };
+        return await this.skillExecutor.executeGanglie(player, [source], { source });
     }
 
     executeWusheng(player) {
@@ -5014,309 +4901,19 @@ export class GameEngine extends EventEmitter {
     }
 
     async executeFankui(player, source) {
-        const sourceHandCards = source.handCards || [];
-        const sourceEquipCards = Object.entries(source.equipments || {}).filter(([slot, equip]) => equip);
-        const sourceHasCards = sourceHandCards.length > 0 || sourceEquipCards.length > 0;
-
-        if (!source || source.isDead || !sourceHasCards) return;
-
-        let card = null;
-        let cardType = 'hand';
-        let equipSlot = null;
-
-        if (!player.isAI) {
-            const availableCards = [...sourceHandCards, ...sourceEquipCards.map(([slot, equip]) => equip)];
-            const faceDownCount = sourceHandCards.length;
-
-            this.emit('response_required', {
-                playerId: player.id,
-                responseType: 'fankui_select',
-                reason: `发动【反馈】，请选择获取${source.name || source.id}的哪张牌`,
-                targetPlayerId: source.id,
-                targetHandCardCount: sourceHandCards.length,
-                availableCards: availableCards.map(c => c.toJSON ? c.toJSON() : c),
-                faceDownCount,
-                timeout: 15,
-                gameState: this.getGameState(player.id)
-            });
-
-            const resp = await this.waitForResponse(player.id, 'fankui_select', 15000);
-            if (resp.cardId) {
-                card = sourceHandCards.find(c => c.id === resp.cardId);
-                if (!card) {
-                    for (const [slot, equip] of sourceEquipCards) {
-                        if (equip && equip.id === resp.cardId) {
-                            card = equip;
-                            cardType = 'equip';
-                            equipSlot = slot;
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-        if (!card) {
-            if (sourceEquipCards.length > 0) {
-                const [slot, equip] = sourceEquipCards[0];
-                card = equip;
-                cardType = 'equip';
-                equipSlot = slot;
-            } else {
-                card = sourceHandCards[Math.floor(Math.random() * sourceHandCards.length)];
-            }
-        }
-
-        if (cardType === 'equip' && equipSlot) {
-            await this.takeCardFromEquip(source, equipSlot, player, { reason: 'fankui' });
-        } else {
-            await this.takeCardFromHand(source, card, player, { reason: 'fankui' });
-        }
-
-        this.log(`${this.getPlayerLogName(player)} 发动【反馈】，获得${this.getPlayerLogName(source)}的一张牌`, 'skill', {
-            playerId: player.id,
-            skill: 'fankui',
-            sourceId: source.id,
-            cardKey: card.key
-        });
-
-        this.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'fankui',
-            targets: [source.id],
-            result: { success: true, triggered: true, card: card.toJSON ? card.toJSON() : card, sourceId: source.id }
-        });
+        return await this.skillExecutor.executeFankui(player, [source], { source });
     }
 
     executeJianxiong(player, source) {
-        const damageCard = player.lastDamageCard;
-        if (!damageCard) return;
-
-        const convertedCards = damageCard.convertedCards || (player.lastDamageSourceCards && player.lastDamageSourceCards.length > 0 ? player.lastDamageSourceCards : null);
-
-        if (convertedCards && convertedCards.length > 0) {
-            const gainedCards = [];
-            for (const srcCard of convertedCards) {
-                const discardIndex = this.deck.discardPile.findIndex(c => c.id === srcCard.id);
-                if (discardIndex !== -1) {
-                    const foundCard = this.deck.discardPile[discardIndex];
-                    this.deck.discardPile.splice(discardIndex, 1);
-                    player.handCards.push(foundCard);
-                    gainedCards.push(foundCard);
-                } else {
-                    player.handCards.push(srcCard);
-                    gainedCards.push(srcCard);
-                }
-            }
-
-            this.log(`${this.getPlayerLogName(player)} 发动【奸雄】，获得造成伤害的${gainedCards.length}张牌`, 'skill', {
-                playerId: player.id,
-                skill: 'jianxiong',
-                cardCount: gainedCards.length
-            });
-
-            this.emit('skill_activated', {
-                playerId: player.id,
-                skillId: 'jianxiong',
-                targets: [],
-                result: { success: true, triggered: true, cards: gainedCards.map(c => c.toJSON ? c.toJSON() : c) }
-            });
-
-            this.emit('card_transfer', {
-                fromId: 'discard',
-                toId: player.id,
-                cards: gainedCards.map(c => this.skillExecutor ? this.skillExecutor.serializeCard(c) : (c.toJSON ? c.toJSON() : c)),
-                reason: 'jianxiong',
-                gameState: this.getGameState(),
-                timestamp: Date.now()
-            });
-
-            player.lastDamageSourceCards = null;
-            return;
-        }
-
-        const discardIndex = this.deck.discardPile.findIndex(c => c.id === damageCard.id);
-        if (discardIndex !== -1) {
-            this.deck.discardPile.splice(discardIndex, 1);
-        }
-
-        this.log(`${this.getPlayerLogName(player)} 发动【奸雄】，获得造成伤害的牌`, 'skill', {
-            playerId: player.id,
-            skill: 'jianxiong',
-            cardKey: damageCard.key
-        });
-
-        player.handCards.push(damageCard);
-
-        this.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'jianxiong',
-            targets: [],
-            result: { success: true, triggered: true, card: damageCard.toJSON ? damageCard.toJSON() : damageCard }
-        });
-
-        this.emit('card_transfer', {
-            fromId: 'discard',
-            toId: player.id,
-            cards: [damageCard.toJSON ? damageCard.toJSON() : damageCard],
-            reason: 'jianxiong',
-            gameState: this.getGameState(),
-            timestamp: Date.now()
-        });
+        return this.skillExecutor.executeJianxiong(player, [source], { source });
     }
 
     async executeYiji(player, source, amount) {
-        const drawCount = amount * 2;
-        const drawnCards = player.drawCards(drawCount, this.deck);
-
-        this.log(`${this.getPlayerLogName(player)} 发动【遗计】，摸${drawCount}张牌`, 'skill', {
-            playerId: player.id,
-            skill: 'yiji',
-            drawCount
-        });
-
-        this.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'yiji',
-            targets: [],
-            result: { success: true, triggered: true, drawCount, drawnCards: drawnCards.map(c => c.toJSON ? c.toJSON() : c) }
-        });
-
-        this.emit('card_draw', {
-            playerId: player.id,
-            cards: drawnCards.map(c => c.toJSON ? c.toJSON() : c),
-            cardCount: drawnCards.length
-        });
-
-        const validTargets = this.players.filter(p => !p.isDead);
-        if (validTargets.length <= 1) return;
-
-        for (const card of drawnCards) {
-            if (player.isAI) {
-                const allies = validTargets.filter(p => p.id !== player.id && this.isTeammate(player.id, p.id));
-                let target = player;
-                if (allies.length > 0) {
-                    allies.sort((a, b) => (a.hp * 10 - a.handCards.length) - (b.hp * 10 - b.handCards.length));
-                    target = allies[0];
-                }
-                if (target.id !== player.id) {
-                    await this.giveCardFromHand(player, card, target, { reason: 'yiji' });
-                    this.log(`${this.getPlayerLogName(player)} 将【${card.name}】交给了${this.getPlayerLogName(target)}`, 'skill', {
-                        playerId: player.id,
-                        skill: 'yiji',
-                        targetId: target.id,
-                        cardKey: card.key
-                    });
-                }
-            } else {
-                this.emit('response_required', {
-                    playerId: player.id,
-                    responseType: 'yiji_distribute',
-                    reason: `【遗计】请选择将【${card.name}】交给哪位玩家，或跳过自己保留`,
-                    cardId: card.id,
-                    cardName: card.name,
-                    availableTargets: validTargets.map(p => ({ id: p.id, name: p.name })),
-                    timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
-                });
-                const resp = await this.waitForResponse(player.id, 'yiji_distribute', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
-                if (resp.response === 'use' || resp.response === 'yiji_distribute') {
-                    const targetId = resp.targetId;
-                    if (targetId && targetId !== player.id) {
-                        const target = this.getPlayer(targetId);
-                        if (target && !target.isDead) {
-                            await this.giveCardFromHand(player, card, target, { reason: 'yiji' });
-                            this.log(`${this.getPlayerLogName(player)} 将【${card.name}】交给了${this.getPlayerLogName(target)}`, 'skill', {
-                                playerId: player.id,
-                                skill: 'yiji',
-                                targetId: target.id,
-                                cardKey: card.key
-                            });
-                        }
-                    }
-                }
-            }
-        }
+        return await this.skillExecutor.executeYiji(player, [source], { source, amount });
     }
 
     async executeFangzhu(player, source) {
-        const lostHp = player.maxHp - player.hp;
-        if (lostHp <= 0) return;
-
-        const validTargets = this.players.filter(p => !p.isDead && p.id !== player.id);
-        if (validTargets.length === 0) return;
-
-        let target = null;
-        if (!player.isAI) {
-            this.emit('response_required', {
-                playerId: player.id,
-                responseType: 'fangzhu',
-                reason: `【放逐】请选择一名其他角色翻面并摸${lostHp}张牌`,
-                availableTargets: validTargets.map(p => ({ id: p.id, name: p.name })),
-                lostHp,
-                timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
-            });
-            const resp = await this.waitForResponse(player.id, 'fangzhu', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.MEDIUM);
-            if ((resp.response === 'fangzhu' || resp.response === 'use') && resp.targetId) {
-                const selectedTarget = validTargets.find(p => p.id === resp.targetId);
-                if (selectedTarget) {
-                    target = selectedTarget;
-                }
-            }
-            // 玩家取消/未选择目标：不执行放逐效果
-            if (!target) {
-                this.log(`${this.getPlayerLogName(player)} 取消了【放逐】`, 'skill', {
-                    playerId: player.id,
-                    skill: 'fangzhu',
-                    cancelled: true
-                });
-                return;
-            }
-        } else {
-            // AI：优先敌方（控制收益），没有敌方则选择已损失体力最多的友方（让其摸lostHp张牌）
-            const enemies = validTargets.filter(p => this.isTeammate(player.id, p.id) === false);
-            if (enemies.length > 0) {
-                enemies.sort((a, b) => a.hp - b.hp);
-                target = enemies[0];
-            } else {
-                const allies = validTargets.filter(p => this.isTeammate(player.id, p.id));
-                const injuredAllies = allies.filter(p => (p.maxHp - p.hp) > 0);
-                if (injuredAllies.length > 0) {
-                    injuredAllies.sort((a, b) => (b.maxHp - b.hp) - (a.maxHp - a.hp));
-                    target = injuredAllies[0];
-                } else if (allies.length > 0) {
-                    target = allies[0];
-                } else {
-                    target = validTargets[Math.floor(Math.random() * validTargets.length)];
-                }
-            }
-        }
-
-        target.flipped = !target.flipped;
-        this.emit('player_flip', { playerId: target.id, flipped: target.flipped });
-        await this.triggerTiming('afterFlipOrChain', { affectedPlayerId: target.id });
-
-        const drawnCards = target.drawCards(lostHp, this.deck);
-        this.emit('card_transfer', {
-            fromId: null,
-            toId: target.id,
-            cards: drawnCards.map(c => c.toJSON ? c.toJSON() : c),
-            reason: 'fangzhu',
-            timestamp: Date.now()
-        });
-
-        this.log(`${this.getPlayerLogName(player)} 发动【放逐】，${this.getPlayerLogName(target)}翻面并摸${lostHp}张牌`, 'skill', {
-            playerId: player.id,
-            skill: 'fangzhu',
-            targetId: target.id,
-            lostHp,
-            drawCount: drawnCards.length
-        });
-
-        this.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'fangzhu',
-            targets: [target.id],
-            result: { success: true, triggered: true, flipped: target.flipped, drawCount: lostHp, drawnCards: drawnCards.map(c => c.toJSON ? c.toJSON() : c) }
-        });
+        return await this.skillExecutor.executeFangzhu(player, [source], { source });
     }
 
     /**
@@ -7120,53 +6717,7 @@ export class GameEngine extends EventEmitter {
         }
 
         if (!context.skipDamage && attacker.hasSkill('潜袭')) {
-            const distance = this.calculateDistance(attacker, target);
-            if (distance === 1) {
-                let useQianxi = true;
-                if (!attacker.isAI) {
-                    this.emit('response_required', {
-                        playerId: attacker.id,
-                        responseType: 'qianxi',
-                        reason: `是否发动【潜袭】进行判定？若判定结果不为红桃，防止此伤害并令${target.name}减1点体力上限`,
-                        targetId: target.id,
-                        timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
-                    });
-                    const qianxiResp = await this.waitForResponse(attacker.id, 'qianxi', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
-                    useQianxi = qianxiResp.response === 'use' || qianxiResp.response === 'qianxi';
-                } else {
-                    useQianxi = target.maxHp > 2 || (target.maxHp > 1 && Math.random() > 0.3);
-                }
-
-                if (useQianxi) {
-                    this.log(`${this.getPlayerLogName(attacker)} 发动【潜袭】`, 'skill', { playerId: attacker.id, skill: 'qianxi' });
-                    this.emit('skill_activated', { playerId: attacker.id, skillId: 'qianxi', targets: [target.id], message: '潜袭：进行判定' });
-
-                    const qianxiJudgeCard = { name: '潜袭', key: 'qianxi', toJSON() { return { name: '潜袭', key: 'qianxi' }; } };
-                    const judgeCard = await this.performJudge(attacker, qianxiJudgeCard);
-                    if (judgeCard) {
-                        const suitName = typeof judgeCard.suit === 'object' ? judgeCard.suit.name : judgeCard.suit;
-                        const isHeart = suitName === 'heart';
-
-                        if (!isHeart) {
-                            target.maxHp = Math.max(1, target.maxHp - 1);
-                            if (target.hp > target.maxHp) {
-                                target.hp = target.maxHp;
-                            }
-                            this.log(`【潜袭】判定结果不为红桃，${this.getPlayerLogName(target)} 体力上限减1，当前体力上限为${target.maxHp}`, 'skill', { playerId: attacker.id, skill: 'qianxi', result: 'reduceMaxHp', targetId: target.id, newMaxHp: target.maxHp });
-                            this.emit('max_hp_change', {
-                                playerId: target.id,
-                                maxHp: target.maxHp,
-                                hp: target.hp,
-                                reason: 'qianxi',
-                                sourceId: attacker.id
-                            });
-                            context.skipDamage = true;
-                        } else {
-                            this.log(`【潜袭】判定结果为红桃，效果未触发`, 'system');
-                        }
-                    }
-                }
-            }
+            await this.skillExecutor.executeQianxi(attacker, [target], { context });
         }
     }
 
