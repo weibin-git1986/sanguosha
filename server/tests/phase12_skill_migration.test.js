@@ -82,10 +82,15 @@ describe('Phase 12: P2 4 个新迁移技能', () => {
         }
     });
 
-    it('潜袭 (qianxi) 在 GameEngine.handleTimingBeforeShaHit 中通过 skillExecutor 调用', () => {
-        // 验证 handleTimingBeforeShaHit 中有 executeQianxi 调用
-        const pattern = /this\.skillExecutor\.executeQianxi\s*\(/;
-        expect(gameEngineSrc).toMatch(pattern);
+    it('潜袭 (qianxi) 在 ShaUseSystem.handleTimingBeforeShaHit 中通过 skillExecutor 调用', () => {
+        // 验证 handleTimingBeforeShaHit 中有 executeQianxi 调用（已从 GameEngine 迁移到 ShaUseSystem）
+        const shaUseSystemSrc = fs.readFileSync(
+            path.join(SERVER_ROOT, 'src/services/ShaUseSystem.js'),
+            'utf8'
+        );
+        // ShaUseSystem 中使用 e.skillExecutor（e = this.engine）
+        const pattern = /(?:this\.engine|e)\.skillExecutor\.executeQianxi\s*\(/;
+        expect(shaUseSystemSrc).toMatch(pattern);
     });
 });
 

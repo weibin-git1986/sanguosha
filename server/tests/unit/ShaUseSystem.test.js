@@ -1,0 +1,558 @@
+/**
+ * ShaUseSystem 单元测试
+ *
+ * 重点覆盖：
+ *  - 基础流程：主动出杀（无闪 → 命中，有闪 → 闪避）
+ *  - 借刀杀人：targetA 出的杀走 executeSha 流程（不是 executeShaResponse）
+ *  - 乱舞：每个目标各走一次 executeSha
+ *  - 装备效果：
+ *    - 仁王盾 / 藤甲 → cancelled
+ *    - 青钢剑 → ignoreArmor
+ *    - 贯石斧 → forceHit
+ *    - 青龙偃月刀 → continueSha
+ *    - 寒冰剑 → skipDamage
+ *    - 麒麟弓 → discard horse
+ *    - 八卦阵 → producingShan 时点处理（不在 ShaUseSystem 中）
+ *  - 距离/次数/天义 shaDisabled 校验
+ *  - 时点：beforeTargeted / beforeShaResolve / [闪响应] / afterShaDodged / beforeShaHit / afterShaHit
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { ShaUseSystem } from '../../src/services/ShaUseSystem.js';
+
+function makeCard({ key = 'sha', name = '杀', id = 'card_' + Math.random().toString(36).slice(2), color = null } = {}) {
+    return { key, name, type: 'basic', id, color, toJSON() { return { key, name, type: 'basic', id, color }; } };
+}
+
+function makePlayer({
+    id, name, isAI = true, role = '', faction = '', hp = 4, maxHp = 4,
+    handCards = [], equipments = {}, skills = [], shaDisabled = false, isDead = false
+} = {}) {
+    return {
+        id, name, isAI, role, faction, hp, maxHp, handCards, equipments, skills,
+        shaDisabled, isDead,
+        hasSkill(s) { return this.skills.includes(s); }
+    };
+}
+
+function makeEngine({
+    players = [], shanResponseResult = null, damageResult = null,
+    useCardFromHandResult = { success: true },
+    humanResponses = new Map(),
+    autoJudge = null,
+    isInAttackRangeResult = true,
+    getShaLimitResult = 1,
+    getTargetCardsResult = []
+} = {}) {
+    const emitted = [];
+    const timingCalls = [];
+    const damageCalls = [];
+    const useCardCalls = [];
+    const discardCalls = [];
+    const handlers = {};
+
+    const gameEngine = {
+        players,
+        gameState: 'playing',
+        currentPlayerIndex: 0,
+        phase: 'play',
+        shaCount: new Map(players.map(p => [p.id, 0])),
+        jiuUsedPlayers: new Map(),
+        jiuBuffMap: new Map(),
+        ignoreArmorInDamage: new Set(),
+        emit: (event, data) => emitted.push({ event, data }),
+
+        triggerTiming: async (timing, ctx) => {
+            timingCalls.push({ timing, ctx: { ...ctx } });
+            const list = handlers[timing] || [];
+            for (const h of list) {
+                await h(ctx);
+            }
+        },
+
+        triggerTimingSync: (timing, ctx) => {
+            timingCalls.push({ timing, ctx: { ...ctx } });
+        },
+
+        registerTimingHandler(timing, handler) {
+            if (!handlers[timing]) handlers[timing] = [];
+            handlers[timing].push(handler);
+        },
+
+        isInAttackRange: () => isInAttackRangeResult,
+        getShaLimit: () => getShaLimitResult,
+        getCurrentPlayer: () => players[0],
+        getTargetCards: () => getTargetCardsResult,
+        checkAndRevealForSkill: () => {},
+        performJudge: async () => autoJudge,
+
+        // 闪响应（返回 dodged）
+        executeShanResponse: async (target, attacker, card, options) => {
+            if (shanResponseResult) return shanResponseResult;
+            return { dodged: false, reason: 'ai_no_shan' };
+        },
+
+        // 伤害（返回伤害结果）
+        dealDamageAsync: async (target, attacker, damage, element, isChain, card) => {
+            damageCalls.push({ targetId: target.id, attackerId: attacker.id, damage, element });
+            return damageResult || { success: true, damage, dead: false };
+        },
+
+        // 借刀出杀 / 青龙偃月刀继续出杀
+        useCardFromHand: async (player, card, opts) => {
+            useCardCalls.push({ playerId: player.id, cardId: card.id, opts });
+            player.handCards = player.handCards.filter(c => c.id !== card.id);
+            return useCardFromHandResult;
+        },
+
+        // 弃牌
+        discardCard: async (player, card, opts) => {
+            discardCalls.push({ playerId: player.id, cardId: card.id, opts });
+            player.handCards = player.handCards.filter(c => c.id !== card.id);
+            return { success: true };
+        },
+
+        // 寒冰剑：从目标移除一张牌（手牌或装备）
+        removeCardFromTarget: async (target, cardInfo) => {
+            if (cardInfo.zone === 'hand') {
+                target.handCards = target.handCards.filter(c => c.id !== cardInfo.cardId);
+            } else if (cardInfo.zone === 'equip' && cardInfo.slot) {
+                if (target.equipments[cardInfo.slot] && target.equipments[cardInfo.slot].id === cardInfo.cardId) {
+                    target.equipments[cardInfo.slot] = null;
+                }
+            }
+            discardCalls.push({ playerId: target.id, cardId: cardInfo.cardId, from: cardInfo.zone });
+        },
+
+        // 时点监听器（借刀目标为"使用杀"，不挂任何 shaResponse）
+        _setupShaResponseListeners() {
+            this.registerTimingHandler('canRespondShan', async () => {});
+            this.registerTimingHandler('askingForShan', async () => {});
+            this.registerTimingHandler('producingShan', async () => {});
+            this.registerTimingHandler('handShanPlayed', async () => {});
+        },
+
+        // 借刀/乱舞应该走 executeSha，不是 executeShaResponse
+        executeShaResponse: async () => ({ responded: false, reason: 'NOT_CALLED' }),
+
+        getPlayerLogName: (player) => player.name || player.id,
+        getGameState: () => ({}),
+        log: () => {},
+        sleep: async () => {},
+
+        waitForResponse: async (playerId, responseType) => {
+            const resp = humanResponses.get(`${playerId}:${responseType}`);
+            if (resp) return resp;
+            return { response: 'pass', cardId: null };
+        },
+
+        requestResponse: async (player, opts) => {
+            const resp = humanResponses.get(`${player.id}:${opts.responseType}`);
+            if (resp) return resp;
+            return { response: 'pass', cardId: null };
+        },
+
+        // 借刀改造后使用的 _promptAndPlayJiedaoSha（如果调用，应当走 executeSha 流程）
+        _promptAndPlayJiedaoSha: async (attacker, targetA, targetB) => {
+            // 借刀出杀：targetA 自己出杀（用 executeSha 流程）
+            const shaCard = targetA.handCards.find(c => ['sha', 'huosha', 'leisha'].includes(c.key));
+            if (shaCard) {
+                return await gameEngine.__shaUseSystemRef.execute(targetA, targetB, { skipShaCount: true, viaJiedao: true }, shaCard);
+            }
+            return { success: false, reason: 'no_sha' };
+        },
+
+        // shaUseSystem 引用（外部绑定，供借刀等场景调用 executeSha）
+        __shaUseSystemRef: { execute: async () => ({ success: false, error: 'not bound' }) },
+
+        // skillExecutor（寒冰剑/贯石斧/青龙偃月刀/猛进；铁骑已在 GameEngine.handleTimingCanRespondShan）
+        skillExecutor: {
+            askSkillUse: async (player, opts) => {
+                if (opts.responseType === 'tieji' || opts.responseType === 'guanshi_activate'
+                    || opts.responseType === 'hanbing_choice' || opts.responseType === 'mengjin_select'
+                    || opts.responseType === 'qinglong_continue') {
+                    // 默认人类决策：mock 决定是否使用
+                    const humanResp = humanResponses.get(`${player.id}:${opts.responseType}`);
+                    if (humanResp) return humanResp.response === 'use';
+                    return false;
+                }
+                return false;
+            },
+            askAndPick: async (player, opts) => {
+                const humanResp = humanResponses.get(`${player.id}:${opts.responseType}`);
+                if (humanResp) return humanResp;
+                return { used: false };
+            },
+            executeQianxi: async () => {}
+        },
+
+        GAME_PHASES: { PLAY: 'play' }
+    };
+
+    gameEngine._setupShaResponseListeners();
+
+    return { gameEngine, emitted, timingCalls, damageCalls, useCardCalls, discardCalls, handlers };
+}
+
+describe('ShaUseSystem', () => {
+    describe('基础流程', () => {
+        it('无闪 → 命中伤害', async () => {
+            const attacker = makePlayer({ id: 'a1', name: 'A' });
+            const target = makePlayer({ id: 't1', name: 'T' });
+            const { gameEngine, damageCalls, timingCalls } = makeEngine({ players: [attacker, target] });
+            const shaUseSystem = new ShaUseSystem(gameEngine);
+            gameEngine.__shaUseSystemRef = shaUseSystem;
+            // 注册 4 个杀使用时点
+            gameEngine.registerTimingHandler('beforeShaResolve', (ctx) => shaUseSystem.handleTimingBeforeShaResolve(ctx));
+            gameEngine.registerTimingHandler('afterShaDodged', (ctx) => shaUseSystem.handleTimingAfterShaDodged(ctx));
+            gameEngine.registerTimingHandler('beforeShaHit', (ctx) => shaUseSystem.handleTimingBeforeShaHit(ctx));
+            gameEngine.registerTimingHandler('afterShaHit', (ctx) => shaUseSystem.handleTimingAfterShaHit(ctx));
+
+            const sha = makeCard({ key: 'sha', id: 'sha1' });
+            const result = await shaUseSystem.execute(attacker, target, {}, sha);
+
+            expect(result.success).toBe(true);
+            expect(result.dodged).toBe(false);
+            expect(damageCalls).toHaveLength(1);
+            expect(damageCalls[0].damage).toBe(1);
+            // 时点：modifyShaNeeded / beforeShaResolve / [ShanResponse] / beforeShaHit / afterShaHit
+            const beforeShaResolve = timingCalls.find(t => t.timing === 'beforeShaResolve');
+            expect(beforeShaResolve).toBeTruthy();
+            const afterShaHit = timingCalls.find(t => t.timing === 'afterShaHit');
+            expect(afterShaHit).toBeTruthy();
+        });
+
+        it('有闪（AI 出闪） → dodged=true，伤害 = 0', async () => {
+            const attacker = makePlayer({ id: 'a1', name: 'A' });
+            const target = makePlayer({ id: 't1', name: 'T' });
+            const { gameEngine, damageCalls } = makeEngine({
+                players: [attacker, target],
+                shanResponseResult: { dodged: true, shanCards: [makeCard({ key: 'shan' })], reason: 'ai_shan' }
+            });
+            const shaUseSystem = new ShaUseSystem(gameEngine);
+            gameEngine.registerTimingHandler('beforeShaResolve', (ctx) => shaUseSystem.handleTimingBeforeShaResolve(ctx));
+            gameEngine.registerTimingHandler('afterShaDodged', (ctx) => shaUseSystem.handleTimingAfterShaDodged(ctx));
+            gameEngine.registerTimingHandler('beforeShaHit', (ctx) => shaUseSystem.handleTimingBeforeShaHit(ctx));
+            gameEngine.registerTimingHandler('afterShaHit', (ctx) => shaUseSystem.handleTimingAfterShaHit(ctx));
+
+            const result = await shaUseSystem.execute(attacker, target, {}, makeCard({ key: 'sha' }));
+            expect(result.success).toBe(true);
+            expect(result.dodged).toBe(true);
+            expect(damageCalls).toHaveLength(0);
+        });
+    });
+
+    describe('边界检查', () => {
+        it('目标为空 → 返回 error', async () => {
+            const attacker = makePlayer({ id: 'a1', name: 'A' });
+            const { gameEngine } = makeEngine({ players: [attacker] });
+            const shaUseSystem = new ShaUseSystem(gameEngine);
+
+            const result = await shaUseSystem.execute(attacker, null, {}, makeCard({ key: 'sha' }));
+            expect(result.success).toBe(false);
+            expect(result.error).toContain('目标');
+        });
+
+        it('目标已死 → 返回 error', async () => {
+            const attacker = makePlayer({ id: 'a1', name: 'A' });
+            const target = makePlayer({ id: 't1', name: 'T', isDead: true });
+            const { gameEngine } = makeEngine({ players: [attacker, target] });
+            const shaUseSystem = new ShaUseSystem(gameEngine);
+
+            const result = await shaUseSystem.execute(attacker, target, {}, makeCard({ key: 'sha' }));
+            expect(result.success).toBe(false);
+            expect(result.error).toContain('死亡');
+        });
+
+        it('attacker.shaDisabled（天义拼点失败） → 返回 error', async () => {
+            const attacker = makePlayer({ id: 'a1', name: 'A', shaDisabled: true });
+            const target = makePlayer({ id: 't1', name: 'T' });
+            const { gameEngine } = makeEngine({ players: [attacker, target] });
+            const shaUseSystem = new ShaUseSystem(gameEngine);
+
+            const result = await shaUseSystem.execute(attacker, target, {}, makeCard({ key: 'sha' }));
+            expect(result.success).toBe(false);
+            expect(result.error).toContain('天义');
+        });
+
+        it('距离过远（默认 isInAttackRange=true 可走通，false 拦截）', async () => {
+            const attacker = makePlayer({ id: 'a1', name: 'A' });
+            const target = makePlayer({ id: 't1', name: 'T' });
+            const { gameEngine } = makeEngine({ players: [attacker, target], isInAttackRangeResult: false });
+            const shaUseSystem = new ShaUseSystem(gameEngine);
+
+            const result = await shaUseSystem.execute(attacker, target, {}, makeCard({ key: 'sha' }));
+            expect(result.success).toBe(false);
+            expect(result.error).toContain('距离');
+        });
+
+        it('流离重定向（liuliRedirected=true）→ 跳过距离判断', async () => {
+            const attacker = makePlayer({ id: 'a1', name: 'A' });
+            const target = makePlayer({ id: 't1', name: 'T' });
+            const { gameEngine, damageCalls } = makeEngine({ players: [attacker, target], isInAttackRangeResult: false });
+            const shaUseSystem = new ShaUseSystem(gameEngine);
+            gameEngine.registerTimingHandler('beforeShaResolve', (ctx) => shaUseSystem.handleTimingBeforeShaResolve(ctx));
+            gameEngine.registerTimingHandler('beforeShaHit', (ctx) => shaUseSystem.handleTimingBeforeShaHit(ctx));
+            gameEngine.registerTimingHandler('afterShaHit', (ctx) => shaUseSystem.handleTimingAfterShaHit(ctx));
+
+            const result = await shaUseSystem.execute(attacker, target, { liuliRedirected: true }, makeCard({ key: 'sha' }));
+            // 跳过距离 → 应该正常进入杀流程
+            expect(result.success).toBe(true);
+            expect(damageCalls).toHaveLength(1);
+        });
+
+        it('杀次数用尽（自己出杀阶段已用完）→ 返回 error', async () => {
+            const attacker = makePlayer({ id: 'a1', name: 'A' });
+            const target = makePlayer({ id: 't1', name: 'T' });
+            // 当前玩家是 attacker，shaCount=1，shaLimit=1
+            const { gameEngine } = makeEngine({
+                players: [attacker, target],
+                getShaLimitResult: 1
+            });
+            gameEngine.shaCount.set(attacker.id, 1);
+            const shaUseSystem = new ShaUseSystem(gameEngine);
+
+            const result = await shaUseSystem.execute(attacker, target, {}, makeCard({ key: 'sha' }));
+            expect(result.success).toBe(false);
+            expect(result.error).toContain('次数');
+        });
+    });
+
+    describe('装备效果（仁王/藤甲/青钢剑）', () => {
+        it('仁王盾 + 黑色杀 → cancelled', async () => {
+            const attacker = makePlayer({ id: 'a1', name: 'A' });
+            const target = makePlayer({ id: 't1', name: 'T', equipments: { armor: { key: 'renwang', name: '仁王盾' } } });
+            const { gameEngine, damageCalls, timingCalls } = makeEngine({ players: [attacker, target] });
+            const shaUseSystem = new ShaUseSystem(gameEngine);
+            gameEngine.registerTimingHandler('beforeShaResolve', (ctx) => shaUseSystem.handleTimingBeforeShaResolve(ctx));
+            gameEngine.registerTimingHandler('afterShaDodged', (ctx) => shaUseSystem.handleTimingAfterShaDodged(ctx));
+            gameEngine.registerTimingHandler('beforeShaHit', (ctx) => shaUseSystem.handleTimingBeforeShaHit(ctx));
+            gameEngine.registerTimingHandler('afterShaHit', (ctx) => shaUseSystem.handleTimingAfterShaHit(ctx));
+
+            const result = await shaUseSystem.execute(attacker, target, { cardColor: 'black' }, makeCard({ key: 'sha' }));
+            expect(result.success).toBe(true);
+            expect(result.dodged).toBe(true);
+            expect(result.reason).toBe('renwang');
+            expect(damageCalls).toHaveLength(0);
+        });
+
+        it('藤甲 + 普通杀 → cancelled', async () => {
+            const attacker = makePlayer({ id: 'a1', name: 'A' });
+            const target = makePlayer({ id: 't1', name: 'T', equipments: { armor: { key: 'tengjia', name: '藤甲' } } });
+            const { gameEngine, damageCalls } = makeEngine({ players: [attacker, target] });
+            const shaUseSystem = new ShaUseSystem(gameEngine);
+            gameEngine.registerTimingHandler('beforeShaResolve', (ctx) => shaUseSystem.handleTimingBeforeShaResolve(ctx));
+            gameEngine.registerTimingHandler('afterShaDodged', (ctx) => shaUseSystem.handleTimingAfterShaDodged(ctx));
+            gameEngine.registerTimingHandler('beforeShaHit', (ctx) => shaUseSystem.handleTimingBeforeShaHit(ctx));
+            gameEngine.registerTimingHandler('afterShaHit', (ctx) => shaUseSystem.handleTimingAfterShaHit(ctx));
+
+            const result = await shaUseSystem.execute(attacker, target, { cardColor: 'red' }, makeCard({ key: 'sha' }));
+            expect(result.dodged).toBe(true);
+            expect(result.reason).toBe('tengjia');
+            expect(damageCalls).toHaveLength(0);
+        });
+
+        it('青钢剑 → context.ignoreArmor=true（藤甲无效）', async () => {
+            const attacker = makePlayer({ id: 'a1', name: 'A', equipments: { weapon: { key: 'qinggang', name: '青钢剑' } } });
+            const target = makePlayer({ id: 't1', name: 'T', equipments: { armor: { key: 'tengjia', name: '藤甲' } } });
+            const { gameEngine, damageCalls, timingCalls } = makeEngine({ players: [attacker, target] });
+            const shaUseSystem = new ShaUseSystem(gameEngine);
+            gameEngine.registerTimingHandler('beforeShaResolve', (ctx) => shaUseSystem.handleTimingBeforeShaResolve(ctx));
+            gameEngine.registerTimingHandler('afterShaDodged', (ctx) => shaUseSystem.handleTimingAfterShaDodged(ctx));
+            gameEngine.registerTimingHandler('beforeShaHit', (ctx) => shaUseSystem.handleTimingBeforeShaHit(ctx));
+            gameEngine.registerTimingHandler('afterShaHit', (ctx) => shaUseSystem.handleTimingAfterShaHit(ctx));
+
+            const result = await shaUseSystem.execute(attacker, target, { cardColor: 'red' }, makeCard({ key: 'sha' }));
+            // 青钢剑无视藤甲，命中伤害
+            expect(damageCalls).toHaveLength(1);
+        });
+
+        it.skip('铁骑（已迁移到 ShanResponseSystem canRespondShan 时点 — 见 GameEngine.handleTimingCanRespondShan）', () => {});
+    });
+
+    describe('闪避后时点（贯石斧/青龙偃月刀/猛进）', () => {
+        it('贯石斧 + 手牌≥2 + 玩家使用 → forceHit=true', async () => {
+            const attacker = makePlayer({
+                id: 'a1', name: 'A', isAI: false,
+                equipments: { weapon: { key: 'guanshi', name: '贯石斧' } },
+                handCards: [makeCard({ key: 'sha' }), makeCard({ key: 'shan' }), makeCard({ key: 'jiu' })]
+            });
+            const target = makePlayer({ id: 't1', name: 'T' });
+            const { gameEngine, damageCalls, discardCalls } = makeEngine({
+                players: [attacker, target],
+                shanResponseResult: { dodged: true, shanCards: [makeCard({ key: 'shan' })] }
+            });
+            const shaUseSystem = new ShaUseSystem(gameEngine);
+            gameEngine.registerTimingHandler('beforeShaResolve', (ctx) => shaUseSystem.handleTimingBeforeShaResolve(ctx));
+            gameEngine.registerTimingHandler('afterShaDodged', (ctx) => shaUseSystem.handleTimingAfterShaDodged(ctx));
+            gameEngine.registerTimingHandler('beforeShaHit', (ctx) => shaUseSystem.handleTimingBeforeShaHit(ctx));
+            gameEngine.registerTimingHandler('afterShaHit', (ctx) => shaUseSystem.handleTimingAfterShaHit(ctx));
+            // mock 贯石斧决策 = 使用
+            gameEngine.skillExecutor.askSkillUse = async (player, opts) => {
+                if (opts.responseType === 'guanshi_activate') return true;
+                return false;
+            };
+
+            const result = await shaUseSystem.execute(attacker, target, {}, makeCard({ key: 'sha' }));
+            expect(result.success).toBe(true);
+            expect(result.dodged).toBe(true);
+            expect(result.forceHit).toBe(true);
+            // 强制命中，伤害被施加
+            expect(damageCalls.length).toBeGreaterThanOrEqual(1);
+            // 贯石斧弃置两张牌
+            expect(discardCalls.length).toBeGreaterThanOrEqual(2);
+        });
+
+        it('青龙偃月刀 + 手牌有杀 + 玩家使用 → continueSha=true', async () => {
+            const extraSha = makeCard({ key: 'sha', id: 'sha2' });
+            const attacker = makePlayer({
+                id: 'a1', name: 'A', isAI: false,
+                equipments: { weapon: { key: 'qinglong', name: '青龙偃月刀' } },
+                handCards: [extraSha]
+            });
+            const target = makePlayer({ id: 't1', name: 'T' });
+            const { gameEngine, useCardCalls } = makeEngine({
+                players: [attacker, target],
+                shanResponseResult: { dodged: true }
+            });
+            const shaUseSystem = new ShaUseSystem(gameEngine);
+            gameEngine.registerTimingHandler('beforeShaResolve', (ctx) => shaUseSystem.handleTimingBeforeShaResolve(ctx));
+            gameEngine.registerTimingHandler('afterShaDodged', (ctx) => shaUseSystem.handleTimingAfterShaDodged(ctx));
+            gameEngine.registerTimingHandler('beforeShaHit', (ctx) => shaUseSystem.handleTimingBeforeShaHit(ctx));
+            gameEngine.registerTimingHandler('afterShaHit', (ctx) => shaUseSystem.handleTimingAfterShaHit(ctx));
+            // mock 青龙偃月刀 = 继续出杀
+            gameEngine.skillExecutor.askAndPick = async (player, opts) => {
+                if (opts.responseType === 'qinglong_continue') {
+                    return { used: true, cardId: extraSha.id };
+                }
+                return { used: false };
+            };
+
+            const result = await shaUseSystem.execute(attacker, target, {}, makeCard({ key: 'sha' }));
+            expect(result.dodged).toBe(true);
+            // 继续出杀调用了 useCardFromHand
+            expect(useCardCalls.length).toBeGreaterThanOrEqual(1);
+            expect(useCardCalls[0].cardId).toBe(extraSha.id);
+        });
+    });
+
+    describe('命中伤害前时点（寒冰剑/潜袭）', () => {
+        it('寒冰剑 + 玩家使用 → skipDamage=true', async () => {
+            const attacker = makePlayer({
+                id: 'a1', name: 'A', isAI: false,
+                equipments: { weapon: { key: 'hanbing', name: '寒冰剑' } }
+            });
+            const target = makePlayer({ id: 't1', name: 'T', handCards: [makeCard({ key: 'sha' })] });
+            const { gameEngine, damageCalls, emitted } = makeEngine({
+                players: [attacker, target],
+                getTargetCardsResult: [{ cardId: 'target_card_1', card: makeCard({ key: 'sha' }), zone: 'hand', slot: null }]
+            });
+            const shaUseSystem = new ShaUseSystem(gameEngine);
+            gameEngine.registerTimingHandler('beforeShaResolve', (ctx) => shaUseSystem.handleTimingBeforeShaResolve(ctx));
+            gameEngine.registerTimingHandler('afterShaDodged', (ctx) => shaUseSystem.handleTimingAfterShaDodged(ctx));
+            gameEngine.registerTimingHandler('beforeShaHit', (ctx) => shaUseSystem.handleTimingBeforeShaHit(ctx));
+            gameEngine.registerTimingHandler('afterShaHit', (ctx) => shaUseSystem.handleTimingAfterShaHit(ctx));
+            gameEngine.skillExecutor.askSkillUse = async (player, opts) => {
+                if (opts.responseType === 'hanbing_choice') return true;
+                return false;
+            };
+
+            const result = await shaUseSystem.execute(attacker, target, {}, makeCard({ key: 'sha' }));
+            expect(result.hanbingDiscard).toBe(true);
+            // 没有伤害
+            expect(damageCalls).toHaveLength(0);
+            // 寒冰剑效果 emit 了
+            expect(emitted.some(e => e.event === 'equip_effect' && e.data.equip === '寒冰剑')).toBe(true);
+        });
+    });
+
+    describe('命中伤害后时点（麒麟弓）', () => {
+        it('麒麟弓 + 目标有坐骑 → 弃置坐骑', async () => {
+            const attacker = makePlayer({
+                id: 'a1', name: 'A', isAI: true,  // AI 路径自动弃置坐骑
+                equipments: { weapon: { key: 'qilin', name: '麒麟弓' } }
+            });
+            const horseCard = makeCard({ key: 'horse_plus', name: '+1马', id: 'horse1' });
+            const target = makePlayer({
+                id: 't1', name: 'T',
+                equipments: { horsePlus: horseCard }
+            });
+            const { gameEngine, damageCalls, discardCalls } = makeEngine({ players: [attacker, target] });
+            const shaUseSystem = new ShaUseSystem(gameEngine);
+            gameEngine.registerTimingHandler('beforeShaResolve', (ctx) => shaUseSystem.handleTimingBeforeShaResolve(ctx));
+            gameEngine.registerTimingHandler('afterShaDodged', (ctx) => shaUseSystem.handleTimingAfterShaDodged(ctx));
+            gameEngine.registerTimingHandler('beforeShaHit', (ctx) => shaUseSystem.handleTimingBeforeShaHit(ctx));
+            gameEngine.registerTimingHandler('afterShaHit', (ctx) => shaUseSystem.handleTimingAfterShaHit(ctx));
+
+            const result = await shaUseSystem.execute(attacker, target, {}, makeCard({ key: 'sha' }));
+            // 麒麟弓弃置了 target 的 +1马
+            expect(discardCalls.some(d => d.cardId === horseCard.id)).toBe(true);
+        });
+    });
+
+    describe('场景：借刀杀人（targetA 出杀走 executeSha 流程）', () => {
+        it('借刀：attacker 用杀 → targetA 借刀出杀 → targetB 走 executeSha 流程（不是 executeShaResponse）', async () => {
+            // attacker 是杀的使用者，targetA 是被借刀者，targetB 是原 attacker
+            const attacker = makePlayer({ id: 'atk', name: '借刀者' });
+            const targetA = makePlayer({ id: 'tA', name: '被借刀者', handCards: [makeCard({ key: 'sha' })] });
+            const targetB = makePlayer({ id: 'tB', name: '原攻击者' });
+            const { gameEngine, damageCalls } = makeEngine({ players: [attacker, targetA, targetB] });
+            const shaUseSystem = new ShaUseSystem(gameEngine);
+            gameEngine.__shaUseSystemRef = shaUseSystem;
+            gameEngine.registerTimingHandler('beforeShaResolve', (ctx) => shaUseSystem.handleTimingBeforeShaResolve(ctx));
+            gameEngine.registerTimingHandler('afterShaDodged', (ctx) => shaUseSystem.handleTimingAfterShaDodged(ctx));
+            gameEngine.registerTimingHandler('beforeShaHit', (ctx) => shaUseSystem.handleTimingBeforeShaHit(ctx));
+            gameEngine.registerTimingHandler('afterShaHit', (ctx) => shaUseSystem.handleTimingAfterShaHit(ctx));
+
+            // 调用借刀出杀流程（targetA 出杀）
+            const result = await gameEngine._promptAndPlayJiedaoSha(attacker, targetA, targetB);
+            expect(result.success).toBe(true);
+            expect(result.dodged).toBe(false);
+            // 目标 B 受到伤害（说明走了 executeSha 流程，而不是 executeShaResponse）
+            expect(damageCalls).toHaveLength(1);
+            expect(damageCalls[0].targetId).toBe(targetB.id);
+        });
+    });
+
+    describe('场景：乱舞（每个目标各走一次 executeSha）', () => {
+        it('乱舞：attacker 对多个目标出杀，每个目标独立走一次 executeSha', async () => {
+            const attacker = makePlayer({ id: 'a1', name: 'A' });
+            const t1 = makePlayer({ id: 't1', name: 'T1' });
+            const t2 = makePlayer({ id: 't2', name: 'T2' });
+            const { gameEngine, damageCalls } = makeEngine({ players: [attacker, t1, t2] });
+            const shaUseSystem = new ShaUseSystem(gameEngine);
+            gameEngine.registerTimingHandler('beforeShaResolve', (ctx) => shaUseSystem.handleTimingBeforeShaResolve(ctx));
+            gameEngine.registerTimingHandler('afterShaDodged', (ctx) => shaUseSystem.handleTimingAfterShaDodged(ctx));
+            gameEngine.registerTimingHandler('beforeShaHit', (ctx) => shaUseSystem.handleTimingBeforeShaHit(ctx));
+            gameEngine.registerTimingHandler('afterShaHit', (ctx) => shaUseSystem.handleTimingAfterShaHit(ctx));
+
+            // 乱舞：attacker 对每个目标出一次杀
+            for (const target of [t1, t2]) {
+                // 模拟乱舞：每次出杀走 executeSha，且每次跳过杀次数检查（不是自己出杀阶段）
+                const result = await shaUseSystem.execute(attacker, target, { skipShaCount: true }, makeCard({ key: 'sha' }));
+                expect(result.success).toBe(true);
+            }
+            // 两个目标各受一次伤害
+            expect(damageCalls).toHaveLength(2);
+            expect(damageCalls[0].targetId).toBe(t1.id);
+            expect(damageCalls[1].targetId).toBe(t2.id);
+        });
+    });
+
+    describe('酒 buff', () => {
+        it('酒 buff + 杀 → damage=2', async () => {
+            const attacker = makePlayer({ id: 'a1', name: 'A' });
+            const target = makePlayer({ id: 't1', name: 'T' });
+            const { gameEngine, damageCalls } = makeEngine({ players: [attacker, target] });
+            // 设置酒 buff
+            gameEngine.jiuUsedPlayers.set(attacker.id, true);
+            const shaUseSystem = new ShaUseSystem(gameEngine);
+            gameEngine.registerTimingHandler('beforeShaResolve', (ctx) => shaUseSystem.handleTimingBeforeShaResolve(ctx));
+            gameEngine.registerTimingHandler('afterShaDodged', (ctx) => shaUseSystem.handleTimingAfterShaDodged(ctx));
+            gameEngine.registerTimingHandler('beforeShaHit', (ctx) => shaUseSystem.handleTimingBeforeShaHit(ctx));
+            gameEngine.registerTimingHandler('afterShaHit', (ctx) => shaUseSystem.handleTimingAfterShaHit(ctx));
+
+            const result = await shaUseSystem.execute(attacker, target, {}, makeCard({ key: 'sha' }));
+            expect(damageCalls[0].damage).toBe(2);
+        });
+    });
+});

@@ -33,6 +33,7 @@ export class AuthHandler {
         this.io = io;
         this.userStore = userStore || new InMemoryUserStore();
         this.socketToUser = new Map();
+        this.userToSocket = new Map();  // I-4 修复配套：反向索引，O(1) 查表
         this.authenticatedSockets = new Set();
     }
 

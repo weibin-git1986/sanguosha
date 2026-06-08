@@ -267,6 +267,121 @@ export class SkillExecutor {
         return false;
     }
 
+    /**
+     * 问玩家"是否发动技能 + 选 X"二合一模式。
+     * 统一"是否发动+选目标/选牌"弹窗（单次），AI 行为可声明式配置。
+     *
+     * 设计目的：取代 `let useXxx=true; if (!player.isAI) { emit+waitForResponse+useXxx+cardId }` 模式
+     *           中需要客户端单次弹窗（"是否发动+选X"）的场景。
+     *           与 askSkillUse（仅问是否）和 requestResponse（仅选牌）形成清晰三层语义。
+     *
+     * @param {object} player 玩家
+     * @param {object} options
+     *   - responseType {string}          响应类型 key
+     *   - skillName {string}             中文技能名（用于暗双将 reveal）
+     *   - reason {string}                弹窗显示原因
+     *   - sourcePlayerId {string|null}   技能来源玩家 ID
+     *   - extraEmitData {object}         透传给 emit payload 的额外数据
+     *                                     （如 availableTargets / availableCards / targetId）
+     *   - timeout {number}               响应超时（ms）
+     *   - countdownMs {number}           客户端倒计时显示（ms）
+     *   - pickFrom {string}              'target' | 'targets' | 'card' | 'cards'
+     *                                     target=单目标，targets=多目标，card=单卡，cards=多卡
+     *   - aiPick {Function|null}         AI 智能选 X 策略（缺省时按 pickFrom 推断）
+     *                                     返回 { used, targetId?, targetIds?, cardId?, cardIds? } 或 null
+     * @returns {Promise<{used: boolean, targetId: string|null, targetIds: string[]|null, cardId: string|null, cardIds: string[]|null, raw: any}>}
+     */
+    async askAndPick(player, options = {}) {
+        const {
+            responseType,
+            skillName,
+            reason,
+            sourcePlayerId = null,
+            extraEmitData = {},
+            timeout = TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT,
+            countdownMs = TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT,
+            pickFrom = 'card',
+            aiPick = null
+        } = options;
+
+        const emptyResult = () => ({ used: false, targetId: null, targetIds: null, cardId: null, cardIds: null, raw: null });
+
+        if (!player) return emptyResult();
+
+        // AI 玩家
+        if (player.isAI) {
+            if (aiPick) {
+                const decision = await aiPick();
+                if (!decision) return emptyResult();
+                return {
+                    used: decision.used !== false,
+                    targetId: decision.targetId || null,
+                    targetIds: decision.targetIds || null,
+                    cardId: decision.cardId || null,
+                    cardIds: decision.cardIds || null,
+                    raw: decision
+                };
+            }
+            // 默认 AI 智能推断
+            const result = { used: true, targetId: null, targetIds: null, cardId: null, cardIds: null, raw: null };
+            const availTargets = extraEmitData.availableTargets || [];
+            const availCards = extraEmitData.availableCards || [];
+            if (pickFrom === 'target' && availTargets.length > 0) {
+                result.targetId = availTargets[0].id || availTargets[0];
+            } else if (pickFrom === 'targets' && availTargets.length > 0) {
+                // 默认全选（最安全策略，未来可按技能语义调整）
+                result.targetIds = availTargets.map(t => t.id || t);
+            } else if (pickFrom === 'card' && availCards.length > 0) {
+                const idx = Math.floor(Math.random() * availCards.length);
+                const c = availCards[idx];
+                result.cardId = c.cardId || c.id || c;
+            } else if (pickFrom === 'cards' && availCards.length > 0) {
+                // 默认随机取 1 张（保守策略，避免 AI 误选过多）
+                const idx = Math.floor(Math.random() * availCards.length);
+                const c = availCards[idx];
+                result.cardIds = [c.cardId || c.id || c];
+            }
+            return result;
+        }
+
+        // 人类玩家
+        const emitPayload = {
+            playerId: player.id,
+            responseType,
+            reason,
+            sourcePlayerId,
+            timeout: countdownMs,
+            ...extraEmitData
+        };
+        this.gameEngine.emit('response_required', emitPayload);
+        const resp = await this.gameEngine.waitForResponse(player.id, responseType, timeout);
+
+        if (!resp || resp.response === 'pass' || resp.response === 'disconnect' || resp.response === 'timeout') {
+            return { ...emptyResult(), raw: resp };
+        }
+
+        const used = resp.response === 'use' || resp.response === responseType;
+        if (!used) {
+            return { ...emptyResult(), raw: resp };
+        }
+
+        // 暗双将技能 reveal
+        this.gameEngine.checkAndRevealForSkill(player, skillName);
+
+        // 提取选 X 字段
+        const result = { used: true, targetId: null, targetIds: null, cardId: null, cardIds: null, raw: resp };
+        if (pickFrom === 'target') {
+            result.targetId = resp.targetId || null;
+        } else if (pickFrom === 'targets') {
+            result.targetIds = resp.targetIds || (resp.targetId ? [resp.targetId] : null);
+        } else if (pickFrom === 'card') {
+            result.cardId = resp.cardId || null;
+        } else if (pickFrom === 'cards') {
+            result.cardIds = resp.cardIds || (resp.cardId ? [resp.cardId] : null);
+        }
+        return result;
+    }
+
     async executeRende(player, targets, additionalData = {}) {
         if (targets.length !== 1) {
             return { success: false, error: '需要选择一个目标' };
