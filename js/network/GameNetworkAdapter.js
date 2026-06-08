@@ -13,7 +13,7 @@ class GameNetworkAdapter {
         this._isProcessingAction = false;
         this._isBlocked = false;
         this._blockResolver = null;
-        this._animationDelay = 600;
+        this._animationDelay = (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.CARD_FADE_OUT_DURATION) || 600;
         this._sequenceId = 0;
     }
 
@@ -192,16 +192,24 @@ class GameNetworkAdapter {
         return window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT : 30000;
     }
 
-    connect(serverUrl) {
-        return new Promise((resolve, reject) => {
-            if (this.networkClient && this.networkClient.isConnected()) {
-                resolve();
-                return;
-            }
+    async connect(serverUrl) {
+        if (this.networkClient && this.networkClient.isConnected()) {
+            return;
+        }
 
+        // 在创建 NetworkClient 之前自动获取/复用 token (auto-guest)
+        try {
+            const ensured = await NetworkClient.ensureAuth(serverUrl);
             this.networkClient = new NetworkClient(serverUrl);
-            this.setupEventHandlers();
+            this.networkClient.token = ensured.token;
+            this.networkClient.user = ensured.user || null;
+        } catch (authErr) {
+            console.warn('[GameNetworkAdapter] ensureAuth failed, continuing as guest:', authErr);
+            this.networkClient = new NetworkClient(serverUrl);
+        }
+        this.setupEventHandlers();
 
+        return new Promise((resolve, reject) => {
             this.networkClient.connect()
                 .then(() => {
                     this.isOnlineMode = true;
@@ -348,7 +356,7 @@ class GameNetworkAdapter {
                     } catch (e) {
                         console.error('[GameNetworkAdapter] showOnlineHeroSelectScreen() ERROR:', e);
                     }
-                }, 100);
+                }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.CARD_FLY_LAUNCH_DELAY) || 100);
             }
         } else if (gameState.phase === 'hero_select') {
             this.game.phase = 'hero_select';

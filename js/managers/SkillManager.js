@@ -501,7 +501,7 @@ class SkillManager {
             const revealed = game.revealHeroBySlot(player.id, heroInfo.slot);
             if (revealed) {
                 // 等待登场动画播放完成
-                await Utils.delay(1500);
+                await Utils.delay((typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.PASSIVE_SKILL_DURATION) || 1500);
                 return player.canUseSkill(skill);
             }
         }
@@ -1273,7 +1273,7 @@ class SkillManager {
         game.showSkillEffect(player, '枭姬');
 
         // 等待动画显示
-        await Utils.delay(500);
+        await Utils.delay((typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.DEDUP_WINDOW) || 500);
 
         if (!player.isAI) {
             const result = await game.askForYesNo('枭姬', '你失去了装备区里的一张牌，是否摸两张牌？');
@@ -1405,32 +1405,28 @@ class SkillManager {
         // 进行判定
         const judgeCard = game.deck.draw(1)[0];
         
-        // 展示判定动画
-        const container = document.getElementById('judge-animation-container');
-        const judgeCardEl = document.getElementById('judge-card');
-        const judgeCardFront = document.getElementById('judge-card-front');
-        const judgeResult = document.getElementById('judge-result');
-        const judgeInfo = document.getElementById('judge-info');
-        
-        if (container && judgeCardEl && judgeCardFront) {
-            // 设置判定信息
-            if (judgeInfo) {
-                judgeInfo.textContent = `${source.name} 正在进行【潜袭】判定`;
-                judgeInfo.style.display = 'block';
-            }
-            
-            judgeCardFront.innerHTML = game.renderCardFront(judgeCard);
-            judgeCardEl.classList.remove('flipped');
-            if (judgeResult) judgeResult.style.display = 'none';
-            container.classList.add('show');
-            
-            await Utils.delay(500);
-            judgeCardEl.classList.add('flipped');
-            await Utils.delay(1000);
-        }
-        
+        await this.game.skillAnimationManager.playJudgeAnimation(source, judgeCard, {
+            judgeEffectName: '潜袭',
+            showResult: false,
+            flipDelay: (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.JUDGE_FLIP_DELAY) || 500,
+            cleanupDelay: (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.PASSIVE_SKILL_DURATION) || 1500
+        });
+
         game.log(`${source.name} 的判定牌为【${judgeCard.getFullName()}】`, 'card');
         
+        // 判定结果展示（用统一入口的 resultMessage 选项）
+        const _qianxiResultMsg = judgeCard.suit !== SUITS.HEART
+            ? '判定成功！体力上限减1'
+            : '判定失败！红桃';
+        await this.game.skillAnimationManager.playJudgeAnimation(source, judgeCard, {
+            judgeEffectName: '潜袭',
+            showResult: true,
+            flipDelay: 0,         // 立即翻牌 (已经翻过了)
+            resultDelay: 0,        // 立即显示结果
+            cleanupDelay: (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.PASSIVE_SKILL_DURATION) || 1500,
+            resultMessage: _qianxiResultMsg
+        });
+
         // 判定结果不为红桃则减体力上限并防止伤害
         if (judgeCard.suit !== SUITS.HEART) {
             target.maxHp = Math.max(1, target.maxHp - 1);
@@ -1438,27 +1434,11 @@ class SkillManager {
                 target.hp = target.maxHp;
             }
             game.log(`${target.name} 的体力上限减1，当前体力上限为${target.maxHp}`, 'damage');
-            
-            if (judgeResult) {
-                judgeResult.textContent = '判定成功！体力上限减1';
-                judgeResult.style.display = 'block';
-                await Utils.delay(1500);
-            }
-            
-            if (container) container.classList.remove('show');
             game.updateUI();
             // 返回cancelled: true表示防止此伤害
             return { success: true, reducedMaxHp: true, cancelled: true };
         } else {
             game.log('判定结果为红桃，【潜袭】失效', 'info');
-            
-            if (judgeResult) {
-                judgeResult.textContent = '判定失败！红桃';
-                judgeResult.style.display = 'block';
-                await Utils.delay(1500);
-            }
-            
-            if (container) container.classList.remove('show');
             return { success: false };
         }
     }
@@ -1552,29 +1532,13 @@ class SkillManager {
         
         const judgeCard = game.deck.draw(1)[0];
         
-        const container = document.getElementById('judge-animation-container');
-        const judgeCardEl = document.getElementById('judge-card');
-        const judgeCardFront = document.getElementById('judge-card-front');
-        const judgeResult = document.getElementById('judge-result');
-        const judgeInfo = document.getElementById('judge-info');
-        
-        if (container && judgeCardEl && judgeCardFront) {
-            // 设置判定信息
-            if (judgeInfo) {
-                judgeInfo.textContent = `${player.name} 正在进行【定品】判定`;
-                judgeInfo.style.display = 'block';
-            }
-            
-            judgeCardFront.innerHTML = game.renderCardFront(judgeCard);
-            judgeCardEl.classList.remove('flipped');
-            if (judgeResult) judgeResult.style.display = 'none';
-            container.classList.add('show');
-            
-            await Utils.delay(500);
-            judgeCardEl.classList.add('flipped');
-            await Utils.delay(1000);
-        }
-        
+        await this.game.skillAnimationManager.playJudgeAnimation(player, judgeCard, {
+            judgeEffectName: '定品',
+            showResult: false,
+            flipDelay: (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.JUDGE_FLIP_DELAY) || 500,
+            cleanupDelay: (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.PASSIVE_SKILL_DURATION) || 1500
+        });
+
         game.log(`判定牌为【${judgeCard.getFullName()}】`, 'card');
         
         const isBlack = judgeCard.suit === SUITS.SPADE || judgeCard.suit === SUITS.CLUB;
@@ -1583,29 +1547,35 @@ class SkillManager {
             const lostHp = target.maxHp - target.hp;
             target.draw(game.deck, lostHp, game);
             game.log(`${target.name} 摸了${lostHp}张牌`, 'card');
-            
+
             if (!player.dingpinUsedOnTargets) {
                 player.dingpinUsedOnTargets = [];
             }
             player.dingpinUsedOnTargets.push(target.id);
-            
-            if (judgeResult) {
-                judgeResult.textContent = `判定成功！${target.name}摸${lostHp}张牌`;
-                judgeResult.style.display = 'block';
-                await Utils.delay(1500);
-            }
+
+            // 判定结果展示（用统一入口的 resultMessage）
+            await this.game.skillAnimationManager.playJudgeAnimation(player, judgeCard, {
+                judgeEffectName: '定品',
+                showResult: true,
+                flipDelay: 0,
+                resultDelay: 0,
+                cleanupDelay: (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.PASSIVE_SKILL_DURATION) || 1500,
+                resultMessage: `判定成功！${target.name}摸${lostHp}张牌`
+            });
         } else {
             player.flip();
             game.log(`${player.name} 的武将牌被翻面`, 'system');
-            
-            if (judgeResult) {
-                judgeResult.textContent = '判定失败！翻面';
-                judgeResult.style.display = 'block';
-                await Utils.delay(1500);
-            }
+
+            await this.game.skillAnimationManager.playJudgeAnimation(player, judgeCard, {
+                judgeEffectName: '定品',
+                showResult: true,
+                flipDelay: 0,
+                resultDelay: 0,
+                cleanupDelay: (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.PASSIVE_SKILL_DURATION) || 1500,
+                resultMessage: '判定失败！翻面'
+            });
         }
-        
-        if (container) container.classList.remove('show');
+
         game.updateUI();
         return { success: true };
     }
@@ -1869,7 +1839,7 @@ class SkillManager {
             }
             
             game.updateUI();
-            await Utils.delay(500);
+            await Utils.delay((typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.DEDUP_WINDOW) || 500);
         }
         
         return { success: true };
@@ -2252,7 +2222,7 @@ class SkillManager {
             }
             
             game.updateUI();
-            await Utils.delay(500);
+            await Utils.delay((typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.DEDUP_WINDOW) || 500);
         }
         
         return { success: true };

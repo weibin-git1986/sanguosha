@@ -90,24 +90,14 @@ class SkillAIAdapter {
     
     hasSkill(skillId) {
         if (!this.player.skills) return false;
-        
+
         if (typeof skillManager !== 'undefined') {
             return skillManager.playerHasSkill(this.player, skillId);
         }
-        
-        const skillNameMap = {
-            'kongcheng': '空城',
-            'qianxun': '谦逊',
-            'wusheng': '武圣',
-            'longdan': '龙胆',
-            'paoxiao': '咆哮',
-            'tieji': '铁骑',
-            'wushuang': '无双',
-            'qicai': '奇才',
-            'mashu': '马术'
-        };
-        
-        const skillName = skillNameMap[skillId] || skillId;
+
+        // 共享映射（来自 SKILL_ID_TO_NAME，降级到 skillId）
+        const skillName = (typeof SKILL_ID_TO_NAME !== 'undefined' && SKILL_ID_TO_NAME[skillId])
+            || (typeof resolveSkillName === 'function' ? resolveSkillName(skillId) : skillId);
         return this.player.skills.some(s => s.name === skillName);
     }
     

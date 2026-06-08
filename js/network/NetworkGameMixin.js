@@ -832,14 +832,14 @@ class NetworkGameMixin {
 
         const playerElement = this.game.getPlayerElement(player);
         if (playerElement) {
-            playerElement.style.transition = 'opacity 0.8s ease-out, filter 0.8s ease-out';
+            playerElement.style.transition = (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.TRANSITION_REVEAL) || 'opacity 0.8s ease-out, filter 0.8s ease-out';
             playerElement.style.opacity = '0.5';
             playerElement.style.filter = 'grayscale(100%)';
             setTimeout(() => {
                 if (playerElement) {
                     playerElement.style.transition = '';
                 }
-            }, 900);
+            }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.TRANSFER_HIGHLIGHT_DELAY) + 100 || 900);
         }
 
         if (discardedCards && discardedCards.length > 0 && playerElement) {
@@ -881,51 +881,9 @@ class NetworkGameMixin {
     }
 
     showJudgeAnimation(player, judgeCard, resultCard, judgeEffectName = null) {
-        const container = document.getElementById('judge-animation-container');
-        const judgeCardFront = document.getElementById('judge-card-front');
-        const judgeInfo = document.getElementById('judge-info');
-        const judgeCardEl = document.getElementById('judge-card');
-        const judgeResult = document.getElementById('judge-result');
-
-        if (!container || !judgeCardFront) return;
-
         const card = resultCard || judgeCard;
         if (!card) return;
-
-        if (judgeEffectName) {
-            judgeInfo.textContent = `${player.name} 正在进行【${judgeEffectName}】判定`;
-            judgeInfo.style.display = 'block';
-        } else {
-            judgeInfo.textContent = `${player.name} 进行判定`;
-            judgeInfo.style.display = 'block';
-        }
-
-        judgeCardFront.innerHTML = this.game.renderCardFront(card);
-
-        if (judgeCardEl) judgeCardEl.classList.remove('flipped');
-        if (judgeResult) judgeResult.style.display = 'none';
-
-        container.classList.add('show');
-
-        setTimeout(() => {
-            if (judgeCardEl) judgeCardEl.classList.add('flipped');
-        }, 500);
-
-        setTimeout(() => {
-            if (judgeResult) {
-                const suitSymbol = this._getSuitSymbol(card.suit);
-                const rank = card.rank || card.number || '';
-                judgeResult.textContent = `${suitSymbol}${rank}`;
-                judgeResult.className = 'judge-result';
-                judgeResult.style.display = 'block';
-            }
-        }, 1500);
-
-        setTimeout(() => {
-            container.classList.remove('show');
-            if (judgeCardEl) judgeCardEl.classList.remove('flipped');
-            if (judgeResult) judgeResult.style.display = 'none';
-        }, 3500);
+        return this.game.skillAnimationManager.playJudgeAnimation(player, card, { judgeEffectName });
     }
 
     handleRemoteJudgeResult(data) {
@@ -952,39 +910,7 @@ class NetworkGameMixin {
     }
 
     showJudgeResultAnimation(player, card, effective, judgeEffectName = null) {
-        const container = document.getElementById('judge-animation-container');
-        const judgeCardFront = document.getElementById('judge-card-front');
-        const judgeInfo = document.getElementById('judge-info');
-        const judgeCardEl = document.getElementById('judge-card');
-        const judgeResult = document.getElementById('judge-result');
-
-        if (!container) return;
-
-        if (judgeEffectName) {
-            judgeInfo.textContent = `${player?.name || '?'} 【${judgeEffectName}】判定${effective ? '生效' : '失效'}`;
-            judgeInfo.style.display = 'block';
-        }
-
-        judgeCardFront.innerHTML = this.game.renderCardFront(card);
-
-        if (judgeCardEl) judgeCardEl.classList.add('flipped');
-
-        if (judgeResult) {
-            const suitSymbol = this._getSuitSymbol(card.suit);
-            const rank = card.rank || card.number || '';
-            judgeResult.textContent = `${suitSymbol}${rank} ${effective ? '✓ 生效' : '✗ 失效'}`;
-            judgeResult.className = `judge-result ${effective ? 'effective' : 'ineffective'}`;
-            judgeResult.style.display = 'block';
-        }
-
-        container.classList.add('show');
-
-        setTimeout(() => {
-            container.classList.remove('show');
-            if (judgeCardEl) judgeCardEl.classList.remove('flipped');
-            if (judgeResult) judgeResult.style.display = 'none';
-            if (judgeInfo) judgeInfo.style.display = 'none';
-        }, 2500);
+        return this.game.skillAnimationManager.playJudgeResultAnimation(player, card, effective, judgeEffectName);
     }
 
     handleRemoteResponse(data) {
@@ -1094,6 +1020,25 @@ class NetworkGameMixin {
             const remoteIndicator = document.getElementById('remote-waiting-indicator');
             if (remoteIndicator) remoteIndicator.style.display = 'none';
 
+            // 协议层对话框选项构建器（2026-06 重构）：统一注入 RESPONSE_TYPES 标准化字段
+            // 包含：virtualOptions（虚拟牌元数据，如酒诗→酒）、targetPlayerId（无懈可击等场景）、
+            //      dyingPlayerId（濒死求救）、sourcePlayerId、timeout 等
+            const buildDialogOptions = (extra = {}) => {
+                const opts = {
+                    responseType,
+                    reason,
+                    sourcePlayerId,
+                    title: reason ? reason.split('，')[0] : '需要响应',
+                    message: reason,
+                    timeout: responseTimeout,
+                    targetPlayerId: targetPlayerId || null,
+                    dyingPlayerId: data.dyingPlayerId || dyingPlayerId || null,
+                    virtualOptions: virtualOptions || null,
+                    ...extra
+                };
+                return opts;
+            };
+
             if (responseType === 'tuxi_target') {
                 const { availableTargets, maxTargets } = data;
                 this._handleTuxiTargetResponse(reason, availableTargets, maxTargets, responseTimeout);
@@ -1105,74 +1050,28 @@ class NetworkGameMixin {
                 const { availableTargets, lostHp } = data;
                 this._handleFangzhuResponse(reason, availableTargets, lostHp, responseTimeout);
             } else if (responseType === 'shan') {
-                this.game.showOnlineResponseDialog({
-                    responseType: 'shan',
-                    reason: reason,
-                    sourcePlayerId: sourcePlayerId,
-                    title: reason ? reason.split('，')[0] : '需要响应',
-                    message: reason,
-                    timeout: responseTimeout
-                });
+                this.game.showOnlineResponseDialog(buildDialogOptions());
             } else if (responseType === 'sha') {
-                this.game.showOnlineResponseDialog({
-                    responseType: 'sha',
-                    reason: reason,
-                    sourcePlayerId: sourcePlayerId,
-                    title: reason ? reason.split('，')[0] : '需要响应',
-                    message: reason,
-                    timeout: responseTimeout
-                });
+                this.game.showOnlineResponseDialog(buildDialogOptions());
             } else if (responseType === 'tao') {
-                this.game.showOnlineResponseDialog({
-                    responseType: 'tao',
-                    reason: reason,
-                    sourcePlayerId: sourcePlayerId,
-                    dyingPlayerId: data.dyingPlayerId,
+                this.game.showOnlineResponseDialog(buildDialogOptions({
+                    title: reason ? reason.split('，')[0] : '是否使用桃',
                     hasNiepanOption: data.hasNiepanOption,
                     hasJiushiOption: data.hasJiushiOption,
-                    hasJijiuOption: data.hasJijiuOption,
-                    title: reason ? reason.split('，')[0] : '是否使用桃',
-                    message: reason,
-                    timeout: responseTimeout
-                });
+                    hasJijiuOption: data.hasJijiuOption
+                }));
             } else if (responseType === 'jiushi') {
-                this.game.showOnlineResponseDialog({
-                    responseType: 'jiushi',
-                    reason: reason,
-                    sourcePlayerId: sourcePlayerId,
-                    title: '濒死自救',
-                    message: reason,
-                    timeout: responseTimeout
-                });
+                this.game.showOnlineResponseDialog(buildDialogOptions({
+                    title: '濒死自救'
+                }));
             } else if (responseType === 'niepan') {
-                this.game.showOnlineResponseDialog({
-                    responseType: 'niepan',
-                    reason: reason,
-                    sourcePlayerId: sourcePlayerId,
-                    dyingPlayerId: data.dyingPlayerId,
-                    title: '涅槃',
-                    message: reason,
-                    timeout: responseTimeout
-                });
+                this.game.showOnlineResponseDialog(buildDialogOptions({
+                    title: '涅槃'
+                }));
             } else if (responseType === 'huogong_show') {
-                this.game.showOnlineResponseDialog({
-                    responseType: 'huogong_show',
-                    reason: reason,
-                    sourcePlayerId: sourcePlayerId,
-                    title: '火攻',
-                    message: reason,
-                    timeout: responseTimeout
-                });
+                this.game.showOnlineResponseDialog(buildDialogOptions({ title: '火攻' }));
             } else if (responseType === 'huogong_match') {
-                this.game.showOnlineResponseDialog({
-                    responseType: 'huogong_match',
-                    reason: reason,
-                    sourcePlayerId: sourcePlayerId,
-                    shownCard: shownCard,
-                    title: '火攻',
-                    message: reason,
-                    timeout: responseTimeout
-                });
+                this.game.showOnlineResponseDialog(buildDialogOptions({ title: '火攻', shownCard }));
             } else if (responseType === 'judge') {
                 this.game.log(reason || '铁骑判定', 'system');
                 if (this.game.networkAdapter) {
@@ -1244,21 +1143,18 @@ class NetworkGameMixin {
                     if (card && ac.slot) card._slot = ac.slot;
                     return card;
                 }).filter(c => c);
-                this.game.showOnlineResponseDialog({
-                    responseType: 'mengjin_select',
-                    reason: reason || `发动【猛进】弃置${targetName}的一张牌`,
-                    sourcePlayerId: sourcePlayerId,
-                    targetId: targetId,
+                const mengjinMsg = reason || `发动【猛进】弃置${targetName}的一张牌`;
+                this.game.showOnlineResponseDialog(buildDialogOptions({
                     title: '猛进',
-                    message: reason || `发动【猛进】弃置${targetName}的一张牌`,
-                    availableCards: enrichedCards,
-                    timeout: responseTimeout
-                });
+                    reason: mengjinMsg,
+                    message: mengjinMsg,
+                    targetId,
+                    availableCards: enrichedCards
+                }));
             } else if (responseType === 'wuxie') {
-                this.game.showOnlineResponseDialog({
-                    responseType: 'wuxie',
-                    reason: reason || '是否使用【无懈可击】？',
+                this.game.showOnlineResponseDialog(buildDialogOptions({
                     title: '是否使用【无懈可击】',
+                    reason: reason || '是否使用【无懈可击】？',
                     message: reason || '是否使用【无懈可击】？',
                     cardName: data.cardName,
                     sourcePlayerId: data.sourcePlayerId,
@@ -1266,7 +1162,7 @@ class NetworkGameMixin {
                     targetPlayerId: data.targetPlayerId,
                     targetPlayerName: data.targetPlayerName,
                     timeout: data.timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.WUXIE : 16)
-                });
+                }));
             } else if (responseType === 'guanshi_activate') {
                 this.showYesNoDialog({
                     responseType: 'guanshi_activate',
@@ -1286,14 +1182,12 @@ class NetworkGameMixin {
                 });
             } else if (responseType === 'qinglong_continue') {
                 const { availableCards } = data;
-                this.game.showOnlineResponseDialog({
-                    responseType: 'qinglong_continue',
-                    reason: reason || '青龙偃月刀：是否继续出杀？',
-                    sourcePlayerId: sourcePlayerId,
+                const qlMsg = reason || '青龙偃月刀：是否继续出杀？';
+                this.game.showOnlineResponseDialog(buildDialogOptions({
                     title: '青龙偃月刀',
-                    message: reason || '青龙偃月刀：是否继续出杀？',
-                    timeout: responseTimeout
-                });
+                    reason: qlMsg,
+                    message: qlMsg
+                }));
             } else if (responseType === 'qilin_discard') {
                 const { availableHorses } = data;
                 this.showYesNoDialog({
@@ -1366,53 +1260,45 @@ class NetworkGameMixin {
                                 this.game.networkAdapter.sendResponse('pass', null);
                             }
                         }
-                    }, 1000);
+                    }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.FLOAT_REMOVE_DELAY) || 1000);
                 }
             } else if (responseType === 'fankui_select') {
                 const { availableCards, faceDownCount, targetPlayerId } = data;
                 const target = this.game.players.find(p => p && p.id === targetPlayerId);
                 const targetName = target ? target.name : '对方';
                 const enrichedCards = (availableCards || []).map(ac => GameNetworkAdapter.enrichCard(ac)).filter(c => c);
-                this.game.showOnlineResponseDialog({
-                    responseType: 'fankui_select',
-                    reason: reason || `发动【反馈】，请选择获取${targetName}的哪张牌`,
-                    sourcePlayerId: sourcePlayerId,
-                    targetPlayerId: targetPlayerId,
+                const fankuiMsg = reason || `发动【反馈】，请选择获取${targetName}的哪张牌`;
+                this.game.showOnlineResponseDialog(buildDialogOptions({
                     title: '反馈',
-                    message: reason || `发动【反馈】，请选择获取${targetName}的哪张牌`,
+                    reason: fankuiMsg,
+                    message: fankuiMsg,
+                    targetPlayerId,
                     availableCards: enrichedCards,
-                    faceDownCount: faceDownCount || 0,
-                    timeout: responseTimeout
-                });
+                    faceDownCount: faceDownCount || 0
+                }));
             } else if (responseType === 'pindian_select') {
-                this.game.showOnlineResponseDialog({
-                    responseType: 'pindian_select',
-                    reason: reason || '请选择一张手牌进行拼点',
-                    sourcePlayerId: sourcePlayerId,
+                const pdMsg = reason || '请选择一张手牌进行拼点';
+                this.game.showOnlineResponseDialog(buildDialogOptions({
                     title: '拼点',
-                    message: reason || '请选择一张手牌进行拼点',
-                    timeout: responseTimeout
-                });
+                    reason: pdMsg,
+                    message: pdMsg
+                }));
             } else if (responseType === 'guicai') {
                 const effectLabel = judgeEffectName ? `【${judgeEffectName}】` : '';
-                this.game.showOnlineResponseDialog({
-                    responseType: 'guicai',
-                    reason: reason || `${effectLabel}判定是否使用【鬼才】替换判定牌？`,
-                    sourcePlayerId: sourcePlayerId,
+                const guicaiMsg = reason || `${effectLabel}判定是否使用【鬼才】替换判定牌？`;
+                this.game.showOnlineResponseDialog(buildDialogOptions({
                     title: judgeEffectName ? `鬼才 - ${judgeEffectName}判定` : '鬼才',
-                    message: reason || `${effectLabel}判定是否使用【鬼才】替换判定牌？`,
-                    timeout: responseTimeout
-                });
+                    reason: guicaiMsg,
+                    message: guicaiMsg
+                }));
             } else if (responseType === 'guidao') {
                 const effectLabel = judgeEffectName ? `【${judgeEffectName}】` : '';
-                this.game.showOnlineResponseDialog({
-                    responseType: 'guidao',
-                    reason: reason || `${effectLabel}判定是否使用【鬼道】用黑色牌替换判定牌？`,
-                    sourcePlayerId: sourcePlayerId,
+                const guidaoMsg = reason || `${effectLabel}判定是否使用【鬼道】用黑色牌替换判定牌？`;
+                this.game.showOnlineResponseDialog(buildDialogOptions({
                     title: judgeEffectName ? `鬼道 - ${judgeEffectName}判定` : '鬼道',
-                    message: reason || `${effectLabel}判定是否使用【鬼道】用黑色牌替换判定牌？`,
-                    timeout: responseTimeout
-                });
+                    reason: guidaoMsg,
+                    message: guidaoMsg
+                }));
             } else if (responseType === 'leiji_target') {
                 const { availableTargets } = data;
                 this._handleLeijiTargetResponse(reason, availableTargets, responseTimeout);
@@ -1440,13 +1326,10 @@ class NetworkGameMixin {
                 const { availableTargets, cardId, cardName } = data;
                 this._handleYijiDistributeResponse(reason, availableTargets, cardId, cardName, responseTimeout);
             } else if (responseType === 'beige') {
-                this.game.showOnlineResponseDialog({
-                    responseType: 'beige',
-                    reason: reason,
+                this.game.showOnlineResponseDialog(buildDialogOptions({
                     title: '悲歌',
-                    message: reason || '是否发动【悲歌】弃置一张牌令受伤角色判定？',
-                    timeout: responseTimeout
-                });
+                    message: reason || '是否发动【悲歌】弃置一张牌令受伤角色判定？'
+                }));
             } else if (responseType === 'beige_club_discard') {
                 const { availableCardIds, maxDiscard: clubMaxDiscard } = data;
                 const sourcePlayer = this.game.players.find(p => p && p.id === playerId);
@@ -1529,16 +1412,12 @@ class NetworkGameMixin {
                 if (skillMeta) {
                     this._handleSkillResponseWithRevealCheck(responseType, skillMeta.name, reason, responseTimeout, sourcePlayerId, lookupKey);
                 } else {
-                    this.game.showOnlineResponseDialog({
-                        responseType: responseType,
-                        reason: reason,
-                        sourcePlayerId: sourcePlayerId,
+                    this.game.showOnlineResponseDialog(buildDialogOptions({
                         title: responseType,
                         message: reason || `是否响应？`,
-                        timeout: responseTimeout,
                         yesText: data.yesText,
                         noText: data.noText
-                    });
+                    }));
                 }
             } else if (requestType === 'play_phase') {
                 const localPlayer = this.game.players.find(p => p && p.id === this.game.localPlayerId);
@@ -1747,7 +1626,7 @@ class NetworkGameMixin {
                         this.game.networkAdapter.sendResponse('fanjian_suit', null, { suit: randomSuit });
                     }
                 }
-            }, 1000);
+            }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.FLOAT_REMOVE_DELAY) || 1000);
         }
     }
 
@@ -1839,7 +1718,7 @@ class NetworkGameMixin {
                         this.game.networkAdapter.sendResponse('fanjian_card', null, { cardIndex: randomIndex });
                     }
                 }
-            }, 1000);
+            }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.FLOAT_REMOVE_DELAY) || 1000);
         }
     }
 
@@ -1965,7 +1844,7 @@ class NetworkGameMixin {
                 document.body.removeChild(overlay);
                 setTimeout(() => {
                     showTargetDialog();
-                }, 1000);
+                }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.FLOAT_REMOVE_DELAY) || 1000);
             });
 
             dialog.querySelector('#fangzhu-reveal-no-btn').addEventListener('click', () => {
@@ -2034,7 +1913,7 @@ class NetworkGameMixin {
                 }
                 setTimeout(() => {
                     this._showLiuliTargetSelect(availableTargets, timeout);
-                }, 1000);
+                }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.FLOAT_REMOVE_DELAY) || 1000);
                 document.body.removeChild(overlay);
             });
 
@@ -2130,16 +2009,23 @@ class NetworkGameMixin {
     }
 
     _handleSkillResponseWithRevealCheck(skillType, skillName, reason, timeout, sourcePlayerId, lookupKey) {
+        // 协议层对话框选项构建器（2026-06 重构）：与 onResponseRequired.buildDialogOptions 行为一致
+        // 这里只透传与该技能相关的字段（targetPlayerId / virtualOptions），
+        // 避免该独立方法中也堆积 6+ 个手写字段
+        const buildSkillDialogOptions = (extra = {}) => ({
+            responseType: skillType,
+            reason,
+            sourcePlayerId,
+            title: skillName,
+            message: reason || `是否发动【${skillName}】？`,
+            timeout,
+            targetPlayerId: extra.targetPlayerId || null,
+            virtualOptions: extra.virtualOptions || null,
+            ...extra
+        });
         const localPlayer = this.game.players.find(p => p && p.id === this.game.localPlayerId);
         if (!localPlayer) {
-            this.game.showOnlineResponseDialog({
-                responseType: skillType,
-                reason: reason,
-                sourcePlayerId: sourcePlayerId,
-                title: skillName,
-                message: reason || `是否发动【${skillName}】？`,
-                timeout: timeout
-            });
+            this.game.showOnlineResponseDialog(buildSkillDialogOptions());
             return;
         }
 
@@ -2192,7 +2078,7 @@ class NetworkGameMixin {
                     if (this.game.networkAdapter) {
                         this.game.networkAdapter.sendResponse(skillType, null);
                     }
-                }, 1000);
+                }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.FLOAT_REMOVE_DELAY) || 1000);
                 document.body.removeChild(overlay);
             });
 
@@ -2205,14 +2091,7 @@ class NetworkGameMixin {
                 document.body.removeChild(overlay);
             });
         } else {
-            this.game.showOnlineResponseDialog({
-                responseType: skillType,
-                reason: reason,
-                sourcePlayerId: sourcePlayerId,
-                title: skillName,
-                message: reason || `是否发动【${skillName}】？`,
-                timeout: timeout
-            });
+            this.game.showOnlineResponseDialog(buildSkillDialogOptions());
         }
     }
 
@@ -2561,7 +2440,7 @@ class NetworkGameMixin {
                     this._currentCardSelectDialog = null;
                     this.closeCardSelectDialog();
                 }
-            }, 1000);
+            }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.FLOAT_REMOVE_DELAY) || 1000);
         } else if (timerEl) {
             timerEl.style.display = 'none';
         }
@@ -2694,7 +2573,7 @@ class NetworkGameMixin {
                     this._currentYesNoDialog = null;
                     this.closeYesNoDialog();
                 }
-            }, 1000);
+            }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.FLOAT_REMOVE_DELAY) || 1000);
         } else if (timerEl) {
             timerEl.style.display = 'none';
         }

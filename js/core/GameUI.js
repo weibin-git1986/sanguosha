@@ -47,127 +47,31 @@ class GameUI {
     // ========== 动画 ==========
 
     animateDrawCard(player, count) {
-        const deckArea = document.getElementById('deck-area');
-        const playerElement = this._getPlayerElement(player);
-        if (!deckArea || !playerElement) return;
-
-        const deckRect = deckArea.getBoundingClientRect();
-        const playerRect = playerElement.getBoundingClientRect();
-
-        for (let i = 0; i < count; i++) {
-            setTimeout(() => {
-                const flyingCard = document.createElement('div');
-                flyingCard.className = 'card-draw-flying';
-                const startX = deckRect.left + deckRect.width / 2 - 40;
-                const startY = deckRect.top + deckRect.height / 2 - 56;
-                const endX = playerRect.left + playerRect.width / 2 - 40;
-                const endY = playerRect.top + playerRect.height / 2 - 56;
-
-                flyingCard.style.cssText = `
-                    position: fixed; width: 80px; height: 112px;
-                    background: linear-gradient(145deg, #f5f5dc, #e8dcc0);
-                    border: 2px solid #8b4513; border-radius: 8px;
-                    z-index: 1000; pointer-events: none;
-                    left: ${startX}px; top: ${startY}px;
-                    transition: all 0.6s ease-in-out;
-                    box-shadow: 0 5px 20px rgba(0,0,0,0.4);
-                `;
-                flyingCard.innerHTML = `<div style="width:100%;height:100%;background:url('images/cards/kapaibeimian.jpg') center/cover;border-radius:6px;"></div>`;
-                document.body.appendChild(flyingCard);
-
-                requestAnimationFrame(() => {
-                    flyingCard.style.left = `${endX}px`;
-                    flyingCard.style.top = `${endY}px`;
-                    flyingCard.style.transform = 'scale(0.8)';
-                    flyingCard.style.opacity = '0';
-                });
-
-                setTimeout(() => {
-                    if (flyingCard.parentNode) flyingCard.remove();
-                }, 700);
-            }, i * 150);
-        }
+        return this.game.skillAnimationManager.playDrawCardAnimation(player, count);
     }
 
     animateCardToDeck(card, playerIndex) {
-        const playerEl = document.querySelector(`.player-area[data-index="${playerIndex}"]`);
-        const deckArea = document.getElementById('deck-area');
-        if (!playerEl || !deckArea) return;
+        return this.game.skillAnimationManager.playCardToDeckAnimation(card, playerIndex);
+    }
 
-        const fromRect = playerEl.getBoundingClientRect();
-        const toRect = deckArea.getBoundingClientRect();
-        const flyingCard = document.createElement('div');
-        flyingCard.className = 'flying-card';
-        flyingCard.innerHTML = this.renderCardFront(card);
-        flyingCard.style.cssText = `
-            position: fixed; left: ${fromRect.left + fromRect.width/2 - 40}px;
-            top: ${fromRect.top + fromRect.height/2 - 56}px;
-            z-index: 1000; pointer-events: none;
-            transition: all 0.5s ease-in-out;
-        `;
-        document.body.appendChild(flyingCard);
-
-        requestAnimationFrame(() => {
-            flyingCard.style.left = `${toRect.left + toRect.width/2 - 40}px`;
-            flyingCard.style.top = `${toRect.top + toRect.height/2 - 56}px`;
-            flyingCard.style.transform = 'scale(0.5)';
-            flyingCard.style.opacity = '0';
-        });
-
-        setTimeout(() => { if (flyingCard.parentNode) flyingCard.remove(); }, 600);
+    async animateCardToPlayer(card, fromPlayerIndex, toPlayerIndex) {
+        // 委托给 SkillAnimationManager.playCardTransferAnimation（阶段 13 迁移）
+        const sam = this.game.skillAnimationManager;
+        if (!sam || typeof sam.playCardTransferAnimation !== 'function') return;
+        const fromPlayer = this.game.players[fromPlayerIndex];
+        const toPlayer = this.game.players[toPlayerIndex];
+        if (!fromPlayer || !toPlayer) return;
+        return sam.playCardTransferAnimation(card, fromPlayer, toPlayer);
     }
 
     // ========== 提示和阶段显示 ==========
 
     showTip(message) {
-        const existing = document.getElementById('game-tip');
-        if (existing) existing.remove();
-
-        const tip = document.createElement('div');
-        tip.id = 'game-tip';
-        tip.textContent = message;
-        tip.style.cssText = `
-            position: fixed; top: 20%; left: 50%; transform: translate(-50%, -50%);
-            background: rgba(0,0,0,0.85); color: #ffd700;
-            padding: 12px 24px; border-radius: 8px;
-            font-size: 18px; z-index: 2000;
-            animation: tipFadeIn 0.3s ease-out;
-            pointer-events: none;
-        `;
-        document.body.appendChild(tip);
-        setTimeout(() => {
-            tip.style.opacity = '0';
-            tip.style.transition = 'opacity 0.5s';
-            setTimeout(() => { if (tip.parentNode) tip.remove(); }, 500);
-        }, 2000);
+        return this.game.skillAnimationManager.playTipAnimation(message);
     }
 
     showPhase(phase, player) {
-        const existing = document.querySelector('.phase-indicator');
-        if (existing) existing.remove();
-
-        const phaseNames = {
-            judge: '判定阶段', draw: '摸牌阶段', play: '出牌阶段',
-            discard: '弃牌阶段', end: '回合结束阶段', idle: '等待中'
-        };
-        const indicator = document.createElement('div');
-        indicator.className = 'phase-indicator';
-        indicator.textContent = `${player ? player.name + ' - ' : ''}${phaseNames[phase] || phase}`;
-        indicator.style.cssText = `
-            position: fixed; top: 10px; left: 50%; transform: translateX(-50%);
-            background: rgba(0,0,0,0.75); color: #fff;
-            padding: 6px 20px; border-radius: 4px;
-            font-size: 14px; z-index: 1500;
-            animation: tipFadeIn 0.3s ease-out;
-            pointer-events: none;
-        `;
-        document.body.appendChild(indicator);
-
-        setTimeout(() => {
-            indicator.style.opacity = '0';
-            indicator.style.transition = 'opacity 0.5s';
-            setTimeout(() => { if (indicator.parentNode) indicator.remove(); }, 500);
-        }, 2500);
+        return this.game.skillAnimationManager.playPhaseIndicator(phase, player);
     }
 
     // ========== 工具方法 ==========
@@ -181,298 +85,28 @@ class GameUI {
         return document.querySelector(`.player-area[data-index="${idx}"]`);
     }
     showCancelButton(onCancel) {
-        const g = this.game;
-        // 创建一个取消按钮
-        const cancelBtn = document.createElement('button');
-        cancelBtn.id = 'tuxi-cancel-btn';
-        cancelBtn.textContent = '取消';
-        cancelBtn.style.cssText = `
-            position: fixed;
-            bottom: 150px;
-            left: 50%;
-            transform: translateX(-50%);
-            padding: 10px 30px;
-            background: rgba(139, 69, 19, 0.9);
-            border: 2px solid #ffd700;
-            border-radius: 10px;
-            color: white;
-            font-size: 16px;
-            cursor: pointer;
-            z-index: 1000;
-        `;
-        cancelBtn.onclick = () => {
-            cancelBtn.remove();
-            onCancel();
-        };
-        document.body.appendChild(cancelBtn);
-        
-        // 保存引用以便清理
-        g.tuxiCancelBtn = cancelBtn;
+        return this.game.skillAnimationManager.playCancelButtonAnimation(onCancel);
     }
 
     async animateCardFly(card, fromElement, toElement, stayDuration = 1000, targetPlayers = [], sourcePlayer = null) {
-        const g = this.game;
-        return new Promise((resolve) => {
-            const animationLayer = document.getElementById('card-animation-layer');
-            if (!animationLayer || !fromElement) {
-                resolve();
-                return;
-            }
-            
-            const flyingCard = document.createElement('div');
-            flyingCard.className = 'flying-card';
-            
-            flyingCard.innerHTML = this.renderCardFront(card);
-            
-            const fromRect = fromElement.getBoundingClientRect();
-            const startX = fromRect.left + fromRect.width / 2 - 40;
-            const startY = fromRect.top + fromRect.height / 2 - 56;
-            const centerX = window.innerWidth / 2 - 40;
-            const centerY = window.innerHeight / 2 - 56;
-            
-            flyingCard.style.left = `${startX}px`;
-            flyingCard.style.top = `${startY}px`;
-            
-            animationLayer.appendChild(flyingCard);
-            
-            let animationFrameId;
-            const updateLines = () => {
-                const rect = flyingCard.getBoundingClientRect();
-                const currentX = rect.left + rect.width / 2;
-                const currentY = rect.top + rect.height / 2;
-                g.drawTargetLines(sourcePlayer, targetPlayers, currentX, currentY);
-                animationFrameId = requestAnimationFrame(updateLines);
-            };
-            animationFrameId = requestAnimationFrame(updateLines);
-            
-            setTimeout(() => {
-                flyingCard.style.left = `${centerX}px`;
-                flyingCard.style.top = `${centerY}px`;
-                flyingCard.classList.add('card-highlight');
-                
-                setTimeout(() => {
-                    if (toElement) {
-                        const toRect = toElement.getBoundingClientRect();
-                        const endX = toRect.left + toRect.width / 2 - 40;
-                        const endY = toRect.top + toRect.height / 2 - 56;
-                        
-                        flyingCard.style.left = `${endX}px`;
-                        flyingCard.style.top = `${endY}px`;
-                        flyingCard.style.transform = 'scale(0.5)';
-                        flyingCard.style.opacity = '0';
-                    }
-                    
-                    setTimeout(() => {
-                        cancelAnimationFrame(animationFrameId);
-                        flyingCard.remove();
-                        g.clearTargetLines();
-                        resolve();
-                    }, 600);
-                }, 300);
-            }, 100);
-        });
+        return this.game.skillAnimationManager.playCardFlyAnimation(card, fromElement, toElement, stayDuration, targetPlayers, sourcePlayer);
     }
 
     async animateCardFlyFromTo(card, fromElement, toElement, duration = 1000) {
-        const g = this.game;
-        return new Promise((resolve) => {
-            const animationLayer = document.getElementById('card-animation-layer');
-            if (!animationLayer || !fromElement || !toElement) {
-                resolve();
-                return;
-            }
-            
-            const flyingCard = document.createElement('div');
-            flyingCard.className = 'flying-card';
-            
-            flyingCard.innerHTML = this.renderCardFront(card);
-            
-            const fromRect = fromElement.getBoundingClientRect();
-            const toRect = toElement.getBoundingClientRect();
-            
-            const startX = fromRect.left + fromRect.width / 2 - 40;
-            const startY = fromRect.top + fromRect.height / 2 - 56;
-            const endX = toRect.left + toRect.width / 2 - 40;
-            const endY = toRect.top + toRect.height / 2 - 56;
-            
-            flyingCard.style.left = `${startX}px`;
-            flyingCard.style.top = `${startY}px`;
-            
-            animationLayer.appendChild(flyingCard);
-            
-            setTimeout(() => {
-                flyingCard.style.left = `${endX}px`;
-                flyingCard.style.top = `${endY}px`;
-                flyingCard.classList.add('card-highlight');
-                
-                setTimeout(() => {
-                    flyingCard.style.transform = 'scale(0.5)';
-                    flyingCard.style.opacity = '0';
-                    
-                    setTimeout(() => {
-                        flyingCard.remove();
-                        resolve();
-                    }, 600);
-                }, duration);
-            }, 100);
-        });
+        // 委托给 SkillAnimationManager.playCardFlyFromToAnimation（阶段 13 迁移）
+        return this.game.skillAnimationManager.playCardFlyFromToAnimation(card, fromElement, toElement, duration);
     }
 
     animateDiscardCard(card, playerOrElement, duration = 800) {
-        const g = this.game;
-        if (!card) return;
-        const animationLayer = document.getElementById('card-animation-layer');
-        const discardArea = document.getElementById('discard-area');
-        if (!animationLayer || !discardArea) return;
-
-        let playerElement;
-        if (playerOrElement instanceof HTMLElement) {
-            playerElement = playerOrElement;
-        } else if (playerOrElement && typeof playerOrElement === 'object') {
-            playerElement = g.getPlayerElement(playerOrElement);
-        }
-
-        if (!playerElement) return;
-
-        const flyingCard = document.createElement('div');
-        flyingCard.className = 'flying-card';
-
-        const cardData = card.suit
-            ? { name: card.name || card.key || '?', suit: typeof card.suit === 'string' ? { name: card.suit, color: { spade: '#333', club: '#333', heart: '#c44', diamond: '#c44' }[card.suit] || '#888' } : (card.suit || { name: '?', color: '#888' }), rank: card.rank || '?' }
-            : card;
-
-        flyingCard.innerHTML = this.renderCardFront(cardData);
-
-        const fromRect = playerElement.getBoundingClientRect();
-        const discardRect = discardArea.getBoundingClientRect();
-
-        const startX = fromRect.left + fromRect.width / 2 - 40;
-        const startY = fromRect.top + fromRect.height / 2 - 56;
-        const endX = discardRect.left + discardRect.width / 2 - 40;
-        const endY = discardRect.top + discardRect.height / 2 - 56;
-
-        flyingCard.style.left = `${startX}px`;
-        flyingCard.style.top = `${startY}px`;
-
-        animationLayer.appendChild(flyingCard);
-
-        requestAnimationFrame(() => {
-            flyingCard.style.transition = `all ${duration}ms ease-in`;
-            flyingCard.style.left = `${endX}px`;
-            flyingCard.style.top = `${endY}px`;
-            flyingCard.style.opacity = '0.3';
-            flyingCard.style.transform = 'scale(0.4)';
-
-            setTimeout(() => {
-                if (flyingCard.parentNode) flyingCard.remove();
-            }, duration + 100);
-        });
+        return this.game.skillAnimationManager.playDiscardAnimation(card, playerOrElement, duration);
     }
 
     async animateCardTransfer(card, fromPlayer, toPlayer) {
-        const g = this.game;
-        return new Promise((resolve) => {
-            const animationLayer = document.getElementById('card-animation-layer');
-            if (!animationLayer) {
-                resolve();
-                return;
-            }
-            
-            const fromElement = g.getPlayerElement(fromPlayer);
-            const toElement = g.getPlayerElement(toPlayer);
-            
-            if (!fromElement || !toElement) {
-                resolve();
-                return;
-            }
-            
-            const flyingCard = document.createElement('div');
-            flyingCard.className = 'flying-card';
-            
-            flyingCard.innerHTML = this.renderCardFront(card);
-            
-            const fromRect = fromElement.getBoundingClientRect();
-            const toRect = toElement.getBoundingClientRect();
-            
-            const startX = fromRect.left + fromRect.width / 2 - 40;
-            const startY = fromRect.top + fromRect.height / 2 - 56;
-            const endX = toRect.left + toRect.width / 2 - 40;
-            const endY = toRect.top + toRect.height / 2 - 56;
-            
-            flyingCard.style.left = `${startX}px`;
-            flyingCard.style.top = `${startY}px`;
-            
-            animationLayer.appendChild(flyingCard);
-            
-            setTimeout(() => {
-                flyingCard.style.left = `${endX}px`;
-                flyingCard.style.top = `${endY}px`;
-                flyingCard.classList.add('card-highlight');
-                
-                setTimeout(() => {
-                    flyingCard.style.transform = 'scale(0.5)';
-                    flyingCard.style.opacity = '0';
-
-                    setTimeout(() => {
-                        flyingCard.remove();
-                        resolve();
-                    }, 500);
-                }, 800);
-            }, 100);
-        });
+        return this.game.skillAnimationManager.playCardTransferAnimation(card, fromPlayer, toPlayer);
     }
 
     async animateCardTransferFaceDown(card, fromPlayer, toPlayer) {
-        const g = this.game;
-        return new Promise((resolve) => {
-            const animationLayer = document.getElementById('card-animation-layer');
-            if (!animationLayer) {
-                resolve();
-                return;
-            }
-
-            const fromElement = g.getPlayerElement(fromPlayer);
-            const toElement = g.getPlayerElement(toPlayer);
-
-            if (!fromElement || !toElement) {
-                resolve();
-                return;
-            }
-
-            const flyingCard = document.createElement('div');
-            flyingCard.className = 'flying-card';
-
-            flyingCard.innerHTML = g.renderCardBack();
-
-            const fromRect = fromElement.getBoundingClientRect();
-            const toRect = toElement.getBoundingClientRect();
-
-            const startX = fromRect.left + fromRect.width / 2 - 40;
-            const startY = fromRect.top + fromRect.height / 2 - 56;
-            const endX = toRect.left + toRect.width / 2 - 40;
-            const endY = toRect.top + toRect.height / 2 - 56;
-
-            flyingCard.style.left = `${startX}px`;
-            flyingCard.style.top = `${startY}px`;
-
-            animationLayer.appendChild(flyingCard);
-
-            setTimeout(() => {
-                flyingCard.style.left = `${endX}px`;
-                flyingCard.style.top = `${endY}px`;
-                flyingCard.classList.add('card-highlight');
-
-                setTimeout(() => {
-                    flyingCard.style.transform = 'scale(0.5)';
-                    flyingCard.style.opacity = '0';
-
-                    setTimeout(() => {
-                        flyingCard.remove();
-                        resolve();
-                    }, 500);
-                }, 800);
-            }, 100);
-        });
+        return this.game.skillAnimationManager.playCardTransferFaceDownAnimation(card, fromPlayer, toPlayer);
     }
 
     async showCardUseAnimation(card, playerElement) {
@@ -960,66 +594,14 @@ class GameUI {
     }
 
     async showDamage(player, amount, damageType) {
-        const g = this.game;
         if (player.isDead) return;
-        
         soundManager.playDamage();
-        
-        player.shaking = true;
-        
-        const panel = g.getPlayerElement(player);
-        
-        if (!panel) return;
-
-        const typeColors = {
-            'fire': '#ff6600',
-            'thunder': '#9b59b6',
-            'poison': '#27ae60'
-        };
-        const color = typeColors[damageType] || '#e74c3c';
-        
-        const anim = document.createElement('div');
-        anim.className = 'damage-animation';
-        anim.textContent = `-${amount}`;
-        anim.style.left = '50%';
-        anim.style.top = '50%';
-        anim.style.color = color;
-        panel.appendChild(anim);
-        
-        const avatar = panel.querySelector('.player-header');
-        if (avatar) {
-            avatar.classList.add('shake');
-        }
-        
-        await new Promise(resolve => {
-            setTimeout(() => {
-                player.shaking = false;
-                if (avatar) {
-                    avatar.classList.remove('shake');
-                }
-                resolve();
-            }, 500);
-        });
-        
-        setTimeout(() => anim.remove(), 1000);
+        return this.game.skillAnimationManager.playDamageAnimation(player, amount, damageType);
     }
 
     showHeal(player, amount) {
-        const g = this.game;
         soundManager.playHeal();
-        
-        const panel = g.getPlayerElement(player);
-        
-        if (!panel) return;
-        
-        const anim = document.createElement('div');
-        anim.className = 'heal-animation';
-        anim.textContent = `+${amount}`;
-        anim.style.left = '50%';
-        anim.style.top = '50%';
-        panel.appendChild(anim);
-        
-        setTimeout(() => anim.remove(), 1000);
+        return this.game.skillAnimationManager.playHealAnimation(player, amount);
     }
 
     showCardDisplay(options = {}) {
@@ -1244,25 +826,7 @@ class GameUI {
     }
 
     closeCardDisplay() {
-        const g = this.game;
-        const displayArea = document.getElementById('card-display-area');
-        if (displayArea) {
-            // 取消之前可能存在的关闭延时，避免与即将到来的 showCardDisplay 冲突
-            if (displayArea._closeTimeout) {
-                clearTimeout(displayArea._closeTimeout);
-                displayArea._closeTimeout = null;
-            }
-            displayArea.classList.remove('show');
-            displayArea._closeTimeout = setTimeout(() => {
-                displayArea.style.display = 'none';
-                displayArea.innerHTML = '';
-                displayArea._cards = null;
-                displayArea._selectedCard = null;
-                displayArea._onConfirm = null;
-                displayArea._onCardSelect = null;
-                displayArea._closeTimeout = null;
-            }, 300);
-        }
+        return this.game.skillAnimationManager.playCardDisplayCloseAnimation();
     }
 
     enableCardDisplayConfirm() {
@@ -1526,19 +1090,11 @@ class GameUI {
     }
 
     showLogModal() {
-        const g = this.game;
-        const logModal = document.getElementById('log-modal');
-        if (logModal) {
-            logModal.classList.remove('hidden');
-        }
+        return this.game.skillAnimationManager.playLogModalAnimation(true);
     }
 
     closeLogModal() {
-        const g = this.game;
-        const logModal = document.getElementById('log-modal');
-        if (logModal) {
-            logModal.classList.add('hidden');
-        }
+        return this.game.skillAnimationManager.playLogModalAnimation(false);
     }
 
     renderHandCards() {

@@ -409,11 +409,20 @@ class GameResponseDialog {
             g.closeCardDisplay();
         }
 
-        let { responseType, reason, sourcePlayerId, title, message, shownCard, timeout, yesText, noText } = options;
+        let { responseType, reason, sourcePlayerId, title, message, shownCard, timeout, yesText, noText, virtualOptions, targetPlayerId, dyingPlayerId } = options;
 
         // 同步当前 responseType 到 networkAdapter，确保 sendResponse 发送正确的 type
         if (g.networkAdapter && g.networkAdapter.setCurrentResponseType) {
             g.networkAdapter.setCurrentResponseType(responseType);
+        }
+
+        // 协议层虚拟牌选项（2026-06 重构）：如果 server 通过 virtualOptions 传入了虚拟牌元数据，
+        // 缓存到 localPlayer 临时字段，UI 层（showResponseDialog）可读取决定是否渲染"虚拟牌"按钮
+        // 见 shared/network_protocol.js VIRTUAL_CARDS
+        if (virtualOptions && g.localPlayer) {
+            g.localPlayer._pendingVirtualOptions = virtualOptions;
+        } else if (g.localPlayer) {
+            g.localPlayer._pendingVirtualOptions = null;
         }
 
         // 兼容处理：如果 timeout > 60，视为毫秒值，转换为秒
@@ -454,39 +463,43 @@ class GameResponseDialog {
         }
 
         let cards = [];
-        let convertSkills = [];
         let canUseJijiu = false;
 
-        if (g.onlineProxy) {
-            const proxy = g.onlineProxy;
-            if (proxy.adapter && proxy.adapter.skillExecutor) {
-                convertSkills = proxy.adapter.skillExecutor.getConvertSkills(localPlayer) || [];
-            }
-        }
-        if (convertSkills.length === 0 && g.skillManager) {
-            const longdanSkill = g.skillManager.getPlayerSkill(localPlayer, 'longdan');
-            if (longdanSkill) {
-                convertSkills.push({ skillId: 'longdan', convertTo: 'sha_or_shan', filter: 'all' });
-            }
-            const wushengSkill = g.skillManager.getPlayerSkill(localPlayer, 'wusheng');
-            if (wushengSkill) {
-                convertSkills.push({ skillId: 'wusheng', convertTo: 'sha', filter: 'red' });
-            }
-            const qixiSkill = g.skillManager.getPlayerSkill(localPlayer, 'qixi');
-            if (qixiSkill) {
-                convertSkills.push({ skillId: 'qixi', convertTo: 'guohe', filter: 'black' });
-            }
-            const lianhuanSkill = g.skillManager.getPlayerSkill(localPlayer, 'lianhuan');
-            if (lianhuanSkill) {
-                convertSkills.push({ skillId: 'lianhuan', convertTo: 'tiesuo', filter: 'club' });
-            }
-            const jijiuSkill = g.skillManager.getPlayerSkill(localPlayer, 'jijiu');
-            if (jijiuSkill) {
-                convertSkills.push({ skillId: 'jijiu', convertTo: 'tao', filter: 'red' });
-            }
-            const guoseSkill = g.skillManager.getPlayerSkill(localPlayer, 'guose');
-            if (guoseSkill) {
-                convertSkills.push({ skillId: 'guose', convertTo: 'lebusishu', filter: 'diamond' });
+        // 协议层技能转化检测（2026-06 重构）：从 shared/network_protocol.js 的 SKILL_CONVERT_MAP
+        // 单一事实源读取可用的转化技能；优先 server 端 getConvertSkills（生产路径），
+        // 回退本地 getAvailableConverts（单机/离线）。删除之前 6 个硬编码的 if (hasSkill(...)) 块。
+        // SKILL_CONVERT_MAP 已通过 js/config/network_protocol.js 桥接暴露到 window.SKILL_CONVERT_MAP
+        let convertSkills = [];
+        const productionConvertSkills = (g.onlineProxy
+            && g.onlineProxy.adapter
+            && g.onlineProxy.adapter.skillExecutor
+            && g.onlineProxy.adapter.skillExecutor.getConvertSkills)
+            ? g.onlineProxy.adapter.skillExecutor.getConvertSkills(localPlayer)
+            : null;
+
+        if (productionConvertSkills && productionConvertSkills.length > 0) {
+            // 生产路径：server 端权威（已对齐 shared protocol）
+            convertSkills = productionConvertSkills;
+        } else if (typeof window !== 'undefined' && typeof window.getAvailableConverts === 'function') {
+            // 本地路径：shared protocol 单一事实源
+            const rules = window.getAvailableConverts(responseType, localPlayer) || [];
+            // 急救（jijiu）仅在救援他人时可用；与 server 端 restrict 判定对齐
+            // （canUseJijiu 在 tao 分支内会再次校验，这里先放行让规则进入 convertSkills）
+            for (const rule of rules) {
+                let filter;
+                if (rule.from === `red_non_${responseType}`) {
+                    // 红色非该类型牌（武圣/jijiu）
+                    filter = 'red';
+                } else if (rule.from === 'sha' || rule.from === 'shan') {
+                    // 指定类型牌（龙胆双向：sha↔shan）
+                    filter = 'sha_or_shan';
+                } else if (rule.from === 'any_two') {
+                    // 丈八蛇矛合牌（合牌需要 cardIds，UI 单独处理）
+                    filter = 'combine';
+                } else {
+                    continue;
+                }
+                convertSkills.push({ skillId: rule.skillId, convertTo: responseType, filter, restrict: rule.restrict });
             }
         }
 
@@ -965,7 +978,15 @@ class GameResponseDialog {
             } else if (result.jiushi) {
                 g.log(`你发动【酒诗】，将武将牌翻面，视为使用一张【酒】`, 'skill');
                 if (g.networkAdapter) {
-                    g.networkAdapter.sendResponse('jiushi', null);
+                    // 协议层标准化（2026-06 重构）：虚拟牌响应必须带 virtual + viaSkill + useAs，
+                    // server 端 requestResponse 才能正确推断为 useAs='jiu' 触发酒加成。
+                    // 见 shared/network_protocol.js VIRTUAL_CARDS.jiu
+                    const jiuVirtual = (window.VIRTUAL_CARDS && window.VIRTUAL_CARDS.jiu) || { key: 'jiu', name: '酒' };
+                    g.networkAdapter.sendResponse(jiuVirtual.key, null, {
+                        virtual: { key: jiuVirtual.key, name: jiuVirtual.name },
+                        viaSkill: '酒诗',
+                        useAs: jiuVirtual.key
+                    });
                 }
             } else if (result.confirmed && result.card) {
                 const convertedBy = result.card._convertedBy;
@@ -1052,7 +1073,7 @@ class GameResponseDialog {
                         if (container) {
                             container.classList.add('show');
                         }
-                        await Utils.delay(1500);
+                        await Utils.delay((typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.PASSIVE_SKILL_DURATION) || 1500);
                         if (container) {
                             container.classList.remove('show');
                         }
@@ -1076,7 +1097,7 @@ class GameResponseDialog {
                         if (container) {
                             container.classList.add('show');
                         }
-                        await Utils.delay(1500);
+                        await Utils.delay((typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.PASSIVE_SKILL_DURATION) || 1500);
                         if (container) {
                             container.classList.remove('show');
                         }

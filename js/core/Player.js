@@ -1159,7 +1159,7 @@ class Player {
             }
 
             game.updateUI();
-            await Utils.delay(500);
+            await Utils.delay((typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.DEDUP_WINDOW) || 500);
         }
     }
 
@@ -1617,7 +1617,7 @@ class Player {
         game.updateUI();
         
         // 添加短暂延迟，让玩家看到头像变灰的效果
-        await Utils.delay(500);
+        await Utils.delay((typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.DEDUP_WINDOW) || 500);
         
         // 进行死亡清算（弃置所有牌等）
         await game.triggerOnDeath(this, killer);
@@ -1765,7 +1765,7 @@ class Player {
             this.decisionEnhancer.setGame(game);
         }
         
-        await Utils.delay(1500);
+        await Utils.delay((typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.PASSIVE_SKILL_DURATION) || 1500);
         
         if (this.isDead) return;
         
@@ -4394,27 +4394,12 @@ class Player {
 
         const judgeCard = game.deck.draw(1)[0];
 
-        const container = document.getElementById('judge-animation-container');
-        const judgeCardEl = document.getElementById('judge-card');
-        const judgeCardFront = document.getElementById('judge-card-front');
-        const judgeResult = document.getElementById('judge-result');
-        const judgeInfo = document.getElementById('judge-info');
-
-        if (container && judgeCardEl && judgeCardFront) {
-            if (judgeInfo) {
-                judgeInfo.textContent = `${this.name} 正在进行【定品】判定`;
-                judgeInfo.style.display = 'block';
-            }
-
-            judgeCardFront.innerHTML = game.renderCardFront(judgeCard);
-            judgeCardEl.classList.remove('flipped');
-            if (judgeResult) judgeResult.style.display = 'none';
-            container.classList.add('show');
-
-            await Utils.delay(500);
-            judgeCardEl.classList.add('flipped');
-            await Utils.delay(1500);
-        }
+        await game.skillAnimationManager.playJudgeAnimation(this, judgeCard, {
+            judgeEffectName: '定品',
+            showResult: false,
+            flipDelay: (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.JUDGE_FLIP_DELAY) || 500,
+            cleanupDelay: (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.ACTIVE_SKILL_DURATION) || 2000
+        });
 
         game.log(`判定牌为【${judgeCard.getFullName()}】`, 'card');
 
@@ -4434,7 +4419,6 @@ class Player {
             game.log(`${this.name} 的武将牌被翻面`, 'system');
         }
 
-        if (container) container.classList.remove('show');
         game.updateUI();
 
         if (hadOneCard) {
@@ -5231,34 +5215,21 @@ class Player {
                                 game.showSkillTargets(validTargets, (selectedTarget) => {
                                     resolve(selectedTarget);
                                 });
-                                
-                                const cancelBtn = document.createElement('button');
-                                cancelBtn.id = 'liuli-cancel-btn';
-                                cancelBtn.textContent = '取消';
-                                cancelBtn.style.cssText = `
-                                    position: fixed;
-                                    bottom: 50%;
-                                    left: 50%;
-                                    transform: translateX(-50%);
-                                    padding: 10px 30px;
-                                    background: linear-gradient(145deg, #8b4513, #654321);
-                                    color: #ffd700;
-                                    border: 2px solid #ffd700;
-                                    border-radius: 8px;
-                                    cursor: pointer;
-                                    font-size: 16px;
-                                    z-index: 2000;
-                                `;
-                                cancelBtn.onclick = () => {
+
+                                // 委托给 SkillAnimationManager.playCancelButtonAnimation（阶段 13 迁移）
+                                game.skillAnimationManager.playCancelButtonAnimation(() => {
                                     game.clearTargetSelection();
-                                    document.body.removeChild(cancelBtn);
                                     resolve(null);
-                                };
-                                document.body.appendChild(cancelBtn);
-                                
-                                game.liuliCancelBtn = cancelBtn;
+                                }, {
+                                    buttonId: 'liuli-cancel-btn',
+                                    center: true,
+                                    zIndex: 2000,
+                                    gradient: true,
+                                    textColor: '#ffd700',
+                                    gameRefKey: 'liuliCancelBtn'
+                                });
                             });
-                            
+
                             if (game.liuliCancelBtn && game.liuliCancelBtn.parentNode) {
                                 game.liuliCancelBtn.parentNode.removeChild(game.liuliCancelBtn);
                                 game.liuliCancelBtn = null;
@@ -5346,7 +5317,7 @@ class Player {
                 game.showSkillEffect(this, '铁骑', { targets: [target] });
 
                 const judgeCard = await game.judge(this, null, null, '铁骑');
-                await Utils.delay(500);
+                await Utils.delay((typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.DEDUP_WINDOW) || 500);
 
                 if (judgeCard.isRed()) {
                     game.log(`【铁骑】判定结果为红色，${target.name} 不能使用【闪】！`, 'skill');
@@ -6422,7 +6393,7 @@ class Player {
             mode: 'select'
         });
 
-        await new Promise(r => setTimeout(r, 500));
+        await new Promise(r => setTimeout(r, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.DEDUP_WINDOW) || 500));
 
         for (const player of selectingOrder) {
             if (player.isDead || revealedCards.length === 0) continue;
@@ -6435,7 +6406,7 @@ class Player {
                     currentPlayerId: player.id,
                     statusMessage: `${player.name} 被无懈可击，无法获得牌`
                 });
-                await new Promise(r => setTimeout(r, 800));
+                await new Promise(r => setTimeout(r, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.PINDIAN_FLIP_DELAY) || 800));
                 continue;
             }
 
@@ -6466,11 +6437,11 @@ class Player {
                     statusMessage: `等待 ${player.name} 选择...`
                 });
 
-                await new Promise(r => setTimeout(r, 800));
+                await new Promise(r => setTimeout(r, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.PINDIAN_FLIP_DELAY) || 800));
 
                 selectedCard = player.selectBestCardFromWugu(revealedCards);
 
-                await new Promise(r => setTimeout(r, 500));
+                await new Promise(r => setTimeout(r, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.DEDUP_WINDOW) || 500));
             }
 
             if (selectedCard) {
@@ -6519,7 +6490,7 @@ class Player {
 
                 game.updateUI();
 
-                await new Promise(r => setTimeout(r, 1000));
+                await new Promise(r => setTimeout(r, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.FLOAT_REMOVE_DELAY) || 1000));
             }
         }
 

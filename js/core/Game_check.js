@@ -616,8 +616,8 @@ class Game {
             suitBanner.classList.remove('visible');
             setTimeout(() => {
                 if (suitBanner.parentNode) suitBanner.parentNode.removeChild(suitBanner);
-            }, 500);
-        }, 2000);
+            }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.DEDUP_WINDOW) || 500);
+        }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.ACTIVE_SKILL_DURATION) || 2000);
 
         this.updateUI();
     }
@@ -649,7 +649,7 @@ class Game {
             title: '反间 - 揭示手牌',
             context: 'fanjian',
             hint: `猜测花色：${suitLabel}`,
-            autoCloseMs: 2500,
+            autoCloseMs: (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.JUDGE_CLEANUP_DELAY) || 2500,
             showConfirmButton: false
         });
 
@@ -724,7 +724,7 @@ class Game {
                 if (playerElement) {
                     playerElement.style.transition = '';
                 }
-            }, 900);
+            }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.TRANSFER_HIGHLIGHT_DELAY) + 100 || 900);
         }
 
         if (discardedCards && discardedCards.length > 0 && playerElement) {
@@ -784,47 +784,9 @@ class Game {
     }
 
     showJudgmentAnimation(player, judgeCard, resultCard) {
-        const container = document.getElementById('judge-animation-container');
-        const judgeCardFront = document.getElementById('judge-card-front');
-        const judgeInfo = document.getElementById('judge-info');
-        const judgeCardEl = document.getElementById('judge-card');
-        const judgeResult = document.getElementById('judge-result');
-
-        if (!container || !judgeCardFront) return;
-
         const card = resultCard || judgeCard;
         if (!card) return;
-
-        judgeInfo.textContent = `${player.name} 进行判定`;
-        judgeInfo.style.display = 'block';
-
-        judgeCardFront.innerHTML = this.renderCardFront(card);
-
-        if (judgeCardEl) judgeCardEl.classList.remove('flipped');
-        if (judgeResult) judgeResult.style.display = 'none';
-
-        container.classList.add('show');
-
-        setTimeout(() => {
-            if (judgeCardEl) judgeCardEl.classList.add('flipped');
-        }, 500);
-
-        setTimeout(() => {
-            if (judgeResult) {
-                const suitColor = (typeof card.suit === 'object' ? card.suit.color : null) === 'red' ? '#e74c3c' : '#2c3e50';
-                const suitSymbol = typeof card.suit === 'object' ? card.suit.name : card.suit;
-                const rank = card.rank || '';
-                judgeResult.innerHTML = `<span class="judge-suit-color" style="color:${suitColor}">${suitSymbol}${rank}</span>`;
-                judgeResult.className = 'judge-result judge-show-suit';
-                judgeResult.style.display = 'block';
-            }
-        }, 1300);
-
-        setTimeout(() => {
-            container.classList.remove('show');
-            if (judgeCardEl) judgeCardEl.classList.remove('flipped');
-            if (judgeResult) judgeResult.style.display = 'none';
-        }, 2500);
+        return this.skillAnimationManager.playJudgeAnimation(player, card);
     }
 
     handleRemoteResponse(data) {
@@ -2295,7 +2257,7 @@ class Game {
                 setTimeout(() => {
                     copyBtn.classList.remove('copied');
                     copyBtn.innerHTML = '<span>📋</span> 复制';
-                }, 2000);
+                }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.ACTIVE_SKILL_DURATION) || 2000);
             }
             this.log('房间号已复制到剪贴板', 'system');
         }).catch(() => {
@@ -5221,7 +5183,7 @@ class Game {
                 this.showTip('请选择要使用的卡牌');
             }
             this.updateUI();
-        }, 1500);
+        }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.PASSIVE_SKILL_DURATION) || 1500);
     }
     
     proceedToSkipPlayPhase(player) {
@@ -5230,7 +5192,7 @@ class Game {
         
         setTimeout(() => {
             this.endTurn();
-        }, 1000);
+        }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.FLOAT_REMOVE_DELAY) || 1000);
     }
     
     showPhase(phase, player) {
@@ -5256,52 +5218,22 @@ class Game {
     async judge(player, delayCard = null, resultMessage = null, judgeEffectName = null) {
         const card = this.deck.draw(1)[0];
         
-        const container = document.getElementById('judge-animation-container');
-        const judgeCard = document.getElementById('judge-card');
-        const judgeCardFront = document.getElementById('judge-card-front');
-        const judgeResult = document.getElementById('judge-result');
-        const judgeInfo = document.getElementById('judge-info');
-        
-        // 显示判定信息（玩家和效果名称）
-        if (judgeEffectName) {
-            judgeInfo.textContent = `${player.name} 正在进行【${judgeEffectName}】判定`;
-            judgeInfo.style.display = 'block';
-        } else {
-            judgeInfo.style.display = 'none';
-        }
-        
-        judgeCardFront.innerHTML = this.renderCardFront(card);
-        
-        judgeCard.classList.remove('flipped');
-        judgeResult.style.display = 'none';
-        
-        container.classList.add('show');
-        
-        await Utils.delay(500);
-        
-        judgeCard.classList.add('flipped');
-        
-        await Utils.delay(2500);
-        
-        let finalResultMessage = resultMessage;
-        if (!finalResultMessage) {
+        // 统一判定动画入口（包含闪电 warning 动画）
+        const _judgeResultMessage = resultMessage || (() => {
             const suitColor = (typeof card.suit === 'object' ? card.suit.color : null) === 'red' ? '#e74c3c' : '#2c3e50';
             const suitSymbol = typeof card.suit === 'object' ? card.suit.name : card.suit;
-            finalResultMessage = `<span class="judge-suit-color" style="color:${suitColor}">${suitSymbol}${card.rank}</span>`;
-        }
-        
-        judgeResult.innerHTML = finalResultMessage;
-        judgeResult.className = 'judge-result judge-show-suit';
-        judgeResult.style.display = 'block';
-        
-        await Utils.delay(500);
-        
-        judgeCard.classList.add('warning');
-        await Utils.delay(500);
-        judgeCard.classList.remove('warning');
-        judgeResult.style.display = 'none';
-
-        container.classList.remove('show');
+            return `<span class="judge-suit-color" style="color:${suitColor}">${suitSymbol}${card.rank}</span>`;
+        })();
+        await this.skillAnimationManager.playJudgeAnimation(player, card, {
+            judgeEffectName,
+            flipDelay: (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.JUDGE_FLIP_DELAY) || 500,
+            resultDelay: (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.JUDGE_CLEANUP_DELAY) || 2500,
+            cleanupDelay: 0,  // playJudgeAnimation 内部会处理 cleanup, 这里不再重复
+            resultMessage: _judgeResultMessage,
+            showResult: true,
+            withWarning: true,
+            warningDelay: 500
+        });
 
         this.log(`判定结果：（${card.suit.name} ${card.rank}）【${card.name}】`, 'system');
         
@@ -6347,8 +6279,8 @@ class Game {
                     setTimeout(() => {
                         if (suitBanner.parentNode) suitBanner.parentNode.removeChild(suitBanner);
                         resolve();
-                    }, 500);
-                }, 1500);
+                    }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.DEDUP_WINDOW) || 500);
+                }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.PASSIVE_SKILL_DURATION) || 1500);
             });
 
             this.log(`${player.name} 展示了手牌：【${selectedCard.getFullName ? selectedCard.getFullName() : selectedCard.name}】`, 'system');
@@ -6359,7 +6291,7 @@ class Game {
                 title: '反间 - 揭示手牌',
                 context: 'fanjian',
                 hint: `猜测花色：${suitLabel}`,
-                autoCloseMs: 2000
+                autoCloseMs: (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.ACTIVE_SKILL_DURATION) || 2000
             });
 
             const actualSuitKey = typeof selectedCard.suit === 'object' ? selectedCard.suit.name : selectedCard.suit;
@@ -7063,29 +6995,13 @@ class Game {
         
         const judgeCard = this.deck.draw(1)[0];
         
-        const container = document.getElementById('judge-animation-container');
-        const judgeCardEl = document.getElementById('judge-card');
-        const judgeCardFront = document.getElementById('judge-card-front');
-        const judgeResult = document.getElementById('judge-result');
-        const judgeInfo = document.getElementById('judge-info');
-        
-        if (container && judgeCardEl && judgeCardFront) {
-            // 设置判定信息
-            if (judgeInfo) {
-                judgeInfo.textContent = `${player.name} 正在进行【定品】判定`;
-                judgeInfo.style.display = 'block';
-            }
-            
-            judgeCardFront.innerHTML = this.renderCardFront(judgeCard);
-            judgeCardEl.classList.remove('flipped');
-            if (judgeResult) judgeResult.style.display = 'none';
-            container.classList.add('show');
-            
-            await Utils.delay(500);
-            judgeCardEl.classList.add('flipped');
-            await Utils.delay(1500);
-        }
-        
+        await this.skillAnimationManager.playJudgeAnimation(player, judgeCard, {
+            judgeEffectName: '定品',
+            showResult: false,
+            flipDelay: (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.JUDGE_FLIP_DELAY) || 500,
+            cleanupDelay: (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.ACTIVE_SKILL_DURATION) || 2000
+        });
+
         this.log(`判定牌为【${judgeCard.getFullName()}】`, 'card');
         
         const isBlack = judgeCard.suit === SUITS.SPADE || judgeCard.suit === SUITS.CLUB;
@@ -7104,8 +7020,7 @@ class Game {
             player.flip();
             this.log(`${player.name} 的武将牌被翻面`, 'system');
         }
-        
-        if (container) container.classList.remove('show');
+
         this.clearSkillState();
         this.updateUI();
     }
@@ -7315,7 +7230,7 @@ class Game {
             initiatorPrompt = '请选择一张手牌进行拼点',
             targetPrompt = '请选择一张手牌进行拼点',
             showAnimation = true,
-            animationDelay = 2000
+            animationDelay = (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.ACTIVE_SKILL_DURATION) || 2000
         } = options;
 
         const initiatorCard = await this.selectPindianCard(initiator, skillName, initiatorPrompt);
@@ -7401,115 +7316,11 @@ class Game {
     }
 
     async playPindianAnimation(initiator, target, initiatorCard, targetCard, skillName) {
-        return new Promise((resolve) => {
-            const overlay = document.createElement('div');
-            overlay.className = 'pindian-overlay';
-            document.body.appendChild(overlay);
-
-            const container = document.createElement('div');
-            container.className = 'pindian-container';
-
-            const suitMap = {
-                'spade': SUITS.SPADE,
-                'heart': SUITS.HEART,
-                'club': SUITS.CLUB,
-                'diamond': SUITS.DIAMOND
-            };
-
-            const initiatorSuit = suitMap[initiatorCard.suit] || SUITS.SPADE;
-            const targetSuit = suitMap[targetCard.suit] || SUITS.SPADE;
-
-            const initiatorArea = document.createElement('div');
-            initiatorArea.className = 'pindian-player';
-            const initiatorTypeKey = (initiatorCard.type || 'basic').toUpperCase();
-            const initiatorTypeIcon = GAME_CONSTANTS.CARD_TYPE_ICONS[initiatorTypeKey] || '';
-            initiatorArea.innerHTML = `
-                <div class="pindian-player-name">${initiator.name}</div>
-                <div class="pindian-card left" id="pindian-card-initiator">
-                    <div class="pindian-card-front">
-                        <div class="pindian-card-suit ${initiatorSuit.color}">${initiatorSuit.name}</div>
-                        <div class="pindian-card-rank">${initiatorCard.rank}</div>
-                        <div class="pindian-card-name">${initiatorCard.name}</div>
-                        <div class="pindian-card-type">${initiatorTypeIcon}</div>
-                    </div>
-                    <div class="pindian-card-back" style="background: url('images/cards/kapaibeimian.jpg') center/cover; border-radius: 10px;"></div>
-                </div>
-            `;
-
-            const vsArea = document.createElement('div');
-            vsArea.className = 'pindian-vs';
-            vsArea.textContent = 'VS';
-
-            const targetArea = document.createElement('div');
-            targetArea.className = 'pindian-player';
-            const targetTypeKey = (targetCard.type || 'basic').toUpperCase();
-            const targetTypeIcon = GAME_CONSTANTS.CARD_TYPE_ICONS[targetTypeKey] || '';
-            targetArea.innerHTML = `
-                <div class="pindian-player-name">${target.name}</div>
-                <div class="pindian-card right" id="pindian-card-target">
-                    <div class="pindian-card-front">
-                        <div class="pindian-card-suit ${targetSuit.color}">${targetSuit.name}</div>
-                        <div class="pindian-card-rank">${targetCard.rank}</div>
-                        <div class="pindian-card-name">${targetCard.name}</div>
-                        <div class="pindian-card-type">${targetTypeIcon}</div>
-                    </div>
-                    <div class="pindian-card-back" style="background: url('images/cards/kapaibeimian.jpg') center/cover; border-radius: 10px;"></div>
-                </div>
-            `;
-
-            container.appendChild(initiatorArea);
-            container.appendChild(vsArea);
-            container.appendChild(targetArea);
-            document.body.appendChild(container);
-
-            soundManager.playSkill();
-
-            setTimeout(() => {
-                const initiatorCardEl = document.getElementById('pindian-card-initiator');
-                const targetCardEl = document.getElementById('pindian-card-target');
-                if (initiatorCardEl) initiatorCardEl.classList.add('flipped');
-                if (targetCardEl) targetCardEl.classList.add('flipped');
-
-                soundManager.playConfirm();
-            }, 800);
-
-            setTimeout(() => {
-                overlay.remove();
-                container.remove();
-                resolve(true);
-            }, 2500);
-        });
+        return this.skillAnimationManager.playPindianAnimation(initiator, target, initiatorCard, targetCard, skillName);
     }
 
     async showPindianResult(winner, isTie, initiator, target) {
-        return new Promise((resolve) => {
-            const resultEl = document.createElement('div');
-            resultEl.className = 'pindian-result';
-
-            if (isTie) {
-                resultEl.classList.add('tie');
-                resultEl.textContent = '平局！';
-            } else if (winner && initiator && winner.name === initiator.name) {
-                resultEl.classList.add('win');
-                resultEl.textContent = `${initiator.name} 胜！`;
-            } else {
-                resultEl.classList.add('lose');
-                resultEl.textContent = `${target.name} 胜！`;
-            }
-
-            document.body.appendChild(resultEl);
-
-            if (isTie) {
-                soundManager.playCancel();
-            } else {
-                soundManager.playVictory();
-            }
-
-            setTimeout(() => {
-                resultEl.remove();
-                resolve(true);
-            }, 1500);
-        });
+        return this.skillAnimationManager.showPindianResult(winner, isTie, initiator, target);
     }
     
     async handleBeige(beigePlayer, injuredPlayer) {
@@ -8274,53 +8085,7 @@ class Game {
     }
     
     animateDiscardCard(card, playerOrElement, duration = 800) {
-        if (!card) return;
-        const animationLayer = document.getElementById('card-animation-layer');
-        const discardArea = document.getElementById('discard-area');
-        if (!animationLayer || !discardArea) return;
-
-        let playerElement;
-        if (playerOrElement instanceof HTMLElement) {
-            playerElement = playerOrElement;
-        } else if (playerOrElement && typeof playerOrElement === 'object') {
-            playerElement = this.getPlayerElement(playerOrElement);
-        }
-
-        if (!playerElement) return;
-
-        const flyingCard = document.createElement('div');
-        flyingCard.className = 'flying-card';
-
-        const cardData = card.suit
-            ? { name: card.name || card.key || '?', suit: typeof card.suit === 'string' ? { name: card.suit, color: { spade: '#333', club: '#333', heart: '#c44', diamond: '#c44' }[card.suit] || '#888' } : (card.suit || { name: '?', color: '#888' }), rank: card.rank || '?' }
-            : card;
-
-        flyingCard.innerHTML = this.renderCardFront(cardData);
-
-        const fromRect = playerElement.getBoundingClientRect();
-        const discardRect = discardArea.getBoundingClientRect();
-
-        const startX = fromRect.left + fromRect.width / 2 - 40;
-        const startY = fromRect.top + fromRect.height / 2 - 56;
-        const endX = discardRect.left + discardRect.width / 2 - 40;
-        const endY = discardRect.top + discardRect.height / 2 - 56;
-
-        flyingCard.style.left = `${startX}px`;
-        flyingCard.style.top = `${startY}px`;
-
-        animationLayer.appendChild(flyingCard);
-
-        requestAnimationFrame(() => {
-            flyingCard.style.transition = `all ${duration}ms ease-in`;
-            flyingCard.style.left = `${endX}px`;
-            flyingCard.style.top = `${endY}px`;
-            flyingCard.style.opacity = '0.3';
-            flyingCard.style.transform = 'scale(0.4)';
-
-            setTimeout(() => {
-                if (flyingCard.parentNode) flyingCard.remove();
-            }, duration + 100);
-        });
+        return this.ui.animateDiscardCard(card, playerOrElement, duration);
     }
 
     animateDiscardCardFaceDown(card, playerOrElement, duration = 800) {
@@ -9163,7 +8928,7 @@ class Game {
                     this.endTurn();
                 }
             }
-        }, 1000);
+        }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.FLOAT_REMOVE_DELAY) || 1000);
     }
 
     stopTurnTimer() {
@@ -10152,7 +9917,7 @@ class Game {
                         this.closeResponseDialog();
                         resolve(false);
                     }
-                }, 1000);
+                }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.FLOAT_REMOVE_DELAY) || 1000);
             } else {
                 if (timerEl) timerEl.style.display = 'none';
             }
@@ -11140,123 +10905,11 @@ class Game {
     }
 
     async playChainBindAnimation(player) {
-        return new Promise((resolve) => {
-            const panel = this.getPlayerElement(player);
-            if (!panel) {
-                resolve();
-                return;
-            }
-
-            const avatar = panel.querySelector('.player-header');
-            if (!avatar) {
-                resolve();
-                return;
-            }
-
-            const chainOverlay = document.createElement('div');
-            chainOverlay.className = 'chain-bind-overlay';
-            chainOverlay.innerHTML = '⛓';
-            chainOverlay.style.cssText = `
-                position: absolute;
-                top: 50%;
-                left: 50%;
-                transform: translate(-50%, -50%) scale(3);
-                font-size: 60px;
-                color: #ff5722;
-                text-shadow: 0 0 20px rgba(255, 87, 34, 0.8);
-                z-index: 100;
-                pointer-events: none;
-                opacity: 0;
-                animation: chain-bind 0.8s ease-out forwards;
-            `;
-
-            avatar.style.position = 'relative';
-            avatar.appendChild(chainOverlay);
-
-            soundManager.playSkill();
-
-            setTimeout(() => {
-                if (chainOverlay.parentNode) {
-                    chainOverlay.remove();
-                }
-                resolve();
-            }, 800);
-        });
+        return this.skillAnimationManager.playChainBindAnimation(player);
     }
 
     async playChainUnbindAnimation(player) {
-        return new Promise((resolve) => {
-            const panel = this.getPlayerElement(player);
-            if (!panel) {
-                resolve();
-                return;
-            }
-
-            const avatar = panel.querySelector('.player-header');
-            if (!avatar) {
-                resolve();
-                return;
-            }
-
-            const unbindEffect = document.createElement('div');
-            unbindEffect.className = 'chain-unbind-effect';
-            unbindEffect.innerHTML = '⛓💥';
-            unbindEffect.style.cssText = `
-                position: absolute;
-                top: 50%;
-                left: 50%;
-                transform: translate(-50%, -50%) scale(1);
-                font-size: 40px;
-                z-index: 100;
-                pointer-events: none;
-                opacity: 1;
-                animation: chain-unbind 0.6s ease-in forwards;
-            `;
-
-            avatar.style.position = 'relative';
-            avatar.appendChild(unbindEffect);
-
-            for (let i = 0; i < 4; i++) {
-                const fragment = document.createElement('div');
-                fragment.innerHTML = '⛓';
-                fragment.style.cssText = `
-                    position: absolute;
-                    top: 50%;
-                    left: 50%;
-                    font-size: 20px;
-                    color: #ff5722;
-                    z-index: 99;
-                    pointer-events: none;
-                    opacity: 1;
-                    transform: translate(-50%, -50%);
-                `;
-                avatar.appendChild(fragment);
-
-                const angle = (i * 90) * Math.PI / 180;
-                const distance = 50 + Math.random() * 30;
-                const tx = Math.cos(angle) * distance;
-                const ty = Math.sin(angle) * distance;
-
-                fragment.animate([
-                    { transform: 'translate(-50%, -50%) scale(1) rotate(0deg)', opacity: 1 },
-                    { transform: `translate(calc(-50% + ${tx}px), calc(-50% + ${ty}px)) scale(0.5) rotate(${Math.random() * 360}deg)`, opacity: 0 }
-                ], {
-                    duration: 800,
-                    easing: 'ease-out',
-                    fill: 'forwards'
-                });
-            }
-
-            soundManager.playCancel();
-
-            setTimeout(() => {
-                if (unbindEffect.parentNode) {
-                    unbindEffect.remove();
-                }
-                avatar.querySelectorAll('.chain-unbind-effect').forEach(el => el.remove());
-                resolve();
-            }, 800);
-        });
+        return this.skillAnimationManager.playChainUnbindAnimation(player);
     }
 
     async confirmZhangba() {
@@ -11793,7 +11446,7 @@ class Game {
             cards: [card],
             context: 'huogong',
             hint: `花色：${suitCN}（需要弃置相同花色的牌才能造成伤害）`,
-            autoCloseMs: 2000
+            autoCloseMs: (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.ACTIVE_SKILL_DURATION) || 2000
         });
     }
 
@@ -11802,91 +11455,22 @@ class Game {
     }
     
     animateCardToDeck(card, playerIndex) {
-        const playerPanel = document.getElementById(`player-${playerIndex}`);
-        const deckArea = document.getElementById('center-area');
-        
-        if (!playerPanel || !deckArea) return;
-        
-        const playerRect = playerPanel.getBoundingClientRect();
-        const deckRect = deckArea.getBoundingClientRect();
-        
-        const flyingCard = document.createElement('div');
-        flyingCard.className = 'card-flying';
-        
-        const startX = playerRect.left + playerRect.width / 2 - 45;
-        const startY = playerRect.top + playerRect.height / 2 - 63;
-        
-        flyingCard.style.left = `${startX}px`;
-        flyingCard.style.top = `${startY}px`;
-        
-        const flyX = deckRect.left + deckRect.width / 2 - startX - 45;
-        const flyY = deckRect.top + deckRect.height / 2 - startY - 63;
-        
-        flyingCard.style.setProperty('--fly-x', `${flyX}px`);
-        flyingCard.style.setProperty('--fly-y', `${flyY}px`);
-        
-        const suitColor = card.suit.color === 'red' ? '#e74c3c' : '#2c3e50';
-        flyingCard.innerHTML = `
-            <div class="card-suit" style="color: ${suitColor}">${card.suit.name}</div>
-            <div class="card-rank" style="color: ${suitColor}">${card.rank}</div>
-            <div class="card-image-area">
-                <img class="card-image" src="${CardRenderer._getCardImagePath(card.key || '')}" alt="${card.name || ''}" onerror="this.style.display='none'">
-            </div>
-        `;
-        
-        document.body.appendChild(flyingCard);
-        
-        setTimeout(() => {
-            flyingCard.remove();
-        }, 800);
+        return this.ui.animateCardToDeck(card, playerIndex);
     }
     
     animateCardToPlayer(card, fromPlayerIndex, toPlayerIndex) {
-        const fromPanel = document.getElementById(`player-${fromPlayerIndex}`);
-        const toPanel = document.getElementById(`player-${toPlayerIndex}`);
-        
-        if (!fromPanel || !toPanel) return;
-        
-        const fromRect = fromPanel.getBoundingClientRect();
-        const toRect = toPanel.getBoundingClientRect();
-        
-        const flyingCard = document.createElement('div');
-        flyingCard.className = 'card-flying';
-        
-        const startX = fromRect.left + fromRect.width / 2 - 45;
-        const startY = fromRect.top + fromRect.height / 2 - 63;
-        
-        flyingCard.style.left = `${startX}px`;
-        flyingCard.style.top = `${startY}px`;
-        
-        const flyX = toRect.left + toRect.width / 2 - startX - 45;
-        const flyY = toRect.top + toRect.height / 2 - startY - 63;
-        
-        flyingCard.style.setProperty('--fly-x', `${flyX}px`);
-        flyingCard.style.setProperty('--fly-y', `${flyY}px`);
-        
-        const suitColor = card.suit.color === 'red' ? '#e74c3c' : '#2c3e50';
-        flyingCard.innerHTML = `
-            <div class="card-suit" style="color: ${suitColor}">${card.suit.name}</div>
-            <div class="card-rank" style="color: ${suitColor}">${card.rank}</div>
-            <div class="card-image-area">
-                <img class="card-image" src="${CardRenderer._getCardImagePath(card.key || '')}" alt="${card.name || ''}" onerror="this.style.display='none'">
-            </div>
-        `;
-        
-        document.body.appendChild(flyingCard);
-        
-        setTimeout(() => {
-            flyingCard.remove();
-        }, 800);
+        return this.ui.animateCardToPlayer(card, fromPlayerIndex, toPlayerIndex);
     }
     
     showSkillEffect(player, skillName, options = {}) {
+        // 跳过动画：网络事件中的翻面/天义/重置等场景只切换状态，不需要 2 秒头部动画
+        if (options.skipAnimation) return;
+
         if (this.skillArrowManager && options.targets && options.targets.length > 0) {
             this.skillArrowManager.playSkillArrow(skillName, player, options.targets);
         }
 
-        if (this.skillAnimationManager && options.useNewAnimation !== false) {
+        if (this.skillAnimationManager) {
             const skillMeta = SKILL_DATABASE ?
                 Object.values(SKILL_DATABASE).find(s => s.name === skillName) : null;
             let animationType = skillMeta ? skillMeta.type : 'active';
@@ -11926,19 +11510,6 @@ class Game {
             });
 
             this.skillAnimationManager.playSkillAnimationImmediate(animationData);
-        } else {
-            // 回退到旧的简单效果
-            soundManager.playSkill();
-
-            const panel = this.getPlayerElement(player);
-            if (!panel) return;
-
-            const effect = document.createElement('div');
-            effect.className = 'skill-activated';
-            effect.textContent = `【${skillName}】`;
-            panel.appendChild(effect);
-
-            setTimeout(() => effect.remove(), 2000);
         }
     }
     
@@ -12091,7 +11662,7 @@ class Game {
             cards: selectedCards,
             context,
             hint,
-            autoCloseMs: 2500
+            autoCloseMs: (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.JUDGE_CLEANUP_DELAY) || 2500
         });
 
         await this.triggerTiming('revealAfter', { player, cards: selectedCards, context });
@@ -12998,7 +12569,7 @@ class Game {
                     player: sourcePlayer,
                     cards: enrichedCards,
                     context: context || reason || '',
-                    autoCloseMs: 2500,
+                    autoCloseMs: (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.JUDGE_CLEANUP_DELAY) || 2500,
                     showConfirmButton: false
                 });
             }
@@ -13011,7 +12582,9 @@ class Game {
         const { playerId } = data;
         const player = this.players.find(p => p && p.id === playerId);
         if (player) {
-            player.isChained = true;
+            // 修复：字段名应为 chained（Player.js:36 初始化 this.chained = false）
+            // 原 isChained 是 typo，chainIndicator / 横置传导判定都读 chained
+            player.chained = true;
             this.showSkillEffect(player, '铁索', { skillName: '铁索连环' });
         }
         this.updateUI();
@@ -13956,12 +13529,6 @@ class Game {
         
         if (this.skillAnimationManager && typeof this.skillAnimationManager.playRevealHeroAnimation === 'function') {
             await this.skillAnimationManager.playRevealHeroAnimation(player, hero, heroType);
-        } else if (this.animationManager) {
-            await this.animationManager.playAnimation('revealHero', {
-                player: player,
-                hero: hero,
-                heroType: heroType
-            });
         }
     }
 
@@ -13971,13 +13538,8 @@ class Game {
      */
     async playTeamFormationAnimation(teams) {
         console.log('[Game] playTeamFormationAnimation called:', teams);
-        
         if (this.skillAnimationManager && typeof this.skillAnimationManager.playTeamFormationAnimation === 'function') {
             await this.skillAnimationManager.playTeamFormationAnimation(teams);
-        } else if (this.animationManager) {
-            await this.animationManager.playAnimation('teamFormation', {
-                teams: teams
-            });
         }
     }
 }

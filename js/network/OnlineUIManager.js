@@ -86,7 +86,7 @@ class OnlineUIManager {
                 if (indicator.parentNode) {
                     indicator.style.display = 'none';
                 }
-            }, 300);
+            }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.REVEAL_GLOW_DELAY) || 300);
         }
     }
 
@@ -364,7 +364,7 @@ class OnlineUIManager {
             if (this.responseTimeLeft <= 0) {
                 this.stopResponseTimer();
             }
-        }, 1000);
+        }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.FLOAT_REMOVE_DELAY) || 1000);
     }
 
     _updateTimerDisplay() {
@@ -407,140 +407,31 @@ class OnlineUIManager {
     }
 
     showPhaseTransition(phase, playerName) {
-        const phaseConfig = {
-            'judge': { icon: '⚖️', name: '判定阶段', color: '#9b59b6' },
-            'draw': { icon: '🃏', name: '摸牌阶段', color: '#3498db' },
-            'play': { icon: '⚔️', name: '出牌阶段', color: '#e74c3c' },
-            'discard': { icon: '🗑️', name: '弃牌阶段', color: '#f39c12' },
-            'end': { icon: '🏁', name: '回合结束', color: '#2ecc71' },
-            'hero_select': { icon: '🎭', name: '选将阶段', color: '#e67e22' }
-        };
-
-        const config = phaseConfig[phase];
-        if (!config) return;
-
-        let transition = document.createElement('div');
-        transition.style.cssText = `
-            position: fixed;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%) scale(0.5);
-            background: linear-gradient(145deg, rgba(44,24,16,0.95), rgba(26,15,8,0.95));
-            border: 2px solid ${config.color};
-            border-radius: 15px;
-            padding: 20px 40px;
-            z-index: 10002;
-            text-align: center;
-            opacity: 0;
-            transition: all 0.3s ease;
-            box-shadow: 0 0 30px ${config.color}33;
-        `;
-        transition.innerHTML = `
-            <div style="font-size:32px;margin-bottom:8px;">${config.icon}</div>
-            <div style="font-size:18px;color:${config.color};font-weight:bold;">${config.name}</div>
-            <div style="font-size:13px;color:#aaa;margin-top:4px;">${playerName}</div>
-        `;
-        document.body.appendChild(transition);
-
-        requestAnimationFrame(() => {
-            transition.style.opacity = '1';
-            transition.style.transform = 'translate(-50%, -50%) scale(1)';
-        });
-
-        setTimeout(() => {
-            transition.style.opacity = '0';
-            transition.style.transform = 'translate(-50%, -50%) scale(1.2)';
-            setTimeout(() => transition.remove(), 300);
-        }, 1200);
+        // 委托给 SkillAnimationManager.playPhaseTransitionAnimation（阶段 12 迁移）
+        const sam = this.game && this.game.skillAnimationManager;
+        if (sam && typeof sam.playPhaseTransitionAnimation === 'function') {
+            return sam.playPhaseTransitionAnimation(phase, playerName);
+        }
     }
 
     showDamagePopup(targetId, amount, type) {
+        // 委托给 SkillAnimationManager.playDamageAnimation（阶段 12 迁移）
         if (!this.game || !this.game.players) return;
+        const sam = this.game.skillAnimationManager;
+        if (!sam || typeof sam.playDamageAnimation !== 'function') return;
         const player = this.game.players.find(p => p && p.id === targetId);
         if (!player) return;
-
-        const playerEl = typeof this.game.getPlayerElement === 'function'
-            ? this.game.getPlayerElement(player)
-            : document.getElementById(`player-${player.id}`);
-        if (!playerEl) return;
-
-        const typeColors = {
-            'normal': '#e74c3c',
-            'fire': '#ff6600',
-            'thunder': '#9b59b6',
-            'poison': '#27ae60'
-        };
-
-        const typeNames = {
-            'normal': '',
-            'fire': '🔥',
-            'thunder': '⚡',
-            'poison': '☠️'
-        };
-
-        const color = typeColors[type] || typeColors.normal;
-        const icon = typeNames[type] || '';
-
-        const popup = document.createElement('div');
-        popup.style.cssText = `
-            position: absolute;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            font-size: ${Math.min(24 + amount * 4, 40)}px;
-            font-weight: bold;
-            color: ${color};
-            text-shadow: 0 0 10px ${color}, 2px 2px 4px rgba(0,0,0,0.8);
-            z-index: 1000;
-            pointer-events: none;
-            animation: damageFloat 1.2s ease-out forwards;
-        `;
-        popup.textContent = `${icon}-${amount}`;
-        
-        const playerRect = playerEl.getBoundingClientRect();
-        popup.style.position = 'fixed';
-        popup.style.top = `${playerRect.top + playerRect.height / 2}px`;
-        popup.style.left = `${playerRect.left + playerRect.width / 2}px`;
-        popup.style.transform = 'translate(-50%, -50%)';
-        document.body.appendChild(popup);
-
-        setTimeout(() => popup.remove(), 1200);
+        return sam.playDamageAnimation(player, amount, type || 'normal');
     }
 
     showHealPopup(targetId, amount) {
+        // 委托给 SkillAnimationManager.playHealAnimation（阶段 12 迁移）
         if (!this.game || !this.game.players) return;
+        const sam = this.game.skillAnimationManager;
+        if (!sam || typeof sam.playHealAnimation !== 'function') return;
         const player = this.game.players.find(p => p && p.id === targetId);
         if (!player) return;
-
-        const playerEl = typeof this.game.getPlayerElement === 'function'
-            ? this.game.getPlayerElement(player)
-            : document.getElementById(`player-${player.id}`);
-        if (!playerEl) return;
-
-        const popup = document.createElement('div');
-        popup.style.cssText = `
-            position: absolute;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            font-size: 28px;
-            font-weight: bold;
-            color: #2ecc71;
-            text-shadow: 0 0 10px #2ecc71, 2px 2px 4px rgba(0,0,0,0.8);
-            z-index: 1000;
-            pointer-events: none;
-            animation: damageFloat 1.2s ease-out forwards;
-        `;
-        popup.textContent = `+${amount}`;
-
-        const playerRect = playerEl.getBoundingClientRect();
-        popup.style.position = 'fixed';
-        popup.style.top = `${playerRect.top + playerRect.height / 2}px`;
-        popup.style.left = `${playerRect.left + playerRect.width / 2}px`;
-        popup.style.transform = 'translate(-50%, -50%)';
-        document.body.appendChild(popup);
-
-        setTimeout(() => popup.remove(), 1200);
+        return sam.playHealAnimation(player, amount);
     }
 
     updateOnlinePlayerList(players) {
@@ -589,48 +480,11 @@ class OnlineUIManager {
     }
 
     showPindianStart(data) {
-        const skillName = data.skillName || '拼点';
-        const overlay = document.createElement('div');
-        overlay.className = 'pindian-overlay';
-        document.body.appendChild(overlay);
-
-        const banner = document.createElement('div');
-        banner.style.cssText = `
-            position: fixed;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            font-size: 36px;
-            font-weight: bold;
-            color: #ffd700;
-            text-shadow: 0 0 20px rgba(255, 215, 0, 0.8), 0 0 40px rgba(255, 215, 0, 0.4);
-            background: linear-gradient(145deg, rgba(44,24,16,0.95), rgba(26,15,8,0.95));
-            padding: 20px 50px;
-            border: 3px solid #d4af37;
-            border-radius: 15px;
-            z-index: 3001;
-            animation: pindianStartPulse 0.8s ease-in-out;
-        `;
-        banner.textContent = `${data.initiatorName} 对 ${data.targetName} 发起${skillName}`;
-        document.body.appendChild(banner);
-
-        const style = document.createElement('style');
-        style.id = 'pindian-start-style';
-        style.textContent = `
-            @keyframes pindianStartPulse {
-                0% { transform: translate(-50%, -50%) scale(0.5); opacity: 0; }
-                50% { transform: translate(-50%, -50%) scale(1.1); opacity: 1; }
-                100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
-            }
-        `;
-        document.head.appendChild(style);
-
-        setTimeout(() => {
-            overlay.remove();
-            banner.remove();
-            const startStyle = document.getElementById('pindian-start-style');
-            if (startStyle) startStyle.remove();
-        }, 1500);
+        // 委托给 SkillAnimationManager.playPindianStart（阶段 12 迁移）
+        const sam = this.game && this.game.skillAnimationManager;
+        if (sam && typeof sam.playPindianStart === 'function') {
+            return sam.playPindianStart(data);
+        }
     }
 
     showPindianAnimation(data) {

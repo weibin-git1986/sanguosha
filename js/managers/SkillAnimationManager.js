@@ -1,5 +1,6 @@
-// 技能动画管理器模块
-// 负责管理所有技能动画的播放、状态控制和生命周期
+// 技能动画管理器
+// 负责：主动技的视觉播放 + 亮将/分队 + 拼点 + 横置/重置
+// 唯一入口：playSkillAnimationImmediate（无队列）
 
 class SkillAnimationManager {
     constructor(game) {
@@ -10,35 +11,10 @@ class SkillAnimationManager {
         this.animationContainer = null;
         this.targetArrowContainer = null;
         
-        // 动画配置
-        this.config = {
-            // 主动技能动画持续时间
-            activeSkillDuration: 2000,
-            // 目标箭头动画持续时间
-            targetArrowDuration: 1500,
-            // 技能名称显示持续时间
-            skillNameDisplayDuration: 1500,
-            // 动画缓动函数
-            easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
-            // 是否启用高性能模式
-            highPerformanceMode: true
-        };
-        
-        // 动画状态
-        this.states = {
-            IDLE: 'idle',
-            PLAYING: 'playing',
-            PAUSED: 'paused',
-            COMPLETED: 'completed'
-        };
-        this.currentState = this.states.IDLE;
-        
-        // 回调函数存储
-        this.callbacks = new Map();
         
         // 最近播放的动画记录（用于去重）
         this.recentAnimations = new Map();
-        this.dedupWindow = 500;
+        this.dedupWindow = (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.DEDUP_WINDOW) || 500;
         
         this.init();
     }
@@ -100,35 +76,15 @@ class SkillAnimationManager {
                 showAvatar: true,
                 showSkillName: true,
                 showTargetArrows: params.targets && params.targets.length > 0,
-                duration: this.config.activeSkillDuration,
+                duration: (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.ACTIVE_SKILL_DURATION) || 2000,
+                // 主动技能默认 2000ms（来自 ANIMATION_CONFIG.ACTIVE_SKILL_DURATION）,
                 ...params.options
             },
-            state: this.states.IDLE,
+            state: 'idle',
+            // 硬编码为 'idle'（已删除 this.states 字段）,
             startTime: null,
             endTime: null
         };
-    }
-    
-    /**
-     * 触发技能动画播放（队列模式）
-     * @param {Object} animationData - 动画数据
-     * @returns {Promise} 动画完成后的Promise
-     */
-    async playSkillAnimation(animationData) {
-        return new Promise((resolve, reject) => {
-            const animation = {
-                ...animationData,
-                resolve,
-                reject,
-                id: this.generateAnimationId()
-            };
-
-            this.animationQueue.push(animation);
-
-            if (!this.isPlaying) {
-                this.processQueue();
-            }
-        });
     }
 
     /**
@@ -147,63 +103,6 @@ class SkillAnimationManager {
         this.executeAnimation(animation).catch(error => {
             console.error('Skill animation error:', error);
         });
-    }
-    
-    /**
-     * 设置技能目标对象
-     * @param {Object} animationData - 动画数据
-     * @param {Array<Player>} targets - 目标列表
-     */
-    setSkillTargets(animationData, targets) {
-        if (animationData) {
-            animationData.targets = targets;
-            animationData.options.showTargetArrows = targets && targets.length > 0;
-        }
-    }
-    
-    /**
-     * 注册动画完成回调
-     * @param {string} animationId - 动画ID
-     * @param {Function} callback - 回调函数
-     */
-    onAnimationComplete(animationId, callback) {
-        this.callbacks.set(animationId, callback);
-    }
-    
-    // ==================== 动画队列处理 ====================
-    
-    async processQueue() {
-        if (this.animationQueue.length === 0) {
-            this.isPlaying = false;
-            this.currentState = this.states.IDLE;
-            return;
-        }
-        
-        this.isPlaying = true;
-        this.currentState = this.states.PLAYING;
-        
-        const animation = this.animationQueue.shift();
-        this.currentAnimation = animation;
-        
-        try {
-            await this.executeAnimation(animation);
-            animation.state = this.states.COMPLETED;
-            
-            // 执行回调
-            if (this.callbacks.has(animation.id)) {
-                const callback = this.callbacks.get(animation.id);
-                callback(animation);
-                this.callbacks.delete(animation.id);
-            }
-            
-            animation.resolve(animation);
-        } catch (error) {
-            console.error('Skill animation error:', error);
-            animation.reject(error);
-        }
-        
-        this.currentAnimation = null;
-        this.processQueue();
     }
     
     async executeAnimation(animation) {
@@ -227,24 +126,9 @@ class SkillAnimationManager {
             }
         }
         
-        switch (animation.animationType) {
-            case 'active':
-            case 'limited':
-            case 'awaken':
-            case 'lord':
-                // 主动技、限定技、觉醒技、主公技都使用主动技能动画
-                await this.playActiveSkillAnimation(animation);
-                break;
-            case 'passive':
-                await this.playPassiveSkillAnimation(animation);
-                break;
-            case 'locked':
-                await this.playLockedSkillAnimation(animation);
-                break;
-            default:
-                // 默认使用主动技能动画
-                await this.playActiveSkillAnimation(animation);
-        }
+        // 统一走主动技能动画（passive/locked 0 caller，已删除对应方法）
+        await this.playActiveSkillAnimation(animation);
+
         
         animation.endTime = Date.now();
     }
@@ -277,7 +161,8 @@ class SkillAnimationManager {
         }
         
         // 等待动画完成
-        await this.waitForAnimation(animationEl, options.duration || this.config.activeSkillDuration);
+        const _activeDuration = (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.ACTIVE_SKILL_DURATION) || 2000;
+        await this.waitForAnimation(animationEl, options.duration || _activeDuration);
         
         // 清理
         this.cleanupAnimation(animationEl);
@@ -433,52 +318,6 @@ class SkillAnimationManager {
         return wrapper;
     }
     
-    // ==================== 被动技能动画 ====================
-    
-    async playPassiveSkillAnimation(animation) {
-        const { source, skillName } = animation;
-        
-        // 被动技能使用简单的提示动画
-        const panel = this.game.getPlayerElement(source);
-        if (!panel) return;
-        
-        const effect = document.createElement('div');
-        effect.className = 'skill-passive-effect';
-        effect.textContent = `【${skillName}】`;
-        panel.appendChild(effect);
-        
-        await this.waitForAnimation(effect, 1500);
-        effect.remove();
-    }
-    
-    // ==================== 锁定技动画 ====================
-    
-    async playLockedSkillAnimation(animation) {
-        const { source, skillName } = animation;
-        
-        // 锁定技使用特殊的视觉效果
-        const panel = this.game.getPlayerElement(source);
-        if (!panel) return;
-        
-        const effect = document.createElement('div');
-        effect.className = 'skill-locked-effect';
-        effect.innerHTML = `<span class="locked-icon">🔒</span>【${skillName}】`;
-        panel.appendChild(effect);
-        
-        // 添加锁定技边框效果
-        const panelInner = panel.querySelector('.player-panel');
-        if (panelInner) {
-            panelInner.classList.add('skill-locked-glow');
-        }
-        
-        await this.waitForAnimation(effect, 1500);
-        
-        effect.remove();
-        if (panelInner) {
-            panelInner.classList.remove('skill-locked-glow');
-        }
-    }
-    
     // ==================== 目标指向箭头系统 ====================
     
     drawTargetArrows(source, targets) {
@@ -579,45 +418,6 @@ class SkillAnimationManager {
     generateAnimationId() {
         return `skill-anim-${Date.now()}-${Math.random().toString(36).substring(2, 11)}`;
     }
-    
-    // ==================== 状态控制方法 ====================
-    
-    pause() {
-        if (this.currentState === this.states.PLAYING) {
-            this.currentState = this.states.PAUSED;
-            this.animationContainer.classList.add('paused');
-        }
-    }
-    
-    resume() {
-        if (this.currentState === this.states.PAUSED) {
-            this.currentState = this.states.PLAYING;
-            this.animationContainer.classList.remove('paused');
-        }
-    }
-    
-    stop() {
-        this.animationQueue = [];
-        this.clearTargetArrows();
-        
-        if (this.animationContainer) {
-            this.animationContainer.innerHTML = '';
-        }
-        
-        this.currentState = this.states.IDLE;
-        this.isPlaying = false;
-        this.currentAnimation = null;
-    }
-    
-    // ==================== 配置方法 ====================
-    
-    updateConfig(newConfig) {
-        this.config = { ...this.config, ...newConfig };
-    }
-    
-    getConfig() {
-        return { ...this.config };
-    }
 
     // ==================== 双武将动画 ====================
 
@@ -681,16 +481,16 @@ class SkillAnimationManager {
             
             setTimeout(() => {
                 imageWrapper.classList.add('reveal-glow');
-            }, 300);
-            
+            }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.REVEAL_GLOW_DELAY) || 300);
+
             setTimeout(() => {
                 heroName.classList.add('reveal-glow');
             }, 600);
-            
+
             setTimeout(() => {
                 flashEffect.classList.add('active');
-            }, 800);
-            
+            }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.REVEAL_FLASH_DELAY) || 800);
+
             setTimeout(() => {
                 container.classList.add('fade-out');
                 setTimeout(() => {
@@ -698,8 +498,8 @@ class SkillAnimationManager {
                         container.parentNode.removeChild(container);
                     }
                     resolve();
-                }, 600);
-            }, 2500);
+                }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.REVEAL_FADE_OUT) || 600);
+            }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.REVEAL_HERO_DURATION) || 2500);
         });
     }
 
@@ -848,6 +648,1180 @@ class SkillAnimationManager {
                 }, 600);
             }, 3000);
         });
+    }
+
+    // ==================== 拼点动画（从 Game.js 移入，2026-06-07 阶段 7）====================
+    async playPindianAnimation(initiator, target, initiatorCard, targetCard, skillName) {
+        return new Promise((resolve) => {
+            const overlay = document.createElement('div');
+            overlay.className = 'pindian-overlay';
+            document.body.appendChild(overlay);
+
+            const container = document.createElement('div');
+            container.className = 'pindian-container';
+
+            const suitMap = {
+                'spade': SUITS.SPADE,
+                'heart': SUITS.HEART,
+                'club': SUITS.CLUB,
+                'diamond': SUITS.DIAMOND
+            };
+
+            const initiatorSuit = suitMap[initiatorCard.suit] || SUITS.SPADE;
+            const targetSuit = suitMap[targetCard.suit] || SUITS.SPADE;
+
+            const initiatorArea = document.createElement('div');
+            initiatorArea.className = 'pindian-player';
+            const initiatorTypeKey = (initiatorCard.type || 'basic').toUpperCase();
+            const initiatorTypeIcon = GAME_CONSTANTS.CARD_TYPE_ICONS[initiatorTypeKey] || '';
+            initiatorArea.innerHTML = `
+                <div class="pindian-player-name">${initiator.name}</div>
+                <div class="pindian-card left" id="pindian-card-initiator">
+                    <div class="pindian-card-front">
+                        <div class="pindian-card-suit ${initiatorSuit.color}">${initiatorSuit.name}</div>
+                        <div class="pindian-card-rank">${initiatorCard.rank}</div>
+                        <div class="pindian-card-name">${initiatorCard.name}</div>
+                        <div class="pindian-card-type">${initiatorTypeIcon}</div>
+                    </div>
+                    <div class="pindian-card-back" style="background: url('images/cards/kapaibeimian.jpg') center/cover; border-radius: 10px;"></div>
+                </div>
+            `;
+
+            const vsArea = document.createElement('div');
+            vsArea.className = 'pindian-vs';
+            vsArea.textContent = 'VS';
+
+            const targetArea = document.createElement('div');
+            targetArea.className = 'pindian-player';
+            const targetTypeKey = (targetCard.type || 'basic').toUpperCase();
+            const targetTypeIcon = GAME_CONSTANTS.CARD_TYPE_ICONS[targetTypeKey] || '';
+            targetArea.innerHTML = `
+                <div class="pindian-player-name">${target.name}</div>
+                <div class="pindian-card right" id="pindian-card-target">
+                    <div class="pindian-card-front">
+                        <div class="pindian-card-suit ${targetSuit.color}">${targetSuit.name}</div>
+                        <div class="pindian-card-rank">${targetCard.rank}</div>
+                        <div class="pindian-card-name">${targetCard.name}</div>
+                        <div class="pindian-card-type">${targetTypeIcon}</div>
+                    </div>
+                    <div class="pindian-card-back" style="background: url('images/cards/kapaibeimian.jpg') center/cover; border-radius: 10px;"></div>
+                </div>
+            `;
+
+            container.appendChild(initiatorArea);
+            container.appendChild(vsArea);
+            container.appendChild(targetArea);
+            document.body.appendChild(container);
+
+            soundManager.playSkill();
+
+            setTimeout(() => {
+                const initiatorCardEl = document.getElementById('pindian-card-initiator');
+                const targetCardEl = document.getElementById('pindian-card-target');
+                if (initiatorCardEl) initiatorCardEl.classList.add('flipped');
+                if (targetCardEl) targetCardEl.classList.add('flipped');
+
+                soundManager.playConfirm();
+            }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.PINDIAN_FLIP_DELAY) || 800);
+
+            setTimeout(() => {
+                overlay.remove();
+                container.remove();
+                resolve(true);
+            }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.PINDIAN_TOTAL_DURATION) || 2500);
+        });
+    }
+
+    async showPindianResult(winner, isTie, initiator, target) {
+        return new Promise((resolve) => {
+            const resultEl = document.createElement('div');
+            resultEl.className = 'pindian-result';
+
+            if (isTie) {
+                resultEl.classList.add('tie');
+                resultEl.textContent = '平局！';
+            } else if (winner && initiator && winner.name === initiator.name) {
+                resultEl.classList.add('win');
+                resultEl.textContent = `${initiator.name} 胜！`;
+            } else {
+                resultEl.classList.add('lose');
+                resultEl.textContent = `${target.name} 胜！`;
+            }
+
+            document.body.appendChild(resultEl);
+
+            if (isTie) {
+                soundManager.playCancel();
+            } else {
+                soundManager.playVictory();
+            }
+
+            setTimeout(() => {
+                resultEl.remove();
+                resolve(true);
+            }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.PINDIAN_RESULT_DURATION) || 1500);
+        });
+    }
+
+    // ==================== 横置/重置 动画（从 Game.js 移入，2026-06-07 阶段 7）====================
+    async playChainBindAnimation(player) {
+        return new Promise((resolve) => {
+            const panel = this.game.getPlayerElement(player);
+            if (!panel) {
+                resolve();
+                return;
+            }
+
+            const avatar = panel.querySelector('.player-header');
+            if (!avatar) {
+                resolve();
+                return;
+            }
+
+            const chainOverlay = document.createElement('div');
+            chainOverlay.className = 'chain-bind-overlay';
+            chainOverlay.innerHTML = '⛓';
+            chainOverlay.style.cssText = `
+                position: absolute;
+                top: 50%;
+                left: 50%;
+                transform: translate(-50%, -50%) scale(3);
+                font-size: 60px;
+                color: #ff5722;
+                text-shadow: 0 0 20px rgba(255, 87, 34, 0.8);
+                z-index: 100;
+                pointer-events: none;
+                opacity: 0;
+                animation: chain-bind 0.8s ease-out forwards;
+            `;
+
+            avatar.style.position = 'relative';
+            avatar.appendChild(chainOverlay);
+
+            soundManager.playSkill();
+
+            setTimeout(() => {
+                if (chainOverlay.parentNode) {
+                    chainOverlay.remove();
+                }
+                resolve();
+            }, 800);
+        });
+    }
+
+    async playChainUnbindAnimation(player) {
+        return new Promise((resolve) => {
+            const panel = this.game.getPlayerElement(player);
+            if (!panel) {
+                resolve();
+                return;
+            }
+
+            const avatar = panel.querySelector('.player-header');
+            if (!avatar) {
+                resolve();
+                return;
+            }
+
+            const unbindEffect = document.createElement('div');
+            unbindEffect.className = 'chain-unbind-effect';
+            unbindEffect.innerHTML = '⛓💥';
+            unbindEffect.style.cssText = `
+                position: absolute;
+                top: 50%;
+                left: 50%;
+                transform: translate(-50%, -50%) scale(1);
+                font-size: 40px;
+                z-index: 100;
+                pointer-events: none;
+                opacity: 1;
+                animation: chain-unbind 0.6s ease-in forwards;
+            `;
+
+            avatar.style.position = 'relative';
+            avatar.appendChild(unbindEffect);
+
+            for (let i = 0; i < 4; i++) {
+                const fragment = document.createElement('div');
+                fragment.innerHTML = '⛓';
+                fragment.style.cssText = `
+                    position: absolute;
+                    top: 50%;
+                    left: 50%;
+                    font-size: 20px;
+                    color: #ff5722;
+                    z-index: 99;
+                    pointer-events: none;
+                    opacity: 1;
+                    transform: translate(-50%, -50%);
+                `;
+                avatar.appendChild(fragment);
+
+                const angle = (i * 90) * Math.PI / 180;
+                const distance = 50 + Math.random() * 30;
+                const tx = Math.cos(angle) * distance;
+                const ty = Math.sin(angle) * distance;
+
+                fragment.animate([
+                    { transform: 'translate(-50%, -50%) scale(1) rotate(0deg)', opacity: 1 },
+                    { transform: `translate(calc(-50% + ${tx}px), calc(-50% + ${ty}px)) scale(0.5) rotate(${Math.random() * 360}deg)`, opacity: 0 }
+                ], {
+                    duration: 800,
+                    easing: 'ease-out',
+                    fill: 'forwards'
+                });
+            }
+
+            soundManager.playCancel();
+
+            setTimeout(() => {
+                if (unbindEffect.parentNode) {
+                    unbindEffect.remove();
+                }
+                avatar.querySelectorAll('.chain-unbind-effect').forEach(el => el.remove());
+                resolve();
+            }, 800);
+        });
+    }
+
+
+    // ==================== 判定动画（统一入口，从 Game.js / Player.js / SkillManager.js / NetworkGameMixin.js 移入，2026-06-07 阶段 8）====================
+    /**
+     * 播放判定动画（统一入口）
+     * @param {Object} player - 玩家对象
+     * @param {Object} judgeCard - 判定牌
+     * @param {Object} options - 配置
+     *   - judgeEffectName {string}: 技能名（如"定品"），null则显示"X 进行判定"
+     *   - flipDelay {number}: 翻牌延迟 ms（默认 500）
+     *   - resultDelay {number}: 显示判定结果延迟 ms（默认 1500）
+     *   - cleanupDelay {number}: 清理延迟 ms（默认 2500）
+     *   - resultMessage {string}: 自定义结果文本，null则用花色+点数
+     *   - showResult {boolean}: 是否显示判定结果（默认 true）
+     *   - withWarning {boolean}: 闪电判定专用：额外闪烁动画（默认 false）
+     *   - warningDelay {number}: 闪烁持续 ms（默认 500）
+     */
+    async playJudgeAnimation(player, judgeCard, options = {}) {
+        return new Promise((resolve) => {
+            const {
+                judgeEffectName = null,
+                flipDelay = (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.JUDGE_FLIP_DELAY) || 500,
+                resultDelay = (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.JUDGE_RESULT_DELAY) || 1500,
+                cleanupDelay = (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.JUDGE_CLEANUP_DELAY) || 2500,
+                resultMessage = null,
+                showResult = true,
+                withWarning = false,
+                warningDelay = (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.JUDGE_WARNING_DURATION) || 500
+            } = options;
+
+            const container = document.getElementById('judge-animation-container');
+            const judgeCardFront = document.getElementById('judge-card-front');
+            const judgeInfo = document.getElementById('judge-info');
+            const judgeCardEl = document.getElementById('judge-card');
+            const judgeResult = document.getElementById('judge-result');
+
+            if (!container || !judgeCardFront) {
+                resolve();
+                return;
+            }
+
+            if (judgeInfo) {
+                if (judgeEffectName) {
+                    judgeInfo.textContent = `${player.name} 正在进行【${judgeEffectName}】判定`;
+                } else {
+                    judgeInfo.textContent = `${player.name} 进行判定`;
+                }
+                judgeInfo.style.display = 'block';
+            }
+
+            judgeCardFront.innerHTML = this.game.renderCardFront(judgeCard);
+            if (judgeCardEl) judgeCardEl.classList.remove('flipped');
+            if (judgeResult) judgeResult.style.display = 'none';
+            container.classList.add('show');
+
+            setTimeout(() => {
+                if (judgeCardEl) judgeCardEl.classList.add('flipped');
+            }, flipDelay);
+
+            if (showResult) {
+                setTimeout(() => {
+                    if (judgeResult) {
+                        if (resultMessage) {
+                            judgeResult.innerHTML = resultMessage;
+                        } else {
+                            const suitColor = (typeof judgeCard.suit === 'object' ? judgeCard.suit.color : null) === 'red' ? '#e74c3c' : '#2c3e50';
+                            const suitSymbol = typeof judgeCard.suit === 'object' ? judgeCard.suit.name : judgeCard.suit;
+                            const rank = judgeCard.rank || '';
+                            judgeResult.innerHTML = `<span class="judge-suit-color" style="color:${suitColor}">${suitSymbol}${rank}</span>`;
+                        }
+                        judgeResult.className = 'judge-result judge-show-suit';
+                        judgeResult.style.display = 'block';
+                    }
+                }, resultDelay);
+            }
+
+            if (withWarning) {
+                setTimeout(() => {
+                    if (judgeCardEl) judgeCardEl.classList.add('warning');
+                }, resultDelay + warningDelay);
+                setTimeout(() => {
+                    if (judgeCardEl) judgeCardEl.classList.remove('warning');
+                }, resultDelay + warningDelay * 2);
+            }
+
+            const finalCleanup = withWarning ? resultDelay + warningDelay * 2 + 500 : cleanupDelay;
+            setTimeout(() => {
+                container.classList.remove('show');
+                if (judgeCardEl) judgeCardEl.classList.remove('flipped');
+                if (judgeResult) judgeResult.style.display = 'none';
+                if (judgeInfo) judgeInfo.style.display = 'none';
+                resolve();
+            }, finalCleanup);
+        });
+    }
+
+    /**
+     * 播放判定结果动画（统一入口）
+     * 用于"判定生效/失效"的最终结果展示
+     * @param {Object} player - 玩家对象
+     * @param {Object} card - 判定牌
+     * @param {boolean} effective - 是否生效
+     * @param {string} judgeEffectName - 技能名（默认 null）
+     */
+    async playJudgeResultAnimation(player, card, effective, judgeEffectName = null) {
+        return new Promise((resolve) => {
+            const container = document.getElementById('judge-animation-container');
+            const judgeCardFront = document.getElementById('judge-card-front');
+            const judgeInfo = document.getElementById('judge-info');
+            const judgeCardEl = document.getElementById('judge-card');
+            const judgeResult = document.getElementById('judge-result');
+
+            if (!container) {
+                resolve();
+                return;
+            }
+
+            if (judgeInfo) {
+                judgeInfo.textContent = `${player?.name || '?'} 【${judgeEffectName || '?'}】判定${effective ? '生效' : '失效'}`;
+                judgeInfo.style.display = 'block';
+            }
+
+            if (judgeCardFront) judgeCardFront.innerHTML = this.game.renderCardFront(card);
+            if (judgeCardEl) judgeCardEl.classList.add('flipped');
+
+            if (judgeResult) {
+                const suitSymbol = (typeof card.suit === 'object' ? card.suit.name : card.suit) || '';
+                const rank = card.rank || card.number || '';
+                judgeResult.textContent = `${suitSymbol}${rank} ${effective ? '✓ 生效' : '✗ 失效'}`;
+                judgeResult.className = `judge-result ${effective ? 'effective' : 'ineffective'}`;
+                judgeResult.style.display = 'block';
+            }
+
+            container.classList.add('show');
+
+            setTimeout(() => {
+                container.classList.remove('show');
+                if (judgeCardEl) judgeCardEl.classList.remove('flipped');
+                if (judgeResult) judgeResult.style.display = 'none';
+                if (judgeInfo) judgeInfo.style.display = 'none';
+                resolve();
+            }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.JUDGE_CLEANUP_DELAY) || 2500);
+        });
+    }
+
+    // ==================== 通用 UI 动画（从 GameUI.js 移入，2026-06-07 阶段 10）====================
+    // 共享：所有 ANIMATION_CONFIG 引用统一带降级
+    _anim(name, fallback) {
+        return (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG[name] !== undefined)
+            ? ANIMATION_CONFIG[name]
+            : fallback;
+    }
+
+    /**
+     * 摸牌动画（多张 stagger 飞行 deck → 玩家）
+     * @param {Object} player - 玩家对象
+     * @param {number} count - 摸几张
+     */
+    playDrawCardAnimation(player, count = 1) {
+        const deckArea = document.getElementById('deck-area');
+        const playerElement = this.game.getPlayerElement ? this.game.getPlayerElement(player) : this._resolvePlayerElement(player);
+        if (!deckArea || !playerElement) return;
+
+        const deckRect = deckArea.getBoundingClientRect();
+        const playerRect = playerElement.getBoundingClientRect();
+
+        const stagger = this._anim('DRAW_CARD_STAGGER', 150);
+        const flyDuration = this._anim('DRAW_CARD_FLY_DURATION', 700);
+        const transition = this._anim('DRAW_CARD_TRANSITION', 'all 0.6s ease-in-out');
+
+        for (let i = 0; i < count; i++) {
+            setTimeout(() => {
+                const flyingCard = document.createElement('div');
+                flyingCard.className = 'card-draw-flying';
+                const startX = deckRect.left + deckRect.width / 2 - 40;
+                const startY = deckRect.top + deckRect.height / 2 - 56;
+                const endX = playerRect.left + playerRect.width / 2 - 40;
+                const endY = playerRect.top + playerRect.height / 2 - 56;
+
+                flyingCard.style.cssText = `
+                    position: fixed; width: 80px; height: 112px;
+                    background: linear-gradient(145deg, #f5f5dc, #e8dcc0);
+                    border: 2px solid #8b4513; border-radius: 8px;
+                    z-index: 1000; pointer-events: none;
+                    left: ${startX}px; top: ${startY}px;
+                    transition: ${transition};
+                    box-shadow: 0 5px 20px rgba(0,0,0,0.4);
+                `;
+                flyingCard.innerHTML = `<div style="width:100%;height:100%;background:url('images/cards/kapaibeimian.jpg') center/cover;border-radius:6px;"></div>`;
+                document.body.appendChild(flyingCard);
+
+                requestAnimationFrame(() => {
+                    flyingCard.style.left = `${endX}px`;
+                    flyingCard.style.top = `${endY}px`;
+                    flyingCard.style.transform = 'scale(0.8)';
+                    flyingCard.style.opacity = '0';
+                });
+
+                setTimeout(() => {
+                    if (flyingCard.parentNode) flyingCard.remove();
+                }, flyDuration);
+            }, i * stagger);
+        }
+    }
+
+    /**
+     * 卡牌回牌堆（玩家 → deck）
+     * @param {Object} card - 卡牌
+     * @param {number} playerIndex - 玩家索引
+     */
+    playCardToDeckAnimation(card, playerIndex) {
+        const playerEl = document.querySelector(`.player-area[data-index="${playerIndex}"]`);
+        const deckArea = document.getElementById('deck-area');
+        if (!playerEl || !deckArea) return;
+
+        const fromRect = playerEl.getBoundingClientRect();
+        const toRect = deckArea.getBoundingClientRect();
+        const flyingCard = document.createElement('div');
+        flyingCard.className = 'flying-card';
+        flyingCard.innerHTML = (this.game.renderCardFront ? this.game.renderCardFront(card) : '');
+        const transition = this._anim('CARD_TO_DECK_TRANSITION', 'all 0.5s ease-in-out');
+        const fadeOut = this._anim('CARD_TO_DECK_FADE_OUT', 600);
+
+        flyingCard.style.cssText = `
+            position: fixed; left: ${fromRect.left + fromRect.width/2 - 40}px;
+            top: ${fromRect.top + fromRect.height/2 - 56}px;
+            z-index: 1000; pointer-events: none;
+            transition: ${transition};
+        `;
+        document.body.appendChild(flyingCard);
+
+        requestAnimationFrame(() => {
+            flyingCard.style.left = `${toRect.left + toRect.width/2 - 40}px`;
+            flyingCard.style.top = `${toRect.top + toRect.height/2 - 56}px`;
+            flyingCard.style.transform = 'scale(0.5)';
+            flyingCard.style.opacity = '0';
+        });
+
+        setTimeout(() => { if (flyingCard.parentNode) flyingCard.remove(); }, fadeOut);
+    }
+
+    /**
+     * 提示框（顶部居中短暂显示）
+     * @param {string} message - 提示内容
+     */
+    playTipAnimation(message) {
+        const existing = document.getElementById('game-tip');
+        if (existing) existing.remove();
+
+        const tip = document.createElement('div');
+        tip.id = 'game-tip';
+        tip.textContent = message;
+        const tipDuration = this._anim('TIP_DURATION', 2000);
+        const tipFade = this._anim('TIP_FADE_OUT', 500);
+        tip.style.cssText = `
+            position: fixed; top: 20%; left: 50%; transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.85); color: #ffd700;
+            padding: 12px 24px; border-radius: 8px;
+            font-size: 18px; z-index: 2000;
+            animation: tipFadeIn 0.3s ease-out;
+            pointer-events: none;
+        `;
+        document.body.appendChild(tip);
+        setTimeout(() => {
+            tip.style.opacity = '0';
+            tip.style.transition = `opacity ${tipFade}ms`;
+            setTimeout(() => { if (tip.parentNode) tip.remove(); }, tipFade);
+        }, tipDuration);
+    }
+
+    /**
+     * 阶段指示器（顶部居中显示当前阶段）
+     * @param {string} phase - 阶段 key
+     * @param {Object} player - 玩家对象
+     */
+    playPhaseIndicator(phase, player = null) {
+        const existing = document.querySelector('.phase-indicator');
+        if (existing) existing.remove();
+
+        const phaseNames = {
+            judge: '判定阶段', draw: '摸牌阶段', play: '出牌阶段',
+            discard: '弃牌阶段', end: '回合结束阶段', idle: '等待中'
+        };
+        const indicator = document.createElement('div');
+        indicator.className = 'phase-indicator';
+        indicator.textContent = `${player ? player.name + ' - ' : ''}${phaseNames[phase] || phase}`;
+        const phaseDuration = this._anim('PHASE_DURATION', 2500);
+        const tipFade = this._anim('TIP_FADE_OUT', 500);
+        indicator.style.cssText = `
+            position: fixed; top: 10px; left: 50%; transform: translateX(-50%);
+            background: rgba(0,0,0,0.75); color: #fff;
+            padding: 6px 20px; border-radius: 4px;
+            font-size: 14px; z-index: 1500;
+            animation: tipFadeIn 0.3s ease-out;
+            pointer-events: none;
+        `;
+        document.body.appendChild(indicator);
+
+        setTimeout(() => {
+            indicator.style.opacity = '0';
+            indicator.style.transition = `opacity ${tipFade}ms`;
+            setTimeout(() => { if (indicator.parentNode) indicator.remove(); }, tipFade);
+        }, phaseDuration);
+    }
+
+    /**
+     * 弃牌动画（玩家 → 弃牌堆）
+     * @param {Object} card - 卡牌
+     * @param {Object|HTMLElement} playerOrElement - 玩家或玩家元素
+     * @param {number} duration - 飞行时长 ms
+     */
+    playDiscardAnimation(card, playerOrElement, duration = 800) {
+        if (!card) return;
+        const animationLayer = document.getElementById('card-animation-layer');
+        const discardArea = document.getElementById('discard-area');
+        if (!animationLayer || !discardArea) return;
+
+        let playerElement;
+        if (playerOrElement instanceof HTMLElement) {
+            playerElement = playerOrElement;
+        } else if (playerOrElement && typeof playerOrElement === 'object' && this.game.getPlayerElement) {
+            playerElement = this.game.getPlayerElement(playerOrElement);
+        }
+        if (!playerElement) return;
+
+        const flyingCard = document.createElement('div');
+        flyingCard.className = 'flying-card';
+
+        const cardData = card.suit
+            ? {
+                name: card.name || card.key || '?',
+                suit: typeof card.suit === 'string'
+                    ? { name: card.suit, color: { spade: '#333', club: '#333', heart: '#c44', diamond: '#c44' }[card.suit] || '#888' }
+                    : (card.suit || { name: '?', color: '#888' }),
+                rank: card.rank || '?'
+            }
+            : card;
+
+        if (this.game.renderCardFront) {
+            flyingCard.innerHTML = this.game.renderCardFront(cardData);
+        }
+
+        const fromRect = playerElement.getBoundingClientRect();
+        const discardRect = discardArea.getBoundingClientRect();
+        const startX = fromRect.left + fromRect.width / 2 - 40;
+        const startY = fromRect.top + fromRect.height / 2 - 56;
+        const endX = discardRect.left + discardRect.width / 2 - 40;
+        const endY = discardRect.top + discardRect.height / 2 - 56;
+        const prefix = this._anim('DISCARD_TRANSITION_PREFIX', 'all');
+        const buffer = this._anim('DISCARD_FADE_OUT_BUFFER', 100);
+
+        flyingCard.style.left = `${startX}px`;
+        flyingCard.style.top = `${startY}px`;
+        animationLayer.appendChild(flyingCard);
+
+        requestAnimationFrame(() => {
+            flyingCard.style.transition = `${prefix} ${duration}ms ease-in`;
+            flyingCard.style.left = `${endX}px`;
+            flyingCard.style.top = `${endY}px`;
+            flyingCard.style.opacity = '0.3';
+            flyingCard.style.transform = 'scale(0.4)';
+
+            setTimeout(() => {
+                if (flyingCard.parentNode) flyingCard.remove();
+            }, duration + buffer);
+        });
+    }
+
+    /**
+     * 卡牌转移（玩家 → 玩家，正面）
+     * @param {Object} card - 卡牌
+     * @param {Object} fromPlayer - 来源玩家
+     * @param {Object} toPlayer - 目标玩家
+     */
+    async playCardTransferAnimation(card, fromPlayer, toPlayer) {
+        return new Promise((resolve) => {
+            const animationLayer = document.getElementById('card-animation-layer');
+            if (!animationLayer || !this.game.getPlayerElement) {
+                resolve();
+                return;
+            }
+
+            const fromElement = this.game.getPlayerElement(fromPlayer);
+            const toElement = this.game.getPlayerElement(toPlayer);
+            if (!fromElement || !toElement) {
+                resolve();
+                return;
+            }
+
+            const flyingCard = document.createElement('div');
+            flyingCard.className = 'flying-card';
+            if (this.game.renderCardFront) {
+                flyingCard.innerHTML = this.game.renderCardFront(card);
+            }
+
+            const fromRect = fromElement.getBoundingClientRect();
+            const toRect = toElement.getBoundingClientRect();
+            const startX = fromRect.left + fromRect.width / 2 - 40;
+            const startY = fromRect.top + fromRect.height / 2 - 56;
+            const endX = toRect.left + toRect.width / 2 - 40;
+            const endY = toRect.top + toRect.height / 2 - 56;
+            const launchDelay = this._anim('CARD_FLY_LAUNCH_DELAY', 100);
+            const highlightDelay = this._anim('TRANSFER_HIGHLIGHT_DELAY', 800);
+            const fadeOut = this._anim('TRANSFER_FADE_OUT', 500);
+
+            flyingCard.style.left = `${startX}px`;
+            flyingCard.style.top = `${startY}px`;
+            animationLayer.appendChild(flyingCard);
+
+            setTimeout(() => {
+                flyingCard.style.left = `${endX}px`;
+                flyingCard.style.top = `${endY}px`;
+                flyingCard.classList.add('card-highlight');
+
+                setTimeout(() => {
+                    flyingCard.style.transition = `transform ${fadeOut}ms ease, opacity ${fadeOut}ms ease`;
+                    flyingCard.style.transform = 'scale(0.5)';
+                    flyingCard.style.opacity = '0';
+
+                    setTimeout(() => {
+                        flyingCard.remove();
+                        resolve();
+                    }, fadeOut);
+                }, highlightDelay);
+            }, launchDelay);
+        });
+    }
+
+    /**
+     * 卡牌转移（玩家 → 玩家，背面）
+     * @param {Object} card - 卡牌
+     * @param {Object} fromPlayer - 来源玩家
+     * @param {Object} toPlayer - 目标玩家
+     */
+    async playCardTransferFaceDownAnimation(card, fromPlayer, toPlayer) {
+        return new Promise((resolve) => {
+            const animationLayer = document.getElementById('card-animation-layer');
+            if (!animationLayer || !this.game.getPlayerElement) {
+                resolve();
+                return;
+            }
+
+            const fromElement = this.game.getPlayerElement(fromPlayer);
+            const toElement = this.game.getPlayerElement(toPlayer);
+            if (!fromElement || !toElement) {
+                resolve();
+                return;
+            }
+
+            const flyingCard = document.createElement('div');
+            flyingCard.className = 'flying-card';
+            if (this.game.renderCardBack) {
+                flyingCard.innerHTML = this.game.renderCardBack();
+            }
+
+            const fromRect = fromElement.getBoundingClientRect();
+            const toRect = toElement.getBoundingClientRect();
+            const startX = fromRect.left + fromRect.width / 2 - 40;
+            const startY = fromRect.top + fromRect.height / 2 - 56;
+            const endX = toRect.left + toRect.width / 2 - 40;
+            const endY = toRect.top + toRect.height / 2 - 56;
+            const launchDelay = this._anim('CARD_FLY_LAUNCH_DELAY', 100);
+            const highlightDelay = this._anim('TRANSFER_HIGHLIGHT_DELAY', 800);
+            const fadeOut = this._anim('TRANSFER_FADE_OUT', 500);
+
+            flyingCard.style.left = `${startX}px`;
+            flyingCard.style.top = `${startY}px`;
+            animationLayer.appendChild(flyingCard);
+
+            setTimeout(() => {
+                flyingCard.style.left = `${endX}px`;
+                flyingCard.style.top = `${endY}px`;
+                flyingCard.classList.add('card-highlight');
+
+                setTimeout(() => {
+                    flyingCard.style.transition = `transform ${fadeOut}ms ease, opacity ${fadeOut}ms ease`;
+                    flyingCard.style.transform = 'scale(0.5)';
+                    flyingCard.style.opacity = '0';
+
+                    setTimeout(() => {
+                        flyingCard.remove();
+                        resolve();
+                    }, fadeOut);
+                }, highlightDelay);
+            }, launchDelay);
+        });
+    }
+
+    /**
+     * 伤害浮动 + 玩家震动
+     * @param {Object} player - 玩家
+     * @param {number} amount - 伤害值
+     * @param {string} damageType - 伤害类型 'fire'/'thunder'/'poison'/其他
+     */
+    async playDamageAnimation(player, amount, damageType) {
+        if (!player || player.isDead) return;
+        const panel = this.game.getPlayerElement ? this.game.getPlayerElement(player) : null;
+        if (!panel) return;
+
+        const typeColors = {
+            'fire': '#ff6600',
+            'thunder': '#9b59b6',
+            'poison': '#27ae60'
+        };
+        const color = typeColors[damageType] || '#e74c3c';
+        const shakeDuration = this._anim('DAMAGE_SHAKE_DURATION', 500);
+        const removeDelay = this._anim('FLOAT_REMOVE_DELAY', 1000);
+
+        player.shaking = true;
+
+        const anim = document.createElement('div');
+        anim.className = 'damage-animation';
+        anim.textContent = `-${amount}`;
+        anim.style.left = '50%';
+        anim.style.top = '50%';
+        anim.style.color = color;
+        panel.appendChild(anim);
+
+        const avatar = panel.querySelector('.player-header');
+        if (avatar) {
+            avatar.classList.add('shake');
+        }
+
+        await new Promise((resolve) => {
+            setTimeout(() => {
+                player.shaking = false;
+                if (avatar) {
+                    avatar.classList.remove('shake');
+                }
+                resolve();
+            }, shakeDuration);
+        });
+
+        setTimeout(() => anim.remove(), removeDelay);
+    }
+
+    /**
+     * 治疗浮动
+     * @param {Object} player - 玩家
+     * @param {number} amount - 治疗值
+     */
+    playHealAnimation(player, amount) {
+        if (!player) return;
+        const panel = this.game.getPlayerElement ? this.game.getPlayerElement(player) : null;
+        if (!panel) return;
+        const removeDelay = this._anim('FLOAT_REMOVE_DELAY', 1000);
+
+        const anim = document.createElement('div');
+        anim.className = 'heal-animation';
+        anim.textContent = `+${amount}`;
+        anim.style.left = '50%';
+        anim.style.top = '50%';
+        panel.appendChild(anim);
+
+        setTimeout(() => anim.remove(), removeDelay);
+    }
+
+    /**
+     * 降级到 GameUI._getPlayerElement 的逻辑（无 game.getPlayerElement 时）
+     */
+    _resolvePlayerElement(player) {
+        if (!player) return null;
+        const idx = Array.isArray(this.game.players)
+            ? this.game.players.findIndex(p => p.id === player.id)
+            : -1;
+        if (idx < 0) return null;
+        return document.querySelector(`.player-area[data-index="${idx}"]`);
+    }
+
+    // ==================== 剩余 UI 动画（从 GameUI.js 移入，2026-06-07 阶段 11）====================
+
+    /**
+     * 显示取消按钮（突袭等多目标选择取消）
+     * @param {Function} onCancel - 取消回调
+     * @param {Object} [options] - 可选配置
+     * @param {string} [options.buttonId='tuxi-cancel-btn'] - 按钮 DOM id
+     * @param {boolean} [options.center=false] - true: 垂直居中（流离），false: 底部 (突袭)
+     * @param {number} [options.zIndex=1000] - z-index
+     * @param {boolean} [options.gradient=false] - true: linear-gradient 渐变背景（流离）
+     * @param {string} [options.textColor='white'] - 文字颜色
+     * @param {string} [options.gameRefKey='tuxiCancelBtn'] - 引用键名（保存到 game 对象）
+     */
+    playCancelButtonAnimation(onCancel, options = {}) {
+        const g = this.game;
+        const bottom = this._anim('CANCEL_BUTTON_BOTTOM', 150);
+        const cfg = Object.assign({
+            buttonId: 'tuxi-cancel-btn',
+            center: false,
+            zIndex: 1000,
+            gradient: false,
+            textColor: 'white',
+            gameRefKey: 'tuxiCancelBtn'
+        }, options);
+        const cancelBtn = document.createElement('button');
+        cancelBtn.id = cfg.buttonId;
+        cancelBtn.textContent = '取消';
+        const bg = cfg.gradient
+            ? 'background: linear-gradient(145deg, #8b4513, #654321);'
+            : `background: rgba(139, 69, 19, 0.9);`;
+        cancelBtn.style.cssText = `
+            position: fixed;
+            ${cfg.center ? 'bottom: 50%;' : `bottom: ${bottom}px;`}
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 10px 30px;
+            ${bg}
+            border: 2px solid #ffd700;
+            border-radius: 10px;
+            color: ${cfg.textColor};
+            font-size: 16px;
+            cursor: pointer;
+            z-index: ${cfg.zIndex};
+        `;
+        cancelBtn.onclick = () => {
+            cancelBtn.remove();
+            if (typeof onCancel === 'function') onCancel();
+        };
+        document.body.appendChild(cancelBtn);
+        // 保存引用以便清理
+        if (g) g[cfg.gameRefKey] = cancelBtn;
+    }
+
+    /**
+     * 复杂飞牌（南蛮/万箭专用，带目标线）
+     * @param {Object} card - 卡牌
+     * @param {HTMLElement} fromElement - 起点元素
+     * @param {HTMLElement} toElement - 终点元素
+     * @param {number} stayDuration - 居中停留时长 ms
+     * @param {Array} targetPlayers - 目标玩家列表
+     * @param {Object} sourcePlayer - 源玩家
+     */
+    async playCardFlyAnimation(card, fromElement, toElement, stayDuration = 1000, targetPlayers = [], sourcePlayer = null) {
+        const g = this.game;
+        return new Promise((resolve) => {
+            const animationLayer = document.getElementById('card-animation-layer');
+            if (!animationLayer || !fromElement) {
+                resolve();
+                return;
+            }
+
+            const flyingCard = document.createElement('div');
+            flyingCard.className = 'flying-card';
+            if (g && typeof g.renderCardFront === 'function') {
+                flyingCard.innerHTML = g.renderCardFront(card);
+            }
+
+            const fromRect = fromElement.getBoundingClientRect();
+            const startX = fromRect.left + fromRect.width / 2 - 40;
+            const startY = fromRect.top + fromRect.height / 2 - 56;
+            const centerX = window.innerWidth / 2 - 40;
+            const centerY = window.innerHeight / 2 - 56;
+
+            flyingCard.style.left = `${startX}px`;
+            flyingCard.style.top = `${startY}px`;
+
+            animationLayer.appendChild(flyingCard);
+
+            const launchDelay = this._anim('CARD_FLY_LAUNCH_DELAY', 100);
+            const highlightDelay = stayDuration || this._anim('TRANSFER_HIGHLIGHT_DELAY', 800);
+            const fadeOut = this._anim('CARD_FADE_OUT_DURATION', 600);
+
+            let animationFrameId;
+            const updateLines = () => {
+                const rect = flyingCard.getBoundingClientRect();
+                const currentX = rect.left + rect.width / 2;
+                const currentY = rect.top + rect.height / 2;
+                if (g && typeof g.drawTargetLines === 'function') {
+                    g.drawTargetLines(sourcePlayer, targetPlayers, currentX, currentY);
+                }
+                animationFrameId = requestAnimationFrame(updateLines);
+            };
+            animationFrameId = requestAnimationFrame(updateLines);
+
+            setTimeout(() => {
+                flyingCard.style.left = `${centerX}px`;
+                flyingCard.style.top = `${centerY}px`;
+                flyingCard.classList.add('card-highlight');
+
+                setTimeout(() => {
+                    if (toElement) {
+                        const toRect = toElement.getBoundingClientRect();
+                        const endX = toRect.left + toRect.width / 2 - 40;
+                        const endY = toRect.top + toRect.height / 2 - 56;
+
+                        flyingCard.style.left = `${endX}px`;
+                        flyingCard.style.top = `${endY}px`;
+                        flyingCard.style.transform = 'scale(0.5)';
+                        flyingCard.style.opacity = '0';
+                    }
+
+                    setTimeout(() => {
+                        cancelAnimationFrame(animationFrameId);
+                        flyingCard.remove();
+                        if (g && typeof g.clearTargetLines === 'function') {
+                            g.clearTargetLines();
+                        }
+                        resolve();
+                    }, fadeOut);
+                }, highlightDelay);
+            }, launchDelay);
+        });
+    }
+
+    /**
+     * 关闭卡片展示区（300ms 淡出）
+     * @param {HTMLElement} [displayArea] - 可选展示区元素（默认按 id 查找）
+     */
+    playCardDisplayCloseAnimation(displayArea = null) {
+        const area = displayArea || document.getElementById('card-display-area');
+        if (!area) return;
+        const delay = this._anim('CARD_DISPLAY_CLOSE_DELAY', 300);
+        // 取消之前可能存在的关闭延时，避免与即将到来的 showCardDisplay 冲突
+        if (area._closeTimeout) {
+            clearTimeout(area._closeTimeout);
+            area._closeTimeout = null;
+        }
+        area.classList.remove('show');
+        area._closeTimeout = setTimeout(() => {
+            area.style.display = 'none';
+            area.innerHTML = '';
+            area._cards = null;
+            area._selectedCard = null;
+            area._onConfirm = null;
+            area._onCardSelect = null;
+            area._closeTimeout = null;
+        }, delay);
+    }
+
+    /**
+     * 显示/隐藏日志弹窗
+     * @param {boolean} show - true 显示，false 隐藏
+     */
+    playLogModalAnimation(show) {
+        const logModal = document.getElementById('log-modal');
+        if (!logModal) return;
+        if (show) {
+            logModal.classList.remove('hidden');
+        } else {
+            logModal.classList.add('hidden');
+        }
+    }
+
+    // ==================== 通用飞牌动画（从 GameUI.js 移入，2026-06-08 阶段 13）====================
+
+    /**
+     * 飞牌动画（HTMLElement → HTMLElement）
+     * 处理原地抖动 BUG：fromElement === toElement 或同位置时走原地高亮路径
+     * @param {Object} card - 卡牌
+     * @param {HTMLElement} fromElement - 起点元素
+     * @param {HTMLElement} toElement - 终点元素
+     * @param {number} duration - 飞牌时长 ms
+     */
+    async playCardFlyFromToAnimation(card, fromElement, toElement, duration = 1000) {
+        const g = this.game;
+        return new Promise((resolve) => {
+            const animationLayer = document.getElementById('card-animation-layer');
+            if (!animationLayer || !fromElement || !toElement) {
+                resolve();
+                return;
+            }
+
+            const flyingCard = document.createElement('div');
+            flyingCard.className = 'flying-card';
+            if (g && typeof g.renderCardFront === 'function') {
+                flyingCard.innerHTML = g.renderCardFront(card);
+            }
+
+            const fromRect = fromElement.getBoundingClientRect();
+            const toRect = toElement.getBoundingClientRect();
+            const startX = fromRect.left + fromRect.width / 2 - 40;
+            const startY = fromRect.top + fromRect.height / 2 - 56;
+            const endX = toRect.left + toRect.width / 2 - 40;
+            const endY = toRect.top + toRect.height / 2 - 56;
+
+            // 原地抖动 BUG 修复：检测同元素 / 同位置走原地高亮路径
+            const isSameElement = fromElement === toElement;
+            const isSamePosition = Math.abs(startX - endX) < 1 && Math.abs(startY - endY) < 1;
+
+            const fadeOut = this._anim('CARD_FADE_OUT_DURATION', 600);
+            const launchDelay = this._anim('CARD_FLY_LAUNCH_DELAY', 100);
+
+            if (isSameElement || isSamePosition) {
+                // 原地高亮 + 淡出：位置不动, 仅显示 + 高亮 + 缩放淡出
+                flyingCard.style.left = `${startX}px`;
+                flyingCard.style.top = `${startY}px`;
+                flyingCard.style.transition = 'none';
+                animationLayer.appendChild(flyingCard);
+                requestAnimationFrame(() => {
+                    flyingCard.classList.add('card-highlight');
+                });
+                setTimeout(() => {
+                    flyingCard.style.transition = `transform ${fadeOut}ms ease, opacity ${fadeOut}ms ease`;
+                    flyingCard.style.transform = 'scale(0.5)';
+                    flyingCard.style.opacity = '0';
+                    setTimeout(() => {
+                        flyingCard.remove();
+                        resolve();
+                    }, fadeOut);
+                }, duration);
+                return;
+            }
+
+            // 正常飞行路径
+            flyingCard.style.left = `${startX}px`;
+            flyingCard.style.top = `${startY}px`;
+            animationLayer.appendChild(flyingCard);
+
+            setTimeout(() => {
+                flyingCard.style.left = `${endX}px`;
+                flyingCard.style.top = `${endY}px`;
+                flyingCard.classList.add('card-highlight');
+                setTimeout(() => {
+                    flyingCard.style.transition = `transform ${fadeOut}ms ease, opacity ${fadeOut}ms ease`;
+                    flyingCard.style.transform = 'scale(0.5)';
+                    flyingCard.style.opacity = '0';
+                    setTimeout(() => {
+                        flyingCard.remove();
+                        resolve();
+                    }, fadeOut);
+                }, duration);
+            }, launchDelay);
+        });
+    }
+
+    // ==================== 联机 UI 动画（从 OnlineUIManager.js 移入，2026-06-08 阶段 12）====================
+
+    /**
+     * 阶段切换弹窗（联机模式阶段切换瞬间的高亮弹窗，3 段 scale + opacity 动画）
+     * 与 playPhaseIndicator（顶部状态条）不同：这是临时弹窗
+     * @param {string} phase - 阶段 key (judge/draw/play/discard/end/hero_select)
+     * @param {string} playerName - 玩家名（显示在弹窗底部）
+     */
+    playPhaseTransitionAnimation(phase, playerName) {
+        const phaseConfig = {
+            'judge': { icon: '⚖️', name: '判定阶段', color: '#9b59b6' },
+            'draw': { icon: '🃏', name: '摸牌阶段', color: '#3498db' },
+            'play': { icon: '⚔️', name: '出牌阶段', color: '#e74c3c' },
+            'discard': { icon: '🗑️', name: '弃牌阶段', color: '#f39c12' },
+            'end': { icon: '🏁', name: '回合结束', color: '#2ecc71' },
+            'hero_select': { icon: '🎭', name: '选将阶段', color: '#e67e22' }
+        };
+
+        const config = phaseConfig[phase];
+        if (!config) return;
+
+        const transition = document.createElement('div');
+        transition.className = 'online-phase-transition';
+        transition.style.cssText = `
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(0.5);
+            background: linear-gradient(145deg, rgba(44,24,16,0.95), rgba(26,15,8,0.95));
+            border: 2px solid ${config.color};
+            border-radius: 15px;
+            padding: 20px 40px;
+            z-index: 10002;
+            text-align: center;
+            opacity: 0;
+            transition: all 0.3s ease;
+            box-shadow: 0 0 30px ${config.color}33;
+        `;
+        transition.innerHTML = `
+            <div style="font-size:32px;margin-bottom:8px;">${config.icon}</div>
+            <div style="font-size:18px;color:${config.color};font-weight:bold;">${config.name}</div>
+            <div style="font-size:13px;color:#aaa;margin-top:4px;">${playerName || ''}</div>
+        `;
+        document.body.appendChild(transition);
+
+        const duration = this._anim('PHASE_TRANSITION_DURATION', 1200);
+        const fadeOut = this._anim('PHASE_TRANSITION_FADE_OUT', 300);
+
+        requestAnimationFrame(() => {
+            transition.style.opacity = '1';
+            transition.style.transform = 'translate(-50%, -50%) scale(1)';
+        });
+
+        setTimeout(() => {
+            transition.style.opacity = '0';
+            transition.style.transform = 'translate(-50%, -50%) scale(1.2)';
+            setTimeout(() => transition.remove(), fadeOut);
+        }, duration);
+    }
+
+    /**
+     * 拼点开场横幅（"X 对 Y 发起拼点"，金色边框 + pindianStartPulse 动画）
+     * @param {Object} data - { skillName, initiatorName, targetName }
+     */
+    playPindianStart(data) {
+        const skillName = (data && data.skillName) || '拼点';
+        const overlay = document.createElement('div');
+        overlay.className = 'pindian-overlay';
+        document.body.appendChild(overlay);
+
+        const banner = document.createElement('div');
+        const flipDelay = this._anim('PINDIAN_START_FLIP_DELAY', 800);
+        banner.className = 'pindian-start-banner';
+        banner.style.cssText = `
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 36px;
+            font-weight: bold;
+            color: #ffd700;
+            text-shadow: 0 0 20px rgba(255, 215, 0, 0.8), 0 0 40px rgba(255, 215, 0, 0.4);
+            background: linear-gradient(145deg, rgba(44,24,16,0.95), rgba(26,15,8,0.95));
+            padding: 20px 50px;
+            border: 3px solid #d4af37;
+            border-radius: 15px;
+            z-index: 3001;
+            animation: pindianStartPulse ${flipDelay}ms ease-in-out;
+        `;
+        const initiatorName = (data && data.initiatorName) || '?';
+        const targetName = (data && data.targetName) || '?';
+        banner.textContent = `${initiatorName} 对 ${targetName} 发起${skillName}`;
+        document.body.appendChild(banner);
+
+        // 动态注入 pindianStartPulse @keyframes（幂等：先删除后追加）
+        const existingStyle = document.getElementById('pindian-start-style');
+        if (existingStyle) existingStyle.remove();
+        const style = document.createElement('style');
+        style.id = 'pindian-start-style';
+        style.textContent = `
+            @keyframes pindianStartPulse {
+                0% { transform: translate(-50%, -50%) scale(0.5); opacity: 0; }
+                50% { transform: translate(-50%, -50%) scale(1.1); opacity: 1; }
+                100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+            }
+        `;
+        document.head.appendChild(style);
+
+        const duration = this._anim('PINDIAN_START_DURATION', 1500);
+        setTimeout(() => {
+            overlay.remove();
+            banner.remove();
+            const startStyle = document.getElementById('pindian-start-style');
+            if (startStyle) startStyle.remove();
+        }, duration);
     }
 }
 
