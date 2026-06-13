@@ -112,10 +112,11 @@ export class BaguaSkill extends EquipmentSkill {
         };
 
         // 标记 ctx：八卦阵出闪成功
+        // 字段约定：ctx.virtualShan（ShanResponseSystem 读取此字段） + ctx.viaSkill
         ctx.responded = true;
-        ctx.shan = virtualShan;
+        ctx.virtualShan = virtualShan;
         ctx.responderId = player.id;
-        ctx.respondedBy = 'bagua';
+        ctx.viaSkill = 'bagua';
     }
 
     /**

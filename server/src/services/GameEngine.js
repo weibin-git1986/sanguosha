@@ -20,6 +20,21 @@ import { Utils } from '../utils/Utils.js';
 import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
 import { secureShuffle, secureShuffledCopy } from '../utils/SecureRandom.js';
 
+// P1 完成版（2026-06-13）：所有 8 个装备技能 ID 集合
+// 用于 _attachEquipmentSkill / _detachEquipmentSkill 判定是否需要挂载/卸载 skill 实例
+// 与 server/src/skills/bootstrap.js 中 registerSkillClass 的 ID 一致
+const EQUIPMENT_SKILL_KEYS = new Set([
+    'zhuge',     // 诸葛连弩（武器）
+    'baiyin',    // 白银狮子（防具）
+    'tengjia',   // 藤甲（防具）
+    'bagua',     // 八卦阵（防具）
+    'fangtian',  // 方天画戟（武器）
+    'zhuque',    // 朱雀羽扇（武器）
+    'zhangba',   // 丈八蛇矛（武器，主动）
+    'horsePlus', // ＋1 马（坐骑）
+    'horseMinus' // -1 马（坐骑）
+]);
+
 const SUIT_NAMES = {
     heart: '♥',
     spade: '♠',
@@ -733,11 +748,18 @@ export class GameEngine extends EventEmitter {
         const counterDist = (aliveFromIdx - aliveToIdx + count) % count;
         let distance = Math.min(clockwiseDist, counterDist);
 
-        if (from.equipments.horseMinus) distance -= 1;
-        if (to.equipments.horsePlus) distance += 1;
-
+        // P1 完成版（2026-06-13）：＋1/-1 马改为 dispatchTiming
+        //   horsePlus（+1 马）：to = 装备者时，距离 +1（HorsePlusSkill.onModifyDistance 处理）
+        //   horseMinus（-1 马）：from = 装备者时，距离 -1（HorseMinusSkill.onModifyDistance 处理）
+        //   旧内联代码已删除
+        // 调用方同时 dispatch from 和 to，让两个方向的坐骑技能都能被检查
         const distContext = { from, to, distance };
         this.triggerTimingSync('modifyDistance', distContext);
+        // dispatchTiming 需要传入具体的 player 参数，让 SkillRegistry 找到该玩家的技能实例
+        // horsePlus 仅在 to 上触发（ctx.to === player），horseMinus 仅在 from 上触发（ctx.from === player）
+        // 不会造成 double counting
+        this.skillRegistry?.dispatchTiming('modifyDistance', distContext, from);
+        this.skillRegistry?.dispatchTiming('modifyDistance', distContext, to);
         distance = distContext.distance;
 
         return Math.max(1, distance);
@@ -1329,15 +1351,12 @@ export class GameEngine extends EventEmitter {
             });
         }
 
-        if (player.equips && player.equips.weapon && player.equips.weapon.key === 'fangtian' && player.handCards.length === 1) {
-            modifiers.push({
-                id: 'fangtian',
-                effectName: '方天画戟',
-                extraTargets: 2,
-                ignoreDistance: false,
-                ignoreArmor: false
-            });
-        }
+        // P1 完成版（2026-06-13）：方天画戟改为 dispatchTiming
+        // FangtianSkill.onSelectTargets_Filter 处理 handCards.length === 1 判定
+        // 旧内联代码已删除（GameEngine.js:1354-1362）
+        // 该时点是项目 P3 3.3 之前沿用的 modifier 列表模式，dispatch 接收 { player, handCards, modifiers }
+        const filterCtx = { player, handCards: player.handCards, modifiers };
+        this.skillRegistry?.dispatchTiming('selectTargets_filter', filterCtx, player);
 
         return modifiers;
     }
@@ -1512,27 +1531,25 @@ export class GameEngine extends EventEmitter {
             return { success: false, error: '需要选择目标' };
         }
 
-        // 朱雀羽扇效果：将普通杀当火杀使用
-        if (!useAs && card.key === 'sha' && player.equipments && player.equipments.weapon && player.equipments.weapon.key === 'zhuque') {
-            if (!player.isAI) {
-                this.emit('response_required', {
-                    playerId: player.id,
-                    responseType: 'zhuque_convert',
-                    reason: '装备【朱雀羽扇】，是否将【杀】当作【火杀】使用？',
-                    timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.MEDIUM
-                });
-                const resp = await this.waitForResponse(player.id, 'zhuque_convert', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.MEDIUM);
-                if (resp.response === 'convert') {
-                    useAs = 'huosha';
-                    additionalData.useAs = 'huosha';
-                    additionalData.convertedBy = 'zhuque';
-                    convertedBy = 'zhuque';
-                }
-            } else {
-                useAs = 'huosha';
-                additionalData.useAs = 'huosha';
-                additionalData.convertedBy = 'zhuque';
-                convertedBy = 'zhuque';
+        // P1 完成版（2026-06-13）：朱雀羽扇改为 dispatchTiming
+        // ZhuqueSkill.onUseShaConvert 处理 card.key === 'sha' 路径，AI/人类分支由技能类自行处理
+        // 旧内联代码已删除（GameEngine.js:1534-1556）
+        // 设计：通过共享 ctx 对象让技能类修改 useAs/convertedBy/zhuqueConverted
+        if (!useAs && card.key === 'sha') {
+            const zhuqueCtx = {
+                player,
+                card,
+                useAs,
+                convertedBy,
+                zhuqueConverted: false
+            };
+            await this.skillRegistry?.dispatchTiming('useShaConvert', zhuqueCtx, player);
+            // 技能类若决定转化，则同步到局部变量
+            if (zhuqueCtx.zhuqueConverted) {
+                useAs = zhuqueCtx.useAs;
+                additionalData.useAs = useAs;
+                additionalData.convertedBy = zhuqueCtx.convertedBy;
+                convertedBy = zhuqueCtx.convertedBy;
             }
         }
 
@@ -1880,28 +1897,38 @@ export class GameEngine extends EventEmitter {
     }
 
     /**
-     * P1+P2 合并（2026-06-13）：装备技能挂载/卸载辅助方法
+     * P1+P2 合并（2026-06-13）→ 装备技能完整迁移（2026-06-13 二次提交）：
+     * 装备技能挂载/卸载辅助方法
      *
-     * 仅处理"主动装备技能" zhangba（玩家主动发动，依赖 onActivateSkill dispatch）
-     * 7 个被动装备技能（zhuge/baiyin/horse/tengjia/bagua/fangtian/zhuque）保留内联代码，
-     * 暂不挂载 skill 实例（等下一轮任务统一迁移）
+     * 处理所有 8 个装备技能（P1 完成版）：
+     * - 主动技能（1）：zhangba（丈八蛇矛，onActivateSkill 时点）
+     * - 被动技能（7）：
+     *   - zhuge（诸葛连弩，modifyShaLimit 时点）
+     *   - baiyin（白银狮子，afterEquipLost 时点）
+     *   - horsePlus / horseMinus（＋1/-1 马，modifyDistance 时点）
+     *   - tengjia（藤甲，beforeShaResolve 时点）
+     *   - bagua（八卦阵，producingShan 时点）
+     *   - fangtian（方天画戟，selectTargets_filter 时点）
+     *   - zhuque（朱雀羽扇，useShaConvert 时点）
      *
      * 设计：
      * - _attachEquipmentSkill：装备上后挂载 skill 实例，让 dispatchTiming 能找到
      * - _detachEquipmentSkill：装备丢失后卸载 skill 实例，避免泄漏
      * - 旧 SkillExecutor.executeZhangba 已删除，新流程：GameEngine.activateSkill → onActivateSkill → ZhangbaSkill.onActivateSkill
+     * - 7 个被动技能的内联代码在本批任务中替换为 dispatch（详见各时点处理器）
      */
     _attachEquipmentSkill(player, card) {
         if (!this.skillRegistry || !player || !card) return;
-        if (card.key === 'zhangba') {
-            this.skillRegistry.addSkillToPlayer(player, 'zhangba');
+        // card.key 即装备技能 ID（与 SkillRegistry 注册的 ID 一致）
+        if (EQUIPMENT_SKILL_KEYS.has(card.key)) {
+            this.skillRegistry.addSkillToPlayer(player, card.key);
         }
     }
 
     _detachEquipmentSkill(player, card) {
         if (!this.skillRegistry || !player || !card) return;
-        if (card.key === 'zhangba') {
-            this.skillRegistry.removeSkillFromPlayer(player, 'zhangba');
+        if (EQUIPMENT_SKILL_KEYS.has(card.key)) {
+            this.skillRegistry.removeSkillFromPlayer(player, card.key);
         }
     }
 
@@ -2198,16 +2225,11 @@ export class GameEngine extends EventEmitter {
 
             const beforeTargetCtx = { source, target, cardKey: type, card, cancelled: false };
             await this.triggerTiming('beforeTargeted', beforeTargetCtx);
+            // P1 完成版（2026-06-13）：藤甲（AOE 路径）改为 dispatchTiming
+            // TengjiaSkill.onBeforeTargeted 处理 cardKey='nanman'/'wanjian' 路径
+            await this.skillRegistry?.dispatchTiming('beforeTargeted', beforeTargetCtx, target);
             if (beforeTargetCtx.cancelled) {
                 results.push({ targetId: target.id, responded: false, dodged: true, reason: beforeTargetCtx.cancelReason || '目标不可被指定' });
-                continue;
-            }
-
-            const hasTengjia = target.equipments.armor && target.equipments.armor.key === 'tengjia';
-            if (hasTengjia) {
-                this.emit('equip_effect', { playerId: target.id, equip: '藤甲', message: `藤甲：【${cardName}】对${target.name}无效` });
-                this.log(`${this.getPlayerLogName(target)} 的【藤甲】使【${cardName}】无效`, 'system');
-                results.push({ targetId: target.id, responded: false, dodged: true, reason: 'tengjia' });
                 continue;
             }
 
@@ -4859,18 +4881,13 @@ export class GameEngine extends EventEmitter {
         const player = this.players.find(p => p.id === playerId);
         if (!player || player.isDead) return;
 
-        // 白银狮子装备效果：失去时若未满血则回 1 点（不依赖迁移开关，保留）
-        if (lostCard && lostCard.key === 'baiyin' && player.hp < player.maxHp) {
-            player.hp = Math.min(player.hp + 1, player.maxHp);
-            this.log(`${this.getPlayerLogName(player)} 失去【白银狮子】，回复1点体力`, 'heal', { playerId: player.id, amount: 1, currentHp: player.hp });
-            this.emit('heal', { playerId: player.id, amount: 1, currentHp: player.hp, reason: 'baiyin' });
-        }
-
-        // 第 23 批（2026-06-12）：完全走 SkillRegistry（移除 skillMigration 守卫 + 旧实现）
-        // 枭姬(XiaojiSkill.onAfterEquipLost) 路由到 dispatchTiming('afterEquipLost', context, player)
-        if (this.skillRegistry?.hasPlayerSkill(player, 'xiaoji')) {
-            await this.skillRegistry.dispatchTiming('afterEquipLost', context, player);
-        }
+        // P1 完成版（2026-06-13）：
+        // 1. 白银狮子改为 dispatchTiming（BaiyinSkill.onAfterEquipLost 处理 lostCard.key === 'baiyin' 判断）
+        // 2. 枭姬保持 dispatchTiming 路径
+        // 3. 其他 afterEquipLost 监听者也可通过 dispatchTiming 统一路由
+        // 注意：白银狮子技能实例在 afterEquipLost 时点时仍挂载在玩家上（_detachEquipmentSkill 在 triggerTiming 之后执行）
+        // 所以 dispatchTiming 自然能找到 BaiyinSkill
+        await this.skillRegistry?.dispatchTiming('afterEquipLost', context, player);
     }
 
     async handleTimingAfterHandCardLost(context) {
@@ -5054,7 +5071,7 @@ export class GameEngine extends EventEmitter {
         // 未来其他 modifyHealAmount 类型技能可在此处加守卫（暗合白银狮子等）
     }
 
-    handleTimingModifyShaLimit(context) {
+    async handleTimingModifyShaLimit(context) {
         const { player } = context;
         if (!player || player.isDead) return;
 
@@ -5066,9 +5083,12 @@ export class GameEngine extends EventEmitter {
         if (this.skillRegistry?.hasPlayerSkill(player, 'paoxiao') && player.markers?.paoxiao?.active) {
             this.revealHiddenSkillIfNeeded(player, '咆哮');
         }
-        if (player.equipments.weapon && player.equipments.weapon.key === 'zhuge') {
-            context.shaLimit = 999;
-        }
+
+        // P1 完成版（2026-06-13）：诸葛连弩改为 dispatchTiming
+        // 通过 ZhugeSkill.onModifyShaLimit 触发（旧内联代码已删除）
+        // 注意：仅当玩家装备诸葛连弩时，_attachEquipmentSkill 才会挂载 ZhugeSkill 实例
+        // 所以 dispatchTiming 自然只对装备者生效，无需在此处再做装备判断
+        await this.skillRegistry?.dispatchTiming('modifyShaLimit', context, player);
     }
 
     // 第 24 批（2026-06-12）：2 个空 stub 函数，消除 registerTimingHandler 引用未定义函数崩溃
@@ -5405,55 +5425,17 @@ export class GameEngine extends EventEmitter {
      * - 仅当 player 装备八卦阵时触发
      * - 询问是否发动，判定红色视为出闪
      * - 判定成功 → 视为 player 出的虚拟闪
+     *
+     * P1 完成版（2026-06-13）：八卦阵改为 dispatchTiming
+     * 旧内联代码已删除，由 BaguaSkill.onProducingShan 处理
      */
     async handleTimingProducingShan(context) {
-        const { player } = context;
         if (context.responded) return;
+        const { player } = context;
         if (!player || player.isDead) return;
 
-        // 仅当 player 装备八卦阵时触发
-        if (!player.equipments?.armor || player.equipments.armor.key !== 'bagua') {
-            return;
-        }
-
-        const useBagua = await this.skillExecutor.askSkillUse(player, {
-            responseType: 'bagua',
-            skillName: '八卦阵',
-            reason: '是否发动【八卦阵】进行判定？若判定为红色则视为打出【闪】。'
-        });
-
-        if (!useBagua) return;
-
-        const baguaJudgeCard = { name: '八卦阵', key: 'bagua', toJSON() { return { name: '八卦阵', key: 'bagua' }; } };
-        const judgeCard = await this.performJudge(player, baguaJudgeCard);
-        if (!judgeCard) return;
-
-        const isRed = judgeCard.suit === 'heart' || judgeCard.suit === 'diamond';
-        this.emit('equip_effect', { playerId: player.id, equip: '八卦阵', message: '八卦阵：进行判定' });
-
-        if (!isRed) {
-            this.log(`${this.getPlayerLogName(player)} 八卦阵判定失败，需要打出【闪】`, 'system');
-            return;
-        }
-
-        this.log(`${this.getPlayerLogName(player)} 八卦阵判定成功，视为打出【闪】`, 'system');
-        await this.sleep(800);
-
-        // 构造虚拟闪：归属 player（被响应者）
-        const virtualShan = {
-            key: 'shan',
-            name: '闪',
-            type: 'basic',
-            _virtual: true,
-            _viaSkill: '八卦阵',
-            toJSON() {
-                return { key: 'shan', name: '闪', type: 'basic', _virtual: true, _viaSkill: '八卦阵' };
-            }
-        };
-
-        context.responded = true;
-        context.virtualShan = virtualShan;
-        context.viaSkill = '八卦阵';
+        // 八卦阵技能实例仅在装备时挂载，dispatchTiming 自然只对装备者生效
+        await this.skillRegistry?.dispatchTiming('producingShan', context, player);
     }
 
     /**

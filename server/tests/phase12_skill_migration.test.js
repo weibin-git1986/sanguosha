@@ -140,8 +140,9 @@ describe('Phase 12: 死代码清理', () => {
     });
 
     it('ZhangbaSkill.js 已创建 + 实现 onActivateSkill', () => {
+        // 第 24 批 P1+P2 合并（2026-06-13）：装备技能类已迁至 equipment/ 子目录
         const zhangbaSkillSrc = fs.readFileSync(
-            path.join(SERVER_ROOT, 'src/skills/skills/ZhangbaSkill.js'),
+            path.join(SERVER_ROOT, 'src/skills/equipment/ZhangbaSkill.js'),
             'utf8'
         );
         expect(zhangbaSkillSrc).toMatch(/class\s+ZhangbaSkill/);

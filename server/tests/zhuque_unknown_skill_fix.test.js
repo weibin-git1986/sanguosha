@@ -1,4 +1,4 @@
-// Regression test: 朱雀羽扇"未知技能"bug 修复
+// Regression test: 朱雀羽扇"未知技能"bug 修复 + P1 完成版迁移验证
 //
 // Bug: server GameEngine.useCard() 中 convertedBy 在第 1485 行被声明为 const，
 // 但朱雀羽扇转换逻辑（第 1500-1520 行）只更新 additionalData.convertedBy，
@@ -9,9 +9,14 @@
 //   4. 客户端 _getSkillName(null) 返回 null
 //   5. 客户端 displaySkillName 兜底显示 "未知技能"
 //
-// 修复：const 改 let，并在朱雀羽扇转换处同步赋值 convertedBy = 'zhuque'
+// 修复（E-1 修复）：const 改 let，并在朱雀羽扇转换处同步赋值 convertedBy = 'zhuque'
 //
-// 验证策略：从 GameEngine.js 源文件 grep 关键模式
+// 第 25 批 P1 完成版（2026-06-13）— 朱雀羽扇完全类化：
+//   - useCard 改为 dispatchTiming('useShaConvert', ctx, player)
+//   - ZhuqueSkill.onUseShaConvert 处理实际转化逻辑
+//   - useCard 仅负责同步 zhuqueCtx → useAs/additionalData/convertedBy
+//
+// 验证策略：从 GameEngine.js + ZhuqueSkill.js 源文件 grep 关键模式
 
 import { describe, it, expect } from 'vitest';
 import fs from 'fs';
@@ -23,30 +28,37 @@ const gameEngineSrc = fs.readFileSync(
     path.join(__dirname, '../src/services/GameEngine.js'),
     'utf8'
 );
+const zhuqueSkillSrc = fs.readFileSync(
+    path.join(__dirname, '../src/skills/equipment/ZhuqueSkill.js'),
+    'utf8'
+);
 
-describe('朱雀羽扇"未知技能"bug 修复 (E-1 修复)', () => {
+describe('朱雀羽扇"未知技能"bug 修复 (E-1 修复) + P1 完成版迁移（2026-06-13）', () => {
     it('useCard 中 convertedBy 是 let 声明（可被朱雀羽扇转换逻辑更新）', () => {
         // 必须在 useCard 函数体内出现 "let convertedBy = additionalData.convertedBy"
         const pattern = /async\s+useCard\s*\([^)]*\)\s*\{[\s\S]*?let\s+convertedBy\s*=\s*additionalData\.convertedBy/;
         expect(gameEngineSrc).toMatch(pattern);
     });
 
-    it('人类玩家分支在 resp.response === \'convert\' 后同步更新 convertedBy', () => {
-        // 期望出现 "additionalData.convertedBy = 'zhuque';" 后面紧跟 "convertedBy = 'zhuque';"
-        const pattern = /additionalData\.convertedBy\s*=\s*'zhuque';[\s\S]{0,80}convertedBy\s*=\s*'zhuque'/;
+    it('P1 完成版：useCard 改为 dispatchTiming("useShaConvert") 调用 ZhuqueSkill', () => {
+        // useCard 中必须出现 dispatchTiming('useShaConvert', ...) 调用
+        const pattern = /useCard\s*\([^)]*\)\s*\{[\s\S]{0,5000}dispatchTiming\(\s*['"]useShaConvert['"]/;
         expect(gameEngineSrc).toMatch(pattern);
     });
 
-    it('AI 分支也同步更新 convertedBy', () => {
-        // AI 分支：else { useAs = 'huosha'; additionalData.useAs = 'huosha'; additionalData.convertedBy = 'zhuque'; convertedBy = 'zhuque'; }
-        // 至少在 zhuque 转换块中，'zhuque' 字符串出现 >= 4 次（两个分支各两次：additionalData + 本地）
-        const zhuqueBlockMatch = gameEngineSrc.match(
-            /\/\/\s*朱雀羽扇效果[\s\S]{0,1500}?\}\s*$/m
-        );
-        // 实际检查全文：'zhuque' 字符串在 zhuque 块内的出现次数
-        // 至少 4 次：人类 resp 分支 2 次 + AI 分支 2 次 + skillNames['zhuque'] 1 次 + skillId + log + emit = 多次
-        const allZhuqueMatches = gameEngineSrc.match(/'zhuque'/g) || [];
-        expect(allZhuqueMatches.length).toBeGreaterThanOrEqual(4);
+    it('P1 完成版：convertedBy 通过 zhuqueCtx.convertedBy 同步到局部变量', () => {
+        // 期望出现 "additionalData.convertedBy = zhuqueCtx.convertedBy;" 后面紧跟 "convertedBy = zhuqueCtx.convertedBy;"
+        const pattern = /additionalData\.convertedBy\s*=\s*zhuqueCtx\.convertedBy;[\s\S]{0,80}convertedBy\s*=\s*zhuqueCtx\.convertedBy/;
+        expect(gameEngineSrc).toMatch(pattern);
+    });
+
+    it('P1 完成版：ZhuqueSkill.onUseShaConvert 实现转化逻辑', () => {
+        // ZhuqueSkill.js 必须有 onUseShaConvert 方法
+        expect(zhuqueSkillSrc).toMatch(/async\s+onUseShaConvert\s*\(/);
+        // AI 分支：直接设置 ctx.zhuqueConverted = true
+        expect(zhuqueSkillSrc).toMatch(/ctx\.zhuqueConverted\s*=\s*true/);
+        // useAs 设置为 'huosha'
+        expect(zhuqueSkillSrc).toMatch(/ctx\.useAs\s*=\s*'huosha'/);
     });
 
     it('skillNames 字典包含 \'zhuque\': \'朱雀羽扇\'', () => {

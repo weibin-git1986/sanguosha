@@ -52,31 +52,35 @@ export class TengjiaSkill extends EquipmentSkill {
     }
 
     /**
-     * beforeTargeted 时点：装备藤甲 → 普通【杀】对其无效
+     * beforeTargeted 时点：装备藤甲 → 普通【杀】/【南蛮入侵】/【万箭齐发】对其无效
      * @param {object} ctx - beforeTargeted 上下文
+     *   必填字段：source, target, cardKey ('sha' / 'nanman' / 'wanjian'), card
+     *   可选字段：cardName（默认从 cardKey 推断）
      * @param {Player} player - 被指定为目标的玩家（藤甲装备者）
      */
     onBeforeTargeted(ctx, player) {
         if (!ctx || !player) return;
         if (ctx.cancelled) return;
 
-        // 仅处理普通【杀】路径（AOE 由 AoeSystem 单独处理）
-        if (ctx.cardKey !== 'sha') return;
+        // 仅处理 普通【杀】/【南蛮入侵】/【万箭齐发】路径
+        if (ctx.cardKey !== 'sha' && ctx.cardKey !== 'nanman' && ctx.cardKey !== 'wanjian') return;
 
         // 藤甲不防【火杀】【雷杀】（保留旧语义，待官方规则进一步明确）
         if (ctx.card && (ctx.card.key === 'huosha' || ctx.card.key === 'leisha')) return;
+
+        const cardName = ctx.cardName || (ctx.cardKey === 'sha' ? '杀' : (ctx.cardKey === 'nanman' ? '南蛮入侵' : '万箭齐发'));
 
         const e = this.engine;
         e.emit('equip_effect', {
             playerId: player.id,
             equip: '藤甲',
-            message: `藤甲：【${ctx.cardName || '杀'}】对${player.name}无效`
+            message: `藤甲：【${cardName}】对${player.name}无效`
         });
-        e.log(`${e.getPlayerLogName(player)} 的【藤甲】使【${ctx.cardName || '杀'}】无效`, 'system');
+        e.log(`${e.getPlayerLogName(player)} 的【藤甲】使【${cardName}】无效`, 'system');
 
         ctx.cancelled = true;
         ctx.cancelReason = 'tengjia';
-        // 同时填充 results 条目（让 handleShaResolve 能直接 push）
+        // 同时填充 results 条目（让 handleShaResolve / executeAOE 能直接 push）
         if (Array.isArray(ctx.results)) {
             ctx.results.push({
                 targetId: player.id,

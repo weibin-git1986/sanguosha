@@ -79,14 +79,15 @@ import { QICAI_META, QicaiSkill } from './skills/QicaiSkill.js';
 import { QIANXUN_META, QianxunSkill } from './skills/QianxunSkill.js';
 import { HUJIA_META, HujiaSkill } from './skills/HujiaSkill.js';
 import { LIULI_META, LiuliSkill } from './skills/LiuliSkill.js';
-import { ZHUGE_META, ZhugeSkill } from './skills/ZhugeSkill.js';
-import { BAIYIN_META, BaiyinSkill } from './skills/BaiyinSkill.js';
-import { HORSE_PLUS_META, HORSE_MINUS_META, HorsePlusSkill, HorseMinusSkill } from './skills/HorseSkill.js';
-import { TENGJIA_META, TengjiaSkill } from './skills/TengjiaSkill.js';
-import { BAGUA_META, BaguaSkill } from './skills/BaguaSkill.js';
-import { FANGTIAN_META, FangtianSkill } from './skills/FangtianSkill.js';
-import { ZHUQUE_META, ZhuqueSkill } from './skills/ZhuqueSkill.js';
-import { ZHANGBA_META, ZhangbaSkill } from './skills/ZhangbaSkill.js';
+// 装备技能类统一放 equipment/ 子目录（与武将技能 skills/ 平级，避免混淆）
+import { ZHUGE_META, ZhugeSkill } from './equipment/ZhugeSkill.js';
+import { BAIYIN_META, BaiyinSkill } from './equipment/BaiyinSkill.js';
+import { HORSE_PLUS_META, HORSE_MINUS_META, HorsePlusSkill, HorseMinusSkill } from './equipment/HorseSkill.js';
+import { TENGJIA_META, TengjiaSkill } from './equipment/TengjiaSkill.js';
+import { BAGUA_META, BaguaSkill } from './equipment/BaguaSkill.js';
+import { FANGTIAN_META, FangtianSkill } from './equipment/FangtianSkill.js';
+import { ZHUQUE_META, ZhuqueSkill } from './equipment/ZhuqueSkill.js';
+import { ZHANGBA_META, ZhangbaSkill } from './equipment/ZhangbaSkill.js';
 
 export const SKILL_REGISTRY_BOOTSTRAP = (registry) => {
     // 第 1 批：裸衣（2026-06-09 首个迁移样板）
