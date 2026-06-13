@@ -66,7 +66,12 @@ git commit -m "refactor(server): 删除 OnlineSkillHandler 死代码（641 行�
 ```
 
 ### 完成记录
-（待填写）
+- **2026-06-13 ✅ 完成**
+  - 删除文件 `server/src/services/OnlineSkillHandler.js`（641 行）
+  - 清理 `GameEngine.js:6` 的 import
+  - 清理 `GameEngine.js:142` 的实例化
+  - 测试结果：89 文件 / 1841 用例通过 | 1 跳过 | 0 失败（与基线完全一致）
+  - 影响：MIGRATION_CLIENT_TODO.md 与 11 个 Skill 类的历史注释保留作为迁移记录（提及"已死代码清理"事实）
 
 ---
 

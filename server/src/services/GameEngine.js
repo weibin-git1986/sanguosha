@@ -3,7 +3,6 @@ import { Deck, Card } from '../models/Deck.js';
 import { HERO_DATABASE } from '../config/heroes.js';
 import { EventEmitter } from 'events';
 import { SkillExecutor, SkillEffectHandler } from './SkillExecutor.js';
-import { OnlineSkillHandler } from './OnlineSkillHandler.js';
 import { JudgeSystem } from './JudgeSystem.js';
 import { TurnManager } from './TurnManager.js';
 import { DamageSystem } from './DamageSystem.js';
@@ -139,7 +138,6 @@ export class GameEngine extends EventEmitter {
 
         this.skillExecutor = new SkillExecutor(this);
         this.skillEffectHandler = new SkillEffectHandler(this);
-        this.onlineSkillHandler = new OnlineSkillHandler(this);
         this.judgeSystem = new JudgeSystem(this);
         this.turnManager = new TurnManager(this);
         this.damageSystem = new DamageSystem(this);
