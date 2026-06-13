@@ -142,8 +142,8 @@ function makeEngine({
         log: () => {},
         sleep: async () => {},
 
-        // P25 批次 1（2026-06-13）：mock skillRegistry
-        // 原内联装备代码（qinggang/renwang/tengjia）已删除，新代码走 skillRegistry.dispatchTiming
+        // P25 批次 1+2（2026-06-13）：mock skillRegistry
+        // 原内联装备代码（qinggang/renwang/tengjia/hanbing/qilin）已删除，新代码走 skillRegistry.dispatchTiming
         // 此处 mock 提供等价 dispatch 逻辑，让 ShaUseSystem 测试继续工作
         // 真实注册由 GameEngine + bootstrap.js 维护，本测试用 mock 替代
         skillRegistry: {
@@ -178,6 +178,58 @@ function makeEngine({
                         if (ctx.cardKey === 'nanman' || ctx.cardKey === 'wanjian') {
                             ctx.cancelled = true;
                             ctx.cancelReason = 'tengjia';
+                        }
+                    }
+                }
+                if (timing === 'beforeShaHit') {
+                    // P25 批次 2：模拟 HanbingSkill.onBeforeShaHit（attacker 视角）
+                    if (player.equipments.weapon && player.equipments.weapon.key === 'hanbing') {
+                        // 玩家/AI 决策：
+                        //   - AI 默认 true（与原 askSkillUse mock 行为一致）
+                        //   - 玩家优先看 humanResponses，没有则默认 true（兼容旧测试不显式提供响应的情况）
+                        let useHanbing;
+                        if (player.isAI) {
+                            useHanbing = true;
+                        } else {
+                            const hr = humanResponses.get(`${player.id}:hanbing_choice`);
+                            useHanbing = hr ? (hr.response === 'use' || hr.response === 'hanbing_choice') : true;
+                        }
+                        if (useHanbing) {
+                            // 模拟弃 2 张目标牌（使用 getTargetCardsResult 模拟）
+                            const targetCards = (ctx.target ? getTargetCardsResult : []);
+                            for (let i = 0; i < 2 && targetCards.length > 0; i++) {
+                                const idx = 0; // 简单起见取第一个
+                                const cardInfo = targetCards.splice(idx, 1)[0];
+                                if (ctx.target && cardInfo.zone === 'hand') {
+                                    ctx.target.handCards = ctx.target.handCards.filter(c => c.id !== cardInfo.cardId);
+                                }
+                                discardCalls.push({ playerId: ctx.target.id, cardId: cardInfo.cardId, from: cardInfo.zone });
+                            }
+                            // 模拟 emit equip_effect（真实 HanbingSkill 会 emit）
+                            gameEngine.emit('equip_effect', { playerId: player.id, equip: '寒冰剑', message: '寒冰剑：弃置目标两张牌代替伤害', discarded: targetCards.length });
+                            ctx.skipDamage = true;
+                        }
+                    }
+                }
+                if (timing === 'afterShaHit') {
+                    // P25 批次 2：模拟 QilinSkill.onAfterShaHit（attacker 视角）
+                    if (player.equipments.weapon && player.equipments.weapon.key === 'qilin' && ctx.target) {
+                        const t = ctx.target;
+                        if (t.equipments.horseMinus || t.equipments.horsePlus) {
+                            // AI 优先弃 horseMinus
+                            let slot = null;
+                            let horseCard = null;
+                            if (t.equipments.horseMinus) {
+                                slot = 'horseMinus';
+                                horseCard = t.equipments.horseMinus;
+                            } else {
+                                slot = 'horsePlus';
+                                horseCard = t.equipments.horsePlus;
+                            }
+                            if (slot && horseCard) {
+                                t.equipments[slot] = null;
+                                discardCalls.push({ playerId: t.id, cardId: horseCard.id, from: 'equip' });
+                            }
                         }
                     }
                 }

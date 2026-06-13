@@ -417,98 +417,36 @@ export class ShaUseSystem {
 
     /**
      * 命中伤害前时点
-     * 监听器：寒冰剑（改弃牌）/潜袭
+     * 监听器：寒冰剑（已迁移到 EquipmentSkill，统一通过 SkillRegistry dispatch）
+     * P25 批次 2（2026-06-13）：
+     *   - 寒冰剑：HanbingSkill.onBeforeShaHit（attacker 视角，ctx.skipDamage = true + 弃2张目标牌）
+     *   - 旧 SkillExecutor.askSkillUse 依赖已删除
      */
     async handleTimingBeforeShaHit(context) {
         const e = this.engine;
         const { attacker, target, damage, damageElement } = context;
         if (!attacker || attacker.isDead) return;
 
-        if (attacker.equipments.weapon && attacker.equipments.weapon.key === 'hanbing') {
-            const targetCards = e.getTargetCards(target);
-            if (targetCards.length > 0) {
-                const useHanbing = await e.skillExecutor.askSkillUse(attacker, {
-                    responseType: 'hanbing_choice',
-                    skillName: '寒冰剑',
-                    reason: '是否使用【寒冰剑】效果，改为弃置目标2张牌而非造成伤害？',
-                    extraEmitData: {
-                        targetId: target.id,
-                        availableCards: targetCards.map(c => ({
-                            cardId: c.cardId,
-                            card: c.card.toJSON ? c.card.toJSON() : c.card,
-                            zone: c.zone,
-                            slot: c.slot
-                        }))
-                    }
-                });
-
-                if (useHanbing) {
-                    const discarded = [];
-                    for (let i = 0; i < 2 && targetCards.length > 0; i++) {
-                        const idx = Math.floor(Math.random() * targetCards.length);
-                        const cardInfo = targetCards.splice(idx, 1)[0];
-                        await e.removeCardFromTarget(target, cardInfo);
-                        discarded.push(cardInfo.card.toJSON ? cardInfo.card.toJSON() : cardInfo.card);
-                    }
-                    e.emit('equip_effect', { playerId: attacker.id, equip: '寒冰剑', message: '寒冰剑：弃置目标两张牌代替伤害', discarded });
-                    context.skipDamage = true;
-                }
-            }
+        // P25 批次 2：装备技能（寒冰剑）由 SkillRegistry dispatch
+        if (e.skillRegistry) {
+            await e.skillRegistry.dispatchTiming('beforeShaHit', context, attacker);
         }
-
-        // 第 10 批（2026-06-11）：潜袭已完全迁移到 QianxiSkill.onBeforeDamage
-        // 触发位置：DamageSystem.dealDamageAsync 中的 beforeDamage 时点（line 100）
-        // 旧 SkillExecutor.executeQianxi 死代码已完全删除
     }
 
     /**
      * 命中伤害后时点
-     * 监听器：麒麟弓（弃置目标坐骑）
+     * 监听器：麒麟弓（已迁移到 EquipmentSkill，统一通过 SkillRegistry dispatch）
+     * P25 批次 2（2026-06-13）：
+     *   - 麒麟弓：QilinSkill.onAfterShaHit（attacker 视角，弃置目标坐骑）
      */
     async handleTimingAfterShaHit(context) {
         const e = this.engine;
         const { attacker, target, damage, element } = context;
         if (!attacker || attacker.isDead) return;
 
-        if (attacker.equipments.weapon && attacker.equipments.weapon.key === 'qilin') {
-            const hasHorse = target.equipments.horseMinus || target.equipments.horsePlus;
-            if (hasHorse) {
-                let discardHorse = null;
-                if (!attacker.isAI) {
-                    const horses = [];
-                    if (target.equipments.horseMinus) horses.push({ slot: 'horseMinus', card: target.equipments.horseMinus });
-                    if (target.equipments.horsePlus) horses.push({ slot: 'horsePlus', card: target.equipments.horsePlus });
-
-                    e.emit('response_required', {
-                        playerId: attacker.id,
-                        responseType: 'qilin_discard',
-                        reason: '麒麟弓：是否弃置目标一张坐骑？',
-                        targetId: target.id,
-                        availableHorses: horses.map(h => ({ slot: h.slot, card: h.card.toJSON ? h.card.toJSON() : h.card })),
-                        timeout: 15000
-                    });
-                    const resp = await e.waitForResponse(attacker.id, 'qilin_discard', 15000);
-                    if (resp.response === 'use' || resp.response === 'qilin_discard') {
-                        if (resp.slot) {
-                            discardHorse = { slot: resp.slot, card: target.equipments[resp.slot] };
-                        } else {
-                            discardHorse = horses[0];
-                        }
-                    }
-                } else {
-                    if (target.equipments.horseMinus) {
-                        discardHorse = { slot: 'horseMinus', card: target.equipments.horseMinus };
-                    } else {
-                        discardHorse = { slot: 'horsePlus', card: target.equipments.horsePlus };
-                    }
-                }
-
-                if (discardHorse && discardHorse.card) {
-                    await e.discardCard(target, discardHorse.card, { from: 'equip' });
-                    e.log(`${e.getPlayerLogName(attacker)} 发动【麒麟弓】弃置了 ${e.getPlayerLogName(target)} 的【${discardHorse.card.name}】`, 'skill');
-                    e.emit('equip_effect', { playerId: attacker.id, equip: '麒麟弓', message: '麒麟弓：弃置目标坐骑', discardedHorse: discardHorse.card.toJSON ? discardHorse.card.toJSON() : discardHorse.card });
-                }
-            }
+        // P25 批次 2：装备技能（麒麟弓）由 SkillRegistry dispatch
+        if (e.skillRegistry) {
+            await e.skillRegistry.dispatchTiming('afterShaHit', context, attacker);
         }
     }
 }

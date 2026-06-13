@@ -4114,100 +4114,166 @@ dealDamage(target, source, amount, type, fromChain, card) {
 
 ---
 
-## µÚ 25 Åú Åú´Î 1£¨2026-06-13£©£º3 ¸ö´¿±»¶¯×°±¸¼¼ÄÜÀà»¯
+## ï¿½ï¿½ 25 ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ 1ï¿½ï¿½2026-06-13ï¿½ï¿½ï¿½ï¿½3 ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½×°ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½à»¯
 
-**ÓÃ»§¾ö²ß£¨2026-06-13£©**£º°´"Åú´Î 1¡ú2¡ú3 Ë³ĞòÖ´ĞĞ"£¨ÍÆ¼ö£©£¬Åú´Î 1 °üº¬ 3 ¸ö´¿±»¶¯×°±¸£ºÇàâG½£ / ÈÊÍõ¶Ü / ¹Å¶§µ¶¡£
+**ï¿½Ã»ï¿½ï¿½ï¿½ï¿½ß£ï¿½2026-06-13ï¿½ï¿½**ï¿½ï¿½ï¿½ï¿½"ï¿½ï¿½ï¿½ï¿½ 1ï¿½ï¿½2ï¿½ï¿½3 Ë³ï¿½ï¿½Ö´ï¿½ï¿½"ï¿½ï¿½ï¿½Æ¼ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ 1 ï¿½ï¿½ï¿½ï¿½ 3 ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½×°ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Gï¿½ï¿½ / ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ / ï¿½Å¶ï¿½ï¿½ï¿½ï¿½ï¿½
 
-### 25.0 ×°±¸Ç¨ÒÆÉó¼Æ½á¹û
+### 25.0 ×°ï¿½ï¿½Ç¨ï¿½ï¿½ï¿½ï¿½Æ½ï¿½ï¿½
 
-**ÒÑÇ¨ÒÆ**£¨P1+P2 Åú´Î 24 + ±¾Åú´Î£©£º
+**ï¿½ï¿½Ç¨ï¿½ï¿½**ï¿½ï¿½P1+P2 ï¿½ï¿½ï¿½ï¿½ 24 + ï¿½ï¿½ï¿½ï¿½ï¿½Î£ï¿½ï¿½ï¿½
 - zhuge / baiyin / tengjia / bagua / fangtian / zhuque / zhangba / horsePlus / horseMinus
-- + qinggang / renwang / gudingdao£¨**±¾Åú´ÎĞÂÔö**£©
+- + qinggang / renwang / gudingdaoï¿½ï¿½**ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½**ï¿½ï¿½
 
-**Î´Ç¨ÒÆ**£¨P25 Åú´Î 2 + 3 ´ı°ì£©£º
-- ÎäÆ÷£ºguanshi (¹áÊ¯¸«) / qinglong (ÇàÁúÙÈÔÂµ¶) / hanbing (º®±ù½£) / qilin (÷è÷ë¹­)
-- ·À¾ß£º£¨È«²¿ÒÑÇ¨ÒÆ£©
-- ÂíÆ¥£ºÒÑĞŞ¸´ _attachEquipmentSkill µÄ subtype Â·ÓÉ bug
+**Î´Ç¨ï¿½ï¿½**ï¿½ï¿½P25 ï¿½ï¿½ï¿½ï¿½ 2 + 3 ï¿½ï¿½ï¿½ì£©ï¿½ï¿½
+- ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½guanshi (ï¿½ï¿½Ê¯ï¿½ï¿½) / qinglong (ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Âµï¿½) / hanbing (ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½) / qilin (ï¿½ï¿½ï¿½ë¹­)
+- ï¿½ï¿½ï¿½ß£ï¿½ï¿½ï¿½È«ï¿½ï¿½ï¿½ï¿½Ç¨ï¿½Æ£ï¿½
+- ï¿½ï¿½Æ¥ï¿½ï¿½ï¿½ï¿½ï¿½Ş¸ï¿½ _attachEquipmentSkill ï¿½ï¿½ subtype Â·ï¿½ï¿½ bug
 
-### 25.1 ĞŞ¸´ P1+P2 Òş²Ø bug ¡ª ÂíÆ¥¼¼ÄÜ´ÓÎ´¹ÒÔØ
+### 25.1 ï¿½Ş¸ï¿½ P1+P2 ï¿½ï¿½ï¿½ï¿½ bug ï¿½ï¿½ ï¿½ï¿½Æ¥ï¿½ï¿½ï¿½Ü´ï¿½Î´ï¿½ï¿½ï¿½ï¿½
 
-**ÎÊÌâ**£º[HorseSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/equipment/HorseSkill.js) Ğ´ÁË HorsePlusSkill (id: 'horsePlus') ºÍ HorseMinusSkill (id: 'horseMinus') Á½¸öÀà£¬µ« [Deck.js:42-48](file:///e:/WB/CODE/kimi_sanguosha/server/src/models/Deck.js#L42-L48) ÖĞµÄÂíÅÆ key ÊÇ¸÷×ÔµÄÃû×Ö£¨chitu/dawan/zixing/dilu/zhuahuang/jueying/hualiu£©£¬¶ø [_attachEquipmentSkill](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/GameEngine.js#L1920-L1933) ÓÃ card.key === 'horsePlus' ÅĞ¶Ï£¬**ÓÀÔ¶ false**¡£
+**ï¿½ï¿½ï¿½ï¿½**ï¿½ï¿½[HorseSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/equipment/HorseSkill.js) Ğ´ï¿½ï¿½ HorsePlusSkill (id: 'horsePlus') ï¿½ï¿½ HorseMinusSkill (id: 'horseMinus') ï¿½ï¿½ï¿½ï¿½ï¿½à£¬ï¿½ï¿½ [Deck.js:42-48](file:///e:/WB/CODE/kimi_sanguosha/server/src/models/Deck.js#L42-L48) ï¿½Ğµï¿½ï¿½ï¿½ï¿½ï¿½ key ï¿½Ç¸ï¿½ï¿½Ôµï¿½ï¿½ï¿½ï¿½Ö£ï¿½chitu/dawan/zixing/dilu/zhuahuang/jueying/hualiuï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ [_attachEquipmentSkill](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/GameEngine.js#L1920-L1933) ï¿½ï¿½ card.key === 'horsePlus' ï¿½Ğ¶Ï£ï¿½**ï¿½ï¿½Ô¶ false**ï¿½ï¿½
 
-**½á¹û**£ºÍæ¼Ò×°±¸×øÆïºó£¬horsePlus/horseMinus skill ÊµÀı**´ÓÎ´±»¹ÒÔØ**µ½ SkillRegistry£¬µ¼ÖÂÂíÆ¥¾àÀëĞ§¹ûÍêÈ«Ê§Ğ§£¨¿¿¾É calculateDistance ÖĞÄÚÁª´úÂë¶µµ×£©¡£
+**ï¿½ï¿½ï¿½**ï¿½ï¿½ï¿½ï¿½ï¿½×°ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½horsePlus/horseMinus skill Êµï¿½ï¿½**ï¿½ï¿½Î´ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½**ï¿½ï¿½ SkillRegistryï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Æ¥ï¿½ï¿½ï¿½ï¿½Ğ§ï¿½ï¿½ï¿½ï¿½È«Ê§Ğ§ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ calculateDistance ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ë¶µï¿½×£ï¿½ï¿½ï¿½
 
-**ÓÃ»§¾ö²ß£¨2026-06-13£©**£º**·½°¸ B ¡ª ÓÃ subtype ÅĞ¶Ï**£¨ÍÆ¼ö£©¡£
+**ï¿½Ã»ï¿½ï¿½ï¿½ï¿½ß£ï¿½2026-06-13ï¿½ï¿½**ï¿½ï¿½**ï¿½ï¿½ï¿½ï¿½ B ï¿½ï¿½ ï¿½ï¿½ subtype ï¿½Ğ¶ï¿½**ï¿½ï¿½ï¿½Æ¼ï¿½ï¿½ï¿½ï¿½ï¿½
 
-**ĞŞ¸´**£º
-1. GameEngine.js ĞÂÔö HORSE_SUBTYPE_TO_SKILL Ó³Éä
-2. _attachEquipmentSkill / _detachEquipmentSkill ¸ÄÓÃ card.subtype Â·ÓÉ
-3. EQUIPMENT_SKILL_KEYS À©Õ¹µ½ 16 ¸ö key£¨º¬ qinggang/renwang/gudingdao µÈ£©
+**ï¿½Ş¸ï¿½**ï¿½ï¿½
+1. GameEngine.js ï¿½ï¿½ï¿½ï¿½ HORSE_SUBTYPE_TO_SKILL Ó³ï¿½ï¿½
+2. _attachEquipmentSkill / _detachEquipmentSkill ï¿½ï¿½ï¿½ï¿½ card.subtype Â·ï¿½ï¿½
+3. EQUIPMENT_SKILL_KEYS ï¿½ï¿½Õ¹ï¿½ï¿½ 16 ï¿½ï¿½ keyï¿½ï¿½ï¿½ï¿½ qinggang/renwang/gudingdao ï¿½È£ï¿½
 
-### 25.2 ĞŞ¸´ P1+P2 Òş²Ø bug ¡ª TengjiaSkill Ê±µã´íÎ»
+### 25.2 ï¿½Ş¸ï¿½ P1+P2 ï¿½ï¿½ï¿½ï¿½ bug ï¿½ï¿½ TengjiaSkill Ê±ï¿½ï¿½ï¿½Î»
 
-**ÎÊÌâ**£ºP1+P2 Ç¨ÒÆÊ±°Ñ TengjiaSkill ÉèÎª eforeTargeted Ê±µã£¬µ« ShaUseSystem Â·¾¶ÏÂ ctx.cancelled=true »á×ß esult.success=false, error='tengjia' Â·¾¶£¬**²»**×ß dodged=true, reason='tengjia' Â·¾¶¡£ÕâÆÆ»µÁË ShaUseSystem µÄÓïÒå£¨É±±»·À¾ßµÖÏû = dodged=true£©¡£
+**ï¿½ï¿½ï¿½ï¿½**ï¿½ï¿½P1+P2 Ç¨ï¿½ï¿½Ê±ï¿½ï¿½ TengjiaSkill ï¿½ï¿½Îª eforeTargeted Ê±ï¿½ã£¬ï¿½ï¿½ ShaUseSystem Â·ï¿½ï¿½ï¿½ï¿½ ctx.cancelled=true ï¿½ï¿½ï¿½ï¿½ esult.success=false, error='tengjia' Â·ï¿½ï¿½ï¿½ï¿½**ï¿½ï¿½**ï¿½ï¿½ dodged=true, reason='tengjia' Â·ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Æ»ï¿½ï¿½ï¿½ ShaUseSystem ï¿½ï¿½ï¿½ï¿½ï¿½å£¨É±ï¿½ï¿½ï¿½ï¿½ï¿½ßµï¿½ï¿½ï¿½ = dodged=trueï¿½ï¿½ï¿½ï¿½
 
-**ÓÃ»§¾ö²ß£¨2026-06-13£©**£º**Ë³ÊÖĞŞ**£¨ÍÆ¼ö£©¡£
+**ï¿½Ã»ï¿½ï¿½ï¿½ï¿½ß£ï¿½2026-06-13ï¿½ï¿½**ï¿½ï¿½**Ë³ï¿½ï¿½ï¿½ï¿½**ï¿½ï¿½ï¿½Æ¼ï¿½ï¿½ï¿½ï¿½ï¿½
 
-**ĞŞ¸´**£º
-1. [TengjiaSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/equipment/TengjiaSkill.js) ¼àÌı**Á½¸öÊ±µã**£º
-   - eforeShaResolve£¨É±Â·¾¶£© ¡ú onBeforeShaResolve£¨target ÊÓ½Ç£©
-   - eforeTargeted£¨AOE Â·¾¶£© ¡ú onBeforeTargeted£¨target ÊÓ½Ç£©
-2. ÄÚ²¿°´ ctx.cardKey Â·ÓÉ£ºsha ×ß beforeShaResolve£¬AOE ×ß beforeTargeted
-3. AOE Â·¾¶µÄ dispatch ÈÔÓÉ GameEngine.executeAOE Íê³É£¨line 2264£©
+**ï¿½Ş¸ï¿½**ï¿½ï¿½
+1. [TengjiaSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/equipment/TengjiaSkill.js) ï¿½ï¿½ï¿½ï¿½**ï¿½ï¿½ï¿½ï¿½Ê±ï¿½ï¿½**ï¿½ï¿½
+   - eforeShaResolveï¿½ï¿½É±Â·ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ onBeforeShaResolveï¿½ï¿½target ï¿½Ó½Ç£ï¿½
+   - eforeTargetedï¿½ï¿½AOE Â·ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ onBeforeTargetedï¿½ï¿½target ï¿½Ó½Ç£ï¿½
+2. ï¿½Ú²ï¿½ï¿½ï¿½ ctx.cardKey Â·ï¿½É£ï¿½sha ï¿½ï¿½ beforeShaResolveï¿½ï¿½AOE ï¿½ï¿½ beforeTargeted
+3. AOE Â·ï¿½ï¿½ï¿½ï¿½ dispatch ï¿½ï¿½ï¿½ï¿½ GameEngine.executeAOE ï¿½ï¿½É£ï¿½line 2264ï¿½ï¿½
 
-### 25.3 3 ¸öĞÂ×°±¸¼¼ÄÜÀà
+### 25.3 3 ï¿½ï¿½ï¿½ï¿½×°ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
 
-**25.3.1 ÇàâG½£** [QinggangSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/equipment/QinggangSkill.js)£º
-- Ê±µã£ºeforeShaResolve£¨attacker ÊÓ½Ç£©
-- Ğ§¹û£ºctx.ignoreArmor = true£¨ÈÃ renwang/tengjia Ìø¹ı£©
-- ¾ÉÊµÏÖ£ºShaUseSystem.js:258-261£¨qinggang ÄÚÁª´úÂë£©¡ª ÒÑÉ¾³ı
+**25.3.1 ï¿½ï¿½ï¿½Gï¿½ï¿½** [QinggangSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/equipment/QinggangSkill.js)ï¿½ï¿½
+- Ê±ï¿½ã£ºeforeShaResolveï¿½ï¿½attacker ï¿½Ó½Ç£ï¿½
+- Ğ§ï¿½ï¿½ï¿½ï¿½ctx.ignoreArmor = trueï¿½ï¿½ï¿½ï¿½ renwang/tengjia ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
+- ï¿½ï¿½Êµï¿½Ö£ï¿½ShaUseSystem.js:258-261ï¿½ï¿½qinggang ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ë£©ï¿½ï¿½ ï¿½ï¿½É¾ï¿½ï¿½
 
-**25.3.2 ÈÊÍõ¶Ü** [RenwangSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/equipment/RenwangSkill.js)£º
-- Ê±µã£ºeforeShaResolve£¨target ÊÓ½Ç£©
-- Ğ§¹û£ººÚÉ«É± ¡ú ctx.cancelled = true, ctx.cancelReason = 'renwang'
-- ¾ÉÊµÏÖ£ºShaUseSystem.js:267-272£¨renwang ÄÚÁª´úÂë£©¡ª ÒÑÉ¾³ı
+**25.3.2 ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½** [RenwangSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/equipment/RenwangSkill.js)ï¿½ï¿½
+- Ê±ï¿½ã£ºeforeShaResolveï¿½ï¿½target ï¿½Ó½Ç£ï¿½
+- Ğ§ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½É«É± ï¿½ï¿½ ctx.cancelled = true, ctx.cancelReason = 'renwang'
+- ï¿½ï¿½Êµï¿½Ö£ï¿½ShaUseSystem.js:267-272ï¿½ï¿½renwang ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ë£©ï¿½ï¿½ ï¿½ï¿½É¾ï¿½ï¿½
 
-**25.3.3 ¹Å¶§µ¶** [GudingdaoSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/equipment/GudingdaoSkill.js)£º
-- Ê±µã£ºonCausingDamage£¨source ÊÓ½Ç£©
-- Ğ§¹û£ºÄ¿±êÎŞÊÖÅÆ + É±Ôì³ÉÉËº¦ ¡ú ctx.amount += 1
-- ¾ÉÊµÏÖ£ºDamageSystem.js:47-52£¨gudingdao ÄÚÁª´úÂë£©¡ª ÒÑÉ¾³ı
+**25.3.3 ï¿½Å¶ï¿½ï¿½ï¿½** [GudingdaoSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/equipment/GudingdaoSkill.js)ï¿½ï¿½
+- Ê±ï¿½ã£ºonCausingDamageï¿½ï¿½source ï¿½Ó½Ç£ï¿½
+- Ğ§ï¿½ï¿½ï¿½ï¿½Ä¿ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ + É±ï¿½ï¿½ï¿½ï¿½Ëºï¿½ ï¿½ï¿½ ctx.amount += 1
+- ï¿½ï¿½Êµï¿½Ö£ï¿½DamageSystem.js:47-52ï¿½ï¿½gudingdao ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ë£©ï¿½ï¿½ ï¿½ï¿½É¾ï¿½ï¿½
 
-### 25.4 ÏµÍ³¼¶ĞŞ¸Ä
+### 25.4 ÏµÍ³ï¿½ï¿½ï¿½Ş¸ï¿½
 
-**ShaUseSystem.js**£º
-- [handleTimingBeforeShaResolve](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/ShaUseSystem.js#L246-L274) É¾³ı qinggang/renwang/tengjia ÄÚÁª´úÂë£¨22 ĞĞ£©£¬¸ÄÎª dispatchTiming ¸ø attacker ºÍ target
-- [execute line 68-77](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/ShaUseSystem.js#L68-L77) ¾ö²ß£º²» dispatch beforeTargeted ¸ø target£¨AOE Â·¾¶ÓÉ GameEngine.executeAOE µ¥¶À dispatch£©
+**ShaUseSystem.js**ï¿½ï¿½
+- [handleTimingBeforeShaResolve](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/ShaUseSystem.js#L246-L274) É¾ï¿½ï¿½ qinggang/renwang/tengjia ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ë£¨22 ï¿½Ğ£ï¿½ï¿½ï¿½ï¿½ï¿½Îª dispatchTiming ï¿½ï¿½ attacker ï¿½ï¿½ target
+- [execute line 68-77](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/ShaUseSystem.js#L68-L77) ï¿½ï¿½ï¿½ß£ï¿½ï¿½ï¿½ dispatch beforeTargeted ï¿½ï¿½ targetï¿½ï¿½AOE Â·ï¿½ï¿½ï¿½ï¿½ GameEngine.executeAOE ï¿½ï¿½ï¿½ï¿½ dispatchï¿½ï¿½
 
-**DamageSystem.js**£º
-- [dealDamageAsync line 43-58](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/DamageSystem.js#L43-L58) É¾³ı gudingdao ÄÚÁª´úÂë£¨6 ĞĞ£©£¬¸ÄÎª dispatchTiming ¸ø source
-- Í¬²½£ºdispatch ĞŞ¸ÄºóµÄ equipCtx.amount »Ø mount ¾Ö²¿±äÁ¿
+**DamageSystem.js**ï¿½ï¿½
+- [dealDamageAsync line 43-58](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/DamageSystem.js#L43-L58) É¾ï¿½ï¿½ gudingdao ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ë£¨6 ï¿½Ğ£ï¿½ï¿½ï¿½ï¿½ï¿½Îª dispatchTiming ï¿½ï¿½ source
+- Í¬ï¿½ï¿½ï¿½ï¿½dispatch ï¿½Ş¸Äºï¿½ï¿½ equipCtx.amount ï¿½ï¿½ mount ï¿½Ö²ï¿½ï¿½ï¿½ï¿½ï¿½
 
-**GameEngine.js**£º
-- [EQUIPMENT_SKILL_KEYS](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/GameEngine.js#L18-L42) À©Õ¹µ½ 16 ¸ö key
-- ĞÂÔö [HORSE_SUBTYPE_TO_SKILL](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/GameEngine.js#L44-L49) Ó³Éä
-- [_attachEquipmentSkill](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/GameEngine.js#L1920-L1947) ¸ÄÓÃ subtype Â·ÓÉ
+**GameEngine.js**ï¿½ï¿½
+- [EQUIPMENT_SKILL_KEYS](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/GameEngine.js#L18-L42) ï¿½ï¿½Õ¹ï¿½ï¿½ 16 ï¿½ï¿½ key
+- ï¿½ï¿½ï¿½ï¿½ [HORSE_SUBTYPE_TO_SKILL](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/GameEngine.js#L44-L49) Ó³ï¿½ï¿½
+- [_attachEquipmentSkill](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/GameEngine.js#L1920-L1947) ï¿½ï¿½ï¿½ï¿½ subtype Â·ï¿½ï¿½
 
-**bootstrap.js**£º
-- ĞÂÔö 3 ¸ö import£¨QinggangSkill / RenwangSkill / GudingdaoSkill£©
-- ĞÂÔö 3 ¸ö egisterSkillClass µ÷ÓÃ
+**bootstrap.js**ï¿½ï¿½
+- ï¿½ï¿½ï¿½ï¿½ 3 ï¿½ï¿½ importï¿½ï¿½QinggangSkill / RenwangSkill / GudingdaoSkillï¿½ï¿½
+- ï¿½ï¿½ï¿½ï¿½ 3 ï¿½ï¿½ egisterSkillClass ï¿½ï¿½ï¿½ï¿½
 
-### 25.5 ²âÊÔ¸üĞÂ
+### 25.5 ï¿½ï¿½ï¿½Ô¸ï¿½ï¿½ï¿½
 
-**[ShaUseSystem.test.js](file:///e:/WB/CODE/kimi_sanguosha/server/tests/unit/ShaUseSystem.test.js)** makeEngine mock À©Õ¹£º
-- mock skillRegistry.dispatchTiming Ä£Äâ 3 ¸ö×°±¸¼¼ÄÜµÄĞĞÎª
-- mock skillRegistry.getRequiredShanCountForSha ·µ»Ø 1£¨ÎŞË«£©
-- mock skillRegistry.hasPlayerSkill ·µ»Ø false£¨²»Ô¤¹ÒÔØ£©
+**[ShaUseSystem.test.js](file:///e:/WB/CODE/kimi_sanguosha/server/tests/unit/ShaUseSystem.test.js)** makeEngine mock ï¿½ï¿½Õ¹ï¿½ï¿½
+- mock skillRegistry.dispatchTiming Ä£ï¿½ï¿½ 3 ï¿½ï¿½×°ï¿½ï¿½ï¿½ï¿½ï¿½Üµï¿½ï¿½ï¿½Îª
+- mock skillRegistry.getRequiredShanCountForSha ï¿½ï¿½ï¿½ï¿½ 1ï¿½ï¿½ï¿½ï¿½Ë«ï¿½ï¿½
+- mock skillRegistry.hasPlayerSkill ï¿½ï¿½ï¿½ï¿½ falseï¿½ï¿½ï¿½ï¿½Ô¤ï¿½ï¿½ï¿½Ø£ï¿½
 
-### 25.6 È«Á¿»Ø¹é
+### 25.6 È«ï¿½ï¿½ï¿½Ø¹ï¿½
 
-**89 files / 1838 tests passed | 1 skipped (1839)** ¡ª **zero Ê§°Ü** ?
+**89 files / 1838 tests passed | 1 skipped (1839)** ï¿½ï¿½ **zero Ê§ï¿½ï¿½** ?
 
-### 25.7 Éè¼ÆÒªµã£¨ÓÃ»§Ó²Ô¼Êø£©
+### 25.7 ï¿½ï¿½ï¿½Òªï¿½ã£¨ï¿½Ã»ï¿½Ó²Ô¼ï¿½ï¿½ï¿½ï¿½
 
-- **"ÑÏÖØÎÊÌâÏÈ»ã±¨"** Ó²Ô¼Êø£¨2026-06-11£©ÑÏ¸ñÖ´ĞĞ£ºP1+P2 Òş²Ø bug£¨ÂíÆ¥ + TengjiaSkill£©ÏÈÏòÓÃ»§»ã±¨ÔÙĞŞ
-- **"×°±¸¼¼ÄÜÀàµ¥¶ÀÎÄ¼ş¼Ğ"** Ó²Ô¼Êø£¨2026-06-13£©ÑÏ¸ñÖ´ĞĞ£ºËùÓĞ 16 ¸ö×°±¸¼¼ÄÜÍ³Ò»·Å equipment/
-- **"Êµ´úÂëÇÒÈ·Êµ´í ¡ú ²Å¸Ä"** Ó²Ô¼Êø£¨2026-06-11£©ÑÏ¸ñÖ´ĞĞ£ºmock engine Ö»²¹È±µÄ·½·¨£¨dispatchTiming/getRequiredShanCountForSha/hasPlayerSkill£©£¬ÆäËû²»±ä
+- **"ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½È»ã±¨"** Ó²Ô¼ï¿½ï¿½ï¿½ï¿½2026-06-11ï¿½ï¿½ï¿½Ï¸ï¿½Ö´ï¿½Ğ£ï¿½P1+P2 ï¿½ï¿½ï¿½ï¿½ bugï¿½ï¿½ï¿½ï¿½Æ¥ + TengjiaSkillï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ã»ï¿½ï¿½ã±¨ï¿½ï¿½ï¿½ï¿½
+- **"×°ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½àµ¥ï¿½ï¿½ï¿½Ä¼ï¿½ï¿½ï¿½"** Ó²Ô¼ï¿½ï¿½ï¿½ï¿½2026-06-13ï¿½ï¿½ï¿½Ï¸ï¿½Ö´ï¿½Ğ£ï¿½ï¿½ï¿½ï¿½ï¿½ 16 ï¿½ï¿½×°ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Í³Ò»ï¿½ï¿½ equipment/
+- **"Êµï¿½ï¿½ï¿½ï¿½ï¿½ï¿½È·Êµï¿½ï¿½ ï¿½ï¿½ ï¿½Å¸ï¿½"** Ó²Ô¼ï¿½ï¿½ï¿½ï¿½2026-06-11ï¿½ï¿½ï¿½Ï¸ï¿½Ö´ï¿½Ğ£ï¿½mock engine Ö»ï¿½ï¿½È±ï¿½Ä·ï¿½ï¿½ï¿½ï¿½ï¿½dispatchTiming/getRequiredShanCountForSha/hasPlayerSkillï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
 
-**¿Í»§¶Ë´ıĞŞµã**£ºµÚ 25 Åú**ÎŞ**ĞÂÔö¿Í»§¶Ë´ıĞŞµã£¨grep È·ÈÏ¿Í»§¶ËÎŞÄÚÁª×°±¸´úÂë£¬´¿·şÎñ¶ËÄÚ²¿ÖØ¹¹£©
+**ï¿½Í»ï¿½ï¿½Ë´ï¿½ï¿½Şµï¿½**ï¿½ï¿½ï¿½ï¿½ 25 ï¿½ï¿½**ï¿½ï¿½**ï¿½ï¿½ï¿½ï¿½ï¿½Í»ï¿½ï¿½Ë´ï¿½ï¿½Şµã£¨grep È·ï¿½Ï¿Í»ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½×°ï¿½ï¿½ï¿½ï¿½ï¿½ë£¬ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ú²ï¿½ï¿½Ø¹ï¿½ï¿½ï¿½
 
 ---
+
+## ç¬¬ 25 æ‰¹ æ‰¹æ¬¡ 2ï¼ˆ2026-06-13ï¼‰ï¼šå¯’å†°å‰‘/éº’éºŸå¼“ è£…å¤‡æŠ€èƒ½ç±»åŒ–
+
+**ç”¨æˆ·ç¡¬çº¦æŸï¼ˆ2026-06-13ï¼‰**ï¼šæ‰§è¡Œæ‰¹æ¬¡ 2ï¼Œä¿è¯åŠŸèƒ½å®Œæ•´æ€§ã€é€»è¾‘æ­£ç¡®æ€§ã€è®¾è®¡æ¶æ„ç»Ÿä¸€æ€§
+
+### 25.8 å¯’å†°å‰‘è¿ç§»
+
+**HanbingSkill.js æ–°å»º**ï¼š
+- æ—¶ç‚¹ï¼šbeforeShaHitï¼ˆattacker è§†è§’ï¼‰
+- æ•ˆæœï¼šç©å®¶/AI å†³ç­– â†’ å¼ƒ 2 å¼ ç›®æ ‡ç‰Œ â†’ ctx.skipDamage = true
+- AI å†³ç­–ï¼šè‡ªåŠ¨ä½¿ç”¨ï¼ˆä¸åŸ skillExecutor.askSkillUse è¡Œä¸ºä¸€è‡´ï¼‰
+- ç©å®¶å†³ç­–ï¼šemit response_required { responseType: hanbing_choice } + waitForResponse
+- å…³é”®å®ç°ç»†èŠ‚ï¼š
+  - getTargetCards(target) è·å–å¯å¼ƒç‰Œåˆ—è¡¨
+  - removeCardFromTarget(target, cardInfo) é€å¼ ç§»é™¤
+  - è§¦å‘ equip_effect äº‹ä»¶ + log
+  - å°Šé‡ ctx.skipDamage å·²ä¸º true çš„æƒ…å†µï¼ˆä¸é‡å¤è§¦å‘ï¼‰
+
+**ShaUseSystem.js ä¿®æ”¹**ï¼š
+- handleTimingBeforeShaHit åˆ é™¤ 30 è¡Œå¯’å†°å‰‘å†…è”ä»£ç  â†’ æ”¹ä¸º e.skillRegistry.dispatchTiming(beforeShaHit, context, attacker)
+
+### 25.9 éº’éºŸå¼“è¿ç§»
+
+**QilinSkill.js æ–°å»º**ï¼š
+- æ—¶ç‚¹ï¼šafterShaHitï¼ˆattacker è§†è§’ï¼‰
+- æ•ˆæœï¼šç›®æ ‡æœ‰åéª‘ â†’ å¼ƒç½®ä¸€å¼ åéª‘
+- AI å†³ç­–ï¼šä¼˜å…ˆå¼ƒ horseMinusï¼›ç©å®¶ emit response_required { responseType: qilin_discard } + waitForResponse é€‰ slot
+- å…³é”®å®ç°ç»†èŠ‚ï¼š
+  - æ£€æµ‹ target.equipments.horseMinus æˆ– target.equipments.horsePlus
+  - discardCard(target, horseCard, { from: equip }) å¼ƒç½®
+  - è§¦å‘ equip_effect äº‹ä»¶ + log
+
+**ShaUseSystem.js ä¿®æ”¹**ï¼š
+- handleTimingAfterShaHit åˆ é™¤ 40 è¡Œéº’éºŸå¼“å†…è”ä»£ç  â†’ æ”¹ä¸º e.skillRegistry.dispatchTiming(afterShaHit, context, attacker)
+
+### 25.10 æ¶æ„ä¸€è‡´æ€§
+
+- ç»Ÿä¸€å…¥å£ï¼šSkillRegistry.dispatchTiming(timing, ctx, player) å•ä¸€è·¯å¾„
+- æ—¶ç‚¹æ­£ç¡®ï¼š
+  - beforeShaHitï¼ˆå‘½ä¸­ä¼¤å®³å‰ï¼‰â†’ å¯’å†°å‰‘
+  - afterShaHitï¼ˆå‘½ä¸­ä¼¤å®³åï¼‰â†’ éº’éºŸå¼“
+- åˆ é™¤çš„å†…è”ä»£ç ï¼š
+  - ShaUseSystem.handleTimingBeforeShaHit ä¸­å¯’å†°å‰‘åˆ†æ”¯ï¼ˆ30 è¡Œï¼‰
+  - ShaUseSystem.handleTimingAfterShaHit ä¸­éº’éºŸå¼“åˆ†æ”¯ï¼ˆ40 è¡Œï¼‰
+- æ—§ skillExecutor.askSkillUse ä¾èµ–ï¼šå¯’å†°å‰‘è·¯å¾„ä¸‹ä¸å†ä¾èµ–
+
+### 25.11 æµ‹è¯•æ›´æ–°
+
+**ShaUseSystem.test.js makeEngine mock æ‰©å±•**ï¼š
+- mock dispatchTiming æ‰©å±• beforeShaHit åˆ†æ”¯ï¼šæ¨¡æ‹Ÿå¯’å†°å‰‘ â†’ ctx.skipDamage = true + discardCalls.push
+- mock dispatchTiming æ‰©å±• afterShaHit åˆ†æ”¯ï¼šæ¨¡æ‹Ÿéº’éºŸå¼“ â†’ discardCalls.push
+- ä¿®å¤ e is not defined bugï¼šmock dispatchTiming å†…éƒ¨ç”¨ gameEngine.emit(...)
+- å¯’å†°å‰‘ player å†³ç­–æ”¹èµ° humanResponses.get(playerId + ':hanbing_choice') æ¨¡æ‹Ÿç©å®¶å†³ç­–
+
+### 25.12 å…¨é‡å›å½’
+
+89 files / 1838 tests passed | 1 skipped (1839) â€” zero å¤±è´¥
+
+### 25.13 æ ¸å¿ƒè¦ç‚¹ï¼ˆç”¨æˆ·ç¡¬çº¦æŸï¼‰
+
+- æ­»ä»£ç ç›´æ¥åˆ ï¼šä¸¥æ ¼éµå®ˆï¼Œå¯’å†°å‰‘/éº’éºŸå¼“çš„ 70 è¡Œå†…è”ä»£ç å®Œå…¨åˆ é™¤
+- å®ä»£ç ä¸”ç¡®å®é”™æ‰æ”¹ï¼šmock engine åªè¡¥ç¼ºå¤±æ–¹æ³•ï¼ˆdispatchTiming æ‰©å±• + emit å¼•ç”¨ä¿®å¤ï¼‰
+- è£…å¤‡æŠ€èƒ½å•ç‹¬æ–‡ä»¶å¤¹ï¼šä¸¥æ ¼éµå®ˆï¼Œå¯’å†°å‰‘/éº’éºŸå¼“ç»Ÿä¸€åœ¨ equipment/
+- æ¶æ„è®¾è®¡ç»Ÿä¸€æ€§ï¼šå¯’å†°å‰‘èµ° beforeShaHitï¼Œéº’éºŸå¼“èµ° afterShaHitï¼Œä¸æ‰¹æ¬¡ 1 çš„æ—¶ç‚¹è¯­ä¹‰ä¿æŒä¸€è‡´
+
+å®¢æˆ·ç«¯å¾…ä¿®ç‚¹ï¼šç¬¬ 25 æ‰¹æ— æ–°å¢å®¢æˆ·ç«¯å¾…ä¿®ç‚¹ï¼ˆgrep ç¡®è®¤å®¢æˆ·ç«¯æ— è£…å¤‡ç±»æŠ€èƒ½ä»£ç ï¼‰

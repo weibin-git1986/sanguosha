@@ -94,6 +94,11 @@ import { ZHANGBA_META, ZhangbaSkill } from './equipment/ZhangbaSkill.js';
 import { QINGGANG_META, QinggangSkill } from './equipment/QinggangSkill.js';
 import { RENWANG_META, RenwangSkill } from './equipment/RenwangSkill.js';
 import { GUDINGDAO_META, GudingdaoSkill } from './equipment/GudingdaoSkill.js';
+// P25 批次 2（2026-06-13）：2 个半主动装备技能（玩家选择触发）
+// - hanbing：beforeShaHit 时点（attacker 视角，询问是否改弃2张牌代替伤害）
+// - qilin：afterShaHit 时点（attacker 视角，询问是否弃置目标坐骑）
+import { HANBING_META, HanbingSkill } from './equipment/HanbingSkill.js';
+import { QILIN_META, QilinSkill } from './equipment/QilinSkill.js';
 
 export const SKILL_REGISTRY_BOOTSTRAP = (registry) => {
     // 第 1 批：裸衣（2026-06-09 首个迁移样板）
@@ -397,5 +402,19 @@ export const SKILL_REGISTRY_BOOTSTRAP = (registry) => {
     registry.registerSkillClass(QINGGANG_META, QinggangSkill);
     registry.registerSkillClass(RENWANG_META, RenwangSkill);
     registry.registerSkillClass(GUDINGDAO_META, GudingdaoSkill);
+
+    // ==================== P25 批次 2（2026-06-13）：2 个半主动装备技能 ====================
+    // 2 个时点：beforeShaHit（hanbing）+ afterShaHit（qilin）
+    // 时点设计：
+    //   - beforeShaHit（attacker 视角） → HanbingSkill（玩家选是否发动）
+    //   - afterShaHit（attacker 视角） → QilinSkill（玩家选是否发动 + 选哪匹坐骑）
+    // 死代码清理（已完成）：
+    //   - ShaUseSystem.handleTimingBeforeShaHit 中 hanbing 内联代码（30 行）完全删除
+    //   - ShaUseSystem.handleTimingAfterShaHit 中 qilin 内联代码（40 行）完全删除
+    // askSkillUse 依赖解除（已完成）：
+    //   - 旧实现用 e.skillExecutor.askSkillUse（依赖 SkillExecutor）
+    //   - 新实现用 e.emit('response_required') + e.waitForResponse（与 QingnangSkill/LuanjiSkill 同模式）
+    registry.registerSkillClass(HANBING_META, HanbingSkill);
+    registry.registerSkillClass(QILIN_META, QilinSkill);
 };
 
