@@ -108,7 +108,16 @@ grep -n "hasSkill('空城')\|hasSkill('帷幕')\|hasSkill('咆哮')\|hasSkill('�
 #### Step 3：回归测试 + 提交
 
 ### 完成记录
-（待填写）
+- **2026-06-13 ✅ 完成**
+  - **咆哮**：GameEngine.js:5039 `handleTimingModifyShaLimit` 内联 `hasSkill` → `skillRegistry.getShaUsageLimit()`；TurnManager.getShaLimit 整方法删除（**死代码**，0 调用）
+  - **空城**：GameEngine.js:4915 → `canBeTargetedByCard()` 统一接口
+  - **帷幕**：GameEngine.js:4935 → `canBeTargetedByCard()` 统一接口
+  - **完杀**：GameEngine.js:2868 (`handleDyingAsync`) + :5291 (`handleTimingBeforeUseCard`) → `canRescueWithTao()` 统一接口
+  - **附带 bug 修复**：删除 `wanshaActive` 标志同时误删了 `currentPlayer` 局部变量，导致 急救 技能判断失效。已在 Step 4 复测时发现并修复（重新声明 `currentPlayer` 用于 急救助人判断）
+  - 测试结果：89 文件 / 1841 用例通过 | 1 跳过 | 0 失败（与基线完全一致）
+
+### 附带发现（已记录在 P3 待处理）
+- **GameEngine.js:4928-4936 `hasSkill('谦逊')` 兜底块已变为死代码**（谦逊在第 12 批已通过 `canBeTargetedByCard` 统一接口处理，line 4900-4912 已 `return;` 早退，line 4928-4936 不可达）。建议 P3 拆分时清理。
 
 ---
 

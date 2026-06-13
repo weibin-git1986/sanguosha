@@ -2864,9 +2864,6 @@ export class GameEngine extends EventEmitter {
 
         this._dyingPlayerId = target.id;
 
-        const currentPlayer = this.getCurrentPlayer();
-        const wanshaActive = currentPlayer && currentPlayer.hasSkill('完杀');
-
         for (const player of this.players) {
             if (target.hp > 0) break;
             if (target.isDead) break;
@@ -2874,7 +2871,8 @@ export class GameEngine extends EventEmitter {
 
             const isSelf = player.id === target.id;
 
-            if (wanshaActive && player.id !== currentPlayer.id && player.id !== target.id) {
+            // 完杀通过统一查询接口 canRescueWithTao 生效（P5 锁定技接口替换）
+            if (this.skillRegistry && !this.skillRegistry.canRescueWithTao(player, target, { isDying: true })) {
                 continue;
             }
 
@@ -2882,6 +2880,7 @@ export class GameEngine extends EventEmitter {
             const hasJiu = isSelf && player.handCards.some(c => c.key === 'jiu');
             const hasJiushi = isSelf && player.hasSkill('酒诗') && !player.flipped;
             const hasJijiu = player.hasSkill('急救');
+            const currentPlayer = this.getCurrentPlayer();
             const isNotPlayerTurn = currentPlayer && currentPlayer.id !== player.id;
             const hasRedCard = player.handCards.some(c => c.color === 'red' || (c.suit === 'heart' || c.suit === 'diamond'));
             const niepanSkill = isSelf ? player.skills?.find(s => (s.name === '涅槃' || s.id === 'niepan')) : null;
@@ -4912,14 +4911,17 @@ export class GameEngine extends EventEmitter {
         }
 
         // 旧逻辑（保留作为兜底）
-        if (target.hasSkill('空城') && target.handCards.length === 0 && (cardKey === 'sha' || cardKey === 'juedou')) {
-            await this.revealHiddenSkillIfNeeded(target, '空城');
-            const cardName = cardKey === 'sha' ? '杀' : '决斗';
-            this.log(`${this.getPlayerLogName(target)} 发动【空城】，手牌为空时不可成为【${cardName}】的目标`, 'skill', { playerId: target.id, skill: 'kongcheng' });
-            this.emit('skill_activated', { playerId: target.id, skillId: 'kongcheng', message: `空城：不可被${cardName}` });
-            context.cancelled = true;
-            context.cancelReason = `目标空城，不可被${cardName}`;
-            return;
+        if (this.skillRegistry?.hasPlayerSkill(target, 'kongcheng')) {
+            const skill = this.skillRegistry.getPlayerSkill(target, 'kongcheng');
+            if (skill && !skill.canBeTargetedByCard(target, cardKey, card, context)) {
+                await this.revealHiddenSkillIfNeeded(target, '空城');
+                const cardName = cardKey === 'sha' ? '杀' : '决斗';
+                this.log(`${this.getPlayerLogName(target)} 发动【空城】，手牌为空时不可成为【${cardName}】的目标`, 'skill', { playerId: target.id, skill: 'kongcheng' });
+                this.emit('skill_activated', { playerId: target.id, skillId: 'kongcheng', message: `空城：不可被${cardName}` });
+                context.cancelled = true;
+                context.cancelReason = `目标空城，不可被${cardName}`;
+                return;
+            }
         }
 
         if (target.hasSkill('谦逊') && (cardKey === 'shunshou' || cardKey === 'lebusishu')) {
@@ -4932,11 +4934,10 @@ export class GameEngine extends EventEmitter {
             return;
         }
 
-        if (target.hasSkill('帷幕')) {
-            await this.revealHiddenSkillIfNeeded(target, '帷幕');
-            const isTrickCard = card?.type === 'trick' || ['guohe', 'shunshou', 'juedou', 'wuzhong', 'huogong', 'jiedao', 'nanman', 'wanjian', 'lebusishu', 'bingliang', 'shandian', 'tiesuo', 'taoyuan', 'wuxie'].includes(cardKey);
-            const isBlackCard = card && (card.suit === 'spade' || card.suit === 'club');
-            if (isTrickCard && isBlackCard) {
+        if (this.skillRegistry?.hasPlayerSkill(target, 'weimu')) {
+            const skill = this.skillRegistry.getPlayerSkill(target, 'weimu');
+            if (skill && !skill.canBeTargetedByCard(target, cardKey, card, context)) {
+                await this.revealHiddenSkillIfNeeded(target, '帷幕');
                 this.log(`${this.getPlayerLogName(target)} 发动【帷幕】，不能成为黑色锦囊的目标`, 'skill', { playerId: target.id, skill: 'weimu' });
                 this.emit('skill_activated', { playerId: target.id, skillId: 'weimu', message: '帷幕：不能成为黑色锦囊的目标' });
                 context.cancelled = true;
@@ -5036,8 +5037,12 @@ export class GameEngine extends EventEmitter {
         const { player } = context;
         if (!player || player.isDead) return;
 
-        if (player.hasSkill('咆哮')) {
-            context.shaLimit = 999;
+        // 咆哮通过统一查询接口 getShaUsageLimit 生效（P5 锁定技接口替换）
+        const skillLimit = this.skillRegistry?.getShaUsageLimit(player, context);
+        if (skillLimit > 1) {
+            context.shaLimit = Number.isFinite(skillLimit) ? skillLimit : 999;
+        }
+        if (this.skillRegistry?.hasPlayerSkill(player, 'paoxiao') && player.markers?.paoxiao?.active) {
             this.revealHiddenSkillIfNeeded(player, '咆哮');
         }
         if (player.equipments.weapon && player.equipments.weapon.key === 'zhuge') {
@@ -5281,10 +5286,14 @@ export class GameEngine extends EventEmitter {
         const { player, card, targets, useAs, cardKey } = context;
         if (!player || player.isDead) return;
 
-        const currentPlayer = this.getCurrentPlayer();
-        if (currentPlayer && currentPlayer.hasSkill('完杀') && player.id !== currentPlayer.id && (cardKey === 'tao' || useAs === 'tao')) {
-            await this.revealHiddenSkillIfNeeded(currentPlayer, '完杀');
-            if (player.hp > 0) {
+        // 完杀通过统一查询接口 canRescueWithTao 生效（P5 锁定技接口替换）
+        if ((cardKey === 'tao' || useAs === 'tao') && this.skillRegistry) {
+            const dyingPlayer = this.players.find(p => p.id === this._dyingPlayerId);
+            if (dyingPlayer && !this.skillRegistry.canRescueWithTao(player, dyingPlayer, context)) {
+                const wanshaOwner = this.players.find(p => p.markers?.wansha?.active);
+                if (wanshaOwner) {
+                    await this.revealHiddenSkillIfNeeded(wanshaOwner, '完杀');
+                }
                 context.cancelled = true;
                 context.cancelReason = '完杀生效，只有濒死角色才能使用桃';
             }

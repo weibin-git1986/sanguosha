@@ -98,18 +98,6 @@ export class TurnManager {
         return { allowed: true };
     }
 
-    getShaLimit(player) {
-        let limit = 1;
-        const e = this.engine;
-        if (player.hasSkill('咆哮')) limit = 999;
-        if (e._shaLimitModifier) limit += e._shaLimitModifier;
-        if (player.equipments && player.equipments.weapon) {
-            const weapon = player.equipments.weapon;
-            if (weapon.key === 'zhugeliannu') limit = 999;
-        }
-        return limit;
-    }
-
     getHandLimit(player) {
         let limit = player.hp;
         const e = this.engine;
