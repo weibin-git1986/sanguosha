@@ -1307,7 +1307,7 @@ export class GameEngine extends EventEmitter {
             return this.skillExecutor.getActiveSkills(player).filter(s => this.skillEffectHandler.canUseSkill(s.id, player) !== false);
         }
         const skills = [];
-        const activeSkills = ['rende', 'zhiheng', 'tuxi', 'luoyi', 'ganglie', 'wusheng', 'jizhi', 'jiuchi', 'qingnang', 'kurou', 'guose', 'lianhuan', 'fanjian', 'lijian', 'jijiang', 'jiushi', 'shuangxiong', 'luanji'];
+        const activeSkills = ['rende', 'zhiheng', 'tuxi', 'luoyi', 'ganglie', 'wusheng', 'jizhi', 'qingnang', 'kurou', 'guose', 'lianhuan', 'fanjian', 'lijian', 'jijiang', 'jiushi', 'luanji'];
         for (const skill of player.skills) {
             const skillName = typeof skill === 'string' ? skill : (skill.id || skill.name);
             if (activeSkills.includes(skillName)) {
@@ -4410,7 +4410,8 @@ export class GameEngine extends EventEmitter {
 
         // 第 23 批（2026-06-12）：彻底清理双轨 — 全部走 SkillRegistry.dispatchTiming('onActivateSkill')
         // 不再走 skillExecutor.executeSkill 旧路径
-        // 4 个装备技能（zhangba/keji/shuangxiong/jiuchi）保留旧实现（不在 shared/skills.js，未迁移）
+        // 1 个装备技能（zhangba）保留旧实现（不在 shared/skills.js，下一阶段 P2 类化）
+        // 3 个 stub 技能（jiuchi/keji/shuangxiong）已于 2026-06-13 删除
         let result;
         if (skillId === 'zhangba') {
             result = await this.executeZhangbaSkill(player, targets, additionalData);

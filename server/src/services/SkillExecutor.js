@@ -3,18 +3,21 @@ import { SKILL_DATABASE } from '../config/heroes.js';
 import { t } from '../i18n.js';
 
 /**
- * 第 23 批（2026-06-12）彻底清理双轨 + P3 阶段 3.1 死代码清理（2026-06-13）：
+ * 第 23 批（2026-06-12）彻底清理双轨 + P3 阶段 3.1 死代码清理（2026-06-13） + P2 简化（2026-06-13）：
  * - 58 个 shared 技能已全部迁移到 SkillRegistry（新类）
- * - registerDefaultHandlers 仅注册 4 个装备技能（zhangba/keji/shuangxiong/jiuchi）
+ * - registerDefaultHandlers 仅注册 1 个装备技能（zhangba）— 3 个 stub 已删
  *   （P3 阶段 3.2 完成后也将迁出，SkillExecutor 最终彻底删除）
  * - 主入口 GameEngine.activateSkill 走 triggerTiming('onActivateSkill') → handleTimingOnActivateSkill → skillRegistry.dispatchTiming
- * - SkillExecutor.executeSkill 主要供 OnlineSkillHandler 等外部调用 4 个装备技能
+ * - SkillExecutor.executeSkill 主要供 OnlineSkillHandler 等外部调用 zhangba
  * - 保留通用辅助方法：requestPlayerChoice / requestCard / discardEquip / askSkillUse / askAndPick
  *   （P3 阶段 3.3 将下放到 GameEngine）
  * - 保留 getActiveSkills / getConvertSkills（P3 阶段 3.5 整合到 SkillRegistry）
  * - 保留 SkillEffectHandler 类（P3 阶段 3.6 处理）
- * - 已删除死代码（2026-06-13 P3 阶段 3.1）：
+ * - 已删除死代码（P3 阶段 3.1）：
  *   findResponseCard / hasHandler / checkSkillTrigger / TRIGGER_ALIASES / registerModifier
+ * - 已删除 stub 技能（P2 简化）：
+ *   executeJiuchi / executeKeji / executeShuangxiong（用户确认无具体实现且无实际使用）
+ * - 保留 executeZhangba（唯一有真实实现的装备技能，下一阶段 P2 类化）
  */
 export class SkillExecutor {
     constructor(gameEngine) {
@@ -24,11 +27,10 @@ export class SkillExecutor {
     }
 
     registerDefaultHandlers() {
-        // 仅注册 4 个装备技能（不在 shared/skills.js，未迁移到新类）
+        // P2 简化（2026-06-13）：3 个 stub 技能（jiuchi/keji/shuangxiong）已删除
+        // 用户确认：均无具体实现，且当前无实际使用
+        // 保留 zhangba（唯一有真实实现的装备技能，下一阶段 P2 类化）
         this.registerHandler('zhangba', this.executeZhangba.bind(this));
-        this.registerHandler('keji', this.executeKeji.bind(this));
-        this.registerHandler('shuangxiong', this.executeShuangxiong.bind(this));
-        this.registerHandler('jiuchi', this.executeJiuchi.bind(this));
     }
 
     registerHandler(skillId, handler) {
@@ -353,33 +355,6 @@ export class SkillExecutor {
         });
 
         return shaResult;
-    }
-
-    /**
-     * 酒诗（装备技能）：翻面当酒使用
-     */
-    executeJiuchi(player) {
-        if (player.flipped) {
-            player.flipped = false;
-            this.gameEngine.log(`${player.name} 发动【酒诗】翻面当酒使用`, 'skill');
-            this.gameEngine.emit('player_flip', { playerId: player.id, flipped: false });
-            return { success: true, usedAsJiu: true };
-        }
-        return { success: false, error: '未翻面，无法发动酒诗' };
-    }
-
-    /**
-     * 克己（装备技能）：被动生效
-     */
-    executeKeji(player) {
-        return { success: true, passive: true, message: '克己被动生效' };
-    }
-
-    /**
-     * 双雄（装备技能）：可进行判定获得不同颜色牌
-     */
-    executeShuangxiong(player) {
-        return { success: true, message: '双雄：可进行判定获得不同颜色牌' };
     }
 
     // ==================== 静态方法与查询 ====================

@@ -19,11 +19,10 @@ describe('SkillExecutor - 第 23 批：迁移后状态', () => {
             getCurrentPlayer: () => null,
         };
         const executor = new SkillExecutor(gameEngine);
-        // 4 个装备技能方法应存在
+        // P2 简化（2026-06-13）：3 个 stub 装备技能已删除
+        // 用户确认 jiuchi/keji/shuangxiong 无具体实现且无实际使用
+        // 保留 zhangba（唯一有真实实现的装备技能）
         expect(typeof executor.executeZhangba).toBe('function');
-        expect(typeof executor.executeKeji).toBe('function');
-        expect(typeof executor.executeShuangxiong).toBe('function');
-        expect(typeof executor.executeJiuchi).toBe('function');
     });
 
     it('未注册的技能（迁移完成的技能）返回 success:false（"未知技能"）', async () => {

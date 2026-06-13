@@ -69,13 +69,10 @@ describe('Phase 12: P2 4 个新迁移技能（SkillRegistry 路由）', () => {
     // 改为走 FangzhuSkill.onAfterDamage / FenchengSkill.onActivateSkill 时点
     // 第 23 批（2026-06-12）彻底清理双轨后：
     // - executeNiepan 旧占位 stub 也已完全删除
-    // - executeZhangba 保留为装备技能（不在 shared/skills.js，未迁移）
-    // - 4 个装备技能：zhangba/keji/shuangxiong/jiuchi
+    // - P2 简化（2026-06-13）：3 个 stub 装备技能（executeKeji/executeShuangxiong/executeJiuchi）已删除
+    // - 1 个装备技能：executeZhangba（唯一有真实实现，下一阶段 P2 类化）
     const skills = [
-        { name: 'executeZhangba', equip: true },
-        { name: 'executeKeji', equip: true },
-        { name: 'executeShuangxiong', equip: true },
-        { name: 'executeJiuchi', equip: true }
+        { name: 'executeZhangba', equip: true }
     ];
 
     skills.forEach(({ name, classFile, method, equip }) => {
