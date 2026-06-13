@@ -13,9 +13,10 @@
 | ✅ | 🔴 P0 | OnlineSkillHandler 死代码整文件删除 | -641 | 🟢 低 | ~30 分钟 |
 | ✅ | 🟢 P5 | 锁定技 inline `hasSkill` 替换为统一接口 | ~10 处 | 🟢 低 | ~1 小时 |
 | ✅ | 🟢 P6 | GameEventRouter + SkillExecutor 完整审计（产出 P3 重设计） | 纯审计 | 🟢 低 | ~30 分钟 |
+| ✅ | P3.1 | **死代码清理**（findResponseCard/hasHandler/checkSkillTrigger/TRIGGER_ALIASES/registerModifier） | -100 | 🟢 低 | ~30 分钟 |
 | ⏳ | 🔴 P1 | 装备技能类化（22 个 inline → EquipmentSkill） | ~300 | 🟡 中 | ~3-4 小时 |
 | ⏳ | 🟡 P2 | 4 个装备技能 + `executeSkill` 入口清理 | ~150 | 🟡 中 | ~1 小时 |
-| ⏳ | 🔴 P3 | SkillExecutor 完整迁移（重设计 6 阶段） | -445 | 🟠 中高 | ~8-10 小时 |
+| ⏳ | 🟡 P3.2-3.8 | SkillExecutor 完整迁移剩余阶段（装备类化/助手下放/executeSkill 整合/getActive 整合/SkillEffectHandler/测试改造/文件删除） | ~345 | 🟠 中高 | ~7-9 小时 |
 | ⏳ | 🟡 P4 | GameEngine.js 进一步拆分（6498 行） | 待定 | 🟠 中高 | ~4+ 小时 |
 
 **预期总收益**：~1500+ 行代码减少 + 23 个死代码方法清理 + 22 个 inline 装备效果类化
@@ -497,6 +498,37 @@ export class ZhugeSkill extends EquipmentSkill {
 
 ---
 
+## P3 阶段 3.1 完成记录
+
+**2026-06-13 ✅ 完成 — commit `4046521`**
+- **删除 5 个死代码方法**（共 -100 行）：
+  - `findResponseCard` (132-194)：0 调用
+  - `hasHandler` (63-65)：0 生产调用（仅旧 comprehensive_test.js 引用）
+  - `checkSkillTrigger` (453-463)：0 生产调用（仅旧 comprehensive_test.js 引用）
+  - `TRIGGER_ALIASES` (静态)：仅被 checkSkillTrigger 内部使用
+  - `registerModifier` (527-529)：0 调用
+  - `Utils` import：从未被引用
+- **P6 审计修正**：
+  - `discardEquip` 原计划删除，但实际有 2 个真实调用（GameEngine.js:5626 + GuoseSkill.js:172），需 P3.3 迁移
+  - `registerHandler` 仍被 4 个 registerDefaultHandlers 内部调用，将在 P3.2 后成为死代码
+- **测试改造**：
+  - `phase12_skill_migration.test.js`：删除 findResponseCard 断言
+  - `comprehensive_test.js`：清理 5 处死代码引用（hasHandler × 2、checkSkillTrigger × 3）
+- **测试基线**：89 文件 / 1840 用例通过 | 1 跳过 | 0 失败
+  （移除了 1 个 findResponseCard 死代码断言）
+- **文件变更**：
+  - `src/services/SkillExecutor.js` -104 行（136 → ~440 行）
+  - `tests/phase12_skill_migration.test.js` 注释更新 + 1 断言删除
+  - `tests/comprehensive_test.js` -14 行
+- **SkillExecutor.js 剩余内容**（~440 行）：
+  - 4 个助手方法：requestPlayerChoice / requestCard / discardEquip / askSkillUse / askAndPick
+  - 4 个装备执行方法：executeZhangba / executeJiuchi / executeKeji / executeShuangxiong
+  - 2 个冗余代理方法：getActiveSkills / getConvertSkills
+  - SkillEffectHandler 类（canUseSkill / modifyDamage）
+  - 内部机制：registerHandler / registerDefaultHandlers / skillHandlers / executeSkill
+
+---
+
 ## 执行顺序建议
 
 ```
@@ -515,21 +547,29 @@ Day 4+（约 13+ 小时）⏳ 待执行
 ```
 
 **建议执行顺序**（按依赖关系）：
-1. **P3 阶段 3.1** 死代码清理（30 分钟，🟢 零风险，可立即执行）
-2. **P1 → P2**（4-5 小时，为 P3 阶段 3.2 做准备）
-3. **P3 阶段 3.2-3.8**（7-9 小时，分批执行，每批独立可测）
-4. **P4** GameEngine 拆分（4+ 小时）
+1. ✅ **P3 阶段 3.1** 死代码清理（30 分钟）— commit `4046521`
+2. **P1 → P2**（4-5 小时，为 P3 阶段 3.2-3.4 做准备）
+3. **P3 阶段 3.2** 装备技能类化（依赖 P2）
+4. **P3 阶段 3.3** 助手下放 GameEngine（4 个方法 ~60 处调用改造）
+5. **P3 阶段 3.4** executeSkill 入口整合（依赖 3.2）
+6. **P3 阶段 3.5** getActiveSkills/getConvertSkills 整合（需新建 SkillRegistry 接口）
+7. **P3 阶段 3.6** SkillEffectHandler 处理
+8. **P3 阶段 3.7** 测试改造
+9. **P3 阶段 3.8** 删除 SkillExecutor.js + SkillEffectHandler 类（依赖 3.3+3.6+3.7）
+10. **P4** GameEngine 拆分（4+ 小时）
 
-**前置条件**：每个任务完成后必须跑 `npx vitest run` 确认 89 文件 / 1841 用例通过，0 失败
+**前置条件**：每个任务完成后必须跑 `npx vitest run` 确认 89 文件 / 1840+ 用例通过，0 失败
 
 ---
 
 ## 版本基线
 
-- **P6 commit**：`ec73883` (docs(server): P6 审计 + P3 重设计 6 阶段方案)
-- **测试基线**：89 文件 / 1841 用例通过 | 1 跳过 | 0 失败
+- **P3.1 commit**：`4046521` (refactor(server): P3 阶段 3.1 死代码清理（-100 行）)
+- **测试基线**：89 文件 / 1840 用例通过 | 1 跳过 | 0 失败
 - **下次基线检查点**：每个任务完成后立即验证
 - **历史 commits**：
+  - `f64501e` docs(server): 记录 P6 commit hash 到版本基线
+  - `ec73883` docs(server): P6 审计 + P3 重设计 6 阶段方案
   - `8071297` refactor(server): P5 锁定技 inline hasSkill 替换为 SkillRegistry 统一接口
   - `5cfdd05` refactor(server): 删除 OnlineSkillHandler 死代码（641 行）
   - `e2e1dca` chore(server): 提交第 24 批 + 形成服务器端重构任务清单
