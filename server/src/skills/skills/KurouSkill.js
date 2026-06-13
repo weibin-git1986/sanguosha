@@ -69,7 +69,7 @@ export class KurouSkill extends ActiveSkill {
         const e = this.engine;
 
         // 1. 询问发动
-        const useKurou = await e.skillExecutor.askSkillUse(player, {
+        const useKurou = await e.askSkillUse(player, {
             responseType: 'kurou',
             skillName: '苦肉',
             reason: `是否发动【苦肉】失去1点体力并摸两张牌？`

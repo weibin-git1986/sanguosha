@@ -51,7 +51,7 @@ export class HuangtianSkill extends BaseSkill {
         if (!this._canActivate(player)) return { activate: false, reason: this._lastReason };
 
         // 询问玩家是否发动
-        const askResult = await this.engine.skillExecutor.askSkillUse(player, 'huangtian');
+        const askResult = await this.engine.askSkillUse(player, 'huangtian');
         if (!askResult) return { activate: false, reason: 'cancelled' };
 
         // 找张角主公
@@ -66,7 +66,7 @@ export class HuangtianSkill extends BaseSkill {
         if (giftCards.length === 1) {
             selectedCard = giftCards[0];
         } else {
-            const choice = await this.engine.skillExecutor.requestPlayerChoice(player, 'huangtian_discard', {
+            const choice = await this.engine.requestPlayerChoice(player, 'huangtian_discard', {
                 candidates: giftCards
             });
             if (!choice || !choice.card) return { activate: false, reason: 'cancelled' };

@@ -62,10 +62,8 @@ function makeEngine(opts = {}) {
         players,
         skillMigration: opts.skillMigration || { fangzhu: true },
         skillRegistry: null,
-        skillExecutor: opts.skillExecutor || {
-            askSkillUse: vi.fn().mockResolvedValue(true),
-            requestPlayerChoice: vi.fn().mockResolvedValue({ targetId: null })
-        },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
+        requestPlayerChoice: opts.requestPlayerChoice || opts.skillExecutor?.requestPlayerChoice || vi.fn().mockResolvedValue({ targetId: null }),
         log: vi.fn(),
         emit: vi.fn(),
         getPlayerLogName: opts.getPlayerLogName || ((p) => `[${p.name}]`),
@@ -124,7 +122,7 @@ describe('放逐 (fangzhu) - onAfterDamage 守卫', () => {
         const skill = new FangzhuSkill(FANGZHU_META, e);
         await skill.onAfterDamage({ target, source: target, damage: 1 }, caopi);
 
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('非自己受伤时跳过', async () => {
@@ -137,7 +135,7 @@ describe('放逐 (fangzhu) - onAfterDamage 守卫', () => {
         // ctx.target !== caopi
         await skill.onAfterDamage({ target, source: caopi, damage: 1 }, caopi);
 
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('无其他存活角色时跳过', async () => {
@@ -149,12 +147,12 @@ describe('放逐 (fangzhu) - onAfterDamage 守卫', () => {
         const skill = new FangzhuSkill(FANGZHU_META, e);
         await skill.onAfterDamage({ target: caopi, source: caopi, damage: 1 }, caopi);
 
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('未发动时直接返回', async () => {
         const e = makeEngine();
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         const caopi = makePlayer('p1', { hp: 1, maxHp: 4, skills: ['放逐'], role: 'lord' });
         const target = makePlayer('p2');
         e.players.push(caopi, target);
@@ -173,10 +171,8 @@ describe('放逐 (fangzhu) - 完整发动流程', () => {
         const caopi = makePlayer('p1', { hp: 1, maxHp: 4, skills: ['放逐'], role: 'lord' });
         const enemy = makePlayer('p2', { role: 'rebel', hp: 3, maxHp: 3 });
         const e = makeEngine({
-            skillExecutor: {
-                askSkillUse: vi.fn().mockResolvedValue(true),
-                requestPlayerChoice: vi.fn().mockResolvedValue({ targetId: 'p2' })
-            }
+            askSkillUse: vi.fn().mockResolvedValue(true),
+            requestPlayerChoice: vi.fn().mockResolvedValue({ targetId: 'p2' })
         });
         e.players.push(caopi, enemy);
         // 敌方
@@ -202,10 +198,8 @@ describe('放逐 (fangzhu) - 完整发动流程', () => {
         const caopi = makePlayer('p1', { hp: 1, maxHp: 4, skills: ['放逐'], role: 'lord' });
         const enemy = makePlayer('p2', { role: 'rebel' });
         const e = makeEngine({
-            skillExecutor: {
-                askSkillUse: vi.fn().mockResolvedValue(true),
-                requestPlayerChoice: vi.fn().mockResolvedValue({ targetId: null })
-            }
+            askSkillUse: vi.fn().mockResolvedValue(true),
+            requestPlayerChoice: vi.fn().mockResolvedValue({ targetId: null })
         });
         e.players.push(caopi, enemy);
 
@@ -220,10 +214,8 @@ describe('放逐 (fangzhu) - 完整发动流程', () => {
         const caopi = makePlayer('p1', { hp: 4, maxHp: 4, skills: ['放逐'], role: 'lord' });
         const enemy = makePlayer('p2', { role: 'rebel' });
         const e = makeEngine({
-            skillExecutor: {
-                askSkillUse: vi.fn().mockResolvedValue(true),
-                requestPlayerChoice: vi.fn().mockResolvedValue({ targetId: 'p2' })
-            }
+            askSkillUse: vi.fn().mockResolvedValue(true),
+            requestPlayerChoice: vi.fn().mockResolvedValue({ targetId: 'p2' })
         });
         e.players.push(caopi, enemy);
 
@@ -240,10 +232,8 @@ describe('放逐 (fangzhu) - 完整发动流程', () => {
         const caopi = makePlayer('p1', { hp: 1, maxHp: 4, skills: ['放逐'], role: 'lord' });
         const enemy = makePlayer('p2', { role: 'rebel' });
         const e = makeEngine({
-            skillExecutor: {
-                askSkillUse: vi.fn().mockResolvedValue(true),
-                requestPlayerChoice: vi.fn().mockResolvedValue({ targetId: 'p2' })
-            }
+            askSkillUse: vi.fn().mockResolvedValue(true),
+            requestPlayerChoice: vi.fn().mockResolvedValue({ targetId: 'p2' })
         });
         e.players.push(caopi, enemy);
 
@@ -310,7 +300,7 @@ describe('放逐 (fangzhu) - SkillRegistry 集成', () => {
 
         await e.skillRegistry.dispatchTiming('afterDamage', { target: caopi, source: enemy, damage: 1 }, caopi);
 
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
     });
 });
 
@@ -318,7 +308,7 @@ describe('放逐 (fangzhu) - SkillRegistry 集成', () => {
 describe('放逐 (fangzhu) - 时点路由', () => {
     it('未发动时不调用 drawCardsAsync', async () => {
         const e = makeEngine();
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         const caopi = makePlayer('p1', { hp: 1, maxHp: 4, skills: ['放逐'], role: 'lord' });
         const enemy = makePlayer('p2', { role: 'rebel' });
         e.players.push(caopi, enemy);
@@ -339,7 +329,7 @@ describe('放逐 (fangzhu) - 时点路由', () => {
         // 通过 skillRegistry 路由
         await e.skillRegistry.dispatchTiming('afterDamage', { target: caopi, source: enemy, damage: 1 }, caopi);
 
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
-        expect(e.skillExecutor.askSkillUse.mock.calls[0][1].responseType).toBe('fangzhu');
+        expect(e.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse.mock.calls[0][1].responseType).toBe('fangzhu');
     });
 });

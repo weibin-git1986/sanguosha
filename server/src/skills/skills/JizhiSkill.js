@@ -67,7 +67,7 @@ export class JizhiSkill extends ActiveSkill {
         const e = this.engine;
 
         // 3. 询问发动
-        const useJizhi = await e.skillExecutor.askSkillUse(player, {
+        const useJizhi = await e.askSkillUse(player, {
             responseType: 'jizhi',
             skillName: '集智',
             reason: '是否发动【集智】摸一张牌？'

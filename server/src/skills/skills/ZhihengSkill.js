@@ -80,7 +80,7 @@ export class ZhihengSkill extends ActiveSkill {
         }
 
         // 3. 询问发动
-        const useZhiheng = await e.skillExecutor.askSkillUse(player, {
+        const useZhiheng = await e.askSkillUse(player, {
             responseType: 'zhiheng',
             skillName: '制衡',
             reason: `是否发动【制衡】？弃置任意张牌，摸等量牌`

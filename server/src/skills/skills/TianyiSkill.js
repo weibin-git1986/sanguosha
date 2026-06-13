@@ -75,7 +75,7 @@ export class TianyiSkill extends ActiveSkill {
         if (otherPlayers.length === 0) return;
 
         // 5. 询问发动
-        const useTianyi = await e.skillExecutor.askSkillUse(player, {
+        const useTianyi = await e.askSkillUse(player, {
             responseType: 'tianyi',
             skillName: '天义',
             reason: '是否发动【天义】与一名其他角色拼点？'
@@ -83,7 +83,7 @@ export class TianyiSkill extends ActiveSkill {
         if (!useTianyi) return;
 
         // 6. 选择目标（pick 1 from otherPlayers）
-        const target = await e.skillExecutor.requestPlayerChoice(player, {
+        const target = await e.requestPlayerChoice(player, {
             responseType: 'tianyi_target',
             reason: '请选择拼点目标',
             candidates: otherPlayers,

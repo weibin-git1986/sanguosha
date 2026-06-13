@@ -43,9 +43,7 @@ function makeEngine(opts = {}) {
         players,
         skillMigration: opts.skillMigration || { duanchang: true },
         skillRegistry: null,
-        skillExecutor: opts.skillExecutor || {
-            askSkillUse: vi.fn().mockResolvedValue(true)
-        },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         log: vi.fn(),
         emit: vi.fn(),
         getPlayerLogName: opts.getPlayerLogName || ((p) => `[${p.name}]`),

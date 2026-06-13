@@ -24,7 +24,7 @@
  *   ctx = { attacker, target, damage, element }
  * - 麒麟弓命中 → 选坐骑 → e.discardCard(target, card, { from: 'equip' })
  *
- * 玩家交互：复用 e.skillExecutor.askAndPick（统一 askAndPick 网络通信）
+ * 玩家交互：复用 e.askAndPick（统一 askAndPick 网络通信）
  *   - AI 用 aiPick 回调（默认选 horseMinus，保留原 AI 行为）
  *   - 玩家：emit('response_required') + waitForResponse（统一封装）
  *   - 自动 checkAndRevealForSkill（虽然装备技能不亮将，但走统一接口更安全）
@@ -83,7 +83,7 @@ export class QilinSkill extends EquipmentSkill {
             discardHorse = horses[0];
         } else {
             // 两匹：复用 askAndPick 统一接口（与青龙偃月刀同模式）
-            const pickResp = await e.skillExecutor.askAndPick(player, {
+            const pickResp = await e.askAndPick(player, {
                 responseType: 'qilin_choose',
                 skillName: '麒麟弓',
                 reason: '麒麟弓：选择要弃置的坐骑（首选 +1马）',

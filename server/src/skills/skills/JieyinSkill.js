@@ -74,7 +74,7 @@ export class JieyinSkill extends ActiveSkill {
         if (!selfWounded && woundedMaleAllies.length === 0) return;
 
         // 4. 询问（"可以"语义：玩家主动选择是否发动）
-        const useJieyin = await e.skillExecutor.askSkillUse(self, {
+        const useJieyin = await e.askSkillUse(self, {
             responseType: 'jieyin',
             skillName: '结姻',
             reason: '是否发动【结姻】，弃置两张手牌回复体力？'
@@ -85,7 +85,7 @@ export class JieyinSkill extends ActiveSkill {
         let target = null;
         if (selfWounded && woundedMaleAllies.length > 0) {
             // 让玩家选择
-            const targetResp = await e.skillExecutor.askAndPick(self, {
+            const targetResp = await e.askAndPick(self, {
                 responseType: 'jieyin_target',
                 skillName: '结姻',
                 reason: '请选择一名已受伤的男性角色',
@@ -125,7 +125,7 @@ export class JieyinSkill extends ActiveSkill {
         }
 
         // 7. 选 2 张手牌弃置
-        const cardChoiceResp = await e.skillExecutor.requestPlayerChoice(self, 'jieyin_card', {
+        const cardChoiceResp = await e.requestPlayerChoice(self, 'jieyin_card', {
             emitData: {
                 reason: '发动【结姻】，请选择两张手牌弃置',
                 handCardIds: self.handCards.map(c => c.id),

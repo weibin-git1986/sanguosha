@@ -61,9 +61,7 @@ function makeEngine(opts = {}) {
         players,
         skillMigration: opts.skillMigration || { hangshang: true },
         skillRegistry: null,
-        skillExecutor: opts.skillExecutor || {
-            askSkillUse: vi.fn().mockResolvedValue(true)
-        },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         log: vi.fn(),
         emit: vi.fn(),
         getPlayerLogName: opts.getPlayerLogName || ((p) => `[${p.name}]`),
@@ -130,7 +128,7 @@ describe('行殇 (hangshang) - onDeath 守卫', () => {
     });
 
     it('玩家选择不发动不拿牌', async () => {
-        e.skillExecutor.askSkillUse.mockResolvedValueOnce(false);
+        e.askSkillUse.mockResolvedValueOnce(false);
         await e.skillRegistry.dispatchTiming('onDeath', { player: dead, allCardsToDiscard: [{ card: makeCard({ id: 'd2' }) }] }, caopi);
         expect(e.gainCardsToHandAsync).not.toHaveBeenCalled();
     });

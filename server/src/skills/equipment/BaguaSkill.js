@@ -66,7 +66,7 @@ export class BaguaSkill extends EquipmentSkill {
 
         const e = this.engine;
 
-        const useBagua = await e.skillExecutor.askSkillUse(player, {
+        const useBagua = await e.askSkillUse(player, {
             responseType: 'bagua',
             skillName: '八卦阵',
             reason: '是否发动【八卦阵】进行判定？若判定为红色则视为打出【闪】。'

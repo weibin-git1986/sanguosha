@@ -50,7 +50,7 @@ export class YingziSkill extends ActiveSkill {
         const e = this.engine;
 
         // 询问发动（复用 SkillExecutor 通用网络基础设施）
-        const useYingzi = await e.skillExecutor.askSkillUse(player, {
+        const useYingzi = await e.askSkillUse(player, {
             responseType: 'yingzi',
             skillName: '英姿',
             reason: `是否发动【英姿】多摸一张牌？`,

@@ -63,7 +63,7 @@ export class GuanxingSkill extends ActiveSkill {
         if (viewCount <= 0) return;
 
         // 2. 询问发动
-        const useGuanxing = await e.skillExecutor.askSkillUse(player, {
+        const useGuanxing = await e.askSkillUse(player, {
             responseType: 'guanxing',
             skillName: '观星',
             reason: '是否发动【观星】，观看牌堆顶的牌？'

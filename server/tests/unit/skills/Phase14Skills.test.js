@@ -69,10 +69,8 @@ function makeEngine(opts = {}) {
         skillMigration: opts.skillMigration || { luanji: true, luanwu: true, mieji: true },
         skillRegistry: null,
         TIMEOUT_CONFIG: opts.TIMEOUT_CONFIG || { COUNTDOWN_TIMES: { DEFAULT: 15 }, RESPONSE_TIMEOUTS: { DEFAULT: 15000 } },
-        skillExecutor: opts.skillExecutor || {
-            askSkillUse: vi.fn().mockResolvedValue(true),
-            requestPlayerChoice: vi.fn().mockResolvedValue({})
-        },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
+        requestPlayerChoice: opts.requestPlayerChoice || opts.skillExecutor?.requestPlayerChoice || vi.fn().mockResolvedValue({}),
         log: vi.fn(),
         emit: vi.fn(),
         checkAndRevealForSkill: vi.fn(),
@@ -383,7 +381,7 @@ describe('乱击 (luanji) - 发动流程', () => {
     });
 
     it('玩家取消 askSkillUse → 不发动', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         const s = new LuanjiSkill(LUANJI_META, e);
         const ctx = { skillId: 'luanji', additionalData: { cardIds: [player.handCards[0].id, player.handCards[1].id] } };
         const result = await s.onActivateSkill(ctx, player);
@@ -509,7 +507,7 @@ describe('乱武 (luanwu) - 发动流程', () => {
     });
 
     it('玩家取消 askSkillUse → 不发动', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         const s = new LuanwuSkill(LUANWU_META, e);
         const ctx = { skillId: 'luanwu' };
         const result = await s.onActivateSkill(ctx, jiaxu);

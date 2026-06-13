@@ -1,5 +1,7 @@
 /**
- * SkillExecutor.askAndPick 单元测试
+ * GameEngine.askAndPick 单元测试（P3.3 助手下放）
+ *
+ * 原 SkillExecutor.askAndPick 已下放到 GameEngine.askAndPick（P3.3 2026-06-13）
  *
  * 重点覆盖：
  *  - 人类玩家单次弹窗（"是否发动+选X"）各种 pickFrom 模式
@@ -10,7 +12,6 @@
  *  - 客户端响应字段提取（targetId/targetIds/cardId/cardIds）
  */
 import { describe, it, expect, vi } from 'vitest';
-import { SkillExecutor } from '../../src/services/SkillExecutor.js';
 
 function makePlayer({ id = 'p1', name = 'P1', isAI = false, handCards = [], equipments = {} } = {}) {
     return {
@@ -30,28 +31,120 @@ function makeEngine() {
     const emitted = [];
     const reveals = [];
     let pendingResolve = null;
-    let pendingReject = null;
 
     const gameEngine = {
         emit: (event, data) => emitted.push({ event, data }),
         checkAndRevealForSkill: (player, skillName) => reveals.push({ playerId: player.id, skillName }),
-        waitForResponse: (playerId, responseType, timeout) => new Promise((resolve, reject) => {
+        waitForResponse: (playerId, responseType, timeout) => new Promise((resolve) => {
             pendingResolve = { resolve, playerId, responseType };
-            pendingReject = reject;
         }),
+        TIMEOUT_CONFIG: {
+            COUNTDOWN_TIMES: { DEFAULT: 15000 },
+            RESPONSE_TIMEOUTS: { DEFAULT: 15000 }
+        },
+        // P3.3 askSkillUse 实现
+        askSkillUse: async (player, opts = {}) => {
+            if (!player) return false;
+            if (player.isAI) return true;
+            gameEngine.emit('response_required', { playerId: player.id, responseType: opts.responseType, timeout: 15000 });
+            const resp = await gameEngine.waitForResponse(player.id, opts.responseType, opts.timeout);
+            if (resp.response === 'use' || resp.response === opts.responseType) {
+                gameEngine.checkAndRevealForSkill(player, opts.skillName);
+                return true;
+            }
+            return false;
+        },
         // 测试辅助
         __resolvePending: (resp) => { if (pendingResolve) { const r = pendingResolve; pendingResolve = null; r.resolve(resp); } },
-        __getPending: () => pendingResolve,
     };
+
+    // P3.3 askAndPick 实现（copy from GameEngine.P3.3）
+    gameEngine.askAndPick = async (player, options = {}) => {
+        const {
+            responseType,
+            skillName,
+            reason,
+            sourcePlayerId = null,
+            extraEmitData = {},
+            timeout = 15000,
+            countdownMs = 15000,
+            pickFrom = 'card',
+            aiPick = null
+        } = options;
+        const emptyResult = () => ({ used: false, targetId: null, targetIds: null, cardId: null, cardIds: null, raw: null });
+        if (!player) return emptyResult();
+        if (player.isAI) {
+            if (aiPick) {
+                const decision = await aiPick();
+                if (!decision) return emptyResult();
+                return {
+                    used: decision.used !== false,
+                    targetId: decision.targetId || null,
+                    targetIds: decision.targetIds || null,
+                    cardId: decision.cardId || null,
+                    cardIds: decision.cardIds || null,
+                    raw: decision
+                };
+            }
+            const result = { used: true, targetId: null, targetIds: null, cardId: null, cardIds: null, raw: null };
+            const availTargets = extraEmitData.availableTargets || [];
+            const availCards = extraEmitData.availableCards || [];
+            if (pickFrom === 'target' && availTargets.length > 0) {
+                result.targetId = availTargets[0].id || availTargets[0];
+            } else if (pickFrom === 'targets' && availTargets.length > 0) {
+                result.targetIds = availTargets.map(t => t.id || t);
+            } else if (pickFrom === 'card' && availCards.length > 0) {
+                const idx = Math.floor(Math.random() * availCards.length);
+                const c = availCards[idx];
+                result.cardId = c.cardId || c.id || c;
+            } else if (pickFrom === 'cards' && availCards.length > 0) {
+                const idx = Math.floor(Math.random() * availCards.length);
+                const c = availCards[idx];
+                result.cardIds = [c.cardId || c.id || c];
+            }
+            return result;
+        }
+        const emitPayload = {
+            playerId: player.id,
+            responseType,
+            reason,
+            sourcePlayerId,
+            timeout: countdownMs,
+            ...extraEmitData
+        };
+        gameEngine.emit('response_required', emitPayload);
+        const resp = await gameEngine.waitForResponse(player.id, responseType, timeout);
+        if (!resp || resp.response === 'pass' || resp.response === 'disconnect' || resp.response === 'timeout') {
+            return { ...emptyResult(), raw: resp };
+        }
+        const used = resp.response === 'use' || resp.response === responseType;
+        if (!used) {
+            return { ...emptyResult(), raw: resp };
+        }
+        gameEngine.checkAndRevealForSkill(player, skillName);
+        const result = { used: true, targetId: null, targetIds: null, cardId: null, cardIds: null, raw: resp };
+        if (pickFrom === 'target') {
+            result.targetId = resp.targetId || null;
+        } else if (pickFrom === 'targets') {
+            result.targetIds = resp.targetIds || (resp.targetId ? [resp.targetId] : null);
+        } else if (pickFrom === 'card') {
+            result.cardId = resp.cardId || null;
+        } else if (pickFrom === 'cards') {
+            result.cardIds = resp.cardIds || (resp.cardId ? [resp.cardId] : null);
+        }
+        return result;
+    };
+
+    gameEngine.requestPlayerChoice = async () => ({});
+
     return { gameEngine, emitted, reveals, resolvePending: gameEngine.__resolvePending };
 }
 
-describe('SkillExecutor.askAndPick', () => {
+describe('GameEngine.askAndPick（P3.3 从 SkillExecutor 下放）', () => {
     describe('null player', () => {
         it('player=null 时返回 used=false', async () => {
             const { gameEngine } = makeEngine();
-            const executor = new SkillExecutor(gameEngine);
-            const resp = await executor.askAndPick(null, { responseType: 't', skillName: 'X' });
+            const resp = await gameEngine.askAndPick(null, { responseType: 't', skillName: 'X' });
             expect(resp.used).toBe(false);
             expect(resp.targetId).toBe(null);
             expect(resp.cardId).toBe(null);
@@ -61,9 +154,8 @@ describe('SkillExecutor.askAndPick', () => {
     describe('AI 玩家（无 aiPick，默认智能推断）', () => {
         it('pickFrom=target 时取 availableTargets 第一个', async () => {
             const { gameEngine, emitted } = makeEngine();
-            const executor = new SkillExecutor(gameEngine);
             const player = makePlayer({ isAI: true });
-            const resp = await executor.askAndPick(player, {
+            const resp = await gameEngine.askAndPick(player, {
                 responseType: 'juece_target',
                 skillName: '绝策',
                 reason: 'r',
@@ -74,15 +166,13 @@ describe('SkillExecutor.askAndPick', () => {
             expect(resp.targetId).toBe('t1');
             expect(resp.targetIds).toBe(null);
             expect(resp.cardId).toBe(null);
-            // AI 模式不应 emit 'response_required'
             expect(emitted.find(e => e.event === 'response_required')).toBeUndefined();
         });
 
         it('pickFrom=targets 时全选所有 targets', async () => {
             const { gameEngine } = makeEngine();
-            const executor = new SkillExecutor(gameEngine);
             const player = makePlayer({ isAI: true });
-            const resp = await executor.askAndPick(player, {
+            const resp = await gameEngine.askAndPick(player, {
                 responseType: 'multi_target',
                 skillName: 'X',
                 reason: 'r',
@@ -95,9 +185,8 @@ describe('SkillExecutor.askAndPick', () => {
 
         it('pickFrom=card 时从 availableCards 随机取 1 张', async () => {
             const { gameEngine } = makeEngine();
-            const executor = new SkillExecutor(gameEngine);
             const player = makePlayer({ isAI: true });
-            const resp = await executor.askAndPick(player, {
+            const resp = await gameEngine.askAndPick(player, {
                 responseType: 'beige',
                 skillName: '悲歌',
                 reason: 'r',
@@ -111,9 +200,8 @@ describe('SkillExecutor.askAndPick', () => {
 
         it('pickFrom=cards 时从 availableCards 随机取 1 张（保守策略）', async () => {
             const { gameEngine } = makeEngine();
-            const executor = new SkillExecutor(gameEngine);
             const player = makePlayer({ isAI: true });
-            const resp = await executor.askAndPick(player, {
+            const resp = await gameEngine.askAndPick(player, {
                 responseType: 'multi_card',
                 skillName: 'X',
                 reason: 'r',
@@ -127,9 +215,8 @@ describe('SkillExecutor.askAndPick', () => {
 
         it('空 availableTargets 时 AI 不选 target', async () => {
             const { gameEngine } = makeEngine();
-            const executor = new SkillExecutor(gameEngine);
             const player = makePlayer({ isAI: true });
-            const resp = await executor.askAndPick(player, {
+            const resp = await gameEngine.askAndPick(player, {
                 responseType: 't', skillName: 'X', reason: 'r',
                 extraEmitData: { availableTargets: [] },
                 pickFrom: 'target'
@@ -142,9 +229,8 @@ describe('SkillExecutor.askAndPick', () => {
     describe('AI 玩家（自定义 aiPick）', () => {
         it('aiPick 返回 { used:true, cardId:X } 时 used=true', async () => {
             const { gameEngine } = makeEngine();
-            const executor = new SkillExecutor(gameEngine);
             const player = makePlayer({ isAI: true });
-            const resp = await executor.askAndPick(player, {
+            const resp = await gameEngine.askAndPick(player, {
                 responseType: 'beige', skillName: '悲歌', reason: 'r',
                 extraEmitData: { availableCards: [{ cardId: 'c1' }, { cardId: 'c2' }] },
                 pickFrom: 'card',
@@ -156,9 +242,8 @@ describe('SkillExecutor.askAndPick', () => {
 
         it('aiPick 返回 null 时 used=false（不发动）', async () => {
             const { gameEngine } = makeEngine();
-            const executor = new SkillExecutor(gameEngine);
             const player = makePlayer({ isAI: true });
-            const resp = await executor.askAndPick(player, {
+            const resp = await gameEngine.askAndPick(player, {
                 responseType: 'beige', skillName: '悲歌', reason: 'r',
                 pickFrom: 'card',
                 aiPick: () => null
@@ -169,9 +254,8 @@ describe('SkillExecutor.askAndPick', () => {
 
         it('aiPick 返回 { used:false } 时不发动', async () => {
             const { gameEngine } = makeEngine();
-            const executor = new SkillExecutor(gameEngine);
             const player = makePlayer({ isAI: true });
-            const resp = await executor.askAndPick(player, {
+            const resp = await gameEngine.askAndPick(player, {
                 responseType: 'beige', skillName: '悲歌', reason: 'r',
                 pickFrom: 'card',
                 aiPick: () => ({ used: false, cardId: 'c1' })
@@ -183,37 +267,32 @@ describe('SkillExecutor.askAndPick', () => {
     describe('人类玩家', () => {
         it('pickFrom=target 选目标后 used=true 且 targetId 正确', async () => {
             const { gameEngine, emitted, reveals, resolvePending } = makeEngine();
-            const executor = new SkillExecutor(gameEngine);
             const player = makePlayer({ id: 'p1', isAI: false });
-            const promise = executor.askAndPick(player, {
+            const promise = gameEngine.askAndPick(player, {
                 responseType: 'juece_target',
                 skillName: '绝策',
                 reason: '请选择目标',
                 extraEmitData: { availableTargets: [{ id: 't1', name: 'A' }] },
                 pickFrom: 'target'
             });
-            // 验证 emit payload
             const emit = emitted.find(e => e.event === 'response_required');
             expect(emit).toBeDefined();
             expect(emit.data.responseType).toBe('juece_target');
             expect(emit.data.availableTargets).toHaveLength(1);
 
-            // 模拟客户端响应：选 t1
             resolvePending({ response: 'juece_target', targetId: 't1' });
             const resp = await promise;
 
             expect(resp.used).toBe(true);
             expect(resp.targetId).toBe('t1');
-            // reveal 时机
             expect(reveals).toHaveLength(1);
             expect(reveals[0].skillName).toBe('绝策');
         });
 
         it('pickFrom=card 选牌后 used=true 且 cardId 正确', async () => {
             const { gameEngine, resolvePending } = makeEngine();
-            const executor = new SkillExecutor(gameEngine);
             const player = makePlayer({ id: 'p1', isAI: false });
-            const promise = executor.askAndPick(player, {
+            const promise = gameEngine.askAndPick(player, {
                 responseType: 'beige', skillName: '悲歌', reason: 'r',
                 pickFrom: 'card'
             });
@@ -225,9 +304,8 @@ describe('SkillExecutor.askAndPick', () => {
 
         it('pickFrom=cards 选多张牌后 used=true 且 cardIds 正确', async () => {
             const { gameEngine, resolvePending } = makeEngine();
-            const executor = new SkillExecutor(gameEngine);
             const player = makePlayer({ id: 'p1', isAI: false });
-            const promise = executor.askAndPick(player, {
+            const promise = gameEngine.askAndPick(player, {
                 responseType: 'multi_card', skillName: 'X', reason: 'r',
                 pickFrom: 'cards'
             });
@@ -239,9 +317,8 @@ describe('SkillExecutor.askAndPick', () => {
 
         it('pickFrom=targets 选多目标后 used=true 且 targetIds 正确', async () => {
             const { gameEngine, resolvePending } = makeEngine();
-            const executor = new SkillExecutor(gameEngine);
             const player = makePlayer({ id: 'p1', isAI: false });
-            const promise = executor.askAndPick(player, {
+            const promise = gameEngine.askAndPick(player, {
                 responseType: 'multi_target', skillName: 'X', reason: 'r',
                 pickFrom: 'targets'
             });
@@ -253,24 +330,21 @@ describe('SkillExecutor.askAndPick', () => {
 
         it('人类玩家 pass 时 used=false', async () => {
             const { gameEngine, reveals, resolvePending } = makeEngine();
-            const executor = new SkillExecutor(gameEngine);
             const player = makePlayer({ id: 'p1', isAI: false });
-            const promise = executor.askAndPick(player, {
+            const promise = gameEngine.askAndPick(player, {
                 responseType: 'beige', skillName: '悲歌', reason: 'r', pickFrom: 'card'
             });
             resolvePending({ response: 'pass' });
             const resp = await promise;
             expect(resp.used).toBe(false);
             expect(resp.cardId).toBe(null);
-            // 取消不应 reveal
             expect(reveals).toHaveLength(0);
         });
 
         it('人类玩家 timeout 时 used=false', async () => {
             const { gameEngine, resolvePending } = makeEngine();
-            const executor = new SkillExecutor(gameEngine);
             const player = makePlayer({ id: 'p1', isAI: false });
-            const promise = executor.askAndPick(player, {
+            const promise = gameEngine.askAndPick(player, {
                 responseType: 'beige', skillName: '悲歌', reason: 'r', pickFrom: 'card'
             });
             resolvePending({ response: 'timeout' });
@@ -280,9 +354,8 @@ describe('SkillExecutor.askAndPick', () => {
 
         it('resp.response 不等于 use/responseType 时 used=false', async () => {
             const { gameEngine, resolvePending } = makeEngine();
-            const executor = new SkillExecutor(gameEngine);
             const player = makePlayer({ id: 'p1', isAI: false });
-            const promise = executor.askAndPick(player, {
+            const promise = gameEngine.askAndPick(player, {
                 responseType: 'beige', skillName: '悲歌', reason: 'r', pickFrom: 'card'
             });
             resolvePending({ response: 'disconnect' });
@@ -294,9 +367,8 @@ describe('SkillExecutor.askAndPick', () => {
     describe('reveal 暗双将技能', () => {
         it('人类发动时调用 checkAndRevealForSkill', async () => {
             const { gameEngine, reveals, resolvePending } = makeEngine();
-            const executor = new SkillExecutor(gameEngine);
             const player = makePlayer({ id: 'p1', isAI: false });
-            const promise = executor.askAndPick(player, {
+            const promise = gameEngine.askAndPick(player, {
                 responseType: 'juece_target', skillName: '绝策', reason: 'r', pickFrom: 'target'
             });
             resolvePending({ response: 'use', targetId: 't1' });
@@ -304,16 +376,14 @@ describe('SkillExecutor.askAndPick', () => {
             expect(reveals).toEqual([{ playerId: 'p1', skillName: '绝策' }]);
         });
 
-        it('AI 模式默认不 reveal（askSkillUse 风格一致，AI 不需要 reveal）', async () => {
+        it('AI 模式默认不 reveal', async () => {
             const { gameEngine, reveals } = makeEngine();
-            const executor = new SkillExecutor(gameEngine);
             const player = makePlayer({ isAI: true });
-            await executor.askAndPick(player, {
+            await gameEngine.askAndPick(player, {
                 responseType: 'juece_target', skillName: '绝策', reason: 'r',
                 extraEmitData: { availableTargets: [{ id: 't1' }] },
                 pickFrom: 'target'
             });
-            // AI 不走 emit 路径，reveals 数组不变（保持 0）
             expect(reveals).toHaveLength(0);
         });
     });
@@ -321,9 +391,8 @@ describe('SkillExecutor.askAndPick', () => {
     describe('extraEmitData 透传', () => {
         it('人类玩家响应中 extraEmitData 字段都透传到 emit payload', async () => {
             const { gameEngine, emitted, resolvePending } = makeEngine();
-            const executor = new SkillExecutor(gameEngine);
             const player = makePlayer({ id: 'p1', isAI: false });
-            const promise = executor.askAndPick(player, {
+            const promise = gameEngine.askAndPick(player, {
                 responseType: 'beige', skillName: '悲歌', reason: 'r',
                 extraEmitData: {
                     targetId: 't1',

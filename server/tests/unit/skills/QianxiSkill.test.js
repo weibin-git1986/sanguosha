@@ -54,9 +54,7 @@ function makeEngine(opts = {}) {
     const e = {
         players: opts.players || [],
         skillMigration: opts.skillMigration || { qianxi: false },
-        skillExecutor: opts.skillExecutor || {
-            askSkillUse: vi.fn().mockResolvedValue(true)
-        },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         calculateDistance: opts.calculateDistance || vi.fn(() => 1),
         performJudge: opts.performJudge || vi.fn().mockResolvedValue(makeCard({ suit: 'spade' })),
         log: vi.fn(),
@@ -109,30 +107,30 @@ describe('QianxiSkill - onBeforeDamage 触发条件', () => {
     it('source 死亡 → 跳过', async () => {
         source.isDead = true;
         await new QianxiSkill(QIANXI_META, e).onBeforeDamage({ target, source }, source);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('target 死亡 → 跳过', async () => {
         target.isDead = true;
         await new QianxiSkill(QIANXI_META, e).onBeforeDamage({ target, source }, source);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('target 缺失 → 跳过', async () => {
         await new QianxiSkill(QIANXI_META, e).onBeforeDamage({ source }, source);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('距离 !== 1 → 跳过', async () => {
         e.calculateDistance = vi.fn(() => 2);
         await new QianxiSkill(QIANXI_META, e).onBeforeDamage({ target, source }, source);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('距离 === 1 + 都存活 → 询问发动', async () => {
         e.calculateDistance = vi.fn(() => 1);
         await new QianxiSkill(QIANXI_META, e).onBeforeDamage({ target, source }, source);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
     });
 });
 
@@ -147,7 +145,7 @@ describe('QianxiSkill - onBeforeDamage 发动 + 判定结果', () => {
     });
 
     it('玩家取消发动 → 不调 performJudge', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new QianxiSkill(QIANXI_META, e).onBeforeDamage({ target, source }, source);
         expect(e.performJudge).not.toHaveBeenCalled();
     });
@@ -242,8 +240,8 @@ describe('QianxiSkill - SkillRegistry 集成', () => {
         e.skillMigration.qianxi = true;
         e.skillRegistry.attachToPlayer(source, ['qianxi']);
         e.calculateDistance = vi.fn(() => 1);
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await e.skillRegistry.dispatchTiming('beforeDamage', { target, source, skipDamage: false }, source);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
     });
 });

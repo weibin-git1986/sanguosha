@@ -138,7 +138,7 @@ export class DingpinSkill extends ActiveSkill {
         if (otherPlayers.length === 0) return;
 
         // 询问发动
-        const useSkill = await e.skillExecutor.askSkillUse(player, 'dingpin', {
+        const useSkill = await e.askSkillUse(player, 'dingpin', {
             reason: '是否发动【定品】？'
         });
         if (!useSkill) return;
@@ -157,7 +157,7 @@ export class DingpinSkill extends ActiveSkill {
             return;
         }
 
-        const choiceResult = await e.skillExecutor.requestPlayerChoice(player, 'dingpin_target', {
+        const choiceResult = await e.requestPlayerChoice(player, 'dingpin_target', {
             reason: '选择定品目标（已受伤角色）',
             candidates: injuredTargets,
             parseResponse: (resp) => {
@@ -181,7 +181,7 @@ export class DingpinSkill extends ActiveSkill {
         }
 
         // 选弃置的手牌
-        const cardChoice = await e.skillExecutor.requestPlayerChoice(player, 'dingpin_discard', {
+        const cardChoice = await e.requestPlayerChoice(player, 'dingpin_discard', {
             reason: '选择弃置的手牌（与本回合已用类别都不同）',
             candidates: discardable,
             parseResponse: (resp) => {

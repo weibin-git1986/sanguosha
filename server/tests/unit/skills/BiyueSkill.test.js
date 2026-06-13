@@ -41,9 +41,7 @@ function makeEngine(opts = {}) {
             draw: vi.fn(() => drawnCard)
         },
         drawCardsAsync,
-        skillExecutor: opts.skillExecutor || {
-            askSkillUse: vi.fn().mockResolvedValue(true)
-        },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         log: vi.fn(), emit: vi.fn(), checkAndRevealForSkill: vi.fn(),
         getPlayerLogName: vi.fn((p) => p.name || p.id),
         getAlivePlayers: vi.fn(() => e.players.filter(p => !p.isDead))
@@ -78,7 +76,7 @@ describe('BiyueSkill - onTurnEndBefore 时点逻辑', () => {
     });
 
     it('玩家取消发动 → 不摸牌', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new BiyueSkill(BIYUE_META, e).onTurnEndBefore(ctx, player);
         expect(e.drawCardsAsync).not.toHaveBeenCalled();
         expect(player.handCards.length).toBe(0);
@@ -115,7 +113,7 @@ describe('BiyueSkill - onTurnEndBefore 时点逻辑', () => {
     it('玩家死亡 → return 不发动', async () => {
         player.isDead = true;
         await new BiyueSkill(BIYUE_META, e).onTurnEndBefore(ctx, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 });
 
@@ -139,7 +137,7 @@ describe('BiyueSkill - 与 SkillRegistry 集成', () => {
         e.skillRegistry.attachToPlayer(player, ['biyue']);
         const ctx = { player };
         await e.skillRegistry.dispatchTiming('turnEndBefore', ctx, player);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
         expect(e.drawCardsAsync).toHaveBeenCalledWith(player, 1, expect.objectContaining({ phase: 'skill', reason: 'biyue' }));
         // P5 摸牌流程统一（2026-06-11）：card 写入由 GameEngine.drawCardsAsync 内部负责（gainCardsToHandAsync），
         // 测试中 mock 不真实 push

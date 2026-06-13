@@ -183,9 +183,9 @@ function makeEngine({
                 }
                 if (timing === 'beforeShaHit') {
                     // P25 批次 2 修复版：模拟 HanbingSkill.onBeforeShaHit（attacker 视角）
-                    // 真实实现：走 e.skillExecutor.askSkillUse 统一接口
+                    // 真实实现：走 e.askSkillUse 统一接口
                     if (player.equipments.weapon && player.equipments.weapon.key === 'hanbing') {
-                        const useHanbing = await gameEngine.skillExecutor.askSkillUse(player, {
+                        const useHanbing = await gameEngine.askSkillUse(player, {
                             responseType: 'hanbing_choice',
                             skillName: '寒冰剑',
                             reason: '是否使用【寒冰剑】效果，改为弃置目标2张牌而非造成伤害？'
@@ -209,7 +209,7 @@ function makeEngine({
                 }
                 if (timing === 'afterShaHit') {
                     // P25 批次 2 修复版：模拟 QilinSkill.onAfterShaHit（attacker 视角）
-                    // 真实实现：走 e.skillExecutor.askAndPick 统一接口
+                    // 真实实现：走 e.askAndPick 统一接口
                     if (player.equipments.weapon && player.equipments.weapon.key === 'qilin' && ctx.target) {
                         const t = ctx.target;
                         if (t.equipments.horseMinus || t.equipments.horsePlus) {
@@ -223,7 +223,7 @@ function makeEngine({
                                 discardHorse = horses[0];
                             } else {
                                 // 调用 mock engine 的 askAndPick（与真实代码路径一致）
-                                const pickResp = await gameEngine.skillExecutor.askAndPick(player, {
+                                const pickResp = await gameEngine.askAndPick(player, {
                                     responseType: 'qilin_choose',
                                     skillName: '麒麟弓',
                                     reason: '麒麟弓：选择要弃置的坐骑',
@@ -256,9 +256,9 @@ function makeEngine({
                 }
                 if (timing === 'afterShaDodged') {
                     // P25 批次 3：模拟 GuanshiSkill.onAfterShaDodged（attacker 视角）
-                    // 真实实现：走 e.skillExecutor.askSkillUse 统一接口
+                    // 真实实现：走 e.askSkillUse 统一接口
                     if (player.equipments.weapon && player.equipments.weapon.key === 'guanshi' && player.handCards.length >= 2) {
-                        const useGuanshi = await gameEngine.skillExecutor.askSkillUse(player, {
+                        const useGuanshi = await gameEngine.askSkillUse(player, {
                             responseType: 'guanshi_activate',
                             skillName: '贯石斧',
                             reason: '贯石斧：是否弃置两张牌强制造成伤害？'
@@ -277,11 +277,11 @@ function makeEngine({
                         }
                     }
                     // P25 批次 3：模拟 QinglongSkill.onAfterShaDodged（attacker 视角）
-                    // 真实实现：走 e.skillExecutor.askAndPick(pickFrom: 'card', aiPick) 统一接口
+                    // 真实实现：走 e.askAndPick(pickFrom: 'card', aiPick) 统一接口
                     if (!ctx.forceHit && player.equipments.weapon && player.equipments.weapon.key === 'qinglong' && !ctx.continueSha) {
                         const shaCards = (player.handCards || []).filter(c => ['sha', 'huosha', 'leisha', 'bing_sha'].includes(c.key));
                         if (shaCards.length > 0) {
-                            const qinglongResp = await gameEngine.skillExecutor.askAndPick(player, {
+                            const qinglongResp = await gameEngine.askAndPick(player, {
                                 responseType: 'qinglong_continue',
                                 skillName: '青龙偃月刀',
                                 reason: '青龙偃月刀：是否继续出杀？',
@@ -374,26 +374,24 @@ function makeEngine({
         // shaUseSystem 引用（外部绑定，供借刀等场景调用 executeSha）
         __shaUseSystemRef: { execute: async () => ({ success: false, error: 'not bound' }) },
 
-        // skillExecutor（寒冰剑/贯石斧/青龙偃月刀/猛进；铁骑已在 GameEngine.handleTimingCanRespondShan）
-        skillExecutor: {
-            askSkillUse: async (player, opts) => {
-                if (opts.responseType === 'tieji' || opts.responseType === 'guanshi_activate'
-                    || opts.responseType === 'hanbing_choice' || opts.responseType === 'mengjin_select'
-                    || opts.responseType === 'qinglong_continue') {
-                    // 默认人类决策：mock 决定是否使用
-                    const humanResp = humanResponses.get(`${player.id}:${opts.responseType}`);
-                    if (humanResp) return humanResp.response === 'use';
-                    return false;
-                }
-                return false;
-            },
-            askAndPick: async (player, opts) => {
+        // askSkillUse（寒冰剑/贯石斧/青龙偃月刀/猛进；铁骑已在 GameEngine.handleTimingCanRespondShan）
+        askSkillUse: async (player, opts) => {
+            if (opts.responseType === 'tieji' || opts.responseType === 'guanshi_activate'
+                || opts.responseType === 'hanbing_choice' || opts.responseType === 'mengjin_select'
+                || opts.responseType === 'qinglong_continue') {
+                // 默认人类决策：mock 决定是否使用
                 const humanResp = humanResponses.get(`${player.id}:${opts.responseType}`);
-                if (humanResp) return humanResp;
-                return { used: false };
-            },
-            executeQianxi: async () => {}
+                if (humanResp) return humanResp.response === 'use';
+                return false;
+            }
+            return false;
         },
+        askAndPick: async (player, opts) => {
+            const humanResp = humanResponses.get(`${player.id}:${opts.responseType}`);
+            if (humanResp) return humanResp;
+            return { used: false };
+        },
+        executeQianxi: async () => {},
 
         GAME_PHASES: { PLAY: 'play' }
     };
@@ -597,7 +595,7 @@ describe('ShaUseSystem', () => {
             gameEngine.registerTimingHandler('beforeShaHit', (ctx) => shaUseSystem.handleTimingBeforeShaHit(ctx));
             gameEngine.registerTimingHandler('afterShaHit', (ctx) => shaUseSystem.handleTimingAfterShaHit(ctx));
             // mock 贯石斧决策 = 使用
-            gameEngine.skillExecutor.askSkillUse = async (player, opts) => {
+            gameEngine.askSkillUse = async (player, opts) => {
                 if (opts.responseType === 'guanshi_activate') return true;
                 return false;
             };
@@ -630,7 +628,7 @@ describe('ShaUseSystem', () => {
             gameEngine.registerTimingHandler('beforeShaHit', (ctx) => shaUseSystem.handleTimingBeforeShaHit(ctx));
             gameEngine.registerTimingHandler('afterShaHit', (ctx) => shaUseSystem.handleTimingAfterShaHit(ctx));
             // mock 青龙偃月刀 = 继续出杀
-            gameEngine.skillExecutor.askAndPick = async (player, opts) => {
+            gameEngine.askAndPick = async (player, opts) => {
                 if (opts.responseType === 'qinglong_continue') {
                     return { used: true, cardId: extraSha.id };
                 }
@@ -661,7 +659,7 @@ describe('ShaUseSystem', () => {
             gameEngine.registerTimingHandler('afterShaDodged', (ctx) => shaUseSystem.handleTimingAfterShaDodged(ctx));
             gameEngine.registerTimingHandler('beforeShaHit', (ctx) => shaUseSystem.handleTimingBeforeShaHit(ctx));
             gameEngine.registerTimingHandler('afterShaHit', (ctx) => shaUseSystem.handleTimingAfterShaHit(ctx));
-            gameEngine.skillExecutor.askSkillUse = async (player, opts) => {
+            gameEngine.askSkillUse = async (player, opts) => {
                 if (opts.responseType === 'hanbing_choice') return true;
                 return false;
             };

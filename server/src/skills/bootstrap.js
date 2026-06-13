@@ -420,7 +420,7 @@ export const SKILL_REGISTRY_BOOTSTRAP = (registry) => {
     //   - ShaUseSystem.handleTimingAfterShaHit 中 qilin 内联代码（40 行）完全删除
     // askSkillUse 依赖解除（已完成）：
     //   - 旧实现自写 emit+waitForResponse（依赖 SkillExecutor 内部）
-    //   - 新实现用 e.skillExecutor.askSkillUse / askAndPick（统一接口，与贯石斧/八卦阵/青囊同模式）
+    //   - 新实现用 e.askSkillUse / askAndPick（统一接口，与贯石斧/八卦阵/青囊同模式）
     registry.registerSkillClass(HANBING_META, HanbingSkill);
     registry.registerSkillClass(QILIN_META, QilinSkill);
 
@@ -433,8 +433,8 @@ export const SKILL_REGISTRY_BOOTSTRAP = (registry) => {
     //   - ShaUseSystem.handleTimingAfterShaDodged 中贯石斧内联代码（25 行）完全删除
     //   - ShaUseSystem.handleTimingAfterShaDodged 中青龙偃月刀内联代码（23 行）完全删除
     // 统一接口：雌雄双股剑用 e.requestResponse（与 LiuliSkill 选牌同模式）
-    //          贯石斧用 e.skillExecutor.askSkillUse（与原内联代码同模式）
-    //          青龙偃月刀用 e.skillExecutor.askAndPick（与原内联代码同模式）
+    //          贯石斧用 e.askSkillUse（与原内联代码同模式）
+    //          青龙偃月刀用 e.askAndPick（与原内联代码同模式）
     registry.registerSkillClass(CIXIONG_META, CixiongSkill);
     registry.registerSkillClass(GUANSHI_META, GuanshiSkill);
     registry.registerSkillClass(QINGLONG_META, QinglongSkill);

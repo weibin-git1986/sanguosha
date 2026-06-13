@@ -67,7 +67,7 @@ export class LuanwuSkill extends LimitedSkill {
         }
 
         // 3. 询问发动
-        const useLuanwu = await e.skillExecutor.askSkillUse(player, {
+        const useLuanwu = await e.askSkillUse(player, {
             responseType: 'luanwu',
             skillName: '乱武',
             reason: `是否发动限定技【乱武】？令除你外的所有角色依次对与其距离最近的另一名角色使用【杀】,无法出杀者失去1点体力`
@@ -104,7 +104,7 @@ export class LuanwuSkill extends LimitedSkill {
             // 6.2 平局时由玩家选择（closestTargets 长度 > 1）
             let target = closestTargets[0];
             if (closestTargets.length > 1) {
-                const chosen = await e.skillExecutor.requestPlayerChoice(p, 'luanwu_selectTarget', {
+                const chosen = await e.requestPlayerChoice(p, 'luanwu_selectTarget', {
                     candidates: closestTargets,
                     emitData: {
                         reason: `【乱武】请选择对 ${e.getPlayerLogName(p)} 距离最近的目标之一`,

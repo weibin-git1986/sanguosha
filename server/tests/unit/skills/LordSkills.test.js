@@ -66,11 +66,8 @@ function makeEngine(opts = {}) {
         phase: opts.phase || 'play',
         skillMigration: opts.skillMigration || { huangtian: true, jijiang: true },
         skillRegistry: null,
-        skillExecutor: opts.skillExecutor || {
-            askSkillUse: vi.fn().mockResolvedValue(true),
-            requestPlayerChoice: vi.fn().mockResolvedValue({ card: null }),
-            getAIResponse: vi.fn().mockReturnValue({ response: 'cancel' })
-        },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
+        requestPlayerChoice: opts.requestPlayerChoice || opts.skillExecutor?.requestPlayerChoice || vi.fn().mockResolvedValue({ card: null }),
         log: vi.fn(),
         emit: vi.fn(),
         giveCardFromHand: opts.giveCardFromHand || vi.fn().mockResolvedValue({ success: true }),
@@ -246,15 +243,15 @@ describe('黄天 (huangtian) - 发动流程', () => {
 
     it('手牌有 2 张闪（+1 张其他）→ askSkillUse → requestPlayerChoice', async () => {
         qunPlayer.handCards = [makeCard({ key: 'shan' }), makeCard({ key: 'shan' }), makeCard({ key: 'sha' })];
-        e.skillExecutor.requestPlayerChoice = vi.fn().mockResolvedValue({ card: qunPlayer.handCards[0] });
+        e.requestPlayerChoice = vi.fn().mockResolvedValue({ card: qunPlayer.handCards[0] });
         const s = new HuangtianSkill(HUANGTIAN_META, e);
         const result = await s.onActivateSkill({ player: qunPlayer }, qunPlayer);
         expect(result.activate).toBe(true);
-        expect(e.skillExecutor.requestPlayerChoice).toHaveBeenCalledWith(qunPlayer, 'huangtian_discard', expect.objectContaining({ candidates: expect.arrayContaining([expect.objectContaining({ key: 'shan' })]) }));
+        expect(e.requestPlayerChoice).toHaveBeenCalledWith(qunPlayer, 'huangtian_discard', expect.objectContaining({ candidates: expect.arrayContaining([expect.objectContaining({ key: 'shan' })]) }));
     });
 
     it('玩家取消 askSkillUse → activate: false (cancelled)', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         const s = new HuangtianSkill(HUANGTIAN_META, e);
         const result = await s.onActivateSkill({ player: qunPlayer }, qunPlayer);
         expect(result.activate).toBe(false);
@@ -268,7 +265,7 @@ describe('黄天 (huangtian) - 发动流程', () => {
         const result = await s.onActivateSkill({ player: qunPlayer }, qunPlayer);
         expect(result.activate).toBe(false);
         expect(result.reason).toBe('no_gift_card');
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 });
 
@@ -338,11 +335,11 @@ describe('黄天 (huangtian) - 官方规则对齐：支持【闪】+【闪电】
         const shan = makeCard({ key: 'shan' });
         const shandian = makeCard({ key: 'shandian' });
         qunPlayer.handCards = [shan, shandian];
-        e.skillExecutor.requestPlayerChoice = vi.fn().mockResolvedValue({ card: shandian });
+        e.requestPlayerChoice = vi.fn().mockResolvedValue({ card: shandian });
         const s = new HuangtianSkill(HUANGTIAN_META, e);
         const result = await s.onActivateSkill({ player: qunPlayer }, qunPlayer);
         expect(result.activate).toBe(true);
-        expect(e.skillExecutor.requestPlayerChoice).toHaveBeenCalled();
+        expect(e.requestPlayerChoice).toHaveBeenCalled();
         expect(giveCardFromHand).toHaveBeenCalledWith(qunPlayer, shandian, zhangjiao, { reason: 'huangtian' });
     });
 
@@ -547,7 +544,7 @@ describe('激将 (jijiang) - 龙胆/武圣卡牌转换', () => {
         e.players.push(helper);
         // AI 走 getAIResponse,响应 sha + 不提供 cardId(模拟"自动用龙胆"路径)
         // 这里手动模拟 _askHelperForSha 中 human path 的逻辑:无 cardId 时回退到 shan
-        e.skillExecutor.getAIResponse = vi.fn().mockReturnValue({ response: 'sha', cardId: null });
+        e.getAIResponse = vi.fn().mockReturnValue({ response: 'sha', cardId: null });
         // 强制走 human 分支(测试 helper.isAI=false 时也走)
         helper.isAI = false;
         e.waitForResponse = vi.fn().mockResolvedValue({ response: 'sha', cardId: null });

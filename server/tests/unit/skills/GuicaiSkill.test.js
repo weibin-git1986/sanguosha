@@ -38,9 +38,7 @@ function makeEngine(opts = {}) {
             _toJSON: (c) => c?.toJSON ? c.toJSON() : c,
             checkJudgeEffectiveness: vi.fn(() => true)  // 默认判定生效
         },
-        skillExecutor: opts.skillExecutor || {
-            askSkillUse: vi.fn().mockResolvedValue(true)
-        },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         log: vi.fn(), emit: vi.fn(), checkAndRevealForSkill: vi.fn(),
         getPlayerLogName: vi.fn((p) => p.name || p.id),
         discardCards: vi.fn().mockResolvedValue(undefined)
@@ -78,7 +76,7 @@ describe('GuicaiSkill - onJudgeOn 时点逻辑', () => {
     });
 
     it('玩家取消发动 → 不替换', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         const result = await new GuicaiSkill(GUICAI_META, e).onJudgeOn(ctx, simaYi);
         expect(result).toBeNull();
         expect(simaYi.handCards.length).toBe(1); // 手牌未动
@@ -104,7 +102,7 @@ describe('GuicaiSkill - onJudgeOn 时点逻辑', () => {
         simaYi.handCards = [];
         const result = await new GuicaiSkill(GUICAI_META, e).onJudgeOn(ctx, simaYi);
         expect(result).toBeNull();
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('**任意角色判定**：可对他人的判定牌发动', async () => {

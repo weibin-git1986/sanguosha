@@ -83,7 +83,7 @@ export class NiepanSkill extends LimitedSkill {
         e.checkAndRevealForSkill(player, '涅槃');
 
         // 4. 询问发动
-        const useNiepan = await e.skillExecutor.askSkillUse(player, {
+        const useNiepan = await e.askSkillUse(player, {
             responseType: 'niepan',
             skillName: '涅槃',
             reason: `你处于濒死状态，是否发动【涅槃】？弃所有牌，回复体力至3，摸3张牌`

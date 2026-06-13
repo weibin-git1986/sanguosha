@@ -65,7 +65,7 @@ export class FangzhuSkill extends ActiveSkill {
         if (validTargets.length === 0) return;
 
         // 1. 询问（"可以"语义）
-        const useFangzhu = await e.skillExecutor.askSkillUse(self, {
+        const useFangzhu = await e.askSkillUse(self, {
             responseType: 'fangzhu',
             skillName: '放逐',
             reason: `你受到伤害，是否发动【放逐】令一名其他角色翻面+摸牌？`,
@@ -77,7 +77,7 @@ export class FangzhuSkill extends ActiveSkill {
         e.checkAndRevealForSkill(self, '放逐');
 
         // 3. 选目标
-        const targetResp = await e.skillExecutor.requestPlayerChoice(self, 'fangzhu_select', {
+        const targetResp = await e.requestPlayerChoice(self, 'fangzhu_select', {
             emitData: {
                 reason: `【放逐】请选择一名其他角色（翻面+摸${self.maxHp - self.hp}张牌）`,
                 availableTargets: validTargets.map(p => ({ id: p.id, name: p.name, flipped: p.flipped, hp: p.hp, maxHp: p.maxHp }))

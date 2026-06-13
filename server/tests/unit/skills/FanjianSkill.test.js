@@ -65,11 +65,8 @@ function makeEngine(opts = {}) {
         players: opts.players || [],
         skillMigration: opts.skillMigration || { fanjian: false },
         deck: opts.deck || { draw: vi.fn() },
-        skillExecutor: opts.skillExecutor || {
-            askSkillUse: vi.fn().mockResolvedValue(true),
-            requestPlayerChoice: vi.fn().mockResolvedValue({}),
-            requestCard: vi.fn().mockResolvedValue({ card: null })
-        },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
+        requestPlayerChoice: opts.requestPlayerChoice || opts.skillExecutor?.requestPlayerChoice || vi.fn().mockResolvedValue({ card: null }),
         TIMEOUT_CONFIG: opts.TIMEOUT_CONFIG || {
             COUNTDOWN_TIMES: { DEFAULT: 15000 },
             RESPONSE_TIMEOUTS: { DEFAULT: 15000 }
@@ -147,7 +144,7 @@ describe('FanjianSkill - onActivateSkill 时点逻辑', () => {
         target = makePlayer('p2', { name: '曹操', hp: 4, handCards: [], faction: 'wei' });
         e = makeEngine({ players: [player, target] });
         // 默认 mock：target 选 spade，选 c1（♠杀，匹配花色，hp 不变）
-        e.skillExecutor.requestPlayerChoice = vi.fn().mockImplementation((target, type) => {
+        e.requestPlayerChoice = vi.fn().mockImplementation((target, type) => {
             if (type === 'fanjian_suit') return { suit: 'spade' };
             if (type === 'fanjian_card') return { card: c1 };
             return {};
@@ -163,31 +160,31 @@ describe('FanjianSkill - onActivateSkill 时点逻辑', () => {
     it('ctx.skillId 不是 fanjian → 不处理', async () => {
         ctx.skillId = 'kurou';
         await new FanjianSkill(FANJIAN_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('**限一次**：本回合已用过 → 直接 return', async () => {
         e.hasUsedSkillThisTurn = vi.fn().mockReturnValue(true);
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new FanjianSkill(FANJIAN_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
         expect(e.dealDamageAsync).not.toHaveBeenCalled();
     });
 
     it('没有手牌 → log 后 return', async () => {
         player.handCards = [];
         await new FanjianSkill(FANJIAN_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('玩家取消发动 → 不问花色不取牌', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new FanjianSkill(FANJIAN_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.requestPlayerChoice).not.toHaveBeenCalled();
+        expect(e.requestPlayerChoice).not.toHaveBeenCalled();
     });
 
     it('**花色相同**：target 选 spade，card 是 spade → target 不掉血', async () => {
-        e.skillExecutor.requestPlayerChoice = vi.fn().mockImplementation((target, type) => {
+        e.requestPlayerChoice = vi.fn().mockImplementation((target, type) => {
             if (type === 'fanjian_suit') return { suit: 'spade' };
             if (type === 'fanjian_card') return { card: makeCard({ suit: 'spade', id: 'c1' }) };
             return {};
@@ -200,7 +197,7 @@ describe('FanjianSkill - onActivateSkill 时点逻辑', () => {
     });
 
     it('**花色不同**：target 选 heart，card 是 spade → target 掉 1 点血', async () => {
-        e.skillExecutor.requestPlayerChoice = vi.fn().mockImplementation((target, type) => {
+        e.requestPlayerChoice = vi.fn().mockImplementation((target, type) => {
             if (type === 'fanjian_suit') return { suit: 'heart' };
             if (type === 'fanjian_card') return { card: makeCard({ suit: 'spade', id: 'c1' }) };
             return {};
@@ -214,7 +211,7 @@ describe('FanjianSkill - onActivateSkill 时点逻辑', () => {
 
     it('**给牌**：giveCardFromHand（player → target）', async () => {
         ctx.additionalData = { suit: 'spade', cardId: 'c1' };
-        e.skillExecutor.requestPlayerChoice = vi.fn().mockImplementation((target, type) => {
+        e.requestPlayerChoice = vi.fn().mockImplementation((target, type) => {
             if (type === 'fanjian_suit') return { suit: 'spade' };
             if (type === 'fanjian_card') return { card: c1 };
             return {};
@@ -230,14 +227,14 @@ describe('FanjianSkill - onActivateSkill 时点逻辑', () => {
     });
 
     it('不发动时不调用暗双将亮将', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new FanjianSkill(FANJIAN_META, e).onActivateSkill(ctx, player);
         expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
     it('发动时输出 log + emit skill_activated + fanjian_suit_selected + fanjian_card_reveal', async () => {
         ctx.additionalData = { suit: 'heart', cardId: 'c1' };
-        e.skillExecutor.requestPlayerChoice = vi.fn().mockImplementation((target, type) => {
+        e.requestPlayerChoice = vi.fn().mockImplementation((target, type) => {
             if (type === 'fanjian_suit') return { suit: 'heart' };
             if (type === 'fanjian_card') return { card: makeCard({ suit: 'spade', id: 'c1' }) };
             return {};
@@ -343,8 +340,8 @@ describe('FanjianSkill - 与 SkillRegistry 集成', () => {
             players: [player, target],
             skillMigration: { fanjian: true }
         });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
-        e.skillExecutor.requestPlayerChoice = vi.fn().mockImplementation((target, type) => {
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.requestPlayerChoice = vi.fn().mockImplementation((target, type) => {
             if (type === 'fanjian_suit') return { suit: 'heart' };
             if (type === 'fanjian_card') return { card };
             return {};
@@ -355,7 +352,7 @@ describe('FanjianSkill - 与 SkillRegistry 集成', () => {
         const ctx = { player, skillId: 'fanjian', targets: [target], additionalData: { suit: 'heart', cardId: 'c1' } };
         await e.skillRegistry.dispatchTiming('onActivateSkill', ctx, player);
 
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
         expect(e.giveCardFromHand).toHaveBeenCalledWith(player, card, target, { reason: 'fanjian' });
         expect(e.dealDamageAsync).toHaveBeenCalledWith(target, player, 1, 'normal');
         expect(target.hp).toBe(hpBefore - 1);
@@ -365,13 +362,13 @@ describe('FanjianSkill - 与 SkillRegistry 集成', () => {
     it('端到端：dispatchTiming("onActivateSkill") + skillId!=fanjian 不触发', async () => {
         const player = makePlayer('p1');
         const e = makeEngine({ players: [player], skillMigration: { fanjian: true } });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.skillRegistry.attachToPlayer(player, ['fanjian']);
 
         const ctx = { player, skillId: 'lijian', targets: [], additionalData: {} };
         await e.skillRegistry.dispatchTiming('onActivateSkill', ctx, player);
 
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 });
 

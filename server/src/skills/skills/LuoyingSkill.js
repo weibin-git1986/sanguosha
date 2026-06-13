@@ -86,7 +86,7 @@ export class LuoyingSkill extends ActiveSkill {
         if (clubCards.length === 0) return;
 
         // 5. 询问发动（落英持有者 = player）
-        const useLuoying = await e.skillExecutor.askSkillUse(player, {
+        const useLuoying = await e.askSkillUse(player, {
             responseType: 'luoying',
             skillName: '落英',
             reason: '是否发动【落英】获得这些梅花牌？'

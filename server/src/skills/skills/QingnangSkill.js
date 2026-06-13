@@ -72,7 +72,7 @@ export class QingnangSkill extends ActiveSkill {
         }
 
         // 2. 询问发动
-        const useQingnang = await e.skillExecutor.askSkillUse(player, {
+        const useQingnang = await e.askSkillUse(player, {
             responseType: 'qingnang',
             skillName: '青囊',
             reason: `是否发动【青囊】？弃置一张手牌，令一名角色回复1点体力`

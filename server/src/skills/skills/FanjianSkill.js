@@ -86,7 +86,7 @@ export class FanjianSkill extends ActiveSkill {
         }
 
         // 3. 询问发动
-        const useFanjian = await e.skillExecutor.askSkillUse(player, {
+        const useFanjian = await e.askSkillUse(player, {
             responseType: 'fanjian',
             skillName: '反间',
             reason: `是否发动【反间】？令一名其他角色选择花色，展示你的一张手牌，花色不同则造成1点伤害`
@@ -121,7 +121,7 @@ export class FanjianSkill extends ActiveSkill {
         // 6. 目标选花色（ctx.additionalData.suit 已有 → 跳过）
         let suit = ctx.additionalData?.suit;
         if (!suit) {
-            const suitResult = await e.skillExecutor.requestPlayerChoice(target, 'fanjian_suit', {
+            const suitResult = await e.requestPlayerChoice(target, 'fanjian_suit', {
                 aiChoice: () => ({ suit: ['spade', 'heart', 'club', 'diamond'][Math.floor(Math.random() * 4)] }),
                 emitData: {
                     reason: '你被【反间】，请选择一种花色',
@@ -154,7 +154,7 @@ export class FanjianSkill extends ActiveSkill {
             cardToGive = player.handCards.find(c => c.id === ctx.additionalData.cardIds[0]);
         }
         if (!cardToGive) {
-            const cardResult = await e.skillExecutor.requestPlayerChoice(target, 'fanjian_card', {
+            const cardResult = await e.requestPlayerChoice(target, 'fanjian_card', {
                 aiChoice: () => ({ card: player.handCards[Math.floor(Math.random() * player.handCards.length)] }),
                 emitData: {
                     reason: `你被【反间】，请选择获取${e.getPlayerLogName(player)}的哪张手牌`,

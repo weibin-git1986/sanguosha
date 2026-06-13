@@ -59,7 +59,7 @@ function makeEngine(opts = {}) {
         players: opts.players || [],
         skillMigration: opts.skillMigration || { qingnang: false },
         deck: opts.deck || { draw: vi.fn() },
-        skillExecutor: opts.skillExecutor || { askSkillUse: vi.fn().mockResolvedValue(true) },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         TIMEOUT_CONFIG: opts.TIMEOUT_CONFIG || {
             COUNTDOWN_TIMES: { DEFAULT: 15000 },
             RESPONSE_TIMEOUTS: { DEFAULT: 15000 }
@@ -160,13 +160,13 @@ describe('QingnangSkill - onActivateSkill 时点逻辑', () => {
     it('ctx.skillId 不是 qingnang → 不处理', async () => {
         ctx.skillId = 'rende';
         await new QingnangSkill(QINGNANG_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('玩家确认发动 + ctx.sourceCard 已有 + ctx.targets 已有 → 询问 + 弃牌 + 回复', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new QingnangSkill(QINGNANG_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
         expect(e.discardCards).toHaveBeenCalledWith(player, [ctx.sourceCard], 'qingnang');
         expect(e.healPlayer).toHaveBeenCalledWith(target, 1, 'qingnang');
         // 第 24 批（2026-06-12）：recordSkillUsed 由 GameEngine.activateSkill 末尾统一兜底
@@ -174,7 +174,7 @@ describe('QingnangSkill - onActivateSkill 时点逻辑', () => {
     });
 
     it('玩家取消发动 → 不弃牌不回复', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new QingnangSkill(QINGNANG_META, e).onActivateSkill(ctx, player);
         expect(e.discardCards).not.toHaveBeenCalled();
         expect(e.healPlayer).not.toHaveBeenCalled();
@@ -184,17 +184,17 @@ describe('QingnangSkill - onActivateSkill 时点逻辑', () => {
     it('**限一次**：本回合已用过 → 直接 return', async () => {
         // 模拟本回合已用过
         e.hasUsedSkillThisTurn = vi.fn().mockReturnValue(true);
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new QingnangSkill(QINGNANG_META, e).onActivateSkill(ctx, player);
         // 已用过时根本不应询问
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
         expect(e.discardCards).not.toHaveBeenCalled();
     });
 
     it('目标体力已满（hp >= maxHp）→ 兜底分支，不弃牌不回复', async () => {
         target.hp = 4;
         target.maxHp = 4;
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new QingnangSkill(QINGNANG_META, e).onActivateSkill(ctx, player);
         expect(e.discardCards).not.toHaveBeenCalled();
         expect(e.healPlayer).not.toHaveBeenCalled();
@@ -206,7 +206,7 @@ describe('QingnangSkill - onActivateSkill 时点逻辑', () => {
         ctx.targets = [];
         ctx.sourceCard = null;
         e.players.forEach(p => { p.hp = p.maxHp; });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.waitForResponse = vi.fn().mockResolvedValue({});
         await new QingnangSkill(QINGNANG_META, e).onActivateSkill(ctx, player);
         // 没有可选目标时直接 return（不弃牌不回复）
@@ -214,19 +214,19 @@ describe('QingnangSkill - onActivateSkill 时点逻辑', () => {
     });
 
     it('发动时调用暗双将亮将', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new QingnangSkill(QINGNANG_META, e).onActivateSkill(ctx, player);
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '青囊');
     });
 
     it('不发动时不调用暗双将亮将', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new QingnangSkill(QINGNANG_META, e).onActivateSkill(ctx, player);
         expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
     it('发动时输出 log + emit skill_activated（带 targetId + healAmount）', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.healPlayer = vi.fn().mockResolvedValue({ amount: 1 });
         await new QingnangSkill(QINGNANG_META, e).onActivateSkill(ctx, player);
         expect(e.log).toHaveBeenCalled();
@@ -346,13 +346,13 @@ describe('QingnangSkill - 与 SkillRegistry 集成', () => {
             players: [player, target],
             skillMigration: { qingnang: true }
         });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.skillRegistry.attachToPlayer(player, ['qingnang']);
 
         const ctx = { player, skillId: 'qingnang', targets: [target], additionalData: {}, sourceCard: card };
         await e.skillRegistry.dispatchTiming('onActivateSkill', ctx, player);
 
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
         expect(e.discardCards).toHaveBeenCalledWith(player, [card], 'qingnang');
         expect(e.healPlayer).toHaveBeenCalledWith(target, 1, 'qingnang');
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '青囊');
@@ -363,13 +363,13 @@ describe('QingnangSkill - 与 SkillRegistry 集成', () => {
     it('端到端：dispatchTiming("onActivateSkill") + skillId!=qingnang 不触发', async () => {
         const player = makePlayer('p1');
         const e = makeEngine({ players: [player], skillMigration: { qingnang: true } });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.skillRegistry.attachToPlayer(player, ['qingnang']);
 
         const ctx = { player, skillId: 'rende', targets: [], additionalData: {} };
         await e.skillRegistry.dispatchTiming('onActivateSkill', ctx, player);
 
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 });
 

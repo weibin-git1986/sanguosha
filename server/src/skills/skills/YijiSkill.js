@@ -63,7 +63,7 @@ export class YijiSkill extends ActiveSkill {
         const drawCount = damage * 2;
 
         // 1. 询问（"可以"语义：玩家主动选择是否发动）
-        const useYiji = await e.skillExecutor.askSkillUse(self, {
+        const useYiji = await e.askSkillUse(self, {
             responseType: 'yiji',
             skillName: '遗计',
             reason: `你受到了${damage}点伤害，是否发动【遗计】摸${drawCount}张牌？`,
@@ -105,7 +105,7 @@ export class YijiSkill extends ActiveSkill {
             const stillInHand = self.handCards.find(c => c.id === card.id);
             if (!stillInHand) continue;
 
-            const targetResp = await e.skillExecutor.requestPlayerChoice(self, 'yiji_distribute', {
+            const targetResp = await e.requestPlayerChoice(self, 'yiji_distribute', {
                 emitData: {
                     reason: `【遗计】请选择将【${card.name}】交给哪位玩家，或跳过自己保留`,
                     cardId: card.id,

@@ -85,7 +85,7 @@ export class LiuliSkill extends BaseSkill {
             const aiResult = this.aiShouldActivate(player, ctx, { source, validTargets });
             activate = aiResult.activate;
         } else {
-            activate = await this.engine.skillExecutor.askSkillUse(player, {
+            activate = await this.engine.askSkillUse(player, {
                 responseType: 'liuli',
                 skillName: '流离',
                 reason: '是否发动【流离】将杀转移给其他角色？',
@@ -102,7 +102,7 @@ export class LiuliSkill extends BaseSkill {
         if (player.isAI) {
             newTarget = this.aiSelectTarget(player, validTargets, ctx, { source });
         } else {
-            const targetResp = await this.engine.skillExecutor.askAndPick?.(player, {
+            const targetResp = await this.engine.askAndPick?.(player, {
                 responseType: 'liuli',
                 skillName: '流离',
                 reason: '请选择将杀转移给哪名角色？',
@@ -123,7 +123,7 @@ export class LiuliSkill extends BaseSkill {
         if (player.isAI) {
             discardCard = this.aiSelectCard(player, allCards, ctx, {});
         } else {
-            const cardResp = await this.engine.skillExecutor.askAndPick?.(player, {
+            const cardResp = await this.engine.askAndPick?.(player, {
                 responseType: 'liuli',
                 skillName: '流离',
                 reason: '请选择一张牌弃置（包括手牌和装备）',

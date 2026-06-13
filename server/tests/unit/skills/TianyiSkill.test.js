@@ -62,10 +62,8 @@ function makeEngine(opts = {}) {
         turnCount: opts.turnCount || 1,
         phase: opts.phase || 'play',
         skillMigration: opts.skillMigration || { tianyi: false },
-        skillExecutor: opts.skillExecutor || {
-            askSkillUse: vi.fn().mockResolvedValue(true),
-            requestPlayerChoice: vi.fn().mockResolvedValue({ target: opts.targets?.[0] || null })
-        },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
+        requestPlayerChoice: opts.requestPlayerChoice || opts.skillExecutor?.requestPlayerChoice || vi.fn().mockResolvedValue({ target: opts.targets?.[0] || null }),
         executePindian: opts.executePindian || vi.fn().mockResolvedValue({
             success: true,
             winner: opts.winner || null,
@@ -122,19 +120,19 @@ describe('TianyiSkill - onActivateSkill 限次检查', () => {
     it('本阶段已发动过 → 不再询问', async () => {
         player.markers.tianyi = { usedThisPhase: true };
         await new TianyiSkill(TIANYI_META, e).onActivateSkill({ player }, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('无其他玩家 → 跳过', async () => {
         const emptyEngine = makeEngine({ players: [player] });
         await new TianyiSkill(TIANYI_META, emptyEngine).onActivateSkill({ player }, player);
-        expect(emptyEngine.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(emptyEngine.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('玩家已死亡 → 跳过', async () => {
         player.isDead = true;
         await new TianyiSkill(TIANYI_META, e).onActivateSkill({ player }, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 });
 
@@ -148,14 +146,14 @@ describe('TianyiSkill - onActivateSkill 发动流程', () => {
     });
 
     it('玩家取消发动 → 不调拼点', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new TianyiSkill(TIANYI_META, e).onActivateSkill({ player }, player);
         expect(e.executePindian).not.toHaveBeenCalled();
     });
 
     it('发动 → 调 executePindian', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
-        e.skillExecutor.requestPlayerChoice = vi.fn().mockResolvedValue({ target });
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.requestPlayerChoice = vi.fn().mockResolvedValue({ target });
         await new TianyiSkill(TIANYI_META, e).onActivateSkill({ player }, player);
         expect(e.executePindian).toHaveBeenCalledWith(
             player,
@@ -166,23 +164,23 @@ describe('TianyiSkill - onActivateSkill 发动流程', () => {
 
     it('选目标后 target 无手牌 → 跳过拼点', async () => {
         target.handCards = [];
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
-        e.skillExecutor.requestPlayerChoice = vi.fn().mockResolvedValue({ target });
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.requestPlayerChoice = vi.fn().mockResolvedValue({ target });
         await new TianyiSkill(TIANYI_META, e).onActivateSkill({ player }, player);
         expect(e.executePindian).not.toHaveBeenCalled();
     });
 
     it('玩家无手牌 → 跳过拼点', async () => {
         player.handCards = [];
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
-        e.skillExecutor.requestPlayerChoice = vi.fn().mockResolvedValue({ target });
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.requestPlayerChoice = vi.fn().mockResolvedValue({ target });
         await new TianyiSkill(TIANYI_META, e).onActivateSkill({ player }, player);
         expect(e.executePindian).not.toHaveBeenCalled();
     });
 
     it('拼点成功后标记限次', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
-        e.skillExecutor.requestPlayerChoice = vi.fn().mockResolvedValue({ target });
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.requestPlayerChoice = vi.fn().mockResolvedValue({ target });
         await new TianyiSkill(TIANYI_META, e).onActivateSkill({ player }, player);
         expect(player.markers.tianyi.usedThisPhase).toBe(true);
     });
@@ -195,8 +193,8 @@ describe('TianyiSkill - 拼点结果处理', () => {
         player = makePlayer('p1', { name: '太史慈' });
         target = makePlayer('p2', { name: '对手' });
         e = makeEngine({ players: [player, target] });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
-        e.skillExecutor.requestPlayerChoice = vi.fn().mockResolvedValue({ target });
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.requestPlayerChoice = vi.fn().mockResolvedValue({ target });
     });
 
     it('拼点赢 → 设 tianyiActive=true + tianyiWon=true + emit tianyi_win', async () => {
@@ -236,8 +234,8 @@ describe('TianyiSkill - 回合失效保护', () => {
         const player = makePlayer('p1', { name: '太史慈' });
         const target = makePlayer('p2', { name: '对手' });
         const e = makeEngine({ players: [player, target] });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
-        e.skillExecutor.requestPlayerChoice = vi.fn().mockResolvedValue({ target });
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.requestPlayerChoice = vi.fn().mockResolvedValue({ target });
         e.executePindian = vi.fn().mockResolvedValue({ success: true, winner: player, isTie: false });
         e.getCurrentPlayer = vi.fn(() => makePlayer('p3', { name: '其他' }));  // 拼点后当前玩家变了
         const result = await new TianyiSkill(TIANYI_META, e).onActivateSkill({ player }, player);
@@ -292,8 +290,8 @@ describe('TianyiSkill - SkillRegistry 集成', () => {
         const e = makeEngine({ players: [player, target] });
         e.skillMigration.tianyi = true;
         e.skillRegistry.attachToPlayer(player, ['tianyi']);
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await e.skillRegistry.dispatchTiming('onActivateSkill', { player }, player);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
     });
 });

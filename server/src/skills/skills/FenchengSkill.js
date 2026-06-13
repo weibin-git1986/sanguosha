@@ -69,7 +69,7 @@ export class FenchengSkill extends ActiveSkill {
         if (otherPlayers.length === 0) return;
 
         // 2. 询问（"可以"语义）
-        const useFencheng = await e.skillExecutor.askSkillUse(self, {
+        const useFencheng = await e.askSkillUse(self, {
             responseType: 'fencheng',
             skillName: '焚城',
             reason: `是否发动限定技【焚城】令所有其他角色依次选择弃牌或受火伤？`
@@ -119,7 +119,7 @@ export class FenchengSkill extends ActiveSkill {
 
             if (choice === 'discard') {
                 // 玩家选择：可主动选弃 X 张（X >= minDiscard），或受 2 火伤
-                const resp = await e.skillExecutor.requestPlayerChoice(target, 'fencheng_choice', {
+                const resp = await e.requestPlayerChoice(target, 'fencheng_choice', {
                     emitData: {
                         reason: `【焚城】请选择：弃${minDiscard}张手牌或受 2 点火焰伤害`,
                         minDiscard,

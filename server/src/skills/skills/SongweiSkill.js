@@ -96,7 +96,7 @@ export class SongweiSkill extends ActiveSkill {
         if (suitName !== 'spade' && suitName !== 'club') return;
 
         // 5. 询问（"可以"语义：玩家自主选择）
-        const useSongwei = await e.skillExecutor.askSkillUse(self, {
+        const useSongwei = await e.askSkillUse(self, {
             responseType: 'songwei',
             skillName: '颂威',
             reason: `${player.name}的判定牌为黑色，是否发动主公技【颂威】摸一张牌？`

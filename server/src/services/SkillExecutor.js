@@ -3,236 +3,40 @@ import { SKILL_DATABASE } from '../config/heroes.js';
 import { t } from '../i18n.js';
 
 /**
- * 第 24 批 P1+P2 合并（2026-06-13）— zhangba 完全迁出：
- * - 8 个装备技能全部迁移到 SkillRegistry（新类）
+ * 第 27 批 P3.3 助手下放（2026-06-13）：
+ * - 删除 6 个助手方法，全部下放到 GameEngine（统一入口）：
+ *   - 2 个 discardEquip 重复定义（死代码，GameEngine 版本更完整）
+ *   - requestCard（死代码，0 调用）
+ *   - askSkillUse（60 调用，下放）
+ *   - askAndPick（10 调用，下放）
+ *   - requestPlayerChoice（2 调用，下放）
+ * - 调用方 e.skillExecutor.xxx 改为 e.xxx（Step B 处理）
+ * - 测试 mock 同步修改（Step C 处理）
+ *
+ * 历史变更：
+ * - 第 24 批 P1+P2 合并（2026-06-13）— zhangba 完全迁出
+ *   - 8 个装备技能全部迁移到 SkillRegistry（新类）
  *   - 1 个主动装备技能（zhangba）— ZhangbaSkill.onActivateSkill
- *   - 7 个被动装备技能（zhuge/baiyin/horse/tengjia/bagua/fangtian/zhuque）— 暂保留内联代码
- * - registerDefaultHandlers / registerHandler / executeSkill / skillHandlers 全部删除
- *   （已无任何 active handler，下一阶段将逐步删除 SkillExecutor.js 整体）
- * - 保留通用辅助方法：requestPlayerChoice / requestCard / discardEquip / askSkillUse / askAndPick
- *   （P3 阶段 3.3 将下放到 GameEngine）
- * - 保留 getActiveSkills / getConvertSkills（P3 阶段 3.5 整合到 SkillRegistry）
- * - 保留 SkillEffectHandler 类（P3 阶段 3.6 处理）
- * - 已删除死代码（P3 阶段 3.1）：
+ *   - 7 个被动装备技能（zhuge/baiyin/horse/tengjia/bagua/fangtian/zhuque）— 对应 EquipmentSkill 子类
+ *   - registerDefaultHandlers / registerHandler / executeSkill / skillHandlers 全部删除
+ * - P3 阶段 3.1 死代码清理：
  *   findResponseCard / hasHandler / checkSkillTrigger / TRIGGER_ALIASES / registerModifier
- * - 已删除 stub 装备技能（P2 简化）：
- *   executeJiuchi / executeKeji / executeShuangxiong（无实现且无实际使用）
- * - 已删除 executeZhangba 真实装备技能（P1+P2 合并）：
- *   迁移到 ZhangbaSkill.js 走 onActivateSkill 时点 + dispatchTiming
+ * - P2 简化删除 stub 装备技能：
+ *   executeJiuchi / executeKeji / executeShuangxiong
+ * - P1+P2 合并删除 executeZhangba：迁移到 ZhangbaSkill.js
+ *
+ * 当前文件结构（精简后）：
+ * - constructor(gameEngine)
+ * - getActiveSkills — P3 阶段 3.5 整合到 SkillRegistry
+ * - getConvertSkills — P3 阶段 3.5 整合到 SkillRegistry
+ * - SkillEffectHandler 类 — P3 阶段 3.6 处理
+ *
+ * 最终目标（P3 阶段 3.8）：彻底删除本文件
  */
 export class SkillExecutor {
     constructor(gameEngine) {
         this.gameEngine = gameEngine;
     }
-
-    // ==================== 静态方法与查询 ====================
-
-    async discardEquip(player, card) {
-        const slot = Object.keys(player.equipments).find(key => player.equipments[key] && player.equipments[key].id === card.id);
-        if (!slot) return false;
-        player.equipments[slot] = null;
-        await this.gameEngine.discardCards([card], player, 'use');
-        this.gameEngine.emit('equip_change', {
-            playerId: player.id,
-            slot,
-            card: null,
-            timestamp: Date.now()
-        });
-        await this.gameEngine.triggerTiming('afterEquipLost', { playerId: player.id, slot, lostCard: card });
-        return true;
-    }
-
-    /**
-     * P1 助手：通用玩家选择接口（统一弹窗 + AI 兜底）
-     */
-    async requestPlayerChoice(player, responseType, { aiChoice, emitData = {}, parseResponse, timeout, fallbackOnTimeout = true } = {}) {
-        if (player.isAI) {
-            return await (aiChoice ? aiChoice() : null);
-        }
-
-        this.gameEngine.emit('response_required', {
-            playerId: player.id,
-            responseType,
-            timeout: timeout || TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT,
-            gameState: this.gameEngine.getGameState(player.id),
-            ...emitData
-        });
-
-        const resp = await this.gameEngine.waitForResponse(
-            player.id,
-            responseType,
-            timeout || TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT
-        );
-
-        if (resp.response === 'disconnect') {
-            return fallbackOnTimeout && aiChoice ? await aiChoice() : null;
-        }
-
-        const result = parseResponse ? parseResponse(resp) : resp;
-
-        if ((!result || (result.fallback && fallbackOnTimeout)) && aiChoice) {
-            return await aiChoice();
-        }
-
-        return result;
-    }
-
-    async requestCard(player, responseType, { aiPick, reason, extraEmitData = {} } = {}) {
-        return this.requestPlayerChoice(player, responseType, {
-            aiChoice: async () => ({ card: aiPick ? aiPick() : player.handCards[Math.floor(Math.random() * player.handCards.length)] }),
-            emitData: {
-                reason,
-                handCardIds: player.handCards.map(c => c.id),
-                ...extraEmitData
-            },
-            parseResponse: (resp) => {
-                if (resp.cardId) {
-                    const card = player.handCards.find(c => c.id === resp.cardId);
-                    if (card) return { card };
-                }
-                return { fallback: true };
-            }
-        });
-    }
-
-    async discardEquip(player, card) {
-        const slot = Object.keys(player.equipments).find(key => player.equipments[key] && player.equipments[key].id === card.id);
-        if (!slot) return false;
-        player.equipments[slot] = null;
-        await this.gameEngine.discardCards([card], player, 'use');
-        this.gameEngine.emit('equip_change', {
-            playerId: player.id,
-            slot,
-            card: null,
-            timestamp: Date.now()
-        });
-        await this.gameEngine.triggerTiming('afterEquipLost', { playerId: player.id, slot, lostCard: card });
-        return true;
-    }
-
-    /**
-     * P2 助手：询问玩家是否发动技能
-     * AI 默认发动；人类玩家通过 emit + waitForResponse 走完流程
-     */
-    async askSkillUse(player, { responseType, skillName, reason, sourcePlayerId, extraEmitData = {}, timeout = TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT } = {}) {
-        if (!player) return false;
-        if (player.isAI) {
-            return true;
-        }
-        this.gameEngine.emit('response_required', {
-            playerId: player.id,
-            responseType,
-            reason,
-            sourcePlayerId,
-            timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT,
-            ...extraEmitData
-        });
-        const resp = await this.gameEngine.waitForResponse(player.id, responseType, timeout);
-        if (resp.response === 'use' || resp.response === responseType) {
-            this.gameEngine.checkAndRevealForSkill(player, skillName);
-            return true;
-        }
-        return false;
-    }
-
-    /**
-     * 问玩家是否发动技能 + 选 X 二合一模式
-     * 统一"是否发动+选目标/选牌"弹窗（单次）
-     */
-    async askAndPick(player, options = {}) {
-        const {
-            responseType,
-            skillName,
-            reason,
-            sourcePlayerId = null,
-            extraEmitData = {},
-            timeout = TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT,
-            countdownMs = TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT,
-            pickFrom = 'card',
-            aiPick = null
-        } = options;
-
-        const emptyResult = () => ({ used: false, targetId: null, targetIds: null, cardId: null, cardIds: null, raw: null });
-
-        if (!player) return emptyResult();
-
-        // AI 玩家
-        if (player.isAI) {
-            if (aiPick) {
-                const decision = await aiPick();
-                if (!decision) return emptyResult();
-                return {
-                    used: decision.used !== false,
-                    targetId: decision.targetId || null,
-                    targetIds: decision.targetIds || null,
-                    cardId: decision.cardId || null,
-                    cardIds: decision.cardIds || null,
-                    raw: decision
-                };
-            }
-            // 默认 AI 智能推断
-            const result = { used: true, targetId: null, targetIds: null, cardId: null, cardIds: null, raw: null };
-            const availTargets = extraEmitData.availableTargets || [];
-            const availCards = extraEmitData.availableCards || [];
-            if (pickFrom === 'target' && availTargets.length > 0) {
-                result.targetId = availTargets[0].id || availTargets[0];
-            } else if (pickFrom === 'targets' && availTargets.length > 0) {
-                result.targetIds = availTargets.map(t => t.id || t);
-            } else if (pickFrom === 'card' && availCards.length > 0) {
-                const idx = Math.floor(Math.random() * availCards.length);
-                const c = availCards[idx];
-                result.cardId = c.cardId || c.id || c;
-            } else if (pickFrom === 'cards' && availCards.length > 0) {
-                const idx = Math.floor(Math.random() * availCards.length);
-                const c = availCards[idx];
-                result.cardIds = [c.cardId || c.id || c];
-            }
-            return result;
-        }
-
-        // 人类玩家
-        const emitPayload = {
-            playerId: player.id,
-            responseType,
-            reason,
-            sourcePlayerId,
-            timeout: countdownMs,
-            ...extraEmitData
-        };
-        this.gameEngine.emit('response_required', emitPayload);
-        const resp = await this.gameEngine.waitForResponse(player.id, responseType, timeout);
-
-        if (!resp || resp.response === 'pass' || resp.response === 'disconnect' || resp.response === 'timeout') {
-            return { ...emptyResult(), raw: resp };
-        }
-
-        const used = resp.response === 'use' || resp.response === responseType;
-        if (!used) {
-            return { ...emptyResult(), raw: resp };
-        }
-
-        this.gameEngine.checkAndRevealForSkill(player, skillName);
-
-        const result = { used: true, targetId: null, targetIds: null, cardId: null, cardIds: null, raw: resp };
-        if (pickFrom === 'target') {
-            result.targetId = resp.targetId || null;
-        } else if (pickFrom === 'targets') {
-            result.targetIds = resp.targetIds || (resp.targetId ? [resp.targetId] : null);
-        } else if (pickFrom === 'card') {
-            result.cardId = resp.cardId || null;
-        } else if (pickFrom === 'cards') {
-            result.cardIds = resp.cardIds || (resp.cardId ? [resp.cardId] : null);
-        }
-        return result;
-    }
-
-    // ==================== 装备技能实现已全部迁出 ====================
-    // 第 24 批 P1+P2 合并（2026-06-13）：
-    // - zhangba（丈八蛇矛）→ ZhangbaSkill.js（onActivateSkill 时点）
-    // - zhuge/baiyin/horse/tengjia/bagua/fangtian/zhuque 7 个 → 对应 EquipmentSkill.js（暂保留内联代码）
-    // - jiuchi/shuangxiong/keji 3 个 stub → 已删除（无具体实现）
-    // SkillExecutor 当前不再包含任何 active 技能实现。
-    // 下一阶段（P3 3.3）下放辅助方法到 GameEngine，P3 3.5 整合查询接口。
 
     // ==================== 静态方法与查询 ====================
 

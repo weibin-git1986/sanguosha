@@ -165,7 +165,7 @@ export class LuanjiSkill extends ActiveSkill {
         }
 
         // 2. 询问发动
-        const useLuanji = await e.skillExecutor.askSkillUse(player, {
+        const useLuanji = await e.askSkillUse(player, {
             responseType: 'luanji',
             skillName: '乱击',
             reason: `是否发动【乱击】？将两张相同花色的手牌当【万箭齐发】使用`

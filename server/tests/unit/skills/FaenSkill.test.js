@@ -68,9 +68,7 @@ function makeEngine(opts = {}) {
         players,
         skillMigration: opts.skillMigration || { faen: true },
         skillRegistry: null,
-        skillExecutor: opts.skillExecutor || {
-            askSkillUse: vi.fn().mockResolvedValue(true)
-        },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         log: vi.fn(),
         emit: vi.fn(),
         getPlayerLogName: opts.getPlayerLogName || ((p) => `[${p.name}]`),
@@ -125,7 +123,7 @@ describe('法恩 (faen) - onAfterFlip 守卫', () => {
         const result = await skill.onAfterFlip({ player: other, flipped: true }, chenqun);
 
         expect(result).toBeNull();
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('陈群死亡时跳过', async () => {
@@ -137,12 +135,12 @@ describe('法恩 (faen) - onAfterFlip 守卫', () => {
         const skill = new FaenSkill(FAEN_META, e);
         await skill.onAfterFlip({ player: other, flipped: true }, chenqun);
 
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('未发动时直接返回', async () => {
         const e = makeEngine();
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         const chenqun = makePlayer('p1', { skills: ['法恩'] });
         const other = makePlayer('p2');
         e.players.push(chenqun, other);
@@ -167,7 +165,7 @@ describe('法恩 (faen) - onAfterChain 守卫', () => {
         const result = await skill.onAfterChain({ player: other, chained: true }, chenqun);
 
         expect(result).toBeNull();
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('陈群死亡时跳过', async () => {
@@ -179,12 +177,12 @@ describe('法恩 (faen) - onAfterChain 守卫', () => {
         const skill = new FaenSkill(FAEN_META, e);
         await skill.onAfterChain({ player: other, chained: true }, chenqun);
 
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('未发动时直接返回', async () => {
         const e = makeEngine();
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         const chenqun = makePlayer('p1', { skills: ['法恩'] });
         const other = makePlayer('p2');
         e.players.push(chenqun, other);
@@ -212,9 +210,9 @@ describe('法恩 (faen) - 完整发动流程（翻面 + 横置）', () => {
         // 暗双将
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(chenqun, '法恩');
         // 询问
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
-        expect(e.skillExecutor.askSkillUse.mock.calls[0][1].responseType).toBe('faen');
-        expect(e.skillExecutor.askSkillUse.mock.calls[0][1].extraEmitData.faenType).toBe('flip');
+        expect(e.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse.mock.calls[0][1].responseType).toBe('faen');
+        expect(e.askSkillUse.mock.calls[0][1].extraEmitData.faenType).toBe('flip');
         // emit
         expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({ skillId: 'faen', result: expect.objectContaining({ faenType: 'flip' }) }));
         // 返回
@@ -236,7 +234,7 @@ describe('法恩 (faen) - 完整发动流程（翻面 + 横置）', () => {
         // 暗双将
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(chenqun, '法恩');
         // 询问
-        expect(e.skillExecutor.askSkillUse.mock.calls[0][1].extraEmitData.faenType).toBe('chain');
+        expect(e.askSkillUse.mock.calls[0][1].extraEmitData.faenType).toBe('chain');
         // emit
         expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({ skillId: 'faen', result: expect.objectContaining({ faenType: 'chain' }) }));
         // 返回
@@ -321,7 +319,7 @@ describe('法恩 (faen) - SkillRegistry 集成', () => {
 
         await e.skillRegistry.dispatchTiming('afterFlip', { player: other, flipped: true }, chenqun);
 
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
     });
 
     it('dispatchTiming("afterChain") 路由到 onAfterChain', async () => {
@@ -333,7 +331,7 @@ describe('法恩 (faen) - SkillRegistry 集成', () => {
 
         await e.skillRegistry.dispatchTiming('afterChain', { player: other, chained: true }, chenqun);
 
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
     });
 });
 
@@ -341,7 +339,7 @@ describe('法恩 (faen) - SkillRegistry 集成', () => {
 describe('法恩 (faen) - 时点路由（独立验证）', () => {
     it('未发动时（afterFlip）不调用 drawCardsAsync', async () => {
         const e = makeEngine();
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         const chenqun = makePlayer('p1', { skills: ['法恩'] });
         const other = makePlayer('p2');
         e.players.push(chenqun, other);
@@ -354,7 +352,7 @@ describe('法恩 (faen) - 时点路由（独立验证）', () => {
 
     it('未发动时（afterChain）不调用 drawCardsAsync', async () => {
         const e = makeEngine();
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         const chenqun = makePlayer('p1', { skills: ['法恩'] });
         const other = makePlayer('p2');
         e.players.push(chenqun, other);
@@ -378,7 +376,7 @@ describe('法恩 (faen) - 时点分离验证', () => {
         await e.skillRegistry.dispatchTiming('afterFlipOrChain', { affectedPlayerId: other.id }, chenqun);
 
         // 法恩已不在 afterFlipOrChain 上
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('dispatchTiming("afterUnchain") 不会触发法恩（按官方规则）', async () => {
@@ -391,6 +389,6 @@ describe('法恩 (faen) - 时点分离验证', () => {
         await e.skillRegistry.dispatchTiming('afterUnchain', { player: other, chained: false }, chenqun);
 
         // 按官方规则"翻面或横置"——"解除横置"不触发法恩
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 });

@@ -52,9 +52,7 @@ function makeEngine(opts = {}) {
         players: opts.players || [],
         skillMigration: opts.skillMigration || { jianxiong: false },
         deck: opts.deck || { discardPile: [], drawMultiple: vi.fn() },
-        skillExecutor: opts.skillExecutor || {
-            askSkillUse: vi.fn().mockResolvedValue(true)
-        },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         gainCardsAsync: opts.gainCardsAsync || vi.fn(async (player, card) => { player.handCards.push(card); }),
         log: vi.fn(), emit: vi.fn(), checkAndRevealForSkill: vi.fn(),
         getPlayerLogName: vi.fn((p) => p.name || p.id),
@@ -97,11 +95,11 @@ describe('JianxiongSkill - onAfterDamage 时点逻辑', () => {
     it('没有 lastDamageCard → return', async () => {
         player.lastDamageCard = null;
         await new JianxiongSkill(JIANXIONG_META, e).onAfterDamage(ctx, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('玩家取消发动 → 不获得牌', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new JianxiongSkill(JIANXIONG_META, e).onAfterDamage(ctx, player);
         expect(e.gainCardsAsync).not.toHaveBeenCalled();
     });
@@ -149,7 +147,7 @@ describe('JianxiongSkill - onAfterDamage 时点逻辑', () => {
     });
 
     it('**取消时不亮将**', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new JianxiongSkill(JIANXIONG_META, e).onAfterDamage(ctx, player);
         expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
@@ -198,7 +196,7 @@ describe('JianxiongSkill - 与 SkillRegistry 集成', () => {
         e.skillRegistry.attachToPlayer(player, ['jianxiong']);
         const ctx = { target: player, source, amount: 1, type: 'normal' };
         await e.skillRegistry.dispatchTiming('afterDamage', ctx, player);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
         expect(e.gainCardsAsync).toHaveBeenCalledWith(player, damageCard);
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '奸雄');
     });

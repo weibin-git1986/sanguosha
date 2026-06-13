@@ -71,7 +71,7 @@ export class LianyingSkill extends ActiveSkill {
         const e = this.engine;
 
         // 4. 询问发动
-        const useLianying = await e.skillExecutor.askSkillUse(player, {
+        const useLianying = await e.askSkillUse(player, {
             responseType: 'lianying',
             skillName: '连营',
             reason: '是否发动【连营】摸一张牌？'

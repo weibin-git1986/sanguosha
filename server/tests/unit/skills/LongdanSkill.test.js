@@ -34,10 +34,8 @@ function makeEngine(opts = {}) {
     const e = {
         players: opts.players || [],
         skillMigration: opts.skillMigration || { longdan: false },
-        skillExecutor: opts.skillExecutor || {
-            askSkillUse: vi.fn().mockResolvedValue(true),
-            requestCard: vi.fn().mockResolvedValue({})
-        },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
+        requestPlayerChoice: opts.requestPlayerChoice || opts.skillExecutor?.requestPlayerChoice || vi.fn().mockResolvedValue({}),
         log: vi.fn(), emit: vi.fn(), checkAndRevealForSkill: vi.fn(),
         getPlayerLogName: vi.fn((p) => p.name || p.id)
     };
@@ -120,17 +118,17 @@ describe('LongdanSkill - onActivateSkill 时点逻辑', () => {
     it('ctx.skillId 不是 longdan → 不处理', async () => {
         ctx.skillId = 'wusheng';
         await new LongdanSkill(LONGDAN_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('没有 sha/shan 牌 → return', async () => {
         player.handCards = [taoCard];
         await new LongdanSkill(LONGDAN_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('玩家取消发动 → 不转换', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new LongdanSkill(LONGDAN_META, e).onActivateSkill(ctx, player);
         expect(e.emit).not.toHaveBeenCalledWith('card_conversion', expect.anything());
     });
@@ -169,13 +167,13 @@ describe('LongdanSkill - onActivateSkill 时点逻辑', () => {
     it('**选牌**：ctx.additionalData.cardId 已指定 → 跳过 requestCard', async () => {
         ctx.additionalData = { cardId: 's1' };
         await new LongdanSkill(LONGDAN_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.requestCard).not.toHaveBeenCalled();
+        expect(e.requestPlayerChoice).not.toHaveBeenCalled();
     });
 
     it('**选牌**：未指定 cardId → 调用 requestCard', async () => {
-        e.skillExecutor.requestCard = vi.fn().mockResolvedValue({ card: shaCard });
+        e.requestPlayerChoice = vi.fn().mockResolvedValue({ card: shaCard });
         await new LongdanSkill(LONGDAN_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.requestCard).toHaveBeenCalled();
+        expect(e.requestPlayerChoice).toHaveBeenCalled();
     });
 });
 
@@ -203,7 +201,7 @@ describe('LongdanSkill - 与 SkillRegistry 集成', () => {
         e.skillRegistry.attachToPlayer(player, ['longdan']);
         const ctx = { player, skillId: 'longdan', additionalData: { cardId: 's1' } };
         await e.skillRegistry.dispatchTiming('onActivateSkill', ctx, player);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
         expect(e.emit).toHaveBeenCalledWith('card_conversion', expect.objectContaining({
             fromSkill: 'longdan', sourceKey: 'sha', asCard: expect.objectContaining({ key: 'shan' })
         }));

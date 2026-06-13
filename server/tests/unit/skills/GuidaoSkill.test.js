@@ -39,9 +39,7 @@ function makeEngine(opts = {}) {
             _toJSON: (c) => c?.toJSON ? c.toJSON() : c,
             checkJudgeEffectiveness: vi.fn(() => true)
         },
-        skillExecutor: opts.skillExecutor || {
-            askSkillUse: vi.fn().mockResolvedValue(true)
-        },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         log: vi.fn(), emit: vi.fn(), checkAndRevealForSkill: vi.fn(),
         getPlayerLogName: vi.fn((p) => p.name || p.id),
         discardCard: vi.fn().mockResolvedValue(undefined),
@@ -92,7 +90,7 @@ describe('GuidaoSkill - onJudgeOn 时点逻辑', () => {
     });
 
     it('玩家取消发动 → 不替换', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         const result = await new GuidaoSkill(GUIDAO_META, e).onJudgeOn(ctx, zhangJiao);
         expect(result).toBeNull();
         expect(zhangJiao.handCards.length).toBe(1); // 手牌未动

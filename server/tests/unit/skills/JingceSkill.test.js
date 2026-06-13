@@ -71,7 +71,7 @@ function makeEngine(opts = {}) {
         skillMigration: opts.skillMigration || { jingce: false },
         deck: opts.deck || { draw: vi.fn() },
         drawCardsAsync,
-        skillExecutor: opts.skillExecutor || { askSkillUse: vi.fn().mockResolvedValue(true) },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         log: vi.fn(),
         emit: vi.fn(),
         checkAndRevealForSkill: vi.fn(),
@@ -124,24 +124,24 @@ describe('JingceSkill - onPlayAfter 条件判断', () => {
         player.hp = 4;
         player.cardsUsedThisTurn = 2;  // 2 < 4
         await new JingceSkill(JINGCE_META, e).onPlayAfter(context, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
         expect(e.drawCardsAsync).not.toHaveBeenCalled();
     });
 
     it('使用牌数 == HP → 询问', async () => {
         player.hp = 4;
         player.cardsUsedThisTurn = 4;
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new JingceSkill(JINGCE_META, e).onPlayAfter(context, player);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
     });
 
     it('使用牌数 > HP → 询问', async () => {
         player.hp = 2;
         player.cardsUsedThisTurn = 5;
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new JingceSkill(JINGCE_META, e).onPlayAfter(context, player);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
     });
 
     it('cardsUsedThisTurn 未初始化为 0 → 当 0 处理', async () => {
@@ -150,14 +150,14 @@ describe('JingceSkill - onPlayAfter 条件判断', () => {
         player.hp = 1;
         player.cardsUsedThisTurn = undefined;
         await new JingceSkill(JINGCE_META, e).onPlayAfter(context, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('HP=1 + cardsUsed=0 → 0 >= 1 不成立，不询问', async () => {
         player.hp = 1;
         player.cardsUsedThisTurn = 0;
         await new JingceSkill(JINGCE_META, e).onPlayAfter(context, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 });
 
@@ -171,31 +171,31 @@ describe('JingceSkill - onPlayAfter 发动逻辑', () => {
     });
 
     it('玩家确认发动 → drawCardsAsync(2)', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new JingceSkill(JINGCE_META, e).onPlayAfter(context, player);
         expect(e.drawCardsAsync).toHaveBeenCalledWith(player, 2, expect.objectContaining({ phase: 'skill', reason: 'jingce' }));
     });
 
     it('玩家取消发动 → 不摸牌', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new JingceSkill(JINGCE_META, e).onPlayAfter(context, player);
         expect(e.drawCardsAsync).not.toHaveBeenCalled();
     });
 
     it('发动时调用暗双将亮将', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new JingceSkill(JINGCE_META, e).onPlayAfter(context, player);
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '精策');
     });
 
     it('不发动时不调用暗双将亮将', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new JingceSkill(JINGCE_META, e).onPlayAfter(context, player);
         expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
     it('发动时输出 log + emit skill_activated + emit card_draw', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new JingceSkill(JINGCE_META, e).onPlayAfter(context, player);
         expect(e.log).toHaveBeenCalled();
         expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({
@@ -209,7 +209,7 @@ describe('JingceSkill - onPlayAfter 发动逻辑', () => {
     });
 
     it('不发动时只 emit skill_activated？不应该有 emit（被 cancel 拦截）', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new JingceSkill(JINGCE_META, e).onPlayAfter(context, player);
         expect(e.emit).not.toHaveBeenCalledWith('skill_activated', expect.objectContaining({ skillId: 'jingce' }));
     });
@@ -255,13 +255,13 @@ describe('JingceSkill - 与 SkillRegistry 集成', () => {
     it('端到端：dispatchTiming("playAfter") 触发完整流程', async () => {
         const player = makePlayer('p1', { hp: 3, cardsUsedThisTurn: 3 });
         const e = makeEngine({ players: [player], skillMigration: { jingce: true } });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.skillRegistry.attachToPlayer(player, ['jingce']);
 
         const context = {};
         await e.skillRegistry.dispatchTiming('playAfter', context, player);
 
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
         expect(e.drawCardsAsync).toHaveBeenCalledWith(player, 2, expect.objectContaining({ phase: 'skill', reason: 'jingce' }));
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '精策');
     });
@@ -269,13 +269,13 @@ describe('JingceSkill - 与 SkillRegistry 集成', () => {
     it('端到端：条件不满足 → 不询问', async () => {
         const player = makePlayer('p1', { hp: 4, cardsUsedThisTurn: 2 });
         const e = makeEngine({ players: [player], skillMigration: { jingce: true } });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.skillRegistry.attachToPlayer(player, ['jingce']);
 
         const context = {};
         await e.skillRegistry.dispatchTiming('playAfter', context, player);
 
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
         expect(e.drawCardsAsync).not.toHaveBeenCalled();
     });
 });

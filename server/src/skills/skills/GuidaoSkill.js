@@ -71,7 +71,7 @@ export class GuidaoSkill extends ActiveSkill {
         if (blackCards.length === 0) return null;
 
         // 2. 询问发动
-        const useGuidao = await e.skillExecutor.askSkillUse(self, {
+        const useGuidao = await e.askSkillUse(self, {
             responseType: 'guidao',
             skillName: '鬼道',
             reason: `【${judgeCard.name || judgeCard.key}】判定结果为【${resultCard.name}】${resultCard.suit === 'heart' || resultCard.suit === 'diamond' ? '（红桃/方块）' : '（黑桃/草花）'}，是否使用【鬼道】用黑色牌替换？`,

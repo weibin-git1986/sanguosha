@@ -73,7 +73,7 @@ export class LuoyiSkill extends ActiveSkill {
 
         // 2. 询问发动（复用 SkillExecutor 通用网络基础设施）
         //    内部会自动调 AIBrain.decideLuoyi（AI 决策）或等待人类玩家响应
-        const useLuoyi = await e.skillExecutor.askSkillUse(player, {
+        const useLuoyi = await e.askSkillUse(player, {
             responseType: 'luoyi',
             skillName: '裸衣',
             reason: '【裸衣】是否少摸一张牌，使本回合【杀】或【决斗】伤害+1？'

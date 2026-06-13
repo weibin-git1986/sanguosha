@@ -66,7 +66,7 @@ export class QianxiSkill extends ActiveSkill {
         if (distance !== 1) return;
 
         // 3. 询问发动
-        const useQianxi = await e.skillExecutor.askSkillUse(source, {
+        const useQianxi = await e.askSkillUse(source, {
             responseType: 'qianxi',
             skillName: '潜袭',
             reason: `是否发动【潜袭】进行判定？若判定结果不为红桃，防止此伤害并令${target.name}减 1 点体力上限`

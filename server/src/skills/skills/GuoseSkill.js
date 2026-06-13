@@ -106,7 +106,7 @@ export class GuoseSkill extends ActiveSkill {
         }
 
         // 2. 询问发动
-        const useGuose = await e.skillExecutor.askSkillUse(player, {
+        const useGuose = await e.askSkillUse(player, {
             responseType: 'guose',
             skillName: '国色',
             reason: `是否发动【国色】？将一张方块牌当【乐不思蜀】对一名角色使用`

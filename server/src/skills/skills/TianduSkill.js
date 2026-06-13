@@ -71,7 +71,7 @@ export class TianduSkill extends ActiveSkill {
         if (!foundCard) return;
 
         // 4. 询问发动
-        const useTiandu = await e.skillExecutor.askSkillUse(self, {
+        const useTiandu = await e.askSkillUse(self, {
             responseType: 'tiandu',
             skillName: '天妒',
             reason: `判定牌为${foundCard.suit === 'heart' ? '红桃' : foundCard.suit === 'spade' ? '黑桃' : foundCard.suit === 'club' ? '草花' : '方块'}${foundCard.rank}，是否发动【天妒】获得此牌？`

@@ -55,7 +55,7 @@ function makeEngine(opts = {}) {
         skillMigration: opts.skillMigration || { lianying: false },
         deck: opts.deck || { draw: vi.fn() },
         drawCardsAsync,
-        skillExecutor: opts.skillExecutor || { askSkillUse: vi.fn().mockResolvedValue(true) },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         log: vi.fn(),
         emit: vi.fn(),
         checkAndRevealForSkill: vi.fn(),
@@ -104,7 +104,7 @@ describe('LianyingSkill - onCardLost_After 触发逻辑', () => {
     it('失去最后一张手牌（handCards.length=0）→ 询问 + 摸 1 张', async () => {
         const cards = [makeCard({ key: 'sha' })];
         await new LianyingSkill(LIANYING_META, e).onCardLost_After({ player, cards }, player);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalledWith(player, expect.objectContaining({
+        expect(e.askSkillUse).toHaveBeenCalledWith(player, expect.objectContaining({
             responseType: 'lianying',
             skillName: '连营'
         }));
@@ -115,11 +115,11 @@ describe('LianyingSkill - onCardLost_After 触发逻辑', () => {
         player.handCards = [makeCard({ key: 'shan' })];
         const cards = [makeCard({ key: 'sha' })];
         await new LianyingSkill(LIANYING_META, e).onCardLost_After({ player, cards }, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('玩家不发动 → 不摸牌', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         const cards = [makeCard({ key: 'sha' })];
         await new LianyingSkill(LIANYING_META, e).onCardLost_After({ player, cards }, player);
         expect(e.drawCardsAsync).not.toHaveBeenCalled();
@@ -129,12 +129,12 @@ describe('LianyingSkill - onCardLost_After 触发逻辑', () => {
         player.isDead = true;
         const cards = [makeCard({ key: 'sha' })];
         await new LianyingSkill(LIANYING_META, e).onCardLost_After({ player, cards }, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('cards 为空数组 → 不触发', async () => {
         await new LianyingSkill(LIANYING_META, e).onCardLost_After({ player, cards: [] }, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('发动后应亮将 + emit skill_activated', async () => {
@@ -169,7 +169,7 @@ describe('LianyingSkill - 端到端（dispatchTiming 路由）', () => {
     it('skillMigration.lianying=true + hasPlayerSkill → 走新类', async () => {
         const player = makePlayer('p1', { skills: ['连营'], handCards: [] });
         const e = makeEngine({ players: [player], skillMigration: { lianying: true } });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.skillRegistry.attachToPlayer(player, ['lianying']);
 
         const cards = [makeCard({ key: 'sha' })];

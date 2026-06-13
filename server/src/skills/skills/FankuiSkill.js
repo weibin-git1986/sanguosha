@@ -77,7 +77,7 @@ export class FankuiSkill extends ActiveSkill {
         if (sourceHandCards.length === 0 && sourceEquipEntries.length === 0) return;
 
         // 2. 询问发动
-        const useFankui = await e.skillExecutor.askSkillUse(self, {
+        const useFankui = await e.askSkillUse(self, {
             responseType: 'fankui',
             skillName: '反馈',
             reason: `你受到了${source.name}的伤害，是否发动【反馈】获得其一张牌？`,
@@ -89,7 +89,7 @@ export class FankuiSkill extends ActiveSkill {
         e.checkAndRevealForSkill(self, '反馈');
 
         // 4. 选 source 一张牌
-        const pickResult = await e.skillExecutor.requestPlayerChoice(self, 'fankui_select', {
+        const pickResult = await e.requestPlayerChoice(self, 'fankui_select', {
             aiChoice: () => {
                 // AI 策略：手牌优先（选价值最低的），装备兜底
                 if (sourceHandCards.length > 0) {

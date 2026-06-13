@@ -62,7 +62,7 @@ function makeEngine(opts = {}) {
         players: opts.players || [],
         skillMigration: opts.skillMigration || { qixi: false },
         deck: opts.deck || { draw: vi.fn() },
-        skillExecutor: opts.skillExecutor || { askSkillUse: vi.fn().mockResolvedValue(true) },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         TIMEOUT_CONFIG: opts.TIMEOUT_CONFIG || {
             COUNTDOWN_TIMES: { DEFAULT: 15000 },
             RESPONSE_TIMEOUTS: { DEFAULT: 15000 }
@@ -225,36 +225,36 @@ describe('QixiSkill - onActivateSkill 时点逻辑', () => {
     it('ctx.skillId 不是 qixi → 不处理', async () => {
         ctx.skillId = 'rende';
         await new QixiSkill(QIXI_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('玩家确认发动 + ctx.sourceCard 已有黑色牌 + ctx.targets 已有目标 → 询问 + 调用 executeGuohe', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new QixiSkill(QIXI_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
         expect(e.executeGuohe).toHaveBeenCalledWith(player, target, ctx.sourceCard);
     });
 
     it('玩家取消发动 → 不调用 executeGuohe', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new QixiSkill(QIXI_META, e).onActivateSkill(ctx, player);
         expect(e.executeGuohe).not.toHaveBeenCalled();
     });
 
     it('发动时调用暗双将亮将', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new QixiSkill(QIXI_META, e).onActivateSkill(ctx, player);
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '奇袭');
     });
 
     it('不发动时不调用暗双将亮将', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new QixiSkill(QIXI_META, e).onActivateSkill(ctx, player);
         expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
     it('发动时输出 log + emit skill_activated（带 convertTo=guohe + targetId）', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new QixiSkill(QIXI_META, e).onActivateSkill(ctx, player);
         expect(e.log).toHaveBeenCalled();
         expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({
@@ -271,7 +271,7 @@ describe('QixiSkill - onActivateSkill 时点逻辑', () => {
     it('没有黑色牌可转换 → log 后 return（兜底分支）', async () => {
         player.handCards = [makeCard({ suit: 'heart', name: '♥桃' })];
         ctx.sourceCard = null;
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new QixiSkill(QIXI_META, e).onActivateSkill(ctx, player);
         expect(e.executeGuohe).not.toHaveBeenCalled();
     });
@@ -343,13 +343,13 @@ describe('QixiSkill - 与 SkillRegistry 集成', () => {
             players: [player, target],
             skillMigration: { qixi: true }
         });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.skillRegistry.attachToPlayer(player, ['qixi']);
 
         const ctx = { player, skillId: 'qixi', targets: [target], additionalData: {}, sourceCard: spadeCard };
         await e.skillRegistry.dispatchTiming('onActivateSkill', ctx, player);
 
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
         expect(e.executeGuohe).toHaveBeenCalledWith(player, target, spadeCard);
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '奇袭');
     });
@@ -357,14 +357,14 @@ describe('QixiSkill - 与 SkillRegistry 集成', () => {
     it('端到端：dispatchTiming("onActivateSkill") + skillId!=qixi 不触发', async () => {
         const player = makePlayer('p1');
         const e = makeEngine({ players: [player], skillMigration: { qixi: true } });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.skillRegistry.attachToPlayer(player, ['qixi']);
 
         const ctx = { player, skillId: 'rende', targets: [], additionalData: {} };
         await e.skillRegistry.dispatchTiming('onActivateSkill', ctx, player);
 
         // qixi 不处理 rende 技能
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 });
 

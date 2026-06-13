@@ -85,7 +85,7 @@ export class BeigeSkill extends ActiveSkill {
         if (handCards.length === 0 && equipCards.length === 0) return;
 
         // 3. 询问（"可以"语义）
-        const useBeige = await e.skillExecutor.askSkillUse(self, {
+        const useBeige = await e.askSkillUse(self, {
             responseType: 'beige',
             skillName: '悲歌',
             reason: `${target.name} 受到杀伤害，是否发动【悲歌】弃置一张牌令其判定？`,
@@ -94,7 +94,7 @@ export class BeigeSkill extends ActiveSkill {
         if (!useBeige) return;
 
         // 4. 选 1 张牌弃置（手牌或装备）
-        const cardIdResp = await e.skillExecutor.requestPlayerChoice(self, 'beige_card', {
+        const cardIdResp = await e.requestPlayerChoice(self, 'beige_card', {
             emitData: {
                 reason: '发动【悲歌】，请选择一张手牌或装备弃置',
                 availableCardIds: [
@@ -198,7 +198,7 @@ export class BeigeSkill extends ActiveSkill {
                 const maxDiscard = Math.min(2, allSourceCards.length);
                 if (maxDiscard > 0) {
                     (async () => {
-                        const cardIdsResp = await e.skillExecutor.requestPlayerChoice(source, 'beige_club_discard', {
+                        const cardIdsResp = await e.requestPlayerChoice(source, 'beige_club_discard', {
                             emitData: {
                                 reason: `【悲歌】判定为梅花，请选择${maxDiscard}张牌弃置（手牌/装备）`,
                                 availableCardIds: allSourceCards.map(c => c.id),

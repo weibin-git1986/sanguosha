@@ -33,9 +33,7 @@ function makeEngine(opts = {}) {
         players: opts.players || [],
         skillMigration: opts.skillMigration || { tiandu: false },
         deck: opts.deck || { discardPile: opts.discardPile || [] },
-        skillExecutor: opts.skillExecutor || {
-            askSkillUse: vi.fn().mockResolvedValue(true)
-        },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         log: vi.fn(), emit: vi.fn(), checkAndRevealForSkill: vi.fn(),
         getPlayerLogName: vi.fn((p) => p.name || p.id),
         // 模拟 gainCardsToHandAsync：直接 push 并保持 owner
@@ -99,7 +97,7 @@ describe('TianduSkill - onJudgeAfter 时点逻辑', () => {
     });
 
     it('玩家取消发动 → 不获得判定牌', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new TianduSkill(TIANDU_META, e).onJudgeAfter(ctx, guoJia);
         expect(guoJia.handCards.length).toBe(0);
         expect(e.deck.discardPile).toContain(resultCard); // 牌仍在弃牌堆
@@ -131,7 +129,7 @@ describe('TianduSkill - onJudgeAfter 时点逻辑', () => {
         ctx.takenByTiandu = true;
         await new TianduSkill(TIANDU_META, e).onJudgeAfter(ctx, guoJia);
         expect(guoJia.handCards.length).toBe(0);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('**设置 takenByTiandu=true**：发动后 ctx 标记', async () => {
@@ -148,7 +146,7 @@ describe('TianduSkill - onJudgeAfter 时点逻辑', () => {
     it('玩家死亡 → return 不发动', async () => {
         guoJia.isDead = true;
         await new TianduSkill(TIANDU_META, e).onJudgeAfter(ctx, guoJia);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 });
 
@@ -182,7 +180,7 @@ describe('TianduSkill - 与 SkillRegistry 集成', () => {
         e.skillRegistry.attachToPlayer(guoJia, ['tiandu']);
         const ctx = { player: guoJia, judgeCard, resultCard, takenByTiandu: false };
         await e.skillRegistry.dispatchTiming('judgeAfter', ctx, guoJia);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
         expect(guoJia.handCards).toContain(resultCard);
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(guoJia, '天妒');
         expect(ctx.takenByTiandu).toBe(true);

@@ -22,7 +22,7 @@
  *   ctx = { attacker, target, card, damageElement, forceHit, continueSha, continueShaCardId }
  * - 青龙偃月刀命中 → 选追加的杀 → ctx.continueSha = true + ctx.continueShaCardId
  *
- * 玩家交互：复用 e.skillExecutor.askAndPick 统一接口
+ * 玩家交互：复用 e.askAndPick 统一接口
  *   - AI 用 aiPick 回调（默认选第一张可用的杀）
  *   - 玩家：emit('response_required') + waitForResponse（统一封装）
  *   - 选 card 模式：返回 cardId
@@ -76,7 +76,7 @@ export class QinglongSkill extends EquipmentSkill {
         if (shaCards.length === 0) return;
 
         // 复用 askAndPick 统一接口（与原内联代码同模式）
-        const qinglongResp = await e.skillExecutor.askAndPick(player, {
+        const qinglongResp = await e.askAndPick(player, {
             responseType: 'qinglong_continue',
             skillName: '青龙偃月刀',
             reason: '青龙偃月刀：是否继续出杀？',

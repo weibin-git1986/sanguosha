@@ -47,7 +47,7 @@ function makeEngine(opts = {}) {
         players: opts.players || [],
         skillMigration: opts.skillMigration || { yingzi: false },
         TIMEOUT_CONFIG: { RESPONSE_TIMEOUTS: { MEDIUM: 30000 } },
-        skillExecutor: opts.skillExecutor || { askSkillUse: vi.fn().mockResolvedValue(true) },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         log: vi.fn(),
         emit: vi.fn(),
         revealHiddenSkillIfNeeded: vi.fn(),
@@ -103,32 +103,32 @@ describe('YingziSkill - onBeforeDrawPhase（与裸衣共用时点）', () => {
     });
 
     it('玩家确认发动 → drawCount += 1', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new YingziSkill(YINGZI_META, e).onBeforeDrawPhase(context, player);
         expect(context.drawCount).toBe(3);
     });
 
     it('玩家取消发动 → drawCount 不变', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         const initialCount = context.drawCount;
         await new YingziSkill(YINGZI_META, e).onBeforeDrawPhase(context, player);
         expect(context.drawCount).toBe(initialCount);
     });
 
     it('发动时调用暗双将亮将', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new YingziSkill(YINGZI_META, e).onBeforeDrawPhase(context, player);
         expect(e.revealHiddenSkillIfNeeded).toHaveBeenCalledWith(player, '英姿');
     });
 
     it('不发动时不调用暗双将亮将', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new YingziSkill(YINGZI_META, e).onBeforeDrawPhase(context, player);
         expect(e.revealHiddenSkillIfNeeded).not.toHaveBeenCalled();
     });
 
     it('发动时输出日志和 emit 事件', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new YingziSkill(YINGZI_META, e).onBeforeDrawPhase(context, player);
         expect(e.log).toHaveBeenCalled();
         expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({
@@ -139,13 +139,13 @@ describe('YingziSkill - onBeforeDrawPhase（与裸衣共用时点）', () => {
     });
 
     it('玩家取消时不应 emit', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new YingziSkill(YINGZI_META, e).onBeforeDrawPhase(context, player);
         expect(e.emit).not.toHaveBeenCalled();
     });
 
     it('drawCount 累加（连续 2 次发动）', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         const skill = new YingziSkill(YINGZI_META, e);
         await skill.onBeforeDrawPhase(context, player);
         await skill.onBeforeDrawPhase(context, player);
@@ -154,7 +154,7 @@ describe('YingziSkill - onBeforeDrawPhase（与裸衣共用时点）', () => {
 
     it('drawCount 最小为 1 时仍能累加', async () => {
         context.drawCount = 1;
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new YingziSkill(YINGZI_META, e).onBeforeDrawPhase(context, player);
         expect(context.drawCount).toBe(2);
     });
@@ -190,7 +190,7 @@ describe('YingziSkill - 与 SkillRegistry 集成', () => {
 
     it('端到端：dispatchTiming("beforeDrawPhase") 触发完整流程', async () => {
         const e = makeEngine({ skillMigration: { yingzi: true } });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         const player = makePlayer('p1');
         e.skillRegistry.attachToPlayer(player, ['yingzi']);
 
@@ -208,7 +208,7 @@ describe('YingziSkill - 与 SkillRegistry 集成', () => {
 
     it('AI 玩家也能通过 dispatchTiming("beforeDrawPhase") 触发', async () => {
         const e = makeEngine({ skillMigration: { yingzi: true } });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         const player = makePlayer('p1', { isAI: true });
         e.skillRegistry.attachToPlayer(player, ['yingzi']);
 
@@ -219,7 +219,7 @@ describe('YingziSkill - 与 SkillRegistry 集成', () => {
 
     it('dispatchTiming("beforeDrawPhaseYingzi") 不应再触发英姿（旧专属时点已废弃）', async () => {
         const e = makeEngine({ skillMigration: { yingzi: true } });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         const player = makePlayer('p1');
         e.skillRegistry.attachToPlayer(player, ['yingzi']);
 

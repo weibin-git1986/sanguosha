@@ -81,7 +81,7 @@ function makeEngine(opts = {}) {
         skillMigration: opts.skillMigration || { zhiheng: false },
         deck: opts.deck || { draw: vi.fn() },
         drawCardsAsync,
-        skillExecutor: opts.skillExecutor || { askSkillUse: vi.fn().mockResolvedValue(true) },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         TIMEOUT_CONFIG: opts.TIMEOUT_CONFIG || {
             COUNTDOWN_TIMES: { DEFAULT: 15000 },
             RESPONSE_TIMEOUTS: { DEFAULT: 15000 }
@@ -168,14 +168,14 @@ describe('ZhihengSkill - onActivateSkill 时点逻辑', () => {
     it('ctx.skillId 不是 zhiheng → 不处理', async () => {
         ctx.skillId = 'kurou';
         await new ZhihengSkill(ZHIHENG_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('**限一次**：本回合已用过 → 直接 return', async () => {
         e.hasUsedSkillThisTurn = vi.fn().mockReturnValue(true);
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new ZhihengSkill(ZHIHENG_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
         expect(e.discardCard).not.toHaveBeenCalled();
     });
 
@@ -183,18 +183,18 @@ describe('ZhihengSkill - onActivateSkill 时点逻辑', () => {
         player.handCards = [];
         player.equipments = { weapon: null, armor: null, horseMinus: null, horsePlus: null };
         await new ZhihengSkill(ZHIHENG_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('玩家取消发动 → 不弃牌不摸牌', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new ZhihengSkill(ZHIHENG_META, e).onActivateSkill(ctx, player);
         expect(e.discardCard).not.toHaveBeenCalled();
         expect(e.drawCardsAsync).not.toHaveBeenCalled();
     });
 
     it('弃手牌 → 弃 N 张 + 摸 N 张（discardCard + drawCardsAsync）', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         ctx.additionalData = { cardIds: ['c1', 'c2', 'c3'] };
         await new ZhihengSkill(ZHIHENG_META, e).onActivateSkill(ctx, player);
         expect(e.discardCard).toHaveBeenCalledTimes(3);
@@ -202,7 +202,7 @@ describe('ZhihengSkill - onActivateSkill 时点逻辑', () => {
     });
 
     it('弃装备（{from:\'equip\'} 选项 + lostEquips 收集）', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         const weaponCard = makeCard({ key: 'qinglong', id: 'w1' });
         player.equipments.weapon = weaponCard;
         ctx.additionalData = { cardIds: ['w1'] };
@@ -216,7 +216,7 @@ describe('ZhihengSkill - onActivateSkill 时点逻辑', () => {
     });
 
     it('混弃手牌+装备 → 正常处理', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         const weaponCard = makeCard({ key: 'qinglong', id: 'w1' });
         player.equipments.weapon = weaponCard;
         ctx.additionalData = { cardIds: ['c1', 'w1'] };
@@ -226,19 +226,19 @@ describe('ZhihengSkill - onActivateSkill 时点逻辑', () => {
     });
 
     it('发动时调用暗双将亮将', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new ZhihengSkill(ZHIHENG_META, e).onActivateSkill(ctx, player);
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '制衡');
     });
 
     it('不发动时不调用暗双将亮将', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new ZhihengSkill(ZHIHENG_META, e).onActivateSkill(ctx, player);
         expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
     it('发动时输出 log + emit card_draw + emit skill_activated（带 discarded + drawnCards）', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new ZhihengSkill(ZHIHENG_META, e).onActivateSkill(ctx, player);
         expect(e.log).toHaveBeenCalled();
         // P5 摸牌流程统一（2026-06-11）：card_draw 由 drawCardsAsync 内部负责，测试中 mock 跳过真实 emit
@@ -254,7 +254,7 @@ describe('ZhihengSkill - onActivateSkill 时点逻辑', () => {
         // 模拟 GameEngine.activateSkill 末尾的 recordSkillUsed（兜底）
         const activateSkillRecordSpy = vi.fn();
         e.recordSkillUsed = activateSkillRecordSpy;
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new ZhihengSkill(ZHIHENG_META, e).onActivateSkill(ctx, player);
         // onActivateSkill 内不调 recordSkillUsed
         // 但 e.emit('skill_activated') 后，由 activateSkill 末尾调
@@ -337,13 +337,13 @@ describe('ZhihengSkill - 与 SkillRegistry 集成', () => {
             players: [player],
             skillMigration: { zhiheng: true }
         });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.skillRegistry.attachToPlayer(player, ['zhiheng']);
 
         const ctx = { player, skillId: 'zhiheng', targets: [], additionalData: { cardIds: ['c1', 'c2'] } };
         await e.skillRegistry.dispatchTiming('onActivateSkill', ctx, player);
 
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
         expect(e.discardCard).toHaveBeenCalledTimes(2);
         expect(e.drawCardsAsync).toHaveBeenCalledWith(player, 2, expect.objectContaining({ phase: 'skill', reason: 'zhiheng' }));
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '制衡');
@@ -352,13 +352,13 @@ describe('ZhihengSkill - 与 SkillRegistry 集成', () => {
     it('端到端：dispatchTiming("onActivateSkill") + skillId!=zhiheng 不触发', async () => {
         const player = makePlayer('p1');
         const e = makeEngine({ players: [player], skillMigration: { zhiheng: true } });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.skillRegistry.attachToPlayer(player, ['zhiheng']);
 
         const ctx = { player, skillId: 'kurou', targets: [], additionalData: {} };
         await e.skillRegistry.dispatchTiming('onActivateSkill', ctx, player);
 
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 });
 

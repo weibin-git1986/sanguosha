@@ -76,7 +76,7 @@ export class GanglieSkill extends ActiveSkill {
         if (!source || source.isDead) return;
 
         // 1. 询问发动
-        const useGanglie = await e.skillExecutor.askSkillUse(self, {
+        const useGanglie = await e.askSkillUse(self, {
             responseType: 'ganglie',
             skillName: '刚烈',
             reason: `你受到了${source.name}的伤害，是否发动【刚烈】进行判定？`,
@@ -116,7 +116,7 @@ export class GanglieSkill extends ActiveSkill {
         let choice = 'damage';  // 默认受伤害（修复 P0 BUG：原实现默认补弃，错误）
 
         if (canDiscard) {
-            const choiceResult = await e.skillExecutor.requestPlayerChoice(source, 'ganglie_choice', {
+            const choiceResult = await e.requestPlayerChoice(source, 'ganglie_choice', {
                 aiChoice: () => {
                     // AI 策略：手牌 >= 2 且高价值牌多 → 弃牌；否则受伤害
                     const handValue = source.handCards.length;
@@ -139,7 +139,7 @@ export class GanglieSkill extends ActiveSkill {
 
         if (choice === 'discard' && source.handCards.length >= 2) {
             // 6a. 弃 2 张手牌
-            const discPickResult = await e.skillExecutor.requestPlayerChoice(source, 'ganglie_discard', {
+            const discPickResult = await e.requestPlayerChoice(source, 'ganglie_discard', {
                 aiChoice: () => ({ cardIds: source.handCards.slice(0, 2).map(c => c.id) }),
                 emitData: {
                     reason: `【刚烈】请选择两张手牌弃置`,

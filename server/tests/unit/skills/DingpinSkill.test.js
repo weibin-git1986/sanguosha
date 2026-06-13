@@ -72,19 +72,17 @@ function makeEngine(opts = {}) {
         turnCount: opts.turnCount || 1,
         phase: opts.phase || 'play',
         skillMigration: opts.skillMigration || { dingpin: true },
-        skillExecutor: opts.skillExecutor || {
-            askSkillUse: vi.fn().mockResolvedValue(true),
-            requestPlayerChoice: vi.fn().mockImplementation((player, responseType, opts2) => {
-                // 默认返回 candidates 第一项
-                if (opts2?.candidates && opts2.candidates.length > 0) {
-                    if (responseType === 'dingpin_discard') {
-                        return Promise.resolve({ card: opts2.candidates[0] });
-                    }
-                    return Promise.resolve({ target: opts2.candidates[0] });
-                }
-                return Promise.resolve({});
-            })
-        },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
+        requestPlayerChoice: opts.requestPlayerChoice || opts.skillExecutor?.requestPlayerChoice || vi.fn().mockImplementation((player, responseType, opts2) => {
+// 默认返回 candidates 第一项
+if (opts2?.candidates && opts2.candidates.length > 0) {
+if (responseType === 'dingpin_discard') {
+return Promise.resolve({ card: opts2.candidates[0] });
+}
+return Promise.resolve({ target: opts2.candidates[0] });
+}
+return Promise.resolve({});
+}),
         performJudge: opts.performJudge || vi.fn().mockResolvedValue({ name: '判定牌', suit: { name: 'spade' } }),
         discardCard: opts.discardCard || vi.fn().mockResolvedValue({ success: true }),
         drawCardsAsync: opts.drawCardsAsync || vi.fn().mockResolvedValue({ drawn: [{ id: 'd1' }] }),
@@ -144,19 +142,19 @@ describe('DingpinSkill - onActivateSkill 基础守卫', () => {
     it('玩家已死亡 → 跳过', async () => {
         player.isDead = true;
         await new DingpinSkill(DINGPIN_META, e).onActivateSkill({ player }, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('无其他玩家 → 跳过', async () => {
         // 玩家独自一人
         await new DingpinSkill(DINGPIN_META, e).onActivateSkill({ player }, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('玩家取消发动 → 跳过', async () => {
         const target = makePlayer('p2', { name: 'A', hp: 2, maxHp: 4 });
         e.players.push(target);
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new DingpinSkill(DINGPIN_META, e).onActivateSkill({ player }, player);
         expect(e.performJudge).not.toHaveBeenCalled();
     });
@@ -176,8 +174,8 @@ describe('DingpinSkill - onActivateSkill 发动流程', () => {
         player = makePlayer('p1', { name: '陈群' });
         target = makePlayer('p2', { name: 'A', hp: 2, maxHp: 4 });
         e = makeEngine({ players: [player, target] });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
-        e.skillExecutor.requestPlayerChoice = vi.fn().mockImplementation((p, responseType, opts) => {
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.requestPlayerChoice = vi.fn().mockImplementation((p, responseType, opts) => {
             if (responseType === 'dingpin_discard') {
                 return Promise.resolve({ card: opts.candidates[0] });
             }
@@ -202,7 +200,7 @@ describe('DingpinSkill - onActivateSkill 发动流程', () => {
     it('弃牌后记录类别到 usedCategories', async () => {
         const sha = makeCard({ key: 'sha', name: '杀', type: 'basic' });
         player.handCards = [sha];
-        e.skillExecutor.requestPlayerChoice = vi.fn().mockImplementation((p, responseType, opts) => {
+        e.requestPlayerChoice = vi.fn().mockImplementation((p, responseType, opts) => {
             if (responseType === 'dingpin_discard') {
                 return Promise.resolve({ card: sha });
             }
@@ -226,8 +224,8 @@ describe('DingpinSkill - 判定结果处理', () => {
         player = makePlayer('p1', { name: '陈群' });
         target = makePlayer('p2', { name: 'A', hp: 1, maxHp: 4 });  // 失 3 血
         e = makeEngine({ players: [player, target] });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
-        e.skillExecutor.requestPlayerChoice = vi.fn().mockImplementation((p, responseType, opts) => {
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.requestPlayerChoice = vi.fn().mockImplementation((p, responseType, opts) => {
             if (responseType === 'dingpin_discard') {
                 return Promise.resolve({ card: opts.candidates[0] });
             }
@@ -432,8 +430,8 @@ describe('DingpinSkill - SkillRegistry 集成', () => {
         const e = makeEngine({ players: [player, target] });
         e.skillMigration.dingpin = true;
         e.skillRegistry.attachToPlayer(player, ['dingpin']);
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await e.skillRegistry.dispatchTiming('onActivateSkill', { player }, player);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
     });
 });

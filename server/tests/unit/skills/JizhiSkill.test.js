@@ -58,7 +58,7 @@ function makeEngine(opts = {}) {
         skillMigration: opts.skillMigration || { jizhi: false },
         deck: opts.deck || { draw: vi.fn(), cards: opts.deckCards || [{ id: 'c1', toJSON: () => ({ id: 'c1' }) }] },
         drawCardsAsync,
-        skillExecutor: opts.skillExecutor || { askSkillUse: vi.fn().mockResolvedValue(true) },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         log: vi.fn(),
         emit: vi.fn(),
         checkAndRevealForSkill: vi.fn(),
@@ -107,26 +107,26 @@ describe('JizhiSkill - onUseTrick 触发逻辑', () => {
     it('**P1 bug 修复**：使用延时锦囊（lebusishu）→ 不触发', async () => {
         const card = makeCard({ key: 'lebusishu', name: '乐不思蜀', trickType: 'delay' });
         await new JizhiSkill(JIZHI_META, e).onUseTrick({ card, cardKey: 'lebusishu' }, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
         expect(e.drawCardsAsync).not.toHaveBeenCalled();
     });
 
     it('**P1 bug 修复**：使用延时锦囊（bingliang）→ 不触发', async () => {
         const card = makeCard({ key: 'bingliang', name: '兵粮寸断', trickType: 'delay' });
         await new JizhiSkill(JIZHI_META, e).onUseTrick({ card, cardKey: 'bingliang' }, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('**P1 bug 修复**：使用延时锦囊（shandian）→ 不触发', async () => {
         const card = makeCard({ key: 'shandian', name: '闪电', trickType: 'delay' });
         await new JizhiSkill(JIZHI_META, e).onUseTrick({ card, cardKey: 'shandian' }, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('使用普通锦囊（wuzhong 无中生有）→ 询问 + 摸 1 张', async () => {
         const card = makeCard({ key: 'wuzhong', name: '无中生有', trickType: 'normal' });
         await new JizhiSkill(JIZHI_META, e).onUseTrick({ card, cardKey: 'wuzhong' }, player);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalledWith(player, expect.objectContaining({
+        expect(e.askSkillUse).toHaveBeenCalledWith(player, expect.objectContaining({
             responseType: 'jizhi',
             skillName: '集智'
         }));
@@ -136,11 +136,11 @@ describe('JizhiSkill - onUseTrick 触发逻辑', () => {
     it('使用普通锦囊（juedou 决斗）→ 触发', async () => {
         const card = makeCard({ key: 'juedou', name: '决斗', trickType: 'normal' });
         await new JizhiSkill(JIZHI_META, e).onUseTrick({ card, cardKey: 'juedou' }, player);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
     });
 
     it('玩家不发动 → 不摸牌', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         const card = makeCard({ key: 'wuzhong', trickType: 'normal' });
         await new JizhiSkill(JIZHI_META, e).onUseTrick({ card, cardKey: 'wuzhong' }, player);
         expect(e.drawCardsAsync).not.toHaveBeenCalled();
@@ -150,7 +150,7 @@ describe('JizhiSkill - onUseTrick 触发逻辑', () => {
         player.isDead = true;
         const card = makeCard({ key: 'wuzhong', trickType: 'normal' });
         await new JizhiSkill(JIZHI_META, e).onUseTrick({ card, cardKey: 'wuzhong' }, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('发动后应亮将 + emit skill_activated', async () => {
@@ -185,7 +185,7 @@ describe('JizhiSkill - 端到端（dispatchTiming 路由）', () => {
     it('skillMigration.jizhi=true + hasPlayerSkill → 走新类', async () => {
         const player = makePlayer('p1', { skills: ['集智'] });
         const e = makeEngine({ players: [player], skillMigration: { jizhi: true } });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.skillRegistry.attachToPlayer(player, ['jizhi']);
 
         const card = makeCard({ key: 'wuzhong', trickType: 'normal' });

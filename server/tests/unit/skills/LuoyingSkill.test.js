@@ -55,7 +55,7 @@ function makeEngine(opts = {}) {
         skillMigration: opts.skillMigration || { luoying: false },
         deck: opts.deck || { draw: vi.fn(), discardPile: opts.discardPile || [] },
         gainCardsToHandAsync: opts.gainCardsToHandAsync || vi.fn().mockResolvedValue([]),
-        skillExecutor: opts.skillExecutor || { askSkillUse: vi.fn().mockResolvedValue(true) },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         log: vi.fn(),
         emit: vi.fn(),
         checkAndRevealForSkill: vi.fn(),
@@ -108,7 +108,7 @@ describe('LuoyingSkill - suit 兼容（P1 bug 修复）', () => {
         await new LuoyingSkill(LUOYING_META, e).onAfterCardDiscarded({
             player: sourcePlayer, cards: [clubCard], reason: 'phase'
         }, luoyingPlayer);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
     });
 
     it('**P1 bug 修复**：suit={name:\'club\'}（对象）→ 触发', async () => {
@@ -117,7 +117,7 @@ describe('LuoyingSkill - suit 兼容（P1 bug 修复）', () => {
         await new LuoyingSkill(LUOYING_META, e).onAfterCardDiscarded({
             player: sourcePlayer, cards: [clubCard], reason: 'phase'
         }, luoyingPlayer);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
     });
 
     it('suit=\'spade\' → 不触发', async () => {
@@ -126,7 +126,7 @@ describe('LuoyingSkill - suit 兼容（P1 bug 修复）', () => {
         await new LuoyingSkill(LUOYING_META, e).onAfterCardDiscarded({
             player: sourcePlayer, cards: [spadeCard], reason: 'phase'
         }, luoyingPlayer);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('suit={name:\'spade\'}（对象）→ 不触发', async () => {
@@ -135,7 +135,7 @@ describe('LuoyingSkill - suit 兼容（P1 bug 修复）', () => {
         await new LuoyingSkill(LUOYING_META, e).onAfterCardDiscarded({
             player: sourcePlayer, cards: [spadeCard], reason: 'phase'
         }, luoyingPlayer);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 });
 
@@ -150,7 +150,7 @@ describe('LuoyingSkill - 延时锦囊排除', () => {
         await new LuoyingSkill(LUOYING_META, e).onAfterCardDiscarded({
             player: sourcePlayer, cards: [card], reason: 'phase'
         }, luoyingPlayer);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('bingliang 兵粮寸断 → 不触发', async () => {
@@ -162,7 +162,7 @@ describe('LuoyingSkill - 延时锦囊排除', () => {
         await new LuoyingSkill(LUOYING_META, e).onAfterCardDiscarded({
             player: sourcePlayer, cards: [card], reason: 'phase'
         }, luoyingPlayer);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('shandian 闪电 → 不触发', async () => {
@@ -174,7 +174,7 @@ describe('LuoyingSkill - 延时锦囊排除', () => {
         await new LuoyingSkill(LUOYING_META, e).onAfterCardDiscarded({
             player: sourcePlayer, cards: [card], reason: 'phase'
         }, luoyingPlayer);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 });
 
@@ -189,7 +189,7 @@ describe('LuoyingSkill - 排除自己弃', () => {
         await new LuoyingSkill(LUOYING_META, e).onAfterCardDiscarded({
             player: luoyingPlayer, cards: [card], reason: 'phase'
         }, luoyingPlayer);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 });
 
@@ -199,7 +199,7 @@ describe('LuoyingSkill - 玩家不发动', () => {
         const luoyingPlayer = makePlayer('p1', { skills: ['落英'] });
         const sourcePlayer = makePlayer('p2');
         const e = makeEngine({ players: [luoyingPlayer, sourcePlayer] });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         const card = makeCard({ key: 'sha', suit: 'club', id: 'c1' });
         e.deck.discardPile = [card];
         await new LuoyingSkill(LUOYING_META, e).onAfterCardDiscarded({
@@ -268,7 +268,7 @@ describe('LuoyingSkill - 端到端（dispatchTiming 路由）', () => {
             players: [luoyingPlayer, sourcePlayer],
             skillMigration: { luoying: true }
         });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.skillRegistry.attachToPlayer(luoyingPlayer, ['luoying']);
 
         const card = makeCard({ key: 'sha', suit: 'club', id: 'c1' });

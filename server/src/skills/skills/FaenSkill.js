@@ -55,7 +55,7 @@ export class FaenSkill extends ActiveSkill {
         if (!self || self.isDead) return;
 
         // 询问陈群是否发动法恩
-        const useFaen = await e.skillExecutor.askSkillUse(self, {
+        const useFaen = await e.askSkillUse(self, {
             responseType: 'faen',
             skillName: '法恩',
             reason: type === 'flip'

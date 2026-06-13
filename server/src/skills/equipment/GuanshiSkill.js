@@ -21,7 +21,7 @@
  *   ctx = { attacker, target, card, damageElement, forceHit, continueSha, continueShaCardId }
  * - 贯石斧命中 → ctx.forceHit = true + 弃 2 张攻击者牌
  *
- * 玩家交互：复用 e.skillExecutor.askSkillUse 统一接口
+ * 玩家交互：复用 e.askSkillUse 统一接口
  *   - AI 默认 true（强制命中是纯收益，askSkillUse 内部处理）
  *   - 玩家：emit('response_required') + waitForResponse（统一封装）
  *
@@ -72,7 +72,7 @@ export class GuanshiSkill extends EquipmentSkill {
         if (!target) return;
 
         // 复用 askSkillUse 统一接口（与原内联代码同模式）
-        const useGuanshi = await e.skillExecutor.askSkillUse(player, {
+        const useGuanshi = await e.askSkillUse(player, {
             responseType: 'guanshi_activate',
             skillName: '贯石斧',
             reason: '贯石斧：是否弃置两张牌强制造成伤害？',

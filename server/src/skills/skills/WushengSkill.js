@@ -112,7 +112,7 @@ export class WushengSkill extends ActiveSkill {
         }
 
         // 3. 询问发动
-        const useWusheng = await e.skillExecutor.askSkillUse(player, {
+        const useWusheng = await e.askSkillUse(player, {
             responseType: 'wusheng',
             skillName: '武圣',
             reason: '是否发动【武圣】将红色牌当【杀】使用？',
@@ -129,7 +129,7 @@ export class WushengSkill extends ActiveSkill {
             sourceCard = convertibleCards.find(c => c.id === ctx.additionalData.cardId);
         }
         if (!sourceCard) {
-            const cardResult = await e.skillExecutor.requestCard(player, 'wusheng_card', {
+            const cardResult = await e.requestPlayerChoice(player, 'wusheng_card', {
                 aiChoice: () => ({ card: convertibleCards[0] }),
                 emitData: {
                     reason: '发动【武圣】，请选择一张红色牌作为【杀】使用',

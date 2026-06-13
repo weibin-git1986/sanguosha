@@ -60,10 +60,8 @@ function makeEngine(opts = {}) {
         players,
         skillMigration: opts.skillMigration || { yiji: true },
         skillRegistry: null,
-        skillExecutor: opts.skillExecutor || {
-            askSkillUse: vi.fn().mockResolvedValue(true),
-            requestPlayerChoice: vi.fn().mockResolvedValue({ targetId: null })
-        },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
+        requestPlayerChoice: opts.requestPlayerChoice || opts.skillExecutor?.requestPlayerChoice || vi.fn().mockResolvedValue({ targetId: null }),
         log: vi.fn(),
         emit: vi.fn(),
         getPlayerLogName: opts.getPlayerLogName || ((p) => `[${p.name}]`),
@@ -141,7 +139,7 @@ describe('遗计 (yiji) - onAfterDamage 守卫', () => {
     });
 
     it('玩家选择不发动 → 不摸牌', async () => {
-        e.skillExecutor.askSkillUse.mockResolvedValueOnce(false);
+        e.askSkillUse.mockResolvedValueOnce(false);
         await e.skillRegistry.dispatchTiming('afterDamage', { target: guojia, source: enemy, damage: 1 }, guojia);
         expect(e.drawCardsAsync).not.toHaveBeenCalled();
     });
@@ -205,7 +203,7 @@ describe('遗计 (yiji) - 完整发动流程', () => {
         });
 
         // 第一次给友方，第二次自己保留
-        e.skillExecutor.requestPlayerChoice = vi.fn()
+        e.requestPlayerChoice = vi.fn()
             .mockImplementationOnce(async (player, type, options) => {
                 if (type === 'yiji_distribute') return { targetId: ally.id };
                 return null;

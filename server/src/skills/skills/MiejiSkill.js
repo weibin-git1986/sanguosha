@@ -77,7 +77,7 @@ export class MiejiSkill extends ActiveSkill {
         }
 
         // 4. 询问发动
-        const useMieji = await e.skillExecutor.askSkillUse(player, {
+        const useMieji = await e.askSkillUse(player, {
             responseType: 'mieji',
             skillName: '灭计',
             reason: `是否发动【灭计】？将一张黑色锦囊置于牌堆顶,并选择一名有牌的其他角色。其弃置一张牌,你获得其中一张`

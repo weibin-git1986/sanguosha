@@ -77,7 +77,7 @@ function makeEngine(opts = {}) {
         skillMigration: opts.skillMigration || { kurou: false },
         deck: opts.deck || { draw: vi.fn() },
         drawCardsAsync,
-        skillExecutor: opts.skillExecutor || { askSkillUse: vi.fn().mockResolvedValue(true) },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         log: vi.fn(),
         emit: vi.fn(),
         checkAndRevealForSkill: vi.fn(),
@@ -129,40 +129,40 @@ describe('KurouSkill - onActivateSkill 时点逻辑', () => {
 
     it('ctx.skillId 不是 kurou → 不处理', async () => {
         ctx.skillId = 'rende';
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new KurouSkill(KUROU_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('玩家确认发动 → 询问 + 扣血 + 摸牌', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new KurouSkill(KUROU_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
         expect(e.loseHpAsync).toHaveBeenCalledWith(player, 1);
         expect(e.drawCardsAsync).toHaveBeenCalledWith(player, 2, expect.objectContaining({ phase: 'skill', reason: 'kurou' }));
     });
 
     it('玩家取消发动 → 不扣血不摸牌', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new KurouSkill(KUROU_META, e).onActivateSkill(ctx, player);
         expect(e.loseHpAsync).not.toHaveBeenCalled();
         expect(e.drawCardsAsync).not.toHaveBeenCalled();
     });
 
     it('发动时调用暗双将亮将', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new KurouSkill(KUROU_META, e).onActivateSkill(ctx, player);
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '苦肉');
     });
 
     it('不发动时不调用暗双将亮将', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new KurouSkill(KUROU_META, e).onActivateSkill(ctx, player);
         expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
     it('发动时输出 log + emit card_draw + emit skill_activated', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new KurouSkill(KUROU_META, e).onActivateSkill(ctx, player);
         expect(e.log).toHaveBeenCalled();
         // P5 摸牌流程统一（2026-06-11）：card_draw 由 drawCardsAsync 内部负责，测试中 mock 跳过真实 emit
@@ -172,7 +172,7 @@ describe('KurouSkill - onActivateSkill 时点逻辑', () => {
     });
 
     it('不发动时只询问不 emit', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new KurouSkill(KUROU_META, e).onActivateSkill(ctx, player);
         expect(e.drawCardsAsync).not.toHaveBeenCalled();
         expect(e.emit).not.toHaveBeenCalledWith('skill_activated', expect.objectContaining({ skillId: 'kurou' }));
@@ -189,13 +189,13 @@ describe('KurouSkill - HP=1 也可发动（官方规则，修正旧 bug）', () 
     });
 
     it('HP=1 玩家询问 → 可以发动', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new KurouSkill(KUROU_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
     });
 
     it('HP=1 发动 → 扣血后游戏可能结束（不再摸牌）', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.loseHpAsync = vi.fn().mockResolvedValue({ gameEnded: true });  // 苦肉后游戏结束
         await new KurouSkill(KUROU_META, e).onActivateSkill(ctx, player);
         expect(e.loseHpAsync).toHaveBeenCalled();
@@ -203,7 +203,7 @@ describe('KurouSkill - HP=1 也可发动（官方规则，修正旧 bug）', () 
     });
 
     it('HP=1 发动 → 扣血后玩家死亡（不再摸牌）', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.loseHpAsync = vi.fn().mockImplementation(async (p) => {
             p.hp = 0;
             p.isDead = true;
@@ -215,7 +215,7 @@ describe('KurouSkill - HP=1 也可发动（官方规则，修正旧 bug）', () 
     });
 
     it('HP=1 发动 → 有桃酒救回（继续摸牌）', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.loseHpAsync = vi.fn().mockImplementation(async (p) => {
             // 模拟：有桃救回，hp 仍为 1
             p.hp = 1;
@@ -294,13 +294,13 @@ describe('KurouSkill - 与 SkillRegistry 集成', () => {
     it('端到端：dispatchTiming("onActivateSkill") + skillId=kurou 触发完整流程', async () => {
         const player = makePlayer('p1', { name: '黄盖', hp: 4 });
         const e = makeEngine({ players: [player], skillMigration: { kurou: true } });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.skillRegistry.attachToPlayer(player, ['kurou']);
 
         const ctx = { player, skillId: 'kurou', targets: [], additionalData: {} };
         await e.skillRegistry.dispatchTiming('onActivateSkill', ctx, player);
 
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
         expect(e.loseHpAsync).toHaveBeenCalledWith(player, 1);
         expect(e.drawCardsAsync).toHaveBeenCalledWith(player, 2, expect.objectContaining({ phase: 'skill', reason: 'kurou' }));
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '苦肉');
@@ -309,13 +309,13 @@ describe('KurouSkill - 与 SkillRegistry 集成', () => {
     it('端到端：dispatchTiming("onActivateSkill") + skillId!=kurou 不触发', async () => {
         const player = makePlayer('p1');
         const e = makeEngine({ players: [player], skillMigration: { kurou: true } });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.skillRegistry.attachToPlayer(player, ['kurou']);
 
         const ctx = { player, skillId: 'rende', targets: [], additionalData: {} };
         await e.skillRegistry.dispatchTiming('onActivateSkill', ctx, player);
 
         // kurou 不处理 rende 技能
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 });

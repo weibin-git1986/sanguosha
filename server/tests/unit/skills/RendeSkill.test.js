@@ -62,7 +62,7 @@ function makeEngine(opts = {}) {
         players: opts.players || [],
         skillMigration: opts.skillMigration || { rende: false },
         deck: opts.deck || { draw: vi.fn() },
-        skillExecutor: opts.skillExecutor || { askSkillUse: vi.fn().mockResolvedValue(true) },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         TIMEOUT_CONFIG: opts.TIMEOUT_CONFIG || {
             COUNTDOWN_TIMES: { DEFAULT: 15000 },
             RESPONSE_TIMEOUTS: { DEFAULT: 15000 }
@@ -137,17 +137,17 @@ describe('RendeSkill - onActivateSkill 时点逻辑', () => {
     it('ctx.skillId 不是 rende → 不处理', async () => {
         ctx.skillId = 'kurou';
         await new RendeSkill(RENDE_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('没有手牌 → log 后 return', async () => {
         player.handCards = [];
         await new RendeSkill(RENDE_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('玩家取消发动 → 不给牌', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new RendeSkill(RENDE_META, e).onActivateSkill(ctx, player);
         expect(e.giveCardFromHand).not.toHaveBeenCalled();
     });
@@ -156,7 +156,7 @@ describe('RendeSkill - onActivateSkill 时点逻辑', () => {
         player.markers.rende.cardsGivenThisTurn = 0;
         player.hp = 3;
         player.maxHp = 4;
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new RendeSkill(RENDE_META, e).onActivateSkill(ctx, player);
         expect(e.giveCardFromHand).toHaveBeenCalledTimes(2);
         expect(player.markers.rende.cardsGivenThisTurn).toBe(2);
@@ -167,7 +167,7 @@ describe('RendeSkill - onActivateSkill 时点逻辑', () => {
         player.markers.rende.cardsGivenThisTurn = 0;
         player.hp = 4;
         player.maxHp = 4;
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new RendeSkill(RENDE_META, e).onActivateSkill(ctx, player);
         expect(e.healPlayer).not.toHaveBeenCalled();
     });
@@ -177,7 +177,7 @@ describe('RendeSkill - onActivateSkill 时点逻辑', () => {
         // 给 1 张 → rendeCardsGiven=2 → 首次达标
         ctx.additionalData = { cardIds: ['c1'] };
         player.hp = 3;
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new RendeSkill(RENDE_META, e).onActivateSkill(ctx, player);
         // 这次达标应该回复
         expect(e.healPlayer).toHaveBeenCalled();
@@ -192,26 +192,26 @@ describe('RendeSkill - onActivateSkill 时点逻辑', () => {
         player.markers.rende.cardsGivenThisTurn = 0;
         player.hp = 3;
         ctx.additionalData = { cardIds: ['c1'] };
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new RendeSkill(RENDE_META, e).onActivateSkill(ctx, player);
         expect(e.giveCardFromHand).toHaveBeenCalledTimes(1);
         expect(e.healPlayer).not.toHaveBeenCalled();
     });
 
     it('发动时调用暗双将亮将', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new RendeSkill(RENDE_META, e).onActivateSkill(ctx, player);
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '仁德');
     });
 
     it('不发动时不调用暗双将亮将', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new RendeSkill(RENDE_META, e).onActivateSkill(ctx, player);
         expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
     it('发动时输出 log + emit skill_activated（带 targetId + givenCount + healed）', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new RendeSkill(RENDE_META, e).onActivateSkill(ctx, player);
         expect(e.log).toHaveBeenCalled();
         expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({
@@ -228,7 +228,7 @@ describe('RendeSkill - onActivateSkill 时点逻辑', () => {
     });
 
     it('发动时调用 giveCardFromHand N 次（每张牌）', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new RendeSkill(RENDE_META, e).onActivateSkill(ctx, player);
         expect(e.giveCardFromHand).toHaveBeenCalledTimes(2);
     });
@@ -315,13 +315,13 @@ describe('RendeSkill - 与 SkillRegistry 集成', () => {
             players: [player, target],
             skillMigration: { rende: true }
         });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.skillRegistry.attachToPlayer(player, ['rende']);
 
         const ctx = { player, skillId: 'rende', targets: [target], additionalData: { cardIds: ['c1', 'c2'] } };
         await e.skillRegistry.dispatchTiming('onActivateSkill', ctx, player);
 
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
         expect(e.giveCardFromHand).toHaveBeenCalledTimes(2);
         expect(player.markers.rende.cardsGivenThisTurn).toBe(2);
         expect(e.healPlayer).toHaveBeenCalledWith(player, 1, 'rende');
@@ -331,13 +331,13 @@ describe('RendeSkill - 与 SkillRegistry 集成', () => {
     it('端到端：dispatchTiming("onActivateSkill") + skillId!=rende 不触发', async () => {
         const player = makePlayer('p1');
         const e = makeEngine({ players: [player], skillMigration: { rende: true } });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.skillRegistry.attachToPlayer(player, ['rende']);
 
         const ctx = { player, skillId: 'kurou', targets: [], additionalData: {} };
         await e.skillRegistry.dispatchTiming('onActivateSkill', ctx, player);
 
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 });
 

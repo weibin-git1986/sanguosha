@@ -103,7 +103,7 @@ export class LianhuanSkill extends ActiveSkill {
         }
 
         // 2. 询问发动
-        const useLianhuan = await e.skillExecutor.askSkillUse(player, {
+        const useLianhuan = await e.askSkillUse(player, {
             responseType: 'lianhuan',
             skillName: '连环',
             reason: `是否发动【连环】？将一张梅花牌当【铁索连环】使用或重铸`

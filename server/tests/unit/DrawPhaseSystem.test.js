@@ -150,13 +150,11 @@ function makeEngine({
             this.log(`${this.getPlayerLogName(player)} 发动【裸衣】，本回合杀和决斗伤害+1`, 'skill', { playerId: player.id, skill: 'luoyi' });
         },
 
-        skillExecutor: {
-            askSkillUse: async (player, opts) => {
-                const key = `${player.id}:${opts.responseType}`;
-                const resp = humanResponses.get(key);
-                if (resp) return resp.response === 'use' || resp === true;
-                return false;
-            }
+        askSkillUse: async (player, opts) => {
+            const key = `${player.id}:${opts.responseType}`;
+            const resp = humanResponses.get(key);
+            if (resp) return resp.response === 'use' || resp === true;
+            return false;
         },
 
         checkAndRevealForSkill: () => {},

@@ -68,11 +68,8 @@ function makeEngine(opts = {}) {
         players: opts.players || [],
         skillMigration: opts.skillMigration || { lijian: false },
         deck: opts.deck || { draw: vi.fn() },
-        skillExecutor: opts.skillExecutor || {
-            askSkillUse: vi.fn().mockResolvedValue(true),
-            requestCard: vi.fn().mockResolvedValue({ card: null }),
-            requestPlayerChoice: vi.fn().mockResolvedValue({})
-        },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
+        requestPlayerChoice: opts.requestPlayerChoice || opts.skillExecutor?.requestPlayerChoice || vi.fn().mockResolvedValue({ card: null }),
         TIMEOUT_CONFIG: opts.TIMEOUT_CONFIG || {
             COUNTDOWN_TIMES: { DEFAULT: 15000 },
             RESPONSE_TIMEOUTS: { DEFAULT: 15000 }
@@ -155,7 +152,7 @@ describe('LijianSkill - onActivateSkill 时点逻辑', () => {
         });
         e = makeEngine({ players: [player, target1, target2] });
         // 默认 mock：requestCard 返回第一张手牌（c1）
-        e.skillExecutor.requestCard = vi.fn().mockResolvedValue({ card: c1 });
+        e.requestPlayerChoice = vi.fn().mockResolvedValue({ card: c1 });
         // 默认 mock：waitForResponse 返回 [target1, target2]
         e.waitForResponse = vi.fn().mockResolvedValue({ targetIds: [target1.id, target2.id] });
         ctx = {
@@ -169,13 +166,13 @@ describe('LijianSkill - onActivateSkill 时点逻辑', () => {
     it('ctx.skillId 不是 lijian → 不处理', async () => {
         ctx.skillId = 'fanjian';
         await new LijianSkill(LIJIAN_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('**限一次**：本回合已用过 → 直接 return', async () => {
         e.hasUsedSkillThisTurn = vi.fn().mockReturnValue(true);
         await new LijianSkill(LIJIAN_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
         expect(e.discardCard).not.toHaveBeenCalled();
         expect(e.executeJuedou).not.toHaveBeenCalled();
     });
@@ -183,13 +180,13 @@ describe('LijianSkill - onActivateSkill 时点逻辑', () => {
     it('没有手牌 → log 后 return', async () => {
         player.handCards = [];
         await new LijianSkill(LIJIAN_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('玩家取消发动 → 不选目标不弃牌不决斗 + log cancelled', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new LijianSkill(LIJIAN_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.requestCard).not.toHaveBeenCalled();
+        expect(e.requestPlayerChoice).not.toHaveBeenCalled();
         expect(e.discardCard).not.toHaveBeenCalled();
         expect(e.executeJuedou).not.toHaveBeenCalled();
         // 2026-06-10 与放逐对齐：取消时显式 log
@@ -232,7 +229,7 @@ describe('LijianSkill - onActivateSkill 时点逻辑', () => {
         ctx.additionalData = { cardId: 'c1' };
         ctx.targets = [target1, target2];
         await new LijianSkill(LIJIAN_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.requestCard).not.toHaveBeenCalled();
+        expect(e.requestPlayerChoice).not.toHaveBeenCalled();
         expect(e.discardCard).toHaveBeenCalledWith(player, c1, { reason: 'lijian' });
     });
 
@@ -240,7 +237,7 @@ describe('LijianSkill - onActivateSkill 时点逻辑', () => {
         ctx.additionalData = { cardIds: ['c1'] };
         ctx.targets = [target1, target2];
         await new LijianSkill(LIJIAN_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.requestCard).not.toHaveBeenCalled();
+        expect(e.requestPlayerChoice).not.toHaveBeenCalled();
         expect(e.discardCard).toHaveBeenCalledWith(player, c1, { reason: 'lijian' });
     });
 
@@ -248,7 +245,7 @@ describe('LijianSkill - onActivateSkill 时点逻辑', () => {
         ctx.additionalData = {};
         ctx.targets = [target1, target2];
         await new LijianSkill(LIJIAN_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.requestCard).toHaveBeenCalledWith(player, 'lijian_card', expect.objectContaining({
+        expect(e.requestPlayerChoice).toHaveBeenCalledWith(player, 'lijian_card', expect.objectContaining({
             reason: '发动【离间】，请选择一张手牌弃置'
         }));
         expect(e.discardCard).toHaveBeenCalled();
@@ -304,7 +301,7 @@ describe('LijianSkill - onActivateSkill 时点逻辑', () => {
     });
 
     it('不发动时不调用暗双将亮将', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new LijianSkill(LIJIAN_META, e).onActivateSkill(ctx, player);
         expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
@@ -428,7 +425,7 @@ describe('LijianSkill - 与 SkillRegistry 集成', () => {
             players: [player, t1, t2],
             skillMigration: { lijian: true }
         });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.skillRegistry.attachToPlayer(player, ['lijian']);
 
         const ctx = {
@@ -439,7 +436,7 @@ describe('LijianSkill - 与 SkillRegistry 集成', () => {
         };
         await e.skillRegistry.dispatchTiming('onActivateSkill', ctx, player);
 
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
         expect(e.discardCard).toHaveBeenCalledWith(player, card, { reason: 'lijian' });
         expect(e.executeJuedou).toHaveBeenCalledWith(t1, t2, expect.objectContaining({ key: 'juedou' }));
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '离间');
@@ -448,13 +445,13 @@ describe('LijianSkill - 与 SkillRegistry 集成', () => {
     it('端到端：dispatchTiming("onActivateSkill") + skillId!=lijian 不触发', async () => {
         const player = makePlayer('p1');
         const e = makeEngine({ players: [player], skillMigration: { lijian: true } });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.skillRegistry.attachToPlayer(player, ['lijian']);
 
         const ctx = { player, skillId: 'fanjian', targets: [], additionalData: {} };
         await e.skillRegistry.dispatchTiming('onActivateSkill', ctx, player);
 
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 });
 

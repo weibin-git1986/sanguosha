@@ -66,7 +66,7 @@ export class GuicaiSkill extends ActiveSkill {
         if (!self.handCards || self.handCards.length === 0) return null;
 
         // 2. 询问发动
-        const useGuicai = await e.skillExecutor.askSkillUse(self, {
+        const useGuicai = await e.askSkillUse(self, {
             responseType: 'guicai',
             skillName: '鬼才',
             reason: `【${judgeCard.name || judgeCard.key}】判定结果为【${resultCard.name}】${resultCard.suit === 'heart' || resultCard.suit === 'diamond' ? '（红桃/方块）' : '（黑桃/草花）'}，是否使用【鬼才】替换？`,

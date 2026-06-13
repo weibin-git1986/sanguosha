@@ -55,7 +55,7 @@ function makeEngine(opts = {}) {
         skillRegistry: opts.skillRegistry || null,
         skillMigration: opts.skillMigration || { niepan: true },
         deck: opts.deck || { draw: vi.fn(() => ({ key: 'sha', id: `c${Math.random()}` })) },
-        skillExecutor: opts.skillExecutor || { askSkillUse: vi.fn().mockResolvedValue(true) },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         loseCardsFromHandAsync: opts.loseCardsFromHandAsync || vi.fn().mockResolvedValue(undefined),
         gainCardsToHandAsync: opts.gainCardsToHandAsync || vi.fn().mockImplementation((p, cards) => {
             p.handCards.push(...cards);
@@ -183,7 +183,7 @@ describe('NiepanSkill - onDyingAskSpecialty 时点逻辑', () => {
         const dyingTarget = makePlayer('p2', { hp: 0 });
         const ctx = { player, currentPlayer: player, dyingTarget, isSelf: false, isNotPlayerTurn: true };
         await skill.onDyingAskSpecialty(ctx, player);
-        expect(engine.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(engine.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('涅盘已用过（canUse=false）→ 不发动', async () => {
@@ -191,19 +191,19 @@ describe('NiepanSkill - onDyingAskSpecialty 时点逻辑', () => {
         skill.markUsed(player);
         const ctx = { player, currentPlayer: player, dyingTarget: player, isSelf: true, isNotPlayerTurn: true };
         await skill.onDyingAskSpecialty(ctx, player);
-        expect(engine.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(engine.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('濒死目标已回复 → 不发动', async () => {
         const { player, engine, skill } = setup({ playerOpts: { hp: 1 } });
         const ctx = { player, currentPlayer: player, dyingTarget: player, isSelf: true, isNotPlayerTurn: true };
         await skill.onDyingAskSpecialty(ctx, player);
-        expect(engine.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(engine.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('玩家取消发动 → 不执行后续', async () => {
         const engine = makeEngine();
-        engine.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        engine.askSkillUse = vi.fn().mockResolvedValue(false);
         const player = makePlayer('p1', { handCards: [{ key: 'sha', id: 'h1' }] });
         const skill = attachSkill(player, engine, NiepanSkill, NIEPAN_META);
         const ctx = { player, currentPlayer: player, dyingTarget: player, isSelf: true, isNotPlayerTurn: true };

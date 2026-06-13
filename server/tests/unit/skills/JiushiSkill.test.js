@@ -50,7 +50,7 @@ function makeEngine(opts = {}) {
         skillRegistry: opts.skillRegistry || null,
         skillMigration: opts.skillMigration || { jiushi: true, jijiu: false },
         deck: opts.deck || { draw: vi.fn() },
-        skillExecutor: opts.skillExecutor || { askSkillUse: vi.fn().mockResolvedValue(true) },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         TIMEOUT_CONFIG: opts.TIMEOUT_CONFIG || {
             COUNTDOWN_TIMES: { DEFAULT: 15000 },
             RESPONSE_TIMEOUTS: { DEFAULT: 15000 }
@@ -110,14 +110,14 @@ describe('JiushiSkill - onDyingAskCard 时点逻辑', () => {
         const dyingTarget = makePlayer('p2', { hp: 0 });
         const ctx = { player, currentPlayer: player, dyingTarget, isSelf: false, isNotPlayerTurn: true };
         await skill.onDyingAskCard(ctx, player);
-        expect(engine.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(engine.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('武将牌未翻面 → 不发动', async () => {
         const { player, engine, skill } = setup({ playerOpts: { flipped: false, hp: 0 } });
         const ctx = { player, currentPlayer: player, dyingTarget: player, isSelf: true, isNotPlayerTurn: true };
         await skill.onDyingAskCard(ctx, player);
-        expect(engine.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(engine.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('本回合已用过酒 → 不发动', async () => {
@@ -128,19 +128,19 @@ describe('JiushiSkill - onDyingAskCard 时点逻辑', () => {
         });
         const ctx = { player, currentPlayer: player, dyingTarget: player, isSelf: true, isNotPlayerTurn: true };
         await skill.onDyingAskCard(ctx, player);
-        expect(engine.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(engine.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('濒死目标已回复 → 不发动', async () => {
         const { player, engine, skill } = setup({ playerOpts: { flipped: true, hp: 1 } });
         const ctx = { player, currentPlayer: player, dyingTarget: player, isSelf: true, isNotPlayerTurn: true };
         await skill.onDyingAskCard(ctx, player);
-        expect(engine.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(engine.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('玩家取消发动 → 不执行后续', async () => {
         const engine = makeEngine();
-        engine.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        engine.askSkillUse = vi.fn().mockResolvedValue(false);
         const player = makePlayer('p1', { flipped: true, hp: 0 });
         const skill = attachSkill(player, engine, JiushiSkill, JIUSHI_META);
         const ctx = { player, currentPlayer: player, dyingTarget: player, isSelf: true, isNotPlayerTurn: true };

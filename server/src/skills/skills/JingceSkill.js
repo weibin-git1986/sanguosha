@@ -58,7 +58,7 @@ export class JingceSkill extends ActiveSkill {
         if (cardsUsedThisTurn < player.hp) return;
 
         // 2. 询问发动
-        const useJingce = await e.skillExecutor.askSkillUse(player, {
+        const useJingce = await e.askSkillUse(player, {
             responseType: 'jingce',
             skillName: '精策',
             reason: `是否发动【精策】摸两张牌？`

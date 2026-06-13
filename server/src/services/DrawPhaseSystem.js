@@ -269,7 +269,7 @@ export class DrawPhaseSystem {
         // ==================== 第 3 步：英姿/裸衣旧逻辑兜底（开关未开启时） ====================
         // 英姿（+1 摸牌数量）
         if (!hasYingzi && player.hasSkill('英姿')) {
-            const useYingzi = await e.skillExecutor.askSkillUse(player, {
+            const useYingzi = await e.askSkillUse(player, {
                 responseType: 'yingzi',
                 skillName: '英姿',
                 reason: `是否发动【英姿】多摸一张牌？`,
@@ -288,7 +288,7 @@ export class DrawPhaseSystem {
             const hasSha = player.handCards.some(c => ['sha', 'huosha', 'leisha', 'bing_sha'].includes(c.key));
             const hasJuedou = player.handCards.some(c => c.key === 'juedou');
             if (hasSha || hasJuedou || player.isAI) {
-                const useLuoyi = await e.skillExecutor.askSkillUse(player, {
+                const useLuoyi = await e.askSkillUse(player, {
                     responseType: 'luoyi',
                     skillName: '裸衣',
                     reason: '【裸衣】是否少摸一张牌，使本回合【杀】或【决斗】伤害+1？'

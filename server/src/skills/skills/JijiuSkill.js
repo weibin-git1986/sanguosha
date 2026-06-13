@@ -142,7 +142,7 @@ export class JijiuSkill extends ActiveSkill {
         e.checkAndRevealForSkill(player, '急救');
 
         // 4. 询问发动
-        const useJijiu = await e.skillExecutor.askSkillUse(player, {
+        const useJijiu = await e.askSkillUse(player, {
             responseType: 'jijiu',
             skillName: '急救',
             reason: `${dyingTarget.id === player.id ? '你濒死' : `${dyingTarget.name || dyingTarget.id}濒死`}，是否发动【急救】将一张红色牌当【桃】使用？`,

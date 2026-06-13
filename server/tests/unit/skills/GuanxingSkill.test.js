@@ -42,9 +42,7 @@ function makeEngine(opts = {}) {
                 return drawn;
             })
         },
-        skillExecutor: opts.skillExecutor || {
-            askSkillUse: vi.fn().mockResolvedValue(true)
-        },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         log: vi.fn(), emit: vi.fn(), checkAndRevealForSkill: vi.fn(),
         getPlayerLogName: vi.fn((p) => p.name || p.id),
         getAlivePlayers: vi.fn(() => e.players.filter(p => !p.isDead))
@@ -88,7 +86,7 @@ describe('GuanxingSkill - onTurnStartOn 时点逻辑', () => {
     });
 
     it('玩家取消发动 → 不看牌不调整牌堆', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         const before = e.deck.cards.length;
         await new GuanxingSkill(GUANXING_META, e).onTurnStartOn(ctx, player);
         expect(e.deck.drawMultiple).not.toHaveBeenCalled();
@@ -144,7 +142,7 @@ describe('GuanxingSkill - onTurnStartOn 时点逻辑', () => {
     it('玩家死亡 → return 不发动', async () => {
         player.isDead = true;
         await new GuanxingSkill(GUANXING_META, e).onTurnStartOn(ctx, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 });
 
@@ -210,7 +208,7 @@ describe('GuanxingSkill - 与 SkillRegistry 集成', () => {
         e.skillRegistry.attachToPlayer(player, ['guanxing']);
         const ctx = { player };
         await e.skillRegistry.dispatchTiming('turnStartOn', ctx, player);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
         // 观星抽 2 张 + AI 决策全部置顶 + unshift 2 张回顶 = deck.cards 长度不变（2）
         expect(e.deck.cards.length).toBe(2);
         // 验证 unshift 后 c1, c2 在 deck.cards 中

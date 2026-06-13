@@ -64,7 +64,7 @@ export class XiaojiSkill extends ActiveSkill {
         const e = this.engine;
 
         // 3. 询问发动
-        const useXiaoji = await e.skillExecutor.askSkillUse(player, {
+        const useXiaoji = await e.askSkillUse(player, {
             responseType: 'xiaoji',
             skillName: '枭姬',
             reason: '是否发动【枭姬】摸两张牌？'

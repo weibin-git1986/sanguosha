@@ -67,7 +67,7 @@ export class JueceSkill extends ActiveSkill {
         if (lostCardTargets.length === 0) return;
 
         // 2. 询问（"可以"语义：玩家主动选择是否发动）
-        const useJuece = await e.skillExecutor.askSkillUse(self, {
+        const useJuece = await e.askSkillUse(self, {
             responseType: 'juece',
             skillName: '绝策',
             reason: '是否发动【绝策】，对一名本回合失去过牌的其他角色造成1点伤害？'
@@ -75,7 +75,7 @@ export class JueceSkill extends ActiveSkill {
         if (!useJuece) return;
 
         // 3. 选目标
-        const targetResp = await e.skillExecutor.askAndPick(self, {
+        const targetResp = await e.askAndPick(self, {
             responseType: 'juece_target',
             skillName: '绝策',
             reason: '请选择一名本回合失去过牌的角色，发动【绝策】对其造成1点伤害',

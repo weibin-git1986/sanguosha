@@ -51,7 +51,7 @@ export class BiyueSkill extends ActiveSkill {
         const e = this.engine;
 
         // 1. 询问发动
-        const useBiyue = await e.skillExecutor.askSkillUse(player, {
+        const useBiyue = await e.askSkillUse(player, {
             responseType: 'biyue',
             skillName: '闭月',
             reason: '是否发动【闭月】摸一张牌？'

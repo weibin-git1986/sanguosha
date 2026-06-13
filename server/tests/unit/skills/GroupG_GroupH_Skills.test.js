@@ -70,12 +70,9 @@ function makeEngine(opts = {}) {
         phase: opts.phase || 'play',
         skillMigration: opts.skillMigration || { jiuyuan: true, qicai: true, qianxun: true, hujia: true, liuli: true },
         skillRegistry: null,
-        skillExecutor: opts.skillExecutor || {
-            askSkillUse: vi.fn().mockResolvedValue(true),
-            askAndPick: vi.fn().mockResolvedValue({ used: true, targetId: null, cardId: null }),
-            requestPlayerChoice: vi.fn().mockResolvedValue({ card: null }),
-            getAIResponse: vi.fn().mockReturnValue({ response: 'cancel' })
-        },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
+        askAndPick: opts.askAndPick || opts.skillExecutor?.askAndPick || vi.fn().mockResolvedValue({ used: true, targetId: null, cardId: null }),
+        requestPlayerChoice: opts.requestPlayerChoice || opts.skillExecutor?.requestPlayerChoice || vi.fn().mockResolvedValue({ card: null }),
         log: vi.fn(),
         emit: vi.fn(),
         giveCardFromHand: opts.giveCardFromHand || vi.fn().mockResolvedValue({ success: true }),

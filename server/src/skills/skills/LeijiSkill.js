@@ -77,7 +77,7 @@ export class LeijiSkill extends ActiveSkill {
         if (leijiTargets.length === 0) return;
 
         // 2. 询问发动
-        const useLeiji = await e.skillExecutor.askSkillUse(self, {
+        const useLeiji = await e.askSkillUse(self, {
             responseType: 'leiji',
             skillName: '雷击',
             reason: `你使用了【闪】，是否发动【雷击】对一名其他角色进行判定？`
@@ -92,7 +92,7 @@ export class LeijiSkill extends ActiveSkill {
         if (leijiTargets.length === 1) {
             leijiTarget = leijiTargets[0];
         } else {
-            const leijiResp = await e.skillExecutor.askAndPick(self, {
+            const leijiResp = await e.askAndPick(self, {
                 responseType: 'leiji_target',
                 skillName: '雷击',
                 reason: '【雷击】请选择一名角色作为目标',

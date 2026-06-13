@@ -88,7 +88,7 @@ export class QixiSkill extends ActiveSkill {
         const e = this.engine;
 
         // 1. 询问发动
-        const useQixi = await e.skillExecutor.askSkillUse(player, {
+        const useQixi = await e.askSkillUse(player, {
             responseType: 'qixi',
             skillName: '奇袭',
             reason: `是否发动【奇袭】？将一张黑色牌当【过河拆桥】使用`

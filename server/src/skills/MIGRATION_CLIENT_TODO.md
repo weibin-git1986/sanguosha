@@ -3421,6 +3421,41 @@ e.log(...);
 > 提交顺序：遗计 → 断肠 → 行殇
 > **v2 报告本次未读**（2026-06-12 用户硬约束：v2 报告信息可能过时，以官方规则为唯一准绳）
 
+---
+
+## 第 27 批 P3.3 助手下放（2026-06-13）
+
+**目标**：将 6 个助手方法从 SkillExecutor 下放到 GameEngine，确立统一接口入口
+
+**删除 SkillExecutor 6 个方法**：
+- `discardEquip` × 2（重复定义，死代码，GameEngine 版本更完整含 `_detachEquipmentSkill` + reason 参数）
+- `requestCard`（死代码，0 调用）
+- `askSkillUse`（60 调用，下放）
+- `askAndPick`（10 调用，下放）
+- `requestPlayerChoice`（2 调用，下放）
+
+**GameEngine 新增 3 个方法**：
+- `async askSkillUse(player, opts)` — 询问是否发动技能（AI 默认发动）
+- `async askAndPick(player, options)` — 是否发动+选 X 二合一（pickFrom: target/targets/card/cards）
+- `async requestPlayerChoice(player, responseType, opts)` — 通用玩家选择
+
+**修改文件**：
+- 58 个生产文件（`e.skillExecutor.xxx` → `e.xxx`）
+- 41 个测试文件（mock 同步更新：`skillExecutor: { askSkillUse: vi.fn() }` → `askSkillUse: vi.fn()`）
+- 1 个测试重写：`askAndPick.test.js`（原测 SkillExecutor.askAndPick，改测 GameEngine.askAndPick）
+
+**架构统一**：
+- 全部助手方法统一到 GameEngine 顶层（`e.askSkillUse` / `e.askAndPick` / `e.requestPlayerChoice`）
+- 调用方不再依赖 `e.skillExecutor.xxx` 命名空间
+- AI 决策兜底在 GameEngine 内部，调用方零成本使用
+
+**验证结果**：
+- 89 文件 / 1846 测试通过（+8 比上批：4 个新 Phase 12 测试 + 4 个新 askAndPick 测试）
+- 1 跳过（pre-existing e2e skip）
+- E2E 冒烟（2 AI 5 回合 / 3 AI 3 回合）全过
+
+**最终目标**：P3.8 彻底删除 SkillExecutor.js（保留 getActiveSkills/getConvertSkills/SkillEffectHandler 供 P3.5/P3.6 处理）
+
 ### 17.1 遗计（yiji）
 
 **技能类型**：ActiveSkill + afterDamage 时点 + revealBehavior='prompt'

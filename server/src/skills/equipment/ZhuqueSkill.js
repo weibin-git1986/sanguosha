@@ -21,7 +21,7 @@
  *   这种混合模式保证：技能类化 + 不破坏现有 useCard 流程
  * - ctx = { player, card, additionalData, zhuqueConverted, useAs, convertedBy }
  *
- * 玩家交互：复用 e.skillExecutor.askSkillUse 统一接口
+ * 玩家交互：复用 e.askSkillUse 统一接口
  *   - AI 默认 true（白拿火属性加成，askSkillUse 内部处理）
  *   - 玩家：emit('response_required') + waitForResponse（统一封装）
  *
@@ -70,7 +70,7 @@ export class ZhuqueSkill extends EquipmentSkill {
         const e = this.engine;
 
         // 复用 askSkillUse 统一接口（与贯石斧/八卦阵/青囊/寒冰剑同模式）
-        const convert = await e.skillExecutor.askSkillUse(player, {
+        const convert = await e.askSkillUse(player, {
             responseType: 'zhuque_convert',
             skillName: '朱雀羽扇',
             reason: '装备【朱雀羽扇】，是否将【杀】当作【火杀】使用？'

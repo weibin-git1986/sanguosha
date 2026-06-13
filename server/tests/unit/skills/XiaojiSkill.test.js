@@ -54,7 +54,7 @@ function makeEngine(opts = {}) {
         skillMigration: opts.skillMigration || { xiaoji: false },
         deck: opts.deck || { draw: vi.fn() },
         drawCardsAsync,
-        skillExecutor: opts.skillExecutor || { askSkillUse: vi.fn().mockResolvedValue(true) },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         log: vi.fn(),
         emit: vi.fn(),
         checkAndRevealForSkill: vi.fn(),
@@ -103,7 +103,7 @@ describe('XiaojiSkill - onAfterEquipLost 触发逻辑', () => {
     it('失去装备（qinggang 青釭剑）→ 询问 + 摸 2 张', async () => {
         const lostCard = makeCard({ key: 'qinggang', name: '青釭剑' });
         await new XiaojiSkill(XIAOJI_META, e).onAfterEquipLost({ player, lostCard, slot: 'weapon' }, player);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalledWith(player, expect.objectContaining({
+        expect(e.askSkillUse).toHaveBeenCalledWith(player, expect.objectContaining({
             responseType: 'xiaoji',
             skillName: '枭姬'
         }));
@@ -115,11 +115,11 @@ describe('XiaojiSkill - onAfterEquipLost 触发逻辑', () => {
         // 新类用 afterEquipLost 时点，不再依赖 card.type
         const lostCard = makeCard({ key: 'qinggang', type: 'trick' /* type 错 */ });
         await new XiaojiSkill(XIAOJI_META, e).onAfterEquipLost({ player, lostCard, slot: 'weapon' }, player);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
     });
 
     it('玩家不发动 → 不摸牌', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         const lostCard = makeCard({ key: 'qinggang' });
         await new XiaojiSkill(XIAOJI_META, e).onAfterEquipLost({ player, lostCard, slot: 'weapon' }, player);
         expect(e.drawCardsAsync).not.toHaveBeenCalled();
@@ -129,12 +129,12 @@ describe('XiaojiSkill - onAfterEquipLost 触发逻辑', () => {
         player.isDead = true;
         const lostCard = makeCard({ key: 'qinggang' });
         await new XiaojiSkill(XIAOJI_META, e).onAfterEquipLost({ player, lostCard, slot: 'weapon' }, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('lostCard 缺失 → 不触发', async () => {
         await new XiaojiSkill(XIAOJI_META, e).onAfterEquipLost({ player, slot: 'weapon' }, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('发动后应亮将 + emit skill_activated', async () => {
@@ -169,7 +169,7 @@ describe('XiaojiSkill - 端到端（dispatchTiming 路由）', () => {
     it('skillMigration.xiaoji=true + hasPlayerSkill → 走新类', async () => {
         const player = makePlayer('p1', { skills: ['枭姬'] });
         const e = makeEngine({ players: [player], skillMigration: { xiaoji: true } });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.skillRegistry.attachToPlayer(player, ['xiaoji']);
 
         const lostCard = makeCard({ key: 'qinggang' });
@@ -182,7 +182,7 @@ describe('XiaojiSkill - 端到端（dispatchTiming 路由）', () => {
         // 由白银狮子本身在 GameEngine 路由处处理
         const player = makePlayer('p1', { skills: ['枭姬'], hp: 3, maxHp: 4 });
         const e = makeEngine({ players: [player], skillMigration: { xiaoji: true } });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         e.skillRegistry.attachToPlayer(player, ['xiaoji']);
 
         // 模拟白银狮子被替换（不在枭姬时点，而在 afterEquipLost 时点）

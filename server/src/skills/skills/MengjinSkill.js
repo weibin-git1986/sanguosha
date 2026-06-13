@@ -72,7 +72,7 @@ export class MengjinSkill extends ActiveSkill {
         }
 
         // 3. 询问发动
-        const useMengjin = await e.skillExecutor.askSkillUse(source, {
+        const useMengjin = await e.askSkillUse(source, {
             responseType: 'mengjin',
             skillName: '猛进',
             reason: `是否发动【猛进】弃置${target.name}的一张牌？`
@@ -92,7 +92,7 @@ export class MengjinSkill extends ActiveSkill {
         });
 
         // 6. 选择 target 的哪张牌弃置
-        const pickResult = await e.skillExecutor.requestPlayerChoice(source, {
+        const pickResult = await e.requestPlayerChoice(source, {
             responseType: 'mengjin_card',
             candidates: allCards,
             reason: `发动【猛进】，请选择弃置${target.name}的哪张牌`,

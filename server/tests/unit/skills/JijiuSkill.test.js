@@ -65,7 +65,7 @@ function makeEngine(opts = {}) {
         players: opts.players || [],
         skillMigration: opts.skillMigration || { jijiu: false },
         deck: opts.deck || { draw: vi.fn() },
-        skillExecutor: opts.skillExecutor || { askSkillUse: vi.fn().mockResolvedValue(true) },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         TIMEOUT_CONFIG: opts.TIMEOUT_CONFIG || {
             COUNTDOWN_TIMES: { DEFAULT: 15000 },
             RESPONSE_TIMEOUTS: { DEFAULT: 15000 }
@@ -231,7 +231,7 @@ describe('JijiuSkill - onDyingAskCard 时点逻辑（濒死时点路由，2026-0
 
     it('完整流程：暗双将亮将 + 询问 + 选牌 + 弃牌 + card_conversion + heal +1', async () => {
         const e = makeEngine();
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
 
         const skill = new JijiuSkill(JIJIU_META, e);
         const player = makePlayer('p1', { handCards: [makeCard({ suit: 'heart', id: 'h1' })] });
@@ -260,7 +260,7 @@ describe('JijiuSkill - onDyingAskCard 时点逻辑（濒死时点路由，2026-0
 
     it('玩家拒绝发动 → 不发动', async () => {
         const e = makeEngine();
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
 
         const skill = new JijiuSkill(JIJIU_META, e);
         const player = makePlayer('p1', { handCards: [makeCard({ suit: 'heart' })] });
@@ -342,7 +342,7 @@ describe('JijiuSkill - AI 决策（项目硬约束：只在濒死目标是友方
 describe('JijiuSkill - 端到端：dispatchTiming("onDyingAskCard") 模拟濒死路由（2026-06-11 补正）', () => {
     it('hasPlayerSkill → 走新类', async () => {
         const e = makeEngine({ skillMigration: { jijiu: true } });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
 
         const player = makePlayer('p1', { handCards: [makeCard({ suit: 'heart', id: 'h1' })] });
         const ally = makePlayer('p2', { hp: 0 });

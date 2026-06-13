@@ -67,7 +67,7 @@ export class TiejiSkill extends ActiveSkill {
         if (!this._isOwnedBy(sourcePlayer)) return;
 
         // 询问 sourcePlayer 是否发动铁骑
-        const useTieji = await e.skillExecutor.askSkillUse(sourcePlayer, {
+        const useTieji = await e.askSkillUse(sourcePlayer, {
             responseType: 'tieji',
             skillName: '铁骑',
             reason: `是否发动【铁骑】进行判定？若判定为红色，${target.name} 不能使用【闪】响应此${card?.name || '牌'}`,

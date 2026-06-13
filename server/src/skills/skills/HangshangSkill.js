@@ -64,7 +64,7 @@ export class HangshangSkill extends ActiveSkill {
         if (!deadPlayer || !deadPlayer.isDead) return;
 
         // 1. 询问（"可以"语义）
-        const useHangshang = await e.skillExecutor.askSkillUse(self, {
+        const useHangshang = await e.askSkillUse(self, {
             responseType: 'hangshang',
             skillName: '行殇',
             reason: `${deadPlayer.name} 已死亡，是否发动【行殇】获得其所有牌？`,

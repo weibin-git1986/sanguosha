@@ -54,7 +54,7 @@ function makeEngine(opts = {}) {
         players: opts.players || [],
         skillMigration: opts.skillMigration || { tieji: false },
         TIMEOUT_CONFIG: { RESPONSE_TIMEOUTS: { DEFAULT: 30000 } },
-        skillExecutor: opts.skillExecutor || { askSkillUse: vi.fn().mockResolvedValue(true) },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         performJudge: vi.fn().mockResolvedValue(makeCard({ suit: 'heart', name: '判定' })),
         log: vi.fn(),
         emit: vi.fn(),
@@ -132,13 +132,13 @@ describe('TiejiSkill - onCanRespondShan', () => {
     it('sourcePlayer 死亡 → 不触发', async () => {
         sourcePlayer.isDead = true;
         await skill.onCanRespondShan(context, target);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('context.responded=false → 不重复触发', async () => {
         context.responded = false;
         await skill.onCanRespondShan(context, target);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('sourcePlayer 没有铁骑 → 不触发', async () => {
@@ -147,11 +147,11 @@ describe('TiejiSkill - onCanRespondShan', () => {
         e.skillRegistry.attachToPlayer(sp2, ['武圣']);
         context.sourcePlayer = sp2;
         await skill.onCanRespondShan(context, target);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('玩家取消 → 不发动', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await skill.onCanRespondShan(context, target);
         expect(e.performJudge).not.toHaveBeenCalled();
         expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();

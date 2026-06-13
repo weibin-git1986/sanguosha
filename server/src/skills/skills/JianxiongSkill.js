@@ -63,7 +63,7 @@ export class JianxiongSkill extends ActiveSkill {
         if (!damageCard) return;
 
         // 2. 询问发动
-        const useJianxiong = await e.skillExecutor.askSkillUse(target, {
+        const useJianxiong = await e.askSkillUse(target, {
             responseType: 'jianxiong',
             skillName: '奸雄',
             reason: `你受到了伤害，是否发动【奸雄】获得造成伤害的牌？`,

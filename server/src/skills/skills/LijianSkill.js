@@ -83,7 +83,7 @@ export class LijianSkill extends ActiveSkill {
         }
 
         // 3. 询问发动
-        const useLijian = await e.skillExecutor.askSkillUse(player, {
+        const useLijian = await e.askSkillUse(player, {
             responseType: 'lijian',
             skillName: '离间',
             reason: `是否发动【离间】？弃置一张牌，令两名男性角色进行【决斗】`
@@ -149,7 +149,7 @@ export class LijianSkill extends ActiveSkill {
             discardCard = player.handCards.find(c => c.id === ctx.additionalData.cardIds[0]);
         }
         if (!discardCard) {
-            const result = await e.skillExecutor.requestCard(player, 'lijian_card', {
+            const result = await e.requestPlayerChoice(player, 'lijian_card', {
                 reason: '发动【离间】，请选择一张手牌弃置'
             });
             discardCard = result.card;

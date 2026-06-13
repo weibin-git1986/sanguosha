@@ -60,7 +60,7 @@ function makeEngine(opts = {}) {
         players: opts.players || [],
         skillMigration: opts.skillMigration || { tuxi: false },
         TIMEOUT_CONFIG: { RESPONSE_TIMEOUTS: { DEFAULT: 30000 }, COUNTDOWN_TIMES: { DEFAULT: 30000 } },
-        skillExecutor: opts.skillExecutor || { askSkillUse: vi.fn().mockResolvedValue(true) },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         log: vi.fn(),
         emit: vi.fn(),
         waitForResponse: vi.fn().mockResolvedValue({ response: 'tuxi' }),

@@ -27,12 +27,25 @@ const gameEngineSrc = fs.readFileSync(
 );
 
 describe('Phase 12: P0 核心助手', () => {
-    it('SkillExecutor.askSkillUse 是方法', () => {
-        expect(skillExecutorSrc).toMatch(/askSkillUse\s*\(\s*player\s*,\s*\{/);
+    // 第 27 批 P3.3（2026-06-13）：askSkillUse/askAndPick/requestPlayerChoice 已从 SkillExecutor 下放到 GameEngine
+    it('GameEngine.askSkillUse 是方法（P3.3 下放后）', () => {
+        expect(gameEngineSrc).toMatch(/async\s+askSkillUse\s*\(\s*player\s*,\s*\{/);
+    });
+
+    it('GameEngine.askAndPick 是方法（P3.3 下放后）', () => {
+        expect(gameEngineSrc).toMatch(/async\s+askAndPick\s*\(\s*player\s*,\s*options/);
     });
 
     it('GameEngine.requestResponse 是方法', () => {
         expect(gameEngineSrc).toMatch(/async\s+requestResponse\s*\(\s*player\s*,\s*options/);
+    });
+
+    it('SkillExecutor 不再包含 askSkillUse（已下放）', () => {
+        expect(skillExecutorSrc).not.toMatch(/async\s+askSkillUse\s*\(/);
+    });
+
+    it('SkillExecutor 不再包含 askAndPick（已下放）', () => {
+        expect(skillExecutorSrc).not.toMatch(/async\s+askAndPick\s*\(/);
     });
 });
 

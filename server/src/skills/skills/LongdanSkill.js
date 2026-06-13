@@ -106,7 +106,7 @@ export class LongdanSkill extends ActiveSkill {
         }
 
         // 2. 询问发动
-        const useLongdan = await e.skillExecutor.askSkillUse(player, {
+        const useLongdan = await e.askSkillUse(player, {
             responseType: 'longdan',
             skillName: '龙胆',
             reason: '是否发动【龙胆】将【杀】当【闪】或【闪】当【杀】使用？',
@@ -123,7 +123,7 @@ export class LongdanSkill extends ActiveSkill {
             sourceCard = convertibleCards.find(c => c.id === ctx.additionalData.cardId);
         }
         if (!sourceCard) {
-            const cardResult = await e.skillExecutor.requestCard(player, 'longdan_card', {
+            const cardResult = await e.requestPlayerChoice(player, 'longdan_card', {
                 aiChoice: () => ({ card: convertibleCards[0] }),
                 emitData: {
                     reason: '发动【龙胆】，请选择一张【杀】或【闪】',

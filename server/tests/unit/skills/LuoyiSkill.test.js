@@ -61,7 +61,7 @@ function makeEngine(opts = {}) {
         skillMigration: opts.skillMigration || { luoyi: false },
         luoyiPlayers: opts.luoyiPlayers || new Set(),
         skillUsedInGame: new Set(),
-        skillExecutor: opts.skillExecutor || { askSkillUse: vi.fn().mockResolvedValue(false) },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(false),
         log: vi.fn(),
         emit: vi.fn(),
         checkAndRevealForSkill: vi.fn(),
@@ -112,16 +112,16 @@ describe('LuoyiSkill - onBeforeDrawPhase 手牌条件', () => {
         const player = makePlayer('p1', { handCards: [makeCard({ key: 'shan' })] });
         const ctx = { player, drawCount: 2 };
         await skill.onBeforeDrawPhase(ctx, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
         expect(skill.getMarker(player, 'active')).toBeFalsy();
     });
 
     it('手牌有杀（普通）→ 询问', async () => {
         const player = makePlayer('p1', { handCards: [makeCard({ key: 'sha' })] });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         const ctx = { player, drawCount: 2 };
         await skill.onBeforeDrawPhase(ctx, player);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalledWith(player, expect.objectContaining({
+        expect(e.askSkillUse).toHaveBeenCalledWith(player, expect.objectContaining({
             responseType: 'luoyi',
             skillName: '裸衣'
         }));
@@ -129,50 +129,50 @@ describe('LuoyiSkill - onBeforeDrawPhase 手牌条件', () => {
 
     it('手牌有火杀 → 询问（变体）', async () => {
         const player = makePlayer('p1', { handCards: [makeCard({ key: 'huosha' })] });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         const ctx = { player, drawCount: 2 };
         await skill.onBeforeDrawPhase(ctx, player);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
     });
 
     it('手牌有雷杀 → 询问（变体）', async () => {
         const player = makePlayer('p1', { handCards: [makeCard({ key: 'leisha' })] });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         const ctx = { player, drawCount: 2 };
         await skill.onBeforeDrawPhase(ctx, player);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
     });
 
     it('手牌有冰杀 → 询问（变体）', async () => {
         const player = makePlayer('p1', { handCards: [makeCard({ key: 'bing_sha' })] });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         const ctx = { player, drawCount: 2 };
         await skill.onBeforeDrawPhase(ctx, player);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
     });
 
     it('手牌有决斗 → 询问', async () => {
         const player = makePlayer('p1', { handCards: [makeCard({ key: 'juedou' })] });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         const ctx = { player, drawCount: 2 };
         await skill.onBeforeDrawPhase(ctx, player);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
     });
 
     it('AI 玩家无杀/决斗 → 仍会询问（AI 跳过手牌检查）', async () => {
         const player = makePlayer('p1', { isAI: true, handCards: [makeCard({ key: 'shan' })] });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         const ctx = { player, drawCount: 2 };
         await skill.onBeforeDrawPhase(ctx, player);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
     });
 
     it('人类玩家无杀/决斗 → 不询问', async () => {
         const player = makePlayer('p1', { isAI: false, handCards: [makeCard({ key: 'shan' })] });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         const ctx = { player, drawCount: 2 };
         await skill.onBeforeDrawPhase(ctx, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 });
 
@@ -190,7 +190,7 @@ describe('LuoyiSkill - onBeforeDrawPhase 发动效果', () => {
     });
 
     it('玩家确认发动 → 4 步效果全执行', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await skill.onBeforeDrawPhase(ctx, player);
 
         // 3.1 checkAndRevealForSkill
@@ -210,7 +210,7 @@ describe('LuoyiSkill - onBeforeDrawPhase 发动效果', () => {
     });
 
     it('玩家不发动 → 不动任何状态', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await skill.onBeforeDrawPhase(ctx, player);
 
         expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
@@ -220,21 +220,21 @@ describe('LuoyiSkill - onBeforeDrawPhase 发动效果', () => {
     });
 
     it('drawCount 最小为 1（即使原 drawCount=2 -1=1）', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         ctx.drawCount = 2;
         await skill.onBeforeDrawPhase(ctx, player);
         expect(ctx.drawCount).toBe(1);
     });
 
     it('drawCount 原为 1 时减 1 仍为 1（最小 1）', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         ctx.drawCount = 1;
         await skill.onBeforeDrawPhase(ctx, player);
         expect(ctx.drawCount).toBe(1); // 最小 1，不会变成 0
     });
 
     it('log 内容应包含"少摸一张牌"和"伤害+1"', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await skill.onBeforeDrawPhase(ctx, player);
         const logCall = e.log.mock.calls[0];
         expect(logCall[0]).toContain('少摸一张牌');
@@ -242,7 +242,7 @@ describe('LuoyiSkill - onBeforeDrawPhase 发动效果', () => {
     });
 
     it('emit 的 message 应与旧逻辑一致', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await skill.onBeforeDrawPhase(ctx, player);
         const emitCall = e.emit.mock.calls.find(c => c[0] === 'skill_activated');
         expect(emitCall[1].message).toBe('裸衣：少摸一张牌，本回合杀/决斗伤害+1');
@@ -395,14 +395,14 @@ describe('LuoyiSkill - 与 SkillRegistry 集成', () => {
         const e = makeEngine({ skillMigration: { luoyi: true } });
         const player = makePlayer('p1', { skills: ['裸衣'], handCards: [makeCard({ key: 'sha' })] });
         e.skillRegistry.attachToPlayer(player, ['luoyi']);
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
 
         const ctx = { player, drawCount: 2 };
         const results = await e.skillRegistry.dispatchTiming('beforeDrawPhase', ctx, player);
 
         expect(results).toHaveLength(1);
         expect(results[0].skillId).toBe('luoyi');
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
         expect(ctx.drawCount).toBe(1);
     });
 });
@@ -413,7 +413,7 @@ describe('LuoyiSkill - 端到端完整流程', () => {
         const e = makeEngine({ skillMigration: { luoyi: true } });
         const player = makePlayer('p1', { skills: ['裸衣'], handCards: [makeCard({ key: 'sha' })] });
         e.skillRegistry.attachToPlayer(player, ['luoyi']);
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
 
         // 1. 摸牌阶段发动
         const ctx = { player, drawCount: 2 };
@@ -431,7 +431,7 @@ describe('LuoyiSkill - 端到端完整流程', () => {
         const e = makeEngine({ skillMigration: { luoyi: true } });
         const player = makePlayer('p1', { skills: ['裸衣'], handCards: [makeCard({ key: 'sha' })] });
         e.skillRegistry.attachToPlayer(player, ['luoyi']);
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
 
         const ctx = { player, drawCount: 2 };
         await e.skillRegistry.dispatchTiming('beforeDrawPhase', ctx, player);
@@ -454,7 +454,7 @@ describe('LuoyiSkill - 端到端完整流程', () => {
 
         const ctx = { player, drawCount: 2 };
         await e.skillRegistry.dispatchTiming('beforeDrawPhase', ctx, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
         expect(ctx.drawCount).toBe(2);
     });
 });

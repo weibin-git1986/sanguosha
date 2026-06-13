@@ -65,7 +65,7 @@ function makeEngine(opts = {}) {
         players: opts.players || [],
         skillMigration: opts.skillMigration || { lianhuan: false },
         deck: opts.deck || { draw: vi.fn() },
-        skillExecutor: opts.skillExecutor || { askSkillUse: vi.fn().mockResolvedValue(true) },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         TIMEOUT_CONFIG: opts.TIMEOUT_CONFIG || {
             COUNTDOWN_TIMES: { DEFAULT: 15000 },
             RESPONSE_TIMEOUTS: { DEFAULT: 15000 }
@@ -195,7 +195,7 @@ describe('LianhuanSkill - onActivateSkill 时点逻辑', () => {
 
     it('玩家拒绝发动 → 不执行铁索连环', async () => {
         const e = makeEngine();
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         const skill = new LianhuanSkill(LIANHUAN_META, e);
         const player = makePlayer('p1', { handCards: [makeCard({ suit: 'club' })] });
         await skill.onActivateSkill({ skillId: 'lianhuan', player, targets: [makePlayer('p2')] }, player);
@@ -204,7 +204,7 @@ describe('LianhuanSkill - onActivateSkill 时点逻辑', () => {
 
     it('使用分支 → 选 1-2 个目标 + 暗双将亮将 + log + emit', async () => {
         const e = makeEngine();
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.waitForResponse = vi.fn().mockResolvedValue({ targetIds: ['p2', 'p3'] });
 
         const skill = new LianhuanSkill(LIANHUAN_META, e);
@@ -231,7 +231,7 @@ describe('LianhuanSkill - onActivateSkill 时点逻辑', () => {
 
     it('重铸分支 → 调 recastCardAsync + log + emit', async () => {
         const e = makeEngine();
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.waitForResponse = vi.fn().mockResolvedValue({ action: 'recast' });
 
         const skill = new LianhuanSkill(LIANHUAN_META, e);
@@ -352,7 +352,7 @@ describe('LianhuanSkill - AI 决策', () => {
 
     it('使用分支 → validTargets 包含自己（铁索连环可以对自己使用）', async () => {
         const e = makeEngine();
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.waitForResponse = vi.fn().mockResolvedValue({ targetIds: ['p1'] });  // 选自己
 
         const skill = new LianhuanSkill(LIANHUAN_META, e);
@@ -395,7 +395,7 @@ describe('LianhuanSkill - AI 决策', () => {
 describe('LianhuanSkill - 端到端：dispatchTiming("onActivateSkill")', () => {
     it('skillMigration.lianhuan=true + hasPlayerSkill → 走新类', async () => {
         const e = makeEngine({ skillMigration: { lianhuan: true } });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
 
         const player = makePlayer('p1', { handCards: [makeCard({ suit: 'club', id: 'c1' })] });
         const p2 = makePlayer('p2', { chained: false });

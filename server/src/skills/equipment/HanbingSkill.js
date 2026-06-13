@@ -22,7 +22,7 @@
  *   ctx = { attacker, target, damage, damageElement, skipDamage }
  * - 寒冰剑命中 → ctx.skipDamage = true + 弃 2 张目标牌
  *
- * 玩家交互：复用 e.skillExecutor.askSkillUse（统一 askSkillUse 网络通信）
+ * 玩家交互：复用 e.askSkillUse（统一 askSkillUse 网络通信）
  *   - AI 默认 true（askSkillUse 内部处理）
  *   - 玩家：emit('response_required') + waitForResponse（统一封装）
  *   - 自动 checkAndRevealForSkill（虽然装备技能不亮将，但走统一接口更安全）
@@ -74,7 +74,7 @@ export class HanbingSkill extends EquipmentSkill {
         if (targetCards.length === 0) return;
 
         // 复用 askSkillUse 统一接口（与贯石斧/八卦阵/青囊同模式）
-        const useHanbing = await e.skillExecutor.askSkillUse(player, {
+        const useHanbing = await e.askSkillUse(player, {
             responseType: 'hanbing_choice',
             skillName: '寒冰剑',
             reason: '是否使用【寒冰剑】效果，改为弃置目标2张牌而非造成伤害？',

@@ -62,10 +62,8 @@ function makeEngine(opts = {}) {
         players,
         skillMigration: opts.skillMigration || { fencheng: true },
         skillRegistry: null,
-        skillExecutor: opts.skillExecutor || {
-            askSkillUse: vi.fn().mockResolvedValue(true),
-            requestPlayerChoice: vi.fn().mockResolvedValue({ choice: 'discard' })
-        },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
+        requestPlayerChoice: opts.requestPlayerChoice || opts.skillExecutor?.requestPlayerChoice || vi.fn().mockResolvedValue({ choice: 'discard' }),
         skillLimit: opts.skillLimit || new Map(),
         checkSkillLimit: opts.checkSkillLimit || vi.fn().mockReturnValue({ allowed: true }),
         markSkillLimit: opts.markSkillLimit || vi.fn(),
@@ -122,7 +120,7 @@ describe('焚城 (fencheng) - onActivateSkill 守卫', () => {
             liru
         );
 
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('skillId 不是焚城时跳过', async () => {
@@ -137,7 +135,7 @@ describe('焚城 (fencheng) - onActivateSkill 守卫', () => {
             liru
         );
 
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('phase 不是 phaseUse 时跳过', async () => {
@@ -152,7 +150,7 @@ describe('焚城 (fencheng) - onActivateSkill 守卫', () => {
             liru
         );
 
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('ctx.player !== self 时跳过（非自己发动）', async () => {
@@ -167,7 +165,7 @@ describe('焚城 (fencheng) - onActivateSkill 守卫', () => {
             liru
         );
 
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('限定技已用时跳过（P0 BUG 修复验证）', async () => {
@@ -183,7 +181,7 @@ describe('焚城 (fencheng) - onActivateSkill 守卫', () => {
             liru
         );
 
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('场上无其他角色时跳过', async () => {
@@ -198,12 +196,12 @@ describe('焚城 (fencheng) - onActivateSkill 守卫', () => {
             liru
         );
 
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('未发动时直接返回（不标记已用）', async () => {
         const e = makeEngine();
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         const liru = makePlayer('p1', { skills: ['焚城'] });
         const other = makePlayer('p2');
         e.players.push(liru, other);
@@ -254,7 +252,7 @@ describe('焚城 (fencheng) - 完整发动流程', () => {
 
     it('受 2 点火伤：手牌不够 X 张时受火伤', async () => {
         const e = makeEngine();
-        e.skillExecutor.requestPlayerChoice = vi.fn().mockResolvedValue({ choice: 'damage' });
+        e.requestPlayerChoice = vi.fn().mockResolvedValue({ choice: 'damage' });
         const liru = makePlayer('p1', { skills: ['焚城'], role: 'lord' });
         const other = makePlayer('p2', {
             handCards: [],  // 0 张
@@ -274,7 +272,7 @@ describe('焚城 (fencheng) - 完整发动流程', () => {
 
     it('弃 X 张或受火伤：玩家主动选', async () => {
         const e = makeEngine();
-        e.skillExecutor.requestPlayerChoice = vi.fn()
+        e.requestPlayerChoice = vi.fn()
             .mockResolvedValueOnce({ choice: 'discard' })  // p2 弃
             .mockResolvedValueOnce({ choice: 'damage' });  // p3 受火伤
         const liru = makePlayer('p1', { skills: ['焚城'], role: 'lord' });
@@ -361,7 +359,7 @@ describe('焚城 (fencheng) - SkillRegistry 集成', () => {
             liru
         );
 
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
     });
 });
 
@@ -416,7 +414,7 @@ describe('焚城 (fencheng) - P0 BUG 修复验证', () => {
         );
 
         // 限定技已用：不调用 askSkillUse、不标记、不扣血
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
         expect(e.markSkillLimit).not.toHaveBeenCalled();
         expect(e.dealDamageAsync).not.toHaveBeenCalled();
     });

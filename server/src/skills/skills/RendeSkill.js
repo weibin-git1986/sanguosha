@@ -70,7 +70,7 @@ export class RendeSkill extends ActiveSkill {
         }
 
         // 2. 询问发动
-        const useRende = await e.skillExecutor.askSkillUse(player, {
+        const useRende = await e.askSkillUse(player, {
             responseType: 'rende',
             skillName: '仁德',
             reason: `是否发动【仁德】？将手牌交给其他角色，累计两张或更多时回复1点体力`

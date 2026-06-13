@@ -85,7 +85,7 @@ export class JiushiSkill extends ActiveSkill {
         e.checkAndRevealForSkill(player, '酒诗');
 
         // 5. 询问发动
-        const useJiushi = await e.skillExecutor.askSkillUse(player, {
+        const useJiushi = await e.askSkillUse(player, {
             responseType: 'jiushi',
             skillName: '酒诗',
             reason: `你濒死且武将牌已翻面，是否发动【酒诗】翻回正面视为使用【酒】？`

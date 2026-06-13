@@ -71,7 +71,7 @@ function makeEngine(opts = {}) {
         players: opts.players || [],
         skillMigration: opts.skillMigration || { guose: false },
         deck: opts.deck || { draw: vi.fn() },
-        skillExecutor: opts.skillExecutor || { askSkillUse: vi.fn().mockResolvedValue(true) },
+        askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         TIMEOUT_CONFIG: opts.TIMEOUT_CONFIG || {
             COUNTDOWN_TIMES: { DEFAULT: 15000 },
             RESPONSE_TIMEOUTS: { DEFAULT: 15000 }
@@ -218,7 +218,7 @@ describe('GuoseSkill - onActivateSkill 时点逻辑', () => {
     it('ctx.skillId 不是 guose → 不处理', async () => {
         ctx.skillId = 'kurou';
         await new GuoseSkill(GUOSE_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('没有方块牌 → log 后 return', async () => {
@@ -226,13 +226,13 @@ describe('GuoseSkill - onActivateSkill 时点逻辑', () => {
         ctx.sourceCard = null;
         ctx.additionalData = {};
         await new GuoseSkill(GUOSE_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('玩家确认发动 + ctx.sourceCard 已有 + ctx.targets 已有 → 询问 + 弃牌 + 放判定区', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new GuoseSkill(GUOSE_META, e).onActivateSkill(ctx, player);
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
         // 源牌 key 被改成 lebusishu
         expect(ctx.sourceCard.key).toBe('lebusishu');
         expect(ctx.sourceCard.name).toBe('乐不思蜀');
@@ -243,20 +243,20 @@ describe('GuoseSkill - onActivateSkill 时点逻辑', () => {
     });
 
     it('玩家取消发动 → 不弃牌不放判定区', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new GuoseSkill(GUOSE_META, e).onActivateSkill(ctx, player);
         expect(target.judgeCards.some(c => c.key === 'lebusishu')).toBe(false);
     });
 
     it('弃源牌（手牌）→ discardCard（手牌路径）', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new GuoseSkill(GUOSE_META, e).onActivateSkill(ctx, player);
         // 手牌从 handCards 移除
         expect(player.handCards.includes(ctx.sourceCard)).toBe(false);
     });
 
     it('弃源牌（装备）→ discardEquip', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         const equipDiamond = makeCard({ suit: 'diamond', name: '♦装备', id: 'e1' });
         player.handCards = [];
         player.equipments.weapon = equipDiamond;
@@ -269,7 +269,7 @@ describe('GuoseSkill - onActivateSkill 时点逻辑', () => {
     });
 
     it('目标已有乐不思蜀 → 不重复放', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         target.judgeCards = [makeCard({ key: 'lebusishu', name: '乐不思蜀' })];
         const beforeCount = target.judgeCards.length;
         await new GuoseSkill(GUOSE_META, e).onActivateSkill(ctx, player);
@@ -278,19 +278,19 @@ describe('GuoseSkill - onActivateSkill 时点逻辑', () => {
     });
 
     it('发动时调用暗双将亮将', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new GuoseSkill(GUOSE_META, e).onActivateSkill(ctx, player);
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '国色');
     });
 
     it('不发动时不调用暗双将亮将', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new GuoseSkill(GUOSE_META, e).onActivateSkill(ctx, player);
         expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
     it('发动时输出 log + emit skill_activated + emit card_placed', async () => {
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new GuoseSkill(GUOSE_META, e).onActivateSkill(ctx, player);
         expect(e.log).toHaveBeenCalled();
         expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({
@@ -388,13 +388,13 @@ describe('GuoseSkill - 与 SkillRegistry 集成', () => {
             players: [player, target],
             skillMigration: { guose: true }
         });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.skillRegistry.attachToPlayer(player, ['guose']);
 
         const ctx = { player, skillId: 'guose', targets: [target], additionalData: { cardId: 'c1' }, sourceCard: diamondCard };
         await e.skillRegistry.dispatchTiming('onActivateSkill', ctx, player);
 
-        expect(e.skillExecutor.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
         expect(diamondCard.key).toBe('lebusishu');
         expect(target.judgeCards.some(c => c.key === 'lebusishu')).toBe(true);
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '国色');
@@ -403,13 +403,13 @@ describe('GuoseSkill - 与 SkillRegistry 集成', () => {
     it('端到端：dispatchTiming("onActivateSkill") + skillId!=guose 不触发', async () => {
         const player = makePlayer('p1');
         const e = makeEngine({ players: [player], skillMigration: { guose: true } });
-        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.skillRegistry.attachToPlayer(player, ['guose']);
 
         const ctx = { player, skillId: 'qixi', targets: [], additionalData: {} };
         await e.skillRegistry.dispatchTiming('onActivateSkill', ctx, player);
 
-        expect(e.skillExecutor.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 });
 
