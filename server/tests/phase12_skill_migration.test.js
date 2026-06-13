@@ -1,7 +1,8 @@
 // Phase 12 烟测：P0/P1/P2 迁移完成验证
 //
 // 验证目标：
-// - P0: 3 个核心助手存在（findResponseCard / askSkillUse / requestResponse）
+// - P0: 2 个核心助手存在（askSkillUse / requestResponse）
+//   ⚠️ 2026-06-13 P3 阶段 3.1：findResponseCard 已确认为死代码，从源文件删除
 // - P1: 4 个已迁移技能的 thin wrapper 存在（Fankui / Ganglie / Jianxiong / Yiji）
 // - P2: 4 个新迁移技能在 SkillExecutor 上是函数（Fangzhu / Niepan / Zhangba / Qianxi）
 // - P2: GameEngine 端有对应 thin wrapper
@@ -26,10 +27,6 @@ const gameEngineSrc = fs.readFileSync(
 );
 
 describe('Phase 12: P0 核心助手', () => {
-    it('SkillExecutor.findResponseCard 是方法', () => {
-        expect(skillExecutorSrc).toMatch(/findResponseCard\s*\(\s*player\s*,\s*responseType/);
-    });
-
     it('SkillExecutor.askSkillUse 是方法', () => {
         expect(skillExecutorSrc).toMatch(/askSkillUse\s*\(\s*player\s*,\s*\{/);
     });

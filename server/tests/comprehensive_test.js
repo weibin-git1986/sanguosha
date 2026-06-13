@@ -58,19 +58,13 @@ console.log('\n=== 1. SkillExecutor 模块测试 ===\n');
     const executor = new SkillExecutor(mockEngine);
 
     assert(executor instanceof SkillExecutor, 'SkillExecutor', 'SkillExecutor实例化');
-    assert(executor.skillHandlers.size >= 30, 'SkillExecutor', `注册了${executor.skillHandlers.size}个技能处理器`, `期望>=30`);
+    assert(executor.skillHandlers.size >= 4, 'SkillExecutor', `注册了${executor.skillHandlers.size}个技能处理器（4 个装备技能 fallback）`, `期望>=4`);
 
-    const expectedSkills = ['rende', 'zhiheng', 'wusheng', 'mashu', 'tuxi', 'luoyi', 'yingzi', 'paoxiao',
-        'guanxing', 'kongcheng', 'guicai', 'guidao', 'fankui', 'ganglie', 'jianxiong', 'yiji',
-        'jiuchi', 'jizhi', 'qingnang', 'kurou', 'guose', 'lianhuan', 'longdan', 'qixi',
-        'keji', 'biyue', 'lianying', 'juece', 'weimu', 'tiandu', 'shuangxiong', 'luanji',
-        'fanjian', 'lijian', 'huangtian', 'jijiang', 'jiushi', 'zhangba'];
+    const expectedSkills = ['jiuchi', 'keji', 'shuangxiong', 'zhangba'];
 
     for (const skillId of expectedSkills) {
-        assert(executor.hasHandler(skillId), 'SkillExecutor', `技能 ${skillId} 已注册`);
+        assert(typeof executor.skillHandlers.get(skillId) === 'function', 'SkillExecutor', `技能 ${skillId} 已注册为装备技能 fallback`);
     }
-
-    assert(executor.hasHandler('nonexistent') === false, 'SkillExecutor', '不存在技能返回false');
 
     const mockPlayer = {
         id: 'p1', name: '测试玩家', handCards: [], hp: 3, maxHp: 4,
@@ -86,15 +80,6 @@ console.log('\n=== 1. SkillExecutor 模块测试 ===\n');
     assert(convertSkills.length > 0, 'SkillExecutor', `getConvertSkills返回${convertSkills.length}个转换技能`);
     assert(convertSkills.some(s => s.skillId === 'wusheng'), 'SkillExecutor', '武圣转换技能存在');
     assert(convertSkills.some(s => s.skillId === 'longdan'), 'SkillExecutor', '龙胆转换技能存在');
-
-    const triggerTest = executor.checkSkillTrigger('fankui', 'afterDamage');
-    assert(triggerTest === true, 'SkillExecutor', '反馈在受伤后触发');
-
-    const triggerTest2 = executor.checkSkillTrigger('fankui', 'phaseStart');
-    assert(triggerTest2 === false, 'SkillExecutor', '反馈不在阶段开始触发');
-
-    const triggerTest3 = executor.checkSkillTrigger('nonexistent', 'any');
-    assert(triggerTest3 === false, 'SkillExecutor', '不存在技能不触发');
 }
 
 console.log('\n=== 2. SkillEffectHandler 模块测试 ===\n');

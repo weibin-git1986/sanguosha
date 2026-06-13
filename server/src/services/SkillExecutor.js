@@ -1,18 +1,20 @@
-﻿import { Utils } from '../utils/Utils.js';
-import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
+﻿import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
 import { SKILL_DATABASE } from '../config/heroes.js';
 import { t } from '../i18n.js';
 
 /**
- * 第 23 批（2026-06-12）彻底清理双轨后：
+ * 第 23 批（2026-06-12）彻底清理双轨 + P3 阶段 3.1 死代码清理（2026-06-13）：
  * - 58 个 shared 技能已全部迁移到 SkillRegistry（新类）
- * - registerDefaultHandlers 不再注册 58 个 shared 技能 handler
- * - 4 个装备技能（zhangba/keji/shuangxiong/jiuchi）保留旧实现（不在 shared/skills.js，未迁移）
- * - 主入口 GameEngine.activateSkill 直接走 triggerTiming('onActivateSkill') → handleTimingOnActivateSkill → skillRegistry.dispatchTiming
+ * - registerDefaultHandlers 仅注册 4 个装备技能（zhangba/keji/shuangxiong/jiuchi）
+ *   （P3 阶段 3.2 完成后也将迁出，SkillExecutor 最终彻底删除）
+ * - 主入口 GameEngine.activateSkill 走 triggerTiming('onActivateSkill') → handleTimingOnActivateSkill → skillRegistry.dispatchTiming
  * - SkillExecutor.executeSkill 主要供 OnlineSkillHandler 等外部调用 4 个装备技能
- * - 保留通用辅助方法：requestPlayerChoice/requestCard/discardEquip/findResponseCard/askSkillUse/askAndPick
- * - 保留静态方法：TRIGGER_ALIASES/checkSkillTrigger/getActiveSkills/getConvertSkills
- * - 保留 SkillEffectHandler 类
+ * - 保留通用辅助方法：requestPlayerChoice / requestCard / discardEquip / askSkillUse / askAndPick
+ *   （P3 阶段 3.3 将下放到 GameEngine）
+ * - 保留 getActiveSkills / getConvertSkills（P3 阶段 3.5 整合到 SkillRegistry）
+ * - 保留 SkillEffectHandler 类（P3 阶段 3.6 处理）
+ * - 已删除死代码（2026-06-13 P3 阶段 3.1）：
+ *   findResponseCard / hasHandler / checkSkillTrigger / TRIGGER_ALIASES / registerModifier
  */
 export class SkillExecutor {
     constructor(gameEngine) {
@@ -60,10 +62,24 @@ export class SkillExecutor {
         }
     }
 
-    hasHandler(skillId) {
-        return this.skillHandlers.has(skillId);
+    async discardEquip(player, card) {
+        const slot = Object.keys(player.equipments).find(key => player.equipments[key] && player.equipments[key].id === card.id);
+        if (!slot) return false;
+        player.equipments[slot] = null;
+        await this.gameEngine.discardCards([card], player, 'use');
+        this.gameEngine.emit('equip_change', {
+            playerId: player.id,
+            slot,
+            card: null,
+            timestamp: Date.now()
+        });
+        await this.gameEngine.triggerTiming('afterEquipLost', { playerId: player.id, slot, lostCard: card });
+        return true;
     }
 
+    /**
+     * P1 助手：通用玩家选择接口（统一弹窗 + AI 兜底）
+     */
     async requestPlayerChoice(player, responseType, { aiChoice, emitData = {}, parseResponse, timeout, fallbackOnTimeout = true } = {}) {
         if (player.isAI) {
             return await (aiChoice ? aiChoice() : null);
@@ -127,70 +143,6 @@ export class SkillExecutor {
         });
         await this.gameEngine.triggerTiming('afterEquipLost', { playerId: player.id, slot, lostCard: card });
         return true;
-    }
-
-    /**
-     * P3 助手：在玩家手牌中查找可作为 responseType 使用的牌
-     * 优先级：原牌 > 武圣/龙胆/丈八转化 > 急救转化 > 酒（仅自救）
-     */
-    findResponseCard(player, responseType, options = {}) {
-        const { allowConvert = true, allowCombine = true, isSelfRescue = false } = options;
-        if (!player || player.isDead) return null;
-
-        // 酒只能自救
-        if (responseType === 'jiu' && !isSelfRescue) return null;
-
-        const handCards = player.handCards || [];
-        if (handCards.length === 0) return null;
-
-        // sha 变体集合
-        const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
-        const directMatchKeys = responseType === 'sha' ? shaKeys : [responseType];
-
-        // 1. 原牌匹配
-        const direct = handCards.find(c => directMatchKeys.includes(c.key));
-        if (direct) {
-            return { card: direct };
-        }
-
-        if (!allowConvert) return null;
-
-        const has = (skillId) => player.hasSkill && player.hasSkill(skillId);
-        const isRed = (c) => c.color === 'red' || c.suit === 'heart' || c.suit === 'diamond';
-
-        // 2. 武圣: 红色非杀 -> 杀
-        if (responseType === 'sha' && has('wusheng')) {
-            const red = handCards.find(c => isRed(c) && !shaKeys.includes(c.key));
-            if (red) return { card: red, convertedBy: 'wusheng' };
-        }
-
-        // 3. 龙胆: 杀↔闪 双向转化
-        if (has('longdan')) {
-            if (responseType === 'sha') {
-                const shan = handCards.find(c => c.key === 'shan');
-                if (shan) return { card: shan, convertedBy: 'longdan' };
-            } else if (responseType === 'shan') {
-                const sha = handCards.find(c => shaKeys.includes(c.key));
-                if (sha) return { card: sha, convertedBy: 'longdan' };
-            }
-        }
-
-        // 4. 丈八: 两张手牌合一为杀
-        if (allowCombine && responseType === 'sha' && has('zhangba') && handCards.length >= 2) {
-            return {
-                card: handCards[0],
-                extraCards: [handCards[1]],
-                convertedBy: 'zhangba'
-            };
-        }
-
-        // 5. 急救: 红色非桃 -> 桃（仅救援他人）
-        if (responseType === 'tao' && !isSelfRescue && has('jijiu')) {
-            const red = handCards.find(c => isRed(c) && c.key !== 'tao');
-            if (red) return { card: red, convertedBy: 'jijiu' };
-        }
-
-        return null;
     }
 
     /**
@@ -432,36 +384,6 @@ export class SkillExecutor {
 
     // ==================== 静态方法与查询 ====================
 
-    // Trigger 别名映射：旧名 -> 标准名（shared/skills.js 中的命名）
-    static TRIGGER_ALIASES = {
-        'phaseStart':         'startPhase',
-        'damageBefore':       'beforeDamage',
-        'cardUse':            'cardConvert',
-        'responseRequired':   'cardConvert',
-        'targeted':           'becomeTarget',
-        'judgeBefore':        'beforeJudge',
-        'judgeAfter':         'afterJudge',
-        'discardPhase':       'endPhase',
-        'turnEnd':            'endPhase',
-        'discardAfter':       'discardCard',
-        'distanceCalculation':'distanceBonus',
-        'onUseTrick':         'useTrick',
-        'needSha':            'phaseUse',
-        'needJiu':            'phaseUse',
-    };
-
-    checkSkillTrigger(skillId, triggerType, context) {
-        // 从共享技能数据库查找技能的 trigger 定义
-        const skillData = SKILL_DATABASE[skillId];
-        if (!skillData || !skillData.trigger) return false;
-
-        // 标准化 trigger 名称（处理旧版命名）
-        const normalizedTrigger = SkillExecutor.TRIGGER_ALIASES[triggerType] || triggerType;
-
-        // 比较技能声明的 trigger 与请求的 trigger 类型
-        return skillData.trigger === normalizedTrigger;
-    }
-
     getActiveSkills(player) {
         const activeSkills = [];
 
@@ -522,10 +444,6 @@ export class SkillEffectHandler {
     constructor(gameEngine) {
         this.gameEngine = gameEngine;
         this.effectModifiers = new Map();
-    }
-
-    registerModifier(skillId, modifier) {
-        this.effectModifiers.set(skillId, modifier);
     }
 
     modifyDamage(source, target, baseDamage, damageType) {
