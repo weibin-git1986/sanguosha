@@ -182,18 +182,14 @@ function makeEngine({
                     }
                 }
                 if (timing === 'beforeShaHit') {
-                    // P25 批次 2：模拟 HanbingSkill.onBeforeShaHit（attacker 视角）
+                    // P25 批次 2 修复版：模拟 HanbingSkill.onBeforeShaHit（attacker 视角）
+                    // 真实实现：走 e.skillExecutor.askSkillUse 统一接口
                     if (player.equipments.weapon && player.equipments.weapon.key === 'hanbing') {
-                        // 玩家/AI 决策：
-                        //   - AI 默认 true（与原 askSkillUse mock 行为一致）
-                        //   - 玩家优先看 humanResponses，没有则默认 true（兼容旧测试不显式提供响应的情况）
-                        let useHanbing;
-                        if (player.isAI) {
-                            useHanbing = true;
-                        } else {
-                            const hr = humanResponses.get(`${player.id}:hanbing_choice`);
-                            useHanbing = hr ? (hr.response === 'use' || hr.response === 'hanbing_choice') : true;
-                        }
+                        const useHanbing = await gameEngine.skillExecutor.askSkillUse(player, {
+                            responseType: 'hanbing_choice',
+                            skillName: '寒冰剑',
+                            reason: '是否使用【寒冰剑】效果，改为弃置目标2张牌而非造成伤害？'
+                        });
                         if (useHanbing) {
                             // 模拟弃 2 张目标牌（使用 getTargetCardsResult 模拟）
                             const targetCards = (ctx.target ? getTargetCardsResult : []);
@@ -212,23 +208,48 @@ function makeEngine({
                     }
                 }
                 if (timing === 'afterShaHit') {
-                    // P25 批次 2：模拟 QilinSkill.onAfterShaHit（attacker 视角）
+                    // P25 批次 2 修复版：模拟 QilinSkill.onAfterShaHit（attacker 视角）
+                    // 真实实现：走 e.skillExecutor.askAndPick 统一接口
                     if (player.equipments.weapon && player.equipments.weapon.key === 'qilin' && ctx.target) {
                         const t = ctx.target;
                         if (t.equipments.horseMinus || t.equipments.horsePlus) {
-                            // AI 优先弃 horseMinus
-                            let slot = null;
-                            let horseCard = null;
-                            if (t.equipments.horseMinus) {
-                                slot = 'horseMinus';
-                                horseCard = t.equipments.horseMinus;
+                            // 收集可弃坐骑
+                            const horses = [];
+                            if (t.equipments.horseMinus) horses.push({ slot: 'horseMinus', card: t.equipments.horseMinus });
+                            if (t.equipments.horsePlus) horses.push({ slot: 'horsePlus', card: t.equipments.horsePlus });
+
+                            let discardHorse = null;
+                            if (horses.length === 1) {
+                                discardHorse = horses[0];
                             } else {
-                                slot = 'horsePlus';
-                                horseCard = t.equipments.horsePlus;
+                                // 调用 mock engine 的 askAndPick（与真实代码路径一致）
+                                const pickResp = await gameEngine.skillExecutor.askAndPick(player, {
+                                    responseType: 'qilin_choose',
+                                    skillName: '麒麟弓',
+                                    reason: '麒麟弓：选择要弃置的坐骑',
+                                    pickFrom: 'card',
+                                    extraEmitData: {
+                                        availableCards: horses.map(h => ({ cardId: h.card.id, name: h.card.name, slot: h.slot }))
+                                    }
+                                });
+                                if (pickResp.used && pickResp.cardId) {
+                                    const chosen = horses.find(h => h.card.id === pickResp.cardId);
+                                    if (chosen) {
+                                        discardHorse = chosen;
+                                    } else {
+                                        // 异常：用户决策 = 首选 +1马
+                                        discardHorse = horses.find(h => h.slot === 'horsePlus') || horses[0];
+                                    }
+                                } else {
+                                    // 超时/取消：用户决策（2026-06-13）= 首选 +1马
+                                    discardHorse = horses.find(h => h.slot === 'horsePlus') || horses[0];
+                                }
                             }
-                            if (slot && horseCard) {
-                                t.equipments[slot] = null;
-                                discardCalls.push({ playerId: t.id, cardId: horseCard.id, from: 'equip' });
+                            if (discardHorse && discardHorse.card) {
+                                t.equipments[discardHorse.slot] = null;
+                                discardCalls.push({ playerId: t.id, cardId: discardHorse.card.id, from: 'equip' });
+                                // 模拟 emit equip_effect
+                                gameEngine.emit('equip_effect', { playerId: player.id, equip: '麒麟弓', message: '麒麟弓：弃置目标坐骑', discardedHorse: discardHorse.card });
                             }
                         }
                     }
