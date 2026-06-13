@@ -663,3 +663,90 @@ describe('SkillRegistry - 时点命名转换', () => {
         expect(registry._timingToMethodName('beforeShaResolve')).toBe('onBeforeShaResolve');
     });
 });
+
+// ==================== 11. 来源类型排序（P26 官方规则对齐） ====================
+// 官方规则：同一时点、同一角色下多技能触发时，按来源类型排序
+// 战法 (FORMATION) > 武将技能 (HERO) > 装备技能 (EQUIPMENT) > 其他
+describe('SkillRegistry - 来源类型排序（P26 官方规则对齐）', () => {
+    let registry;
+    let engine;
+    let player;
+    beforeEach(() => {
+        engine = createMockEngine();
+        registry = new SkillRegistry(engine);
+        player = createMockPlayer();
+    });
+
+    it('装备技能（EQUIPMENT）+ 武将技能（HERO）→ 武将先触发', async () => {
+        const order = [];
+        class HeroSkill extends BaseSkill {
+            onTest() { order.push('hero'); }
+        }
+        class EquipSkill extends EquipmentSkill {
+            isEquipped() { return true; }
+            onTest() { order.push('equip'); }
+        }
+        registry.registerSkillClass({ id: 'hero_skill', source: SKILL_SOURCES.HERO, triggers: ['test'] }, HeroSkill);
+        registry.registerSkillClass({ id: 'equip_skill', source: SKILL_SOURCES.EQUIPMENT, triggers: ['test'] }, EquipSkill);
+        // 故意先注册装备技能（验证排序而非注册顺序）
+        registry.attachToPlayer(player, ['equip_skill', 'hero_skill']);
+        await registry.dispatchTiming('test', {}, player);
+        expect(order).toEqual(['hero', 'equip']);
+    });
+
+    it('战法 (FORMATION) > 武将技能 (HERO) > 装备技能 (EQUIPMENT)', async () => {
+        const order = [];
+        class FormationSkill extends BaseSkill {
+            onTest() { order.push('formation'); }
+        }
+        class HeroSkill extends BaseSkill {
+            onTest() { order.push('hero'); }
+        }
+        class EquipSkill extends EquipmentSkill {
+            isEquipped() { return true; }
+            onTest() { order.push('equip'); }
+        }
+        registry.registerSkillClass({ id: 'formation_skill', source: SKILL_SOURCES.FORMATION, triggers: ['test'] }, FormationSkill);
+        registry.registerSkillClass({ id: 'hero_skill', source: SKILL_SOURCES.HERO, triggers: ['test'] }, HeroSkill);
+        registry.registerSkillClass({ id: 'equip_skill', source: SKILL_SOURCES.EQUIPMENT, triggers: ['test'] }, EquipSkill);
+        // 故意先注册装备+武将+战法
+        registry.attachToPlayer(player, ['equip_skill', 'hero_skill', 'formation_skill']);
+        await registry.dispatchTiming('test', {}, player);
+        expect(order).toEqual(['formation', 'hero', 'equip']);
+    });
+
+    it('同 source 内保留注册顺序（与官方规则"同来源由该角色自己决定"对齐）', async () => {
+        const order = [];
+        class S1 extends BaseSkill { onTest() { order.push('s1'); } }
+        class S2 extends BaseSkill { onTest() { order.push('s2'); } }
+        class S3 extends BaseSkill { onTest() { order.push('s3'); } }
+        registry.registerSkillClass({ id: 's1', source: SKILL_SOURCES.HERO, triggers: ['test'] }, S1);
+        registry.registerSkillClass({ id: 's2', source: SKILL_SOURCES.HERO, triggers: ['test'] }, S2);
+        registry.registerSkillClass({ id: 's3', source: SKILL_SOURCES.HERO, triggers: ['test'] }, S3);
+        registry.attachToPlayer(player, ['s1', 's3', 's2']);
+        await registry.dispatchTiming('test', {}, player);
+        // 同 source 内按注册顺序（addSkillToPlayer 顺序）：s1, s3, s2
+        expect(order).toEqual(['s1', 's3', 's2']);
+    });
+
+    it('未注册的 source 类型应放在最后', async () => {
+        const order = [];
+        class OtherSkill extends BaseSkill { onTest() { order.push('other'); } }
+        class HeroSkill extends BaseSkill { onTest() { order.push('hero'); } }
+        registry.registerSkillClass({ id: 'other_skill', source: SKILL_SOURCES.OTHER, triggers: ['test'] }, OtherSkill);
+        registry.registerSkillClass({ id: 'hero_skill', source: SKILL_SOURCES.HERO, triggers: ['test'] }, HeroSkill);
+        registry.attachToPlayer(player, ['other_skill', 'hero_skill']);
+        await registry.dispatchTiming('test', {}, player);
+        expect(order).toEqual(['hero', 'other']);
+    });
+
+    it('_getSourcePriority 应正确返回优先级数字', () => {
+        expect(registry._getSourcePriority(SKILL_SOURCES.FORMATION)).toBe(0);
+        expect(registry._getSourcePriority(SKILL_SOURCES.HERO)).toBe(1);
+        expect(registry._getSourcePriority(SKILL_SOURCES.EQUIPMENT)).toBe(2);
+        expect(registry._getSourcePriority(SKILL_SOURCES.DELAYED_TRICK)).toBe(3);
+        expect(registry._getSourcePriority(SKILL_SOURCES.MARK)).toBe(4);
+        expect(registry._getSourcePriority(SKILL_SOURCES.OTHER)).toBe(5);
+        expect(registry._getSourcePriority('unknown')).toBe(5);
+    });
+});

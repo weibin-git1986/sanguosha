@@ -245,6 +245,14 @@ export class SkillRegistry {
         if (!instanceMap) return [];
         const methodName = this._timingToMethodName(timing);
         const results = [];
+
+        // P26 官方规则对齐（2026-06-13）：
+        // 同一时点、同一角色下多技能触发时，按来源类型排序：战法 > 武将技能 > 装备技能
+        // 1. 先收集所有监听该 timing 的 skill 实例
+        // 2. 按 source 优先级排序（FORMATION > HERO > EQUIPMENT > 其他）
+        // 3. 按排序后顺序调用
+        // 同一 source 类型内保留原始注册顺序（与官方规则"同来源由该角色自己决定"对齐）
+        const candidates = [];
         for (const [skillId, instance] of instanceMap.entries()) {
             if (typeof instance[methodName] !== 'function') continue;
             // 装备技能需检查是否装备
@@ -265,6 +273,15 @@ export class SkillRegistry {
                     continue;
                 }
             }
+            candidates.push({ skillId, instance });
+        }
+
+        // 按 source 优先级排序
+        candidates.sort((a, b) => {
+            return this._getSourcePriority(a.instance.source) - this._getSourcePriority(b.instance.source);
+        });
+
+        for (const { skillId, instance } of candidates) {
             try {
                 const result = await instance[methodName](context, player);
                 results.push({ skillId, result });
@@ -274,6 +291,24 @@ export class SkillRegistry {
             }
         }
         return results;
+    }
+
+    /**
+     * 来源类型优先级（数字越小优先级越高）
+     * - FORMATION (战法) 优先于 HERO (武将技能) 优先于 EQUIPMENT (装备技能)
+     * - 官方规则："战法 > 武将技能 > 装备技能"
+     * 同一 source 类型内保留注册顺序（由 sort 稳定性保证）
+     */
+    _getSourcePriority(source) {
+        switch (source) {
+            case SKILL_SOURCES.FORMATION: return 0;
+            case SKILL_SOURCES.HERO: return 1;
+            case SKILL_SOURCES.EQUIPMENT: return 2;
+            case SKILL_SOURCES.DELAYED_TRICK: return 3;
+            case SKILL_SOURCES.MARK: return 4;
+            case SKILL_SOURCES.OTHER:
+            default: return 5;
+        }
     }
 
     /**

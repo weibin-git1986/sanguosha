@@ -4277,3 +4277,61 @@ dealDamage(target, source, amount, type, fromChain, card) {
 - 架构设计统一性：寒冰剑走 beforeShaHit，麒麟弓走 afterShaHit，与批次 1 的时点语义保持一致
 
 客户端待修点：第 25 批无新增客户端待修点（grep 确认客户端无装备类技能代码）
+## 第 26 批（2026-06-13）：技能发动顺序（优先级）官方规则对齐审核
+
+**用户硬约束（2026-06-13）**："技能类化迁移必须做官方规则对齐审核" — 发现出入要先汇报，AI 不能擅自决定
+
+**用户提供官方规则**：
+1. 时点（Timing）— 首要
+2. 座次（Seating Order）— 次要
+3. 来源类型（Source Type）— 战法 > 武将技能 > 装备技能
+4. 优先级（Priority）— 最后
+补充：同一角色多技能（来源类型相同）由该角色自己决定
+
+### 26.1 文档审核
+
+[三国杀规则流程细则.md](file:///e:/WB/CODE/kimi_sanguosha/.trae/documents/三国杀规则流程细则.md) 第 245-256 行：
+- 现状：来源类型只说"武将技能 > 装备技能"
+- 缺失："战法优先" + "同角色多技能补充规则"
+- 用户决策（2026-06-13）：A2 — 仅扩展"战法优先"，**不**加补充规则
+- 已更新：第 255 行改为"战法 > 武将技能 > 装备技能"
+
+### 26.2 代码审核
+
+| 要素 | triggerTiming | dispatchTiming | 状态 |
+|---|---|---|---|
+| 1. 时点 | ✓ | ✓ | OK |
+| 2. 座次 | ✓ line 932-958 按逆时针排序 | ❌ 不排序 | **不影响**（dispatchTiming 通常只 dispatch 给单一玩家）|
+| 3. 来源类型 | ❌ 不排序 | ❌ 不排序 | **已修复**（P26）|
+| 4. 优先级 | ❌ 不支持 | ❌ 不支持 | **未实现**（用户决策 B1：只修复 source，不实现 priority）|
+| 补充：同角色多技能 | — | — | **未实现**（用户决策 A2：不加补充规则）|
+
+### 26.3 修复
+
+**[SkillRegistry.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/SkillRegistry.js) dispatchTiming 重构**：
+- 1. 收集所有监听该 timing 的 skill 实例
+- 2. 按 source 优先级排序（FORMATION > HERO > EQUIPMENT > DELAYED_TRICK > MARK > OTHER）
+- 3. 按排序后顺序调用
+- 4. 同一 source 内保留原始注册顺序（与官方规则"同来源由该角色自己决定"对齐）
+- 新增 _getSourcePriority(source) 辅助方法
+
+### 26.4 测试
+
+[SkillRegistry.test.js](file:///e:/WB/CODE/kimi_sanguosha/server/tests/unit/skills/SkillRegistry.test.js) 新增 5 个测试：
+- 装备 + 武将 → 武将先触发
+- 战法 > 武将 > 装备 排序
+- 同 source 内保留注册顺序
+- 未注册 source 放最后
+- _getSourcePriority 单元测试
+
+### 26.5 全量回归
+
+**89 files / 1843 tests passed | 1 skipped (1844)** — 0 失败（比 1838 增加 5 个 P26 新增测试）
+
+### 26.6 用户决策（2026-06-13）
+
+- 决策 A 选择 2：仅扩展"战法优先"，不加补充规则
+- 决策 B 选择 1：增量修复 SkillRegistry（只加 source 排序，不实现 priority）
+- 决策 C 选择 3：暂不修复 GameEngine.triggerTiming
+
+**客户端待修点**：第 26 批**无**新增客户端待修点（纯服务端 dispatch 逻辑）
