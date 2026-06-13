@@ -5757,10 +5757,15 @@ class Game {
     }
     
     async executeRende(player, skill, target, card) {
-        if (typeof player.rendeCardsGiven === 'undefined') {
-            player.rendeCardsGiven = 0;
+        // **C 修正**（2026-06-11，详见 MIGRATION_CLIENT_TODO.md 记录 3.1）：
+        //   仁德累计给出牌数：从 `player.rendeCardsGiven`（顶层）→ `player.markers.rende.cardsGivenThisTurn`（嵌套）
+        //   与服务端 RendeSkill.onActivateSkill 的状态路径完全一致
+        if (!player.markers) player.markers = {};
+        if (!player.markers.rende) player.markers.rende = {};
+        if (typeof player.markers.rende.cardsGivenThisTurn === 'undefined') {
+            player.markers.rende.cardsGivenThisTurn = 0;
         }
-        const prevCount = player.rendeCardsGiven;
+        const prevCount = player.markers.rende.cardsGivenThisTurn;
 
         if (this.isOnlineMode) {
             const skillId = this.getSkillId(skill.name) || skill.id || skill.name;
@@ -5787,12 +5792,12 @@ class Game {
         const playerHandBefore = player.hand.length;
         const targetHandBefore = target.hand.length;
         await player.giveCardFromHand(card, this, target, { reason: 'rende' });
-        player.rendeCardsGiven++;
+        player.markers.rende.cardsGivenThisTurn++;
         
         this.log(`${player.name} 发动【仁德】，交给 ${target.name} 【${card.getFullName()}】${Utils.formatStateChange(player, { handBefore: playerHandBefore })}${Utils.formatStateChange(target, { handBefore: targetHandBefore })}`, 'skill');
         this.showSkillEffect(player, '仁德', { targets: [target] });
         
-        if (prevCount < 2 && player.rendeCardsGiven >= 2 && player.hp < player.maxHp) {
+        if (prevCount < 2 && player.markers.rende.cardsGivenThisTurn >= 2 && player.hp < player.maxHp) {
             await player.heal(1, null);
             this.showHeal(player, 1);
             this.log(`${player.name} 【仁德】给出的牌首次达到两张，回复1点体力`, 'skill');

@@ -40,12 +40,58 @@ export class Player {
         this.luoyiActive = false;
         this.cardsUsedThisTurn = 0;
         this.lostCardsThisTurn = 0;
-        this.rendeCardsGiven = 0;
-        
+        // 仁德状态迁出到 markers.rende.cardsGivenThisTurn（见下方 markers）
+
         // 双武将模式相关状态
         this.heroDisplayName = null;
         this.heroes = [];
         this.heroStatuses = [];
+
+        // ==================== 方案 E：技能类化 ====================
+        // 玩家身上的技能级状态统一存到 markers（按技能 ID 嵌套）
+        // 旧字段（luoyiActive/tianyiActive/...）将逐步迁出
+        this.markers = {};
+
+        // 技能实例表（由 SkillRegistry.attachToPlayer 填充）
+        // Map<skillId, BaseSkill> — 自管数据生命周期
+        this.skillInstances = new Map();
+    }
+
+    // ==================== Markers 便捷访问器 ====================
+
+    /**
+     * 获取该技能在 markers 中的命名空间
+     * @param {string} skillId - 技能 ID
+     * @returns {object} markers 命名空间对象
+     */
+    getSkillMarkers(skillId) {
+        if (!this.markers[skillId]) {
+            this.markers[skillId] = {};
+        }
+        return this.markers[skillId];
+    }
+
+    /**
+     * 设置技能 marker 字段
+     */
+    setSkillMarker(skillId, key, value) {
+        const markers = this.getSkillMarkers(skillId);
+        markers[key] = value;
+    }
+
+    /**
+     * 读取技能 marker 字段
+     */
+    getSkillMarker(skillId, key, defaultValue = undefined) {
+        const markers = this.markers[skillId] || {};
+        return markers[key] !== undefined ? markers[key] : defaultValue;
+    }
+
+    /**
+     * 清除该技能的所有 markers
+     */
+    clearSkillMarkers(skillId) {
+        this.markers[skillId] = {};
     }
 
     setHero(heroData) {

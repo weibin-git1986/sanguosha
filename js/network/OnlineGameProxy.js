@@ -41,64 +41,17 @@ class OnlineGameProxy {
                 return;
             }
 
-            this.networkClient = new NetworkClient(serverUrl);
-            this.adapter = new GameNetworkAdapter(this.game);
-            
-            // 重要：把 networkClient 赋值给 adapter！
-            this.adapter.networkClient = this.networkClient;
-
-            // 关键：在 NetworkClient 上注册 adapter 的所有事件处理器
-            // 这样 card_draw, card_used, damage, heal 等事件才能到达 Game.handleRemoteXxx()
-            this.adapter.setupEventHandlers();
-            console.log('[OnlineGameProxy] Adapter event handlers registered on NetworkClient');
-
-            if (!this._coreHandlersSetup) {
-                this._setupCoreHandlers();
-                this._coreHandlersSetup = true;
-            }
-
-            console.log('[OnlineGameProxy] Starting connection to:', serverUrl);
-            console.log('[OnlineGameProxy] networkClient created:', !!this.networkClient);
-            console.log('[OnlineGameProxy] adapter created:', !!this.adapter);
-
-            this.networkClient.connect()
-                .then(() => {
-                    this.connected = true;
-                    console.log('[OnlineGameProxy] Connection established, this.connected = true');
-                    // 注意：TCP连接成功不等于进入联机游戏模式
-                    // isOnlineMode 应该在收到 game_start 事件后才设为 true
-                    // 参见 GameNetworkAdapter.handleGameStart
-                    this.game.networkAdapter = this.adapter;
-
-                    if (typeof NetworkGameMixin !== 'undefined') {
-                        try {
-                            const mixin = new NetworkGameMixin(this.game);
-                            // 复制原型上的方法（class 方法定义在 prototype 上，Object.assign 不会复制）
-                            // 方法内部使用 this.game 引用 Game 实例，需绑定到 mixin 实例
-                            const proto = Object.getPrototypeOf(mixin);
-                            const methodNames = Object.getOwnPropertyNames(proto).filter(
-                                name => name !== 'constructor' && typeof proto[name] === 'function'
-                            );
-                            for (const name of methodNames) {
-                                // mixin 方法的目的是覆盖 Game 的同名方法
-                                this.game[name] = proto[name].bind(mixin);
-                            }
-                            console.log('[OnlineGameProxy] NetworkGameMixin methods applied:', methodNames);
-                        } catch (e) {
-                            console.warn('[OnlineGameProxy] NetworkGameMixin apply failed:', e);
-                        }
-                    }
-
-                    this._setupProxyHandlers();
-                    this._connectionPromise = null;
-                    resolve();
-                })
-                .catch(error => {
-                    this.connected = false;
-                    console.error('[OnlineGameProxy] Connection failed, this.connected = false:', error);
-                    this._connectionPromise = null;
-                    reject(error);
-                });
+            // 先自动获取/复用 token (auto-guest)，确保后续 socket.io 握手带上 auth.token
+            this._ensureAuthAndCreateClient(serverUrl).then(() => {
+                if (!this._coreHandlersSetup) {
+                    this._setupCoreHandlers();
+                    this._coreHandlersSetup = true;
+                }
+                this._continueConnectionSetup(resolve, reject);
+            }).catch((setupErr) => {
+                this._connectionPromise = null;
+                reject(setupErr);
+            });
         });
         
         return this._connectionPromise;
@@ -132,6 +85,75 @@ class OnlineGameProxy {
                 this._dispatchEvent(event, data);
             });
         }
+    }
+
+    async _ensureAuthAndCreateClient(serverUrl) {
+        let ensuredToken = null;
+        let ensuredUser = null;
+        try {
+            const ensured = await NetworkClient.ensureAuth(serverUrl);
+            ensuredToken = ensured && ensured.token;
+            ensuredUser = ensured && ensured.user;
+        } catch (authErr) {
+            console.warn('[OnlineGameProxy] ensureAuth failed, continuing as guest:', authErr);
+        }
+
+        this.networkClient = new NetworkClient(serverUrl);
+        if (ensuredToken) this.networkClient.token = ensuredToken;
+        if (ensuredUser) this.networkClient.user = ensuredUser;
+        this.adapter = new GameNetworkAdapter(this.game);
+
+        // 重要：把 networkClient 赋值给 adapter！
+        this.adapter.networkClient = this.networkClient;
+
+        // 关键：在 NetworkClient 上注册 adapter 的所有事件处理器
+        // 这样 card_draw, card_used, damage, heal 等事件才能到达 Game.handleRemoteXxx()
+        this.adapter.setupEventHandlers();
+    }
+
+    _continueConnectionSetup(resolve, reject) {
+        console.log('[OnlineGameProxy] Starting connection to:', this.networkClient.serverUrl);
+        console.log('[OnlineGameProxy] networkClient created:', !!this.networkClient);
+        console.log('[OnlineGameProxy] adapter created:', !!this.adapter);
+
+        this.networkClient.connect()
+            .then(() => {
+                this.connected = true;
+                console.log('[OnlineGameProxy] Connection established, this.connected = true');
+                // 注意：TCP连接成功不等于进入联机游戏模式
+                // isOnlineMode 应该在收到 game_start 事件后才设为 true
+                // 参见 GameNetworkAdapter.handleGameStart
+                this.game.networkAdapter = this.adapter;
+
+                if (typeof NetworkGameMixin !== 'undefined') {
+                    try {
+                        const mixin = new NetworkGameMixin(this.game);
+                        // 复制原型上的方法（class 方法定义在 prototype 上，Object.assign 不会复制）
+                        // 方法内部使用 this.game 引用 Game 实例，需绑定到 mixin 实例
+                        const proto = Object.getPrototypeOf(mixin);
+                        const methodNames = Object.getOwnPropertyNames(proto).filter(
+                            name => name !== 'constructor' && typeof proto[name] === 'function'
+                        );
+                        for (const name of methodNames) {
+                            // mixin 方法的目的是覆盖 Game 的同名方法
+                            this.game[name] = proto[name].bind(mixin);
+                        }
+                        console.log('[OnlineGameProxy] NetworkGameMixin methods applied:', methodNames);
+                    } catch (e) {
+                        console.warn('[OnlineGameProxy] NetworkGameMixin apply failed:', e);
+                    }
+                }
+
+                this._setupProxyHandlers();
+                this._connectionPromise = null;
+                resolve();
+            })
+            .catch(error => {
+                this.connected = false;
+                console.error('[OnlineGameProxy] Connection failed, this.connected = false:', error);
+                this._connectionPromise = null;
+                reject(error);
+            });
     }
 
     _setupProxyHandlers() {
@@ -263,12 +285,23 @@ class OnlineGameProxy {
     }
 
     _handleResponseRequired(data) {
-        const { playerId, responseType, requestType } = data;
+        const { playerId, responseType, requestType, timeout, virtualOptions, targetPlayerId, dyingPlayerId } = data;
         const isForLocalPlayer = playerId === this.localPlayerId ||
                                   playerId === (this.game.humanPlayer ? this.game.humanPlayer.id : null) ||
                                   data.yourPlayerId === this.localPlayerId;
 
         if (!isForLocalPlayer) return;
+
+        // 协议层校验（2026-06 重构）：responseType 必须在 RESPONSE_TYPES 白名单内（debug 模式 warn）
+        if (window.RESPONSE_TYPES && typeof window.RESPONSE_TYPES === 'object' && responseType) {
+            const knownTypes = Object.values(window.RESPONSE_TYPES);
+            if (!knownTypes.includes(responseType)) {
+                const isDebug = (typeof location !== 'undefined') && (location.hostname === 'localhost' || location.hostname === '127.0.0.1' || location.search.includes('debug=1'));
+                if (isDebug) {
+                    console.warn(`[OnlineGameProxy] _handleResponseRequired: 未识别的 responseType='${responseType}'（可能为业务侧扩展，未在 RESPONSE_TYPES 白名单中）`);
+                }
+            }
+        }
 
         if (responseType) {
             this._startResponseTimer(playerId, responseType);
@@ -278,8 +311,11 @@ class OnlineGameProxy {
     _startResponseTimer(playerId, responseType) {
         this._clearResponseTimer(playerId);
 
-        const defaultTimeout = window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT : 30000;
-        const timeout = (this.adapter && this.adapter.responseTimeout) ? this.adapter.responseTimeout : defaultTimeout;
+        // 协议层超时（2026-06 重构）：优先使用 DEFAULT_TIMEOUTS.DEFAULT_MS，回退到 TIMEOUT_CONFIG
+        // server 端使用 DEFAULT_TIMEOUTS.DEFAULT_MS = 30000 作为 waitForResponse 默认超时
+        const sharedDefaultMs = (window.DEFAULT_TIMEOUTS && window.DEFAULT_TIMEOUTS.DEFAULT_MS) || 30000;
+        const localDefaultMs = window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT : 30000;
+        const timeout = (this.adapter && this.adapter.responseTimeout) ? this.adapter.responseTimeout : (sharedDefaultMs || localDefaultMs);
         const timer = setTimeout(() => {
             console.warn(`[OnlineGameProxy] Response timeout for ${responseType}`);
             this._autoRespond(playerId, responseType);

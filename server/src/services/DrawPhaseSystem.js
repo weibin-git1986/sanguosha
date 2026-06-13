@@ -126,17 +126,149 @@ export class DrawPhaseSystem {
     /**
      * 摸牌阶段时点 — 阶段绑定技能监听点
      * 当前注册的技能：
-     *   - 突袭：可放弃摸牌，从其他角色各获得一张牌（ctx.skip = true）
-     *   - 英姿：可多摸一张牌（ctx.drawCount += 1）
-     *   - 裸衣：可少摸一张牌，本回合杀/决斗伤害+1（ctx.drawCount -= 1 + luoyi 标记）
+     *   - 突袭：可放弃摸牌，从其他角色各获得一张牌（流程节点时点 beforeDraw_skipPhase）
+     *   - 英姿：可多摸一张牌（与裸衣共用 beforeDrawPhase 时点）
+     *   - 裸衣：可少摸一张牌，本回合杀/决斗伤害+1（与英姿共用 beforeDrawPhase 时点）
+     *
+     * 时点设计（2026-06-10 修正）：
+     *   - `beforeDraw_skipPhase`：**流程节点时点**（命名体现"摸牌前 → 跳过摸牌"流程节点作用）
+     *     - 不含技能名（避免以技能名命名时点的反模式）
+     *     - 任何"会跳过摸牌"的技能都应挂载到此节点
+     *   - `beforeDrawPhase`：**普通阶段时点**，英姿/裸衣等仅修改 drawCount 的技能都挂载到这里
+     *     - 由 SkillRegistry.dispatchTiming 统一调度，按注册顺序处理
+     *   - 顺序：先 beforeDraw_skipPhase（流程节点） → skip 判断 → 再 dispatchTiming('beforeDrawPhase') 调度英姿/裸衣
      */
     async handleTimingBeforeDrawPhase(context) {
         const e = this.engine;
         const { player } = context;
         if (!player || player.isDead) return;
 
+        // ==================== 第 1 步：流程节点时点 beforeDraw_skipPhase ====================
+        // 任何"会跳过摸牌"的技能（突袭等）都挂载到这里；先抢断，再判断是否还有摸牌流程
+        // 第 23 批（2026-06-12）：移除 skillMigration 守卫
+        if (player.hasSkill('突袭')) {
+            if (e.skillRegistry?.hasPlayerSkill(player, 'tuxi')) {
+                // 走新类 TuxiSkill.onBeforeDraw_SkipPhase
+                await e.skillRegistry.dispatchTiming('beforeDraw_skipPhase', context, player);
+            } else {
+                // 旧逻辑（保留作为兜底）
+                const validTargets = e.players.filter(p => !p.isDead && p.id !== player.id && p.handCards.length > 0);
+                if (validTargets.length >= 1) {
+                    if (player.isAI) {
+                        e.checkAndRevealForSkill(player, '突袭');
+                        let targets = [];
+                        if (validTargets.length >= 2) {
+                            targets = validTargets.slice(0, 2);
+                        } else {
+                            targets = validTargets.slice(0, 1);
+                        }
+
+                        for (const target of targets) {
+                            if (target.handCards.length > 0) {
+                                const randomIndex = Math.floor(Math.random() * target.handCards.length);
+                                const stolenCard = target.handCards[randomIndex];
+                                await e.takeCardFromHand(target, stolenCard, player, { reason: 'tuxi' });
+                                e.log(`${e.getPlayerLogName(player)} 发动【突袭】，获得 ${e.getPlayerLogName(target)} 的一张牌`, 'skill', {
+                                    playerId: player.id,
+                                    skill: 'tuxi',
+                                    targetId: target.id
+                                });
+                            }
+                        }
+                        e.emit('skill_activated', {
+                            playerId: player.id,
+                            skillId: 'tuxi',
+                            targets: targets.map(t => t.id),
+                            result: { success: true, triggered: true }
+                        });
+                        context.skip = true;
+                        context.skipReason = 'tuxi';
+                    } else {
+                        e.emit('response_required', {
+                            playerId: player.id,
+                            responseType: 'tuxi',
+                            reason: '【突袭】是否放弃摸牌，改为从其他角色处获得牌？',
+                            availableTargets: validTargets.map(p => ({ id: p.id, name: p.name })),
+                            timeout: e.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
+                        });
+                        const resp = await e.waitForResponse(player.id, 'tuxi', e.TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
+                        if (resp.response === 'tuxi' || resp.response === 'use') {
+                            const maxTargets = Math.min(2, validTargets.length);
+                            let selectedTargetIds = [];
+
+                            if (validTargets.length === 1 || maxTargets === 1) {
+                                selectedTargetIds = [validTargets[0].id];
+                            } else {
+                                e.emit('response_required', {
+                                    playerId: player.id,
+                                    responseType: 'tuxi_target',
+                                    reason: `请选择至多${maxTargets}名突袭目标`,
+                                    availableTargets: validTargets.map(p => ({ id: p.id, name: p.name })),
+                                    maxTargets: maxTargets,
+                                    timeout: e.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
+                                });
+                                const targetResp = await e.waitForResponse(player.id, 'tuxi_target', e.TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
+                                if (targetResp.response === 'tuxi_target' || targetResp.response === 'use') {
+                                    if (targetResp.targetIds && targetResp.targetIds.length > 0) {
+                                        selectedTargetIds = targetResp.targetIds.slice(0, maxTargets);
+                                    } else if (targetResp.targetId) {
+                                        selectedTargetIds = [targetResp.targetId];
+                                    } else {
+                                        selectedTargetIds = [validTargets[0].id];
+                                    }
+                                } else {
+                                    selectedTargetIds = [validTargets[0].id];
+                                }
+                            }
+
+                            e.checkAndRevealForSkill(player, '突袭');
+                            const tuxiTargets = [];
+                            for (const targetId of selectedTargetIds) {
+                                const target = e.players.find(p => p.id === targetId);
+                                if (target && !target.isDead && target.handCards.length > 0) {
+                                    tuxiTargets.push(target);
+                                    const randomIndex = Math.floor(Math.random() * target.handCards.length);
+                                    const stolenCard = target.handCards[randomIndex];
+                                    await e.takeCardFromHand(target, stolenCard, player, { reason: 'tuxi' });
+                                    e.log(`${e.getPlayerLogName(player)} 发动【突袭】，获得 ${e.getPlayerLogName(target)} 的一张牌`, 'skill', {
+                                        playerId: player.id,
+                                        skill: 'tuxi',
+                                        targetId: target.id
+                                    });
+                                }
+                            }
+                            e.emit('skill_activated', {
+                                playerId: player.id,
+                                skillId: 'tuxi',
+                                targets: tuxiTargets.map(t => t.id),
+                                result: { success: true, triggered: true }
+                            });
+                            context.skip = true;
+                            context.skipReason = 'tuxi';
+                        }
+                    }
+                }
+            }
+        }
+
+        // 突袭跳过后，英姿/裸衣都不应执行
+        if (context.skip) return;
+
+        // ==================== 第 2 步：英姿 + 裸衣（共用 beforeDrawPhase 时点） ====================
+        // 由 SkillRegistry.dispatchTiming 统一调度，英姿和裸衣在同一个时点中按注册顺序处理
+        // 不为单个技能新增专属时点，避免时点爆炸
+        // 第 23 批（2026-06-12）：移除 skillMigration 守卫
+        const hasYingzi = e.skillRegistry?.hasPlayerSkill(player, 'yingzi');
+        const hasLuoyi = e.skillRegistry?.hasPlayerSkill(player, 'luoyi');
+        if (hasYingzi || hasLuoyi) {
+            // 走新类：通过 dispatchTiming 统一调度所有订阅 beforeDrawPhase 的技能
+            await e.skillRegistry.dispatchTiming('beforeDrawPhase', context, player);
+            return;  // 新类已处理完整逻辑，跳过下面的旧实现
+        }
+
+        // ==================== 第 3 步：英姿/裸衣旧逻辑兜底（开关未开启时） ====================
         // 英姿（+1 摸牌数量）
-        if (player.hasSkill('英姿')) {
+        if (!hasYingzi && player.hasSkill('英姿')) {
             const useYingzi = await e.skillExecutor.askSkillUse(player, {
                 responseType: 'yingzi',
                 skillName: '英姿',
@@ -152,7 +284,7 @@ export class DrawPhaseSystem {
         }
 
         // 裸衣（-1 摸牌数量 + 本回合杀/决斗伤害+1）
-        if (player.hasSkill('裸衣')) {
+        if (!hasLuoyi && player.hasSkill('裸衣')) {
             const hasSha = player.handCards.some(c => ['sha', 'huosha', 'leisha', 'bing_sha'].includes(c.key));
             const hasJuedou = player.handCards.some(c => c.key === 'juedou');
             if (hasSha || hasJuedou || player.isAI) {
@@ -168,106 +300,6 @@ export class DrawPhaseSystem {
                     e.executeLuoyi(player);
                     e.log(`${e.getPlayerLogName(player)} 发动【裸衣】，少摸一张牌，本回合杀/决斗伤害+1`, 'skill');
                     e.emit('skill_activated', { playerId: player.id, skillId: 'luoyi', message: '裸衣：少摸一张牌，本回合杀/决斗伤害+1' });
-                }
-            }
-        }
-
-        // 突袭（跳过摸牌，从其他角色各获得一张牌）
-        if (player.hasSkill('突袭')) {
-            const validTargets = e.players.filter(p => !p.isDead && p.id !== player.id && p.handCards.length > 0);
-            if (validTargets.length >= 1) {
-                if (player.isAI) {
-                    e.checkAndRevealForSkill(player, '突袭');
-                    let targets = [];
-                    if (validTargets.length >= 2) {
-                        targets = validTargets.slice(0, 2);
-                    } else {
-                        targets = validTargets.slice(0, 1);
-                    }
-
-                    for (const target of targets) {
-                        if (target.handCards.length > 0) {
-                            const randomIndex = Math.floor(Math.random() * target.handCards.length);
-                            const stolenCard = target.handCards[randomIndex];
-                            await e.takeCardFromHand(target, stolenCard, player, { reason: 'tuxi' });
-                            e.log(`${e.getPlayerLogName(player)} 发动【突袭】，获得 ${e.getPlayerLogName(target)} 的一张牌`, 'skill', {
-                                playerId: player.id,
-                                skill: 'tuxi',
-                                targetId: target.id
-                            });
-                        }
-                    }
-                    e.emit('skill_activated', {
-                        playerId: player.id,
-                        skillId: 'tuxi',
-                        targets: targets.map(t => t.id),
-                        result: { success: true, triggered: true }
-                    });
-                    context.skip = true;
-                    context.skipReason = 'tuxi';
-                } else {
-                    e.emit('response_required', {
-                        playerId: player.id,
-                        responseType: 'tuxi',
-                        reason: '【突袭】是否放弃摸牌，改为从其他角色处获得牌？',
-                        availableTargets: validTargets.map(p => ({ id: p.id, name: p.name })),
-                        timeout: e.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
-                    });
-                    const resp = await e.waitForResponse(player.id, 'tuxi', e.TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
-                    if (resp.response === 'tuxi' || resp.response === 'use') {
-                        const maxTargets = Math.min(2, validTargets.length);
-                        let selectedTargetIds = [];
-
-                        if (validTargets.length === 1 || maxTargets === 1) {
-                            selectedTargetIds = [validTargets[0].id];
-                        } else {
-                            e.emit('response_required', {
-                                playerId: player.id,
-                                responseType: 'tuxi_target',
-                                reason: `请选择至多${maxTargets}名突袭目标`,
-                                availableTargets: validTargets.map(p => ({ id: p.id, name: p.name })),
-                                maxTargets: maxTargets,
-                                timeout: e.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
-                            });
-                            const targetResp = await e.waitForResponse(player.id, 'tuxi_target', e.TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
-                            if (targetResp.response === 'tuxi_target' || targetResp.response === 'use') {
-                                if (targetResp.targetIds && targetResp.targetIds.length > 0) {
-                                    selectedTargetIds = targetResp.targetIds.slice(0, maxTargets);
-                                } else if (targetResp.targetId) {
-                                    selectedTargetIds = [targetResp.targetId];
-                                } else {
-                                    selectedTargetIds = [validTargets[0].id];
-                                }
-                            } else {
-                                selectedTargetIds = [validTargets[0].id];
-                            }
-                        }
-
-                        e.checkAndRevealForSkill(player, '突袭');
-                        const tuxiTargets = [];
-                        for (const targetId of selectedTargetIds) {
-                            const target = e.players.find(p => p.id === targetId);
-                            if (target && !target.isDead && target.handCards.length > 0) {
-                                tuxiTargets.push(target);
-                                const randomIndex = Math.floor(Math.random() * target.handCards.length);
-                                const stolenCard = target.handCards[randomIndex];
-                                await e.takeCardFromHand(target, stolenCard, player, { reason: 'tuxi' });
-                                e.log(`${e.getPlayerLogName(player)} 发动【突袭】，获得 ${e.getPlayerLogName(target)} 的一张牌`, 'skill', {
-                                    playerId: player.id,
-                                    skill: 'tuxi',
-                                    targetId: target.id
-                                });
-                            }
-                        }
-                        e.emit('skill_activated', {
-                            playerId: player.id,
-                            skillId: 'tuxi',
-                            targets: tuxiTargets.map(t => t.id),
-                            result: { success: true, triggered: true }
-                        });
-                        context.skip = true;
-                        context.skipReason = 'tuxi';
-                    }
                 }
             }
         }

@@ -1,0 +1,213 @@
+/**
+ * QingnangSkill - 青囊（华佗）
+ *
+ * 技能描述：出牌阶段限一次，你可以弃置一张手牌，令一名角色回复1点体力。
+ * 技能类型：主动技（type: 'active'，限一次主动技）
+ * 触发时点：onActivateSkill（玩家主动发动技能时）
+ * 效果：
+ *   1. 弃置一张手牌（任意手牌）
+ *   2. 选一名角色（其回复1点体力）
+ *
+ * 设计说明（方案 E：技能类化迁移）：
+ * - 完美复刻 SkillExecutor.executeQingnang 的完整逻辑
+ * - 限一次检查走 GameEngine.getSkillLimit/recordSkillUsed 通用机制
+ * - 不需要 canConvert 等卡牌转换协议（青囊不是转换技能）
+ * - 状态：每出牌阶段限一次，不需持久化状态
+ * - 复用 SkillExecutor.askSkillUse 通用网络通信
+ * - 复用 GameEngine.checkAndRevealForSkill 暗双将亮将
+ * - 复用 player.discardCards 弃牌通用操作
+ *
+ * 时点设计：
+ * - 用 onActivateSkill（玩家主动发动技能时，与苦肉/奇袭共用）
+ * - 限一次由 GameEngine.getSkillLimit + recordSkillUsed 统一管理
+ *   **本类内不调 recordSkillUsed**（同 ZhihengSkill/LijianSkill/FanjianSkill 模式）
+ *   由 GameEngine.activateSkill 末尾统一兜底，避免 usedCount 翻倍
+ *   （第 24 批 2026-06-12 修复：原早期实现 onActivateSkill 内调 recordSkillUsed
+ *   与 activateSkill 末尾兜底冲突）
+ *
+ * AI 决策（aiShouldActivate 完美复刻 AIBrain.decideQingnang）：
+ *   - 队伍内有人掉血 → 发动
+ *   - 没人掉血 → 不发动
+ *   - 选目标：选队伍内 hp 最低的角色
+ *
+ * 旧实现位置（保留作为兜底，本类通过 skillMigration.qingnang 开关切换）：
+ * - SkillExecutor.executeQingnang (SkillExecutor.js:1268-1306)
+ * - AIBrain.decideQingnang (AIBrain.js:749-757)
+ *
+ * 双端不一致（详见 MIGRATION_CLIENT_TODO.md）：
+ * - 客户端 trigger='phaseUse' + maxUses=1
+ * - 服务端类化用 onActivateSkill + GameEngine.getSkillLimit
+ */
+
+import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+
+export class QingnangSkill extends ActiveSkill {
+    constructor(meta, engine) {
+        super({
+            ...meta,
+            source: SKILL_SOURCES.HERO,
+            behavior: SKILL_BEHAVIORS.ACTIVE,
+            triggers: ['onActivateSkill']  // 玩家主动发动技能时
+        }, engine);
+    }
+
+    /**
+     * 玩家主动发动技能时点：青囊发动逻辑
+     * 完美复刻 SkillExecutor.executeQingnang 的完整流程
+     *
+     * @param {object} ctx - 激活上下文 { player, skillId, targets, additionalData, sourceCard, ... }
+     * @param {Player} player - 当前回合玩家
+     */
+    async onActivateSkill(ctx, player) {
+        // 仅处理青囊
+        if (ctx.skillId !== 'qingnang') return;
+
+        const e = this.engine;
+
+        // 1. 限一次检查（已用 → return）
+        const limitInfo = e.getSkillLimit('qingnang');
+        if (limitInfo && e.hasUsedSkillThisTurn(player.id, 'qingnang', limitInfo.scope)) {
+            e.log(`${e.getPlayerLogName(player)} 本回合已发动过【青囊】`, 'skill');
+            return;
+        }
+
+        // 2. 询问发动
+        const useQingnang = await e.skillExecutor.askSkillUse(player, {
+            responseType: 'qingnang',
+            skillName: '青囊',
+            reason: `是否发动【青囊】？弃置一张手牌，令一名角色回复1点体力`
+        });
+        if (!useQingnang) return;
+
+        // 3. 选一张手牌
+        let selectedCard = ctx.sourceCard;
+        if (!selectedCard || !player.handCards.includes(selectedCard)) {
+            e.emit('response_required', {
+                playerId: player.id,
+                responseType: 'qingnang_selectCard',
+                reason: '请选择要弃置的手牌',
+                availableCards: player.handCards.map(c => ({ id: c.id, suit: c.suit, rank: c.rank, name: c.name })),
+                timeout: e.TIMEOUT_CONFIG?.COUNTDOWN_TIMES?.DEFAULT
+            });
+            const cardResp = await e.waitForResponse(player.id, 'qingnang_selectCard', e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT);
+            selectedCard = player.handCards.find(c => c.id === cardResp.cardId) || player.handCards[0];
+        }
+
+        if (!selectedCard) return;
+
+        // 4. 选目标
+        let target = ctx.targets?.[0];
+        if (!target) {
+            const validTargets = e.players.filter(p => !p.isDead && p.hp < (p.maxHp || p.hp));
+            if (validTargets.length === 0) {
+                e.log(`${e.getPlayerLogName(player)} 没有可回复体力的目标`, 'skill');
+                return;
+            }
+            e.emit('response_required', {
+                playerId: player.id,
+                responseType: 'qingnang_selectTarget',
+                reason: '请选择回复体力的目标',
+                availableTargets: validTargets.map(p => ({ id: p.id, name: p.name, hp: p.hp, maxHp: p.maxHp })),
+                timeout: e.TIMEOUT_CONFIG?.COUNTDOWN_TIMES?.DEFAULT
+            });
+            const targetResp = await e.waitForResponse(player.id, 'qingnang_selectTarget', e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT);
+            target = validTargets.find(p => p.id === targetResp.targetId) || validTargets[0];
+        }
+
+        if (!target) return;
+        if (target.hp >= (target.maxHp || target.hp)) {
+            e.log(`目标 ${e.getPlayerLogName(target)} 体力已满，青囊无效`, 'skill');
+            return;
+        }
+
+        // 5. 暗双将亮将
+        e.checkAndRevealForSkill(player, '青囊');
+
+        // 6. 弃牌
+        await e.discardCards(player, [selectedCard], 'qingnang');
+
+        // 7. 目标回复1点体力
+        const healResult = await e.healPlayer(target, 1, 'qingnang');
+
+        // 8. log + emit
+        //    注意：限一次的 recordSkillUsed 由 GameEngine.activateSkill 末尾统一兜底
+        //    本类内不调 recordSkillUsed，避免与兜底冲突导致 usedCount 翻倍
+        e.log(`${e.getPlayerLogName(player)} 发动【青囊】，弃【${selectedCard.name}】令 ${e.getPlayerLogName(target)} 回复1点体力`, 'skill', {
+            playerId: player.id,
+            skill: 'qingnang',
+            targetId: target.id,
+            discardedCard: selectedCard.toJSON ? selectedCard.toJSON() : { id: selectedCard.id, name: selectedCard.name }
+        });
+        e.emit('skill_activated', {
+            playerId: player.id,
+            skillId: 'qingnang',
+            result: { success: true, targetId: target.id, healAmount: healResult?.amount || 1 }
+        });
+    }
+
+    /**
+     * AI 决策（完美复刻 AIBrain.decideQingnang）
+     * 队伍内有人掉血 → 发动
+     */
+    aiShouldActivate(player, context, gameState) {
+        const e = this.engine;
+        // 限一次检查
+        const limitInfo = e.getSkillLimit('qingnang');
+        if (limitInfo && e.hasUsedSkillThisTurn(player.id, 'qingnang', limitInfo.scope)) {
+            return { activate: false, reason: 'already_used_this_turn' };
+        }
+        // 队伍内有人掉血且手牌有牌
+        if (player.handCards.length === 0) {
+            return { activate: false, reason: 'no_hand_card' };
+        }
+        const teammates = e.players.filter(p =>
+            !p.isDead &&
+            p.hp < (p.maxHp || p.hp) &&
+            (p.faction === player.faction || p.team === player.team || p.id === player.id)
+        );
+        if (teammates.length === 0) {
+            return { activate: false, reason: 'no_injured_teammate' };
+        }
+        return { activate: true, reason: 'can_heal_teammate' };
+    }
+
+    /**
+     * AI 选择卡牌（弃第一张手牌）
+     */
+    aiSelectCard(player, candidates, context, gameState) {
+        return player.handCards[0] || null;
+    }
+
+    /**
+     * AI 选择目标（队伍内 hp 最低的角色）
+     */
+    aiSelectTarget(player, candidates, context, gameState) {
+        const e = this.engine;
+        const teammates = e.players.filter(p =>
+            !p.isDead &&
+            p.hp < (p.maxHp || p.hp) &&
+            (p.faction === player.faction || p.team === player.team || p.id === player.id)
+        );
+        if (teammates.length === 0) return null;
+        // 选 hp 最低的
+        const sorted = [...teammates].sort((a, b) => a.hp - b.hp);
+        return sorted[0];
+    }
+}
+
+/**
+ * 青囊技能元数据
+ * 与 shared/skills.js 中的 qingnang 元数据完全一致
+ */
+export const QINGNANG_META = {
+    id: 'qingnang',
+    name: '青囊',
+    source: SKILL_SOURCES.HERO,
+    type: 'active',
+    behavior: SKILL_BEHAVIORS.ACTIVE,
+    targetType: 'OTHER',
+    triggers: ['onActivateSkill'],  // 玩家主动发动技能时
+    revealBehavior: 'prompt',
+    maxUses: 1,  // 出牌阶段限一次
+    description: '出牌阶段限一次，你可以弃置一张手牌，令一名角色回复1点体力。'
+};

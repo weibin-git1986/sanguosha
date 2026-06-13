@@ -281,7 +281,7 @@ class SongweiHandler extends LordSkillHandler {
     }
 }
 
-class LuoyingHandler extends PassiveSkillHandler {
+class LuoyingHandler extends ActiveSkillHandler {
     constructor(skillMeta, player, game) {
         super(skillMeta, player, game);
     }
@@ -289,7 +289,11 @@ class LuoyingHandler extends PassiveSkillHandler {
     async doExecute(context = {}) {
         const { card, game, reason } = context;
 
-        if (!card || card.suit !== SUITS.CLUB) {
+        // **P1 bug 修复**：[v2:228](file:///e:/WB/CODE/kimi_sanguosha/.trae/documents/三国杀技能规则对齐审核报告_v2.md#L228)
+        //   旧实现 `card.suit !== SUITS.CLUB` 不处理 `suit` 是对象 `{name:'club'}` 情况
+        //   修复：suit 兼容字符串 'club' 和对象 {name:'club'} 两种格式
+        //   与服务端 LuoyingSkill._normalizeSuit 对齐
+        if (!card || this._normalizeSuit(card.suit) !== 'club') {
             return { triggered: false, reason: 'notClubCard' };
         }
 
@@ -318,33 +322,22 @@ class LuoyingHandler extends PassiveSkillHandler {
         };
     }
 
-    static getHandlerClass(skillId) {
-        if (skillId === 'luoying') return LuoyingHandler;
+    /**
+     * suit 字段兼容：可能是字符串 'club' 也可能是对象 {name:'club'}
+     * 修复 v2 报告 P1 bug（[v2:228](file:///e:/WB/CODE/kimi_sanguosha/.trae/documents/三国杀技能规则对齐审核报告_v2.md#L228)）
+     * 与服务端 LuoyingSkill._normalizeSuit 对齐
+     */
+    _normalizeSuit(suit) {
+        if (!suit) return null;
+        if (typeof suit === 'string') return suit;
+        if (typeof suit === 'object' && suit.name) return suit.name;
+        // SUITS.CLUB 形式（{name:'♣', color:'black', class:'club'}）的 class 字段
+        if (typeof suit === 'object' && suit.class) return suit.class;
         return null;
     }
-}
-
-class JiushiHandler extends PassiveSkillHandler {
-    constructor(skillMeta, player, game) {
-        super(skillMeta, player, game);
-        this.state.isFirstDamage = true;
-    }
-
-    async doExecute(context = {}) {
-        if (this.state.isFirstDamage) {
-            this.state.isFirstDamage = false;
-            return { triggered: true, prevented: true };
-        }
-
-        return { triggered: false, reason: 'notFirstDamage' };
-    }
-
-    reset() {
-        this.state.isFirstDamage = true;
-    }
 
     static getHandlerClass(skillId) {
-        if (skillId === 'jiushi') return JiushiHandler;
+        if (skillId === 'luoying') return LuoyingHandler;
         return null;
     }
 }
@@ -394,22 +387,41 @@ class TianyiHandler extends ActiveSkillHandler {
     }
 }
 
-class XiaojiHandler extends PassiveSkillHandler {
+class XiaojiHandler extends ActiveSkillHandler {
     constructor(skillMeta, player, game) {
         super(skillMeta, player, game);
-        this.state.equipCount = 0;
     }
 
     async doExecute(context = {}) {
-        const { card } = context;
+        // 官方规则：当你失去装备区里的一张牌后，你可以摸两张牌
+        // 与服务端 XiaojiSkill.onAfterEquipLost 对齐（[XiaojiSkill.js:53-94](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/XiaojiSkill.js#L53-L94)）
+        // **v2:281 P0 bug 修复**：
+        //   旧实现用 `card.type === 'equip'` 错判"装备区"（应判"装备区失去牌"，时点语义已隐含）
+        //   新实现：装备区失去牌时直接触发（不再二次判断 card.type，时点语义已保证）
+        // 注：本类被注册到 SkillRegistry（[SkillRegistry.js:242](file:///e:/WB/CODE/kimi_sanguosha/js/skills/SkillRegistry.js#L242)）
+        //     但在 afterEquipLost 时点路径下，context 中可能没有 card 字段，仅有时点本身已能保证
+        //     此处保留兼容性：context.lostCard 或 context.card 任一存在即可
+        const lostCard = context.lostCard || context.card;
+        if (!lostCard) {
+            return { triggered: false, reason: 'noLostCard' };
+        }
 
-        if (card && card.type === 'equip') {
-            this.state.equipCount++;
+        if (this.player.isDead) {
+            return { triggered: false, reason: 'playerDead' };
+        }
 
-            const drawCount = 2;
+        // 询问发动
+        let useXiaoji = false;
+        if (!this.player.isAI) {
+            useXiaoji = await this.game.askForYesNo('枭姬', '你失去了装备区里的一张牌，是否摸两张牌？');
+        } else {
+            // AI: 失去装备 → 摸 2 张牌是白拿，无脑发动
+            useXiaoji = true;
+        }
+
+        if (useXiaoji) {
             const drawnCards = [];
-
-            for (let i = 0; i < drawCount; i++) {
+            for (let i = 0; i < 2; i++) {
                 const card = this.game.deck.pop();
                 if (card) {
                     drawnCards.push(card);
@@ -428,7 +440,7 @@ class XiaojiHandler extends PassiveSkillHandler {
             };
         }
 
-        return { triggered: false, reason: 'notEquipCard' };
+        return { triggered: false, reason: 'cancelled' };
     }
 
     static getHandlerClass(skillId) {
@@ -505,30 +517,6 @@ class FaenHandler extends PassiveSkillHandler {
 
     static getHandlerClass(skillId) {
         if (skillId === 'faen') return FaenHandler;
-        return null;
-    }
-}
-
-class LianhuanHandler extends PassiveSkillHandler {
-    constructor(skillMeta, player, game) {
-        super(skillMeta, player, game);
-    }
-
-    async doExecute(context = {}) {
-        const { card } = context;
-
-        if (card && card.key === 'shan') {
-            return {
-                triggered: true,
-                extraShan: true
-            };
-        }
-
-        return { triggered: false, reason: 'notShan' };
-    }
-
-    static getHandlerClass(skillId) {
-        if (skillId === 'lianhuan') return LianhuanHandler;
         return null;
     }
 }
@@ -696,13 +684,11 @@ if (typeof module !== 'undefined' && module.exports) {
         FangzhuHandler,
         SongweiHandler,
         LuoyingHandler,
-        JiushiHandler,
         TianyiHandler,
         XiaojiHandler,
         JingceHandler,
         DingpinHandler,
         FaenHandler,
-        LianhuanHandler,
         MengjinHandler,
         JueceHandler,
         MiejiHandler,
@@ -717,13 +703,11 @@ if (typeof window !== 'undefined') {
     window.FangzhuHandler = FangzhuHandler;
     window.SongweiHandler = SongweiHandler;
     window.LuoyingHandler = LuoyingHandler;
-    window.JiushiHandler = JiushiHandler;
     window.TianyiHandler = TianyiHandler;
     window.XiaojiHandler = XiaojiHandler;
     window.JingceHandler = JingceHandler;
     window.DingpinHandler = DingpinHandler;
     window.FaenHandler = FaenHandler;
-    window.LianhuanHandler = LianhuanHandler;
     window.MengjinHandler = MengjinHandler;
     window.JueceHandler = JueceHandler;
     window.MiejiHandler = MiejiHandler;

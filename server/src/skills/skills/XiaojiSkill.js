@@ -1,0 +1,125 @@
+/**
+ * XiaojiSkill - 枭姬（孙尚香）
+ *
+ * 技能描述：当你失去装备区里的一张牌后，你可以摸两张牌。
+ * 技能类型：主动技（失去装备后询问发动）
+ * 触发时点：afterEquipLost（装备被丢失后时点）
+ *
+ * 设计说明（方案 E：技能类化迁移）：
+ * - 完美复刻 GameEngine.handleTimingAfterEquipLost 中的枭姬分支 (GameEngine.js:5028-5060)
+ * - **天然规避 v2 报告 P0 bug**：[v2:281](file:///e:/WB/CODE/kimi_sanguosha/.trae/documents/三国杀技能规则对齐审核报告_v2.md#L281)
+ *   旧实现可能用 `card.type === 'equip'` 错判（应判"装备区"）。
+ *   新类用 afterEquipLost 时点，时点已隐含"装备区失去牌"语义，不再需要 card.type 二次判断。
+ * - 摸 2 张牌（走 GameEngine.drawCardsAsync + 内部走 gainCardsToHandAsync）
+ * - 复用 GameEngine.checkAndRevealForSkill 暗双将亮将
+ *
+ * 时点设计：
+ * - 用 afterEquipLost（装备被丢失后时点，已存在）
+ * - GameEngine.handleTimingAfterEquipLost 加 skillMigration.xiaoji 守卫 → dispatchTiming
+ * - 触发上下文：{ playerId, slot, lostCard } — lostCard 是单张卡
+ * - 注意：白银狮子（baiyin）也在同一时点处理，新类化时需保留白银狮子逻辑不破坏
+ *
+ * AI 决策（默认：失去装备 → 摸 2 张牌是白拿，收益高）
+ * 旧实现没有 AI 决策，枭姬总是询问人类玩家；新类 aiShouldActivate 保持"几乎总是 true"
+ *
+ * 旧实现位置（保留作为兜底，本类通过 skillMigration.xiaoji 开关切换）：
+ * - GameEngine.handleTimingAfterEquipLost 中的 '枭姬' case (GameEngine.js:5028-5060)
+ * - SkillExecutor.executeXiaoji (SkillExecutor.js:2407)
+ *
+ * 双端不一致（详见 MIGRATION_CLIENT_TODO.md）：
+ * - 客户端实现 xiaoji 在 useCard/装备路径中
+ * - 服务端类化用 afterEquipLost 统一时点，覆盖所有装备失去路径
+ */
+
+import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+
+export class XiaojiSkill extends ActiveSkill {
+    constructor(meta, engine) {
+        super({
+            ...meta,
+            source: SKILL_SOURCES.HERO,
+            behavior: SKILL_BEHAVIORS.ACTIVE,
+            triggers: ['afterEquipLost']  // 装备被丢失后
+        }, engine);
+    }
+
+    /**
+     * 装备失去时点：枭姬发动逻辑
+     * 完美复刻 GameEngine.handleTimingAfterEquipLost 中的枭姬分支
+     *
+     * @param {object} ctx - afterEquipLost 上下文 { playerId, slot, lostCard }
+     * @param {Player} player - 失去装备的玩家
+     */
+    async onAfterEquipLost(ctx, player) {
+        // 1. 必传字段检查
+        if (!player || player.isDead) return;
+        const { lostCard } = ctx || {};
+        if (!lostCard) return;
+
+        // 2. **天然修复 v2:281 P0 bug**：
+        //    - 旧实现可能用 card.type === 'equip' 判断（错 — 应判"装备区"）
+        //    - 新类用 afterEquipLost 时点，时点已隐含"装备区失去牌"语义
+        //    - 此处不再需要 card.type 二次判断（即使 lostCard.type 错也不影响）
+
+        const e = this.engine;
+
+        // 3. 询问发动
+        const useXiaoji = await e.skillExecutor.askSkillUse(player, {
+            responseType: 'xiaoji',
+            skillName: '枭姬',
+            reason: '是否发动【枭姬】摸两张牌？'
+        });
+        if (!useXiaoji) return;
+
+        // 4. 暗双将亮将
+        e.checkAndRevealForSkill(player, '枭姬');
+
+        // 5. 摸两张牌（P5 摸牌流程统一，2026-06-11：走 executeDraw 触发完整时点）
+        const drawResult = await e.drawCardsAsync(player, 2, {
+            phase: 'skill',
+            reason: 'xiaoji'
+        });
+
+        if (drawResult.cards && drawResult.cards.length > 0) {
+            e.log(`${e.getPlayerLogName(player)} 发动【枭姬】，摸 ${drawResult.cards.length} 张牌`, 'skill', {
+                playerId: player.id,
+                skill: 'xiaoji'
+            });
+            e.emit('skill_activated', {
+                playerId: player.id,
+                skillId: 'xiaoji',
+                result: { success: true, triggered: true, cardCount: drawResult.cards.length }
+            });
+        }
+    }
+
+    /**
+     * AI 决策：失去装备 → 摸 2 张牌是白拿，收益高，无脑发动
+     * - 仅当牌堆可能为空时不发动
+     */
+    aiShouldActivate(player, context, gameState) {
+        const deckSize = (this.engine && this.engine.deck && this.engine.deck.cards)
+            ? this.engine.deck.cards.length
+            : (context && context.deckSize) || 999;
+        if (deckSize < 1) {
+            return { activate: false, reason: 'deck_empty' };
+        }
+        return { activate: true, reason: 'free_cards_gain' };
+    }
+}
+
+/**
+ * 枭姬技能元数据
+ * 与 shared/skills.js 中的 xiaoji 元数据完全一致
+ */
+export const XIAOJI_META = {
+    id: 'xiaoji',
+    name: '枭姬',
+    source: SKILL_SOURCES.HERO,
+    type: 'active',
+    behavior: SKILL_BEHAVIORS.ACTIVE,
+    targetType: null,
+    triggers: ['afterEquipLost'],
+    revealBehavior: 'prompt',
+    description: '当你失去装备区里的一张牌后，你可以摸两张牌。'
+};

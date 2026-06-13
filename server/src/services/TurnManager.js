@@ -16,7 +16,10 @@ export class TurnManager {
         player.shaDisabled = false;
         player.tianyiWon = false;
         player.tianyiActive = false;
-        player.rendeCardsGiven = 0;
+        // 仁德状态重置：迁出到 markers.rende.cardsGivenThisTurn
+        if (player.markers && player.markers.rende) {
+            player.markers.rende.cardsGivenThisTurn = 0;
+        }
         player.lostCardsThisTurn = 0;
         player.resetTurnState();
         player.cardsUsedThisTurn = 0;

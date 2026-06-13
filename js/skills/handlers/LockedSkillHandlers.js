@@ -211,47 +211,6 @@ class BuquHandler extends LockedSkillHandler {
     }
 }
 
-class NiepanHandler extends LockedSkillHandler {
-    constructor(skillMeta, player, game) {
-        super(skillMeta, player, game);
-        this.state.used = false;
-    }
-
-    async doExecute(context = {}) {
-        if (this.player.hp <= 0 && !this.state.used) {
-            this.state.used = true;
-
-            const recoverAmount = Math.min(3 - this.player.hp, 3);
-            this.player.hp = Math.min(this.player.hp + recoverAmount, 3);
-
-            if (this.player.maxHp < 3) {
-                this.player.maxHp = 3;
-            }
-
-            const discardCount = Math.max(0, this.player.hand.length - 2);
-            for (let i = 0; i < discardCount; i++) {
-                const card = this.player.hand.shift();
-                if (card) {
-                    this.game.discardPile.push(card);
-                }
-            }
-
-            return {
-                triggered: true,
-                recovered: recoverAmount,
-                discarded: discardCount
-            };
-        }
-
-        return { triggered: false, reason: 'conditionNotMet' };
-    }
-
-    static getHandlerClass(skillId) {
-        if (skillId === 'niepan') return NiepanHandler;
-        return null;
-    }
-}
-
 class WeimuHandler extends LockedSkillHandler {
     constructor(skillMeta, player, game) {
         super(skillMeta, player, game);
@@ -338,7 +297,6 @@ if (typeof module !== 'undefined' && module.exports) {
         LuoyiHandler,
         TianshuHandler,
         BuquHandler,
-        NiepanHandler,
         WeimuHandler,
         WanshaHandler,
         LijianHandler
@@ -354,7 +312,6 @@ if (typeof window !== 'undefined') {
     window.LuoyiHandler = LuoyiHandler;
     window.TianshuHandler = TianshuHandler;
     window.BuquHandler = BuquHandler;
-    window.NiepanHandler = NiepanHandler;
     window.WeimuHandler = WeimuHandler;
     window.WanshaHandler = WanshaHandler;
     window.LijianHandler = LijianHandler;

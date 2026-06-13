@@ -30,7 +30,9 @@ class RendeDecisionHandler {
         }
 
         const hpMissing = player.maxHp - player.hp;
-        const rendeCardsGiven = player.rendeCardsGiven || 0;
+        // **C 修正**（2026-06-11，详见 MIGRATION_CLIENT_TODO.md 记录 3.1）：
+        //   仁德累计给出牌数：从 `player.rendeCardsGiven`（顶层）→ `player.markers.rende.cardsGivenThisTurn`（嵌套）
+        const rendeCardsGiven = (player.markers && player.markers.rende && player.markers.rende.cardsGivenThisTurn) || 0;
         const willHeal = hpMissing > 0 && rendeCardsGiven < 2 && (rendeCardsGiven + cardsToGive.length) >= 2;
         if (willHeal) {
             return {

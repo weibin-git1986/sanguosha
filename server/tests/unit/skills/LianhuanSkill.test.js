@@ -1,0 +1,415 @@
+/**
+ * LianhuanSkill.test.js
+ *
+ * 测试 LianhuanSkill（连环 - 庞统）的完整功能：
+ * 1. 构造与元数据
+ * 2. 卡牌转换协议 4 个标准接口（isConvert / canConvert / getConvertibleCards / getConvertTo）
+ * 3. onActivateSkill 时点逻辑
+ *    - ctx.skillId 过滤
+ *    - 无梅花牌时跳过
+ *    - 询问 + 选牌 + 选动作（使用/重铸）
+ *    - 选 1-2 个目标（使用分支）
+ *    - 暗双将亮将
+ *    - log + emit skill_activated
+ * 4. AI 决策（aiShouldActivate / aiSelectCard / aiSelectTarget）
+ * 5. 与 SkillRegistry 集成
+ * 6. 端到端：通过 dispatchTiming('onActivateSkill') 触发完整流程
+ *
+ * 第 8 批（2026-06-11）迁移：第 5 个 isConvert=true 技能
+ * 双端不一致修复：旧实现无 ♣ 过滤，本测试覆盖 ♣ 过滤
+ */
+
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { LianhuanSkill, LIANHUAN_META } from '../../../src/skills/skills/LianhuanSkill.js';
+import { SkillRegistry } from '../../../src/skills/SkillRegistry.js';
+import { SKILL_SOURCES } from '../../../src/skills/BaseSkill.js';
+
+// ==================== 测试辅助 ====================
+function makeCard(opts = {}) {
+    return {
+        key: opts.key || 'sha',
+        name: opts.name || '杀',
+        id: opts.id || `card_${Math.random().toString(36).slice(2, 10)}`,
+        suit: opts.suit || 'spade',
+        rank: opts.rank || 1,
+        color: opts.color || null,  // 部分卡牌有 color 字段
+        toJSON: opts.toJSON || function() { return { key: this.key, name: this.name, id: this.id, suit: this.suit, rank: this.rank }; },
+        ...opts
+    };
+}
+
+function makePlayer(id, opts = {}) {
+    return {
+        id,
+        name: opts.name || `P${id}`,
+        isAI: opts.isAI ?? false,
+        isDead: opts.isDead ?? false,
+        hp: opts.hp ?? 4,
+        maxHp: opts.maxHp ?? opts.hp ?? 4,
+        handCards: opts.handCards || [],
+        equipments: opts.equipments || { weapon: null, armor: null, horseMinus: null, horsePlus: null },
+        faction: opts.faction || 'qun',
+        team: opts.team || opts.faction || 'qun',
+        chained: opts.chained ?? false,
+        skills: opts.skills || ['连环'],
+        markers: opts.markers || {},
+        skillInstances: opts.skillInstances || new Map(),
+        hasSkill(skillId) {
+            return this.skills?.includes(skillId);
+        }
+    };
+}
+
+function makeEngine(opts = {}) {
+    const e = {
+        players: opts.players || [],
+        skillMigration: opts.skillMigration || { lianhuan: false },
+        deck: opts.deck || { draw: vi.fn() },
+        skillExecutor: opts.skillExecutor || { askSkillUse: vi.fn().mockResolvedValue(true) },
+        TIMEOUT_CONFIG: opts.TIMEOUT_CONFIG || {
+            COUNTDOWN_TIMES: { DEFAULT: 15000 },
+            RESPONSE_TIMEOUTS: { DEFAULT: 15000 }
+        },
+        log: vi.fn(),
+        emit: vi.fn(),
+        checkAndRevealForSkill: vi.fn(),
+        getPlayerLogName: vi.fn((p) => p.name || p.id),
+        getCurrentPlayer: vi.fn(() => e.players[0]),
+        getSkillLimit: vi.fn(() => null),
+        recordSkillUsed: vi.fn(),
+        executeTiesuo: opts.executeTiesuo || vi.fn().mockResolvedValue({ success: true, chained: [], unchained: [] }),
+        recastCardAsync: opts.recastCardAsync || vi.fn().mockResolvedValue({ success: true, drawnCard: makeCard() }),
+        loseCardsFromHandAsync: opts.loseCardsFromHandAsync || vi.fn().mockImplementation(async (player, cards) => {
+            for (const c of cards) {
+                const idx = player.handCards.indexOf(c);
+                if (idx >= 0) player.handCards.splice(idx, 1);
+            }
+            return cards;
+        }),
+        waitForResponse: vi.fn().mockResolvedValue({}),
+        // 2026-06-11 第 8 批补正：3 个基础接口 mock
+        isAlly: opts.isAlly || vi.fn((p1, p2) => p1.faction === p2.faction),
+        isElementDamage: opts.isElementDamage || vi.fn((c) =>
+            c?.element && c.element !== 'normal' || ['huosha', 'leisha', 'icesha', 'huogong'].includes(c?.key)
+        ),
+        hasElementDamage: opts.hasElementDamage || vi.fn((p) =>
+            p?.handCards?.some(c => ['huosha', 'leisha', 'icesha', 'huogong'].includes(c.key) || (c.element && c.element !== 'normal'))
+        )
+    };
+    e.skillRegistry = new SkillRegistry(e);
+    e.skillRegistry.bootstrap((registry) => {
+        registry.registerSkillClass(LIANHUAN_META, LianhuanSkill);
+    });
+    return e;
+}
+
+// ==================== 1. 构造与元数据 ====================
+describe('LianhuanSkill - 构造与元数据', () => {
+    it('元数据应正确（onActivateSkill + isConvert=true + convertTo=tiesuo）', () => {
+        expect(LIANHUAN_META.id).toBe('lianhuan');
+        expect(LIANHUAN_META.name).toBe('连环');
+        expect(LIANHUAN_META.source).toBe(SKILL_SOURCES.HERO);
+        expect(LIANHUAN_META.type).toBe('active');
+        expect(LIANHUAN_META.triggers).toEqual(['onActivateSkill']);
+        expect(LIANHUAN_META.revealBehavior).toBe('prompt');
+        expect(LIANHUAN_META.isConvert).toBe(true);
+        expect(LIANHUAN_META.convertTo).toBe('tiesuo');
+        expect(LIANHUAN_META.convertFilter).toBe('club');
+    });
+
+    it('应继承 ActiveSkill 并注册到 onActivateSkill 时点', () => {
+        const e = makeEngine();
+        e.skillRegistry.attachToPlayer(makePlayer('p1', { skills: ['连环'] }), ['lianhuan']);
+        expect(e.skillRegistry.getSubscribedSkillIds('onActivateSkill')).toContain('lianhuan');
+    });
+});
+
+// ==================== 2. 卡牌转换协议 4 个接口 ====================
+describe('LianhuanSkill - 卡牌转换协议', () => {
+    let skill;
+    beforeEach(() => {
+        const e = makeEngine();
+        skill = new LianhuanSkill(LIANHUAN_META, e);
+    });
+
+    it('isConvert 必须返回 true', () => {
+        expect(skill.isConvert).toBe(true);
+    });
+
+    it('canConvert(♣ 梅花) → true', () => {
+        expect(skill.canConvert(makeCard({ suit: 'club' }), {})).toBe(true);
+    });
+
+    it('canConvert(♠/♥/♦) → false', () => {
+        expect(skill.canConvert(makeCard({ suit: 'spade' }), {})).toBe(false);
+        expect(skill.canConvert(makeCard({ suit: 'heart' }), {})).toBe(false);
+        expect(skill.canConvert(makeCard({ suit: 'diamond' }), {})).toBe(false);
+    });
+
+    it('canConvert 支持 suit 为对象（{name: "club"}）', () => {
+        expect(skill.canConvert(makeCard({ suit: { name: 'club' } }), {})).toBe(true);
+    });
+
+    it('canConvert(null) → false', () => {
+        expect(skill.canConvert(null, {})).toBe(false);
+    });
+
+    it('getConvertibleCards → 仅返回手牌中的梅花牌', () => {
+        const player = makePlayer('p1', {
+            handCards: [
+                makeCard({ suit: 'spade', name: '♠杀' }),
+                makeCard({ suit: 'heart', name: '♥桃' }),
+                makeCard({ suit: 'club', name: '♣闪' }),
+                makeCard({ suit: 'diamond', name: '♦无懈' })
+            ]
+        });
+        const convertible = skill.getConvertibleCards(player);
+        expect(convertible.length).toBe(1);
+        expect(convertible[0].suit).toBe('club');
+    });
+
+    it('getConvertTo → 始终返回 "tiesuo"', () => {
+        expect(skill.getConvertTo()).toBe('tiesuo');
+    });
+});
+
+// ==================== 3. onActivateSkill 时点逻辑 ====================
+describe('LianhuanSkill - onActivateSkill 时点逻辑', () => {
+    it('ctx.skillId !== "lianhuan" 时不触发', async () => {
+        const e = makeEngine();
+        const skill = new LianhuanSkill(LIANHUAN_META, e);
+        const player = makePlayer('p1', { handCards: [makeCard({ suit: 'club' })] });
+        await skill.onActivateSkill({ skillId: 'guose', player }, player);
+        expect(e.executeTiesuo).not.toHaveBeenCalled();
+        expect(e.recastCardAsync).not.toHaveBeenCalled();
+    });
+
+    it('无梅花牌 → log 提示并返回', async () => {
+        const e = makeEngine();
+        const skill = new LianhuanSkill(LIANHUAN_META, e);
+        const player = makePlayer('p1', { handCards: [makeCard({ suit: 'heart' })] });
+        await skill.onActivateSkill({ skillId: 'lianhuan', player }, player);
+        expect(e.log).toHaveBeenCalledWith(expect.stringContaining('没有梅花牌'), 'skill');
+        expect(e.executeTiesuo).not.toHaveBeenCalled();
+    });
+
+    it('玩家拒绝发动 → 不执行铁索连环', async () => {
+        const e = makeEngine();
+        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(false);
+        const skill = new LianhuanSkill(LIANHUAN_META, e);
+        const player = makePlayer('p1', { handCards: [makeCard({ suit: 'club' })] });
+        await skill.onActivateSkill({ skillId: 'lianhuan', player, targets: [makePlayer('p2')] }, player);
+        expect(e.executeTiesuo).not.toHaveBeenCalled();
+    });
+
+    it('使用分支 → 选 1-2 个目标 + 暗双将亮将 + log + emit', async () => {
+        const e = makeEngine();
+        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.waitForResponse = vi.fn().mockResolvedValue({ targetIds: ['p2', 'p3'] });
+
+        const skill = new LianhuanSkill(LIANHUAN_META, e);
+        const player = makePlayer('p1', {
+            handCards: [makeCard({ suit: 'club', id: 'c1' })],
+            faction: 'qun', team: 'qun'
+        });
+        const p2 = makePlayer('p2', { chained: false });
+        const p3 = makePlayer('p3', { chained: true });
+        e.players = [player, p2, p3];
+
+        await skill.onActivateSkill({
+            skillId: 'lianhuan',
+            player,
+            sourceCard: player.handCards[0],
+            additionalData: { actionType: 'use' }
+        }, player);
+
+        expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '连环');
+        expect(e.loseCardsFromHandAsync).toHaveBeenCalled();
+        expect(e.executeTiesuo).toHaveBeenCalledWith(player, expect.any(Array), expect.objectContaining({ key: 'tiesuo' }));
+        expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({ skillId: 'lianhuan' }));
+    });
+
+    it('重铸分支 → 调 recastCardAsync + log + emit', async () => {
+        const e = makeEngine();
+        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.waitForResponse = vi.fn().mockResolvedValue({ action: 'recast' });
+
+        const skill = new LianhuanSkill(LIANHUAN_META, e);
+        const player = makePlayer('p1', { handCards: [makeCard({ suit: 'club', id: 'c1' })] });
+        e.players = [player];
+
+        await skill.onActivateSkill({ skillId: 'lianhuan', player }, player);
+
+        expect(e.recastCardAsync).toHaveBeenCalled();
+        expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({ skillId: 'lianhuan', result: expect.objectContaining({ actionType: 'recast' }) }));
+    });
+});
+
+// ==================== 4. AI 决策 ====================
+describe('LianhuanSkill - AI 决策', () => {
+    let skill, player;
+    beforeEach(() => {
+        const e = makeEngine();
+        skill = new LianhuanSkill(LIANHUAN_META, e);
+        player = makePlayer('p1', { handCards: [makeCard({ suit: 'club' })] });
+    });
+
+    it('无梅花牌 → 不发动', () => {
+        const noClub = makePlayer('p2', { handCards: [makeCard({ suit: 'heart' })] });
+        const result = skill.aiShouldActivate(noClub, {}, {});
+        expect(result.activate).toBe(false);
+        expect(result.reason).toBe('no_club_card');
+    });
+
+    it('< 2 个未连环敌对 → recast 模式', () => {
+        const e = skill.engine;
+        e.players = [
+            player,
+            makePlayer('p2', { chained: true })  // 已连环
+        ];
+        const result = skill.aiShouldActivate(player, {}, {});
+        expect(result.activate).toBe(true);
+        expect(result.actionType).toBe('recast');
+    });
+
+    it('≥ 2 个未连环敌对 + 有火属性牌 → use 模式', () => {
+        const e = skill.engine;
+        e.players = [
+            player,
+            makePlayer('p2', { chained: false, faction: 'wei', team: 'wei' }),
+            makePlayer('p3', { chained: false, faction: 'wei', team: 'wei' })
+        ];
+        player.handCards.push(makeCard({ key: 'juedou', element: 'fire' }));
+        const result = skill.aiShouldActivate(player, {}, {});
+        expect(result.activate).toBe(true);
+        expect(result.actionType).toBe('use');
+    });
+
+    it('≥ 2 个未连环敌对 + 无任何可配合的伤害 → 不发动（保守）', () => {
+        const e = skill.engine;
+        e.players = [
+            player,
+            makePlayer('p2', { chained: false, faction: 'wei' }),
+            makePlayer('p3', { chained: false, faction: 'wei' })
+        ];
+        const result = skill.aiShouldActivate(player, {}, {});
+        expect(result.activate).toBe(false);
+        expect(result.reason).toBe('no_damage_to_chain');
+    });
+
+    it('≥ 2 个未连环敌对 + 队友有属性伤害 → use 模式（为队友火杀铺垫）', () => {
+        const e = skill.engine;
+        const ally = makePlayer('ally', { chained: false, faction: 'qun', team: 'qun' });
+        const ally2 = makePlayer('ally2', { chained: false, faction: 'qun', team: 'qun' });
+        ally.handCards = [makeCard({ key: 'huosha' })];
+        e.players = [
+            player,
+            makePlayer('p2', { chained: false, faction: 'wei' }),
+            makePlayer('p3', { chained: false, faction: 'wei' }),
+            ally,
+            ally2
+        ];
+        e.isAlly = vi.fn((p1, p2) => p1.faction === p2.faction);
+        const result = skill.aiShouldActivate(player, {}, {});
+        expect(result.activate).toBe(true);
+        expect(result.reason).toBe('ally_has_element_damage');
+        expect(result.actionType).toBe('use');
+    });
+
+    it('≥ 2 个未连环敌对 + 手牌有非属性锦囊（南蛮/万箭）→ use 模式（连环+锦囊配合）', () => {
+        const e = skill.engine;
+        player.handCards.push(makeCard({ key: 'nanman' }));  // 南蛮入侵（非属性锦囊）
+        e.players = [
+            player,
+            makePlayer('p2', { chained: false, faction: 'wei' }),
+            makePlayer('p3', { chained: false, faction: 'wei' })
+        ];
+        const result = skill.aiShouldActivate(player, {}, {});
+        expect(result.activate).toBe(true);
+        expect(result.reason).toBe('has_trick_for_chain');
+    });
+
+    it('aiSelectTarget → 包含自己（铁索连环可以对自己使用）', () => {
+        const e = skill.engine;
+        // 场景：只有一个未连环敌对 → 应该返回 [敌对, 自己]
+        const e1 = makePlayer('e1', { chained: false, faction: 'wei' });
+        e.players = [player, e1];
+        const result = skill.aiSelectTarget(player, [], {}, {});
+        expect(result).toHaveLength(2);
+        expect(result[0].id).toBe('e1');
+        expect(result[1].id).toBe('p1');  // 包含自己
+    });
+
+    it('aiSelectTarget → 无未连环敌对 → 纯对自己', () => {
+        const e = skill.engine;
+        // 所有敌对都已连环
+        const e1 = makePlayer('e1', { chained: true, faction: 'wei' });
+        e.players = [player, e1];
+        const result = skill.aiSelectTarget(player, [], {}, {});
+        expect(result).toHaveLength(1);
+        expect(result[0].id).toBe('p1');
+    });
+
+    it('使用分支 → validTargets 包含自己（铁索连环可以对自己使用）', async () => {
+        const e = makeEngine();
+        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.waitForResponse = vi.fn().mockResolvedValue({ targetIds: ['p1'] });  // 选自己
+
+        const skill = new LianhuanSkill(LIANHUAN_META, e);
+        const player = makePlayer('p1', { handCards: [makeCard({ suit: 'club', id: 'c1' })] });
+        const p2 = makePlayer('p2', { chained: false });
+        e.players = [player, p2];
+
+        await skill.onActivateSkill({
+            skillId: 'lianhuan',
+            player,
+            sourceCard: player.handCards[0],
+            additionalData: { actionType: 'use' }
+        }, player);
+
+        // 目标应包含自己
+        expect(e.executeTiesuo).toHaveBeenCalled();
+        const callArgs = e.executeTiesuo.mock.calls[0];
+        expect(callArgs[1]).toContain(player);  // targets 包含自己
+    });
+
+    it('aiSelectCard → 返回第一张可转换的梅花牌', () => {
+        const result = skill.aiSelectCard(player, player.handCards, {}, {});
+        expect(result).toBe(player.handCards[0]);
+    });
+
+    it('aiSelectTarget → 返回前 2 个未连环的敌对角色', () => {
+        const e = skill.engine;
+        const e1 = makePlayer('e1', { chained: false, faction: 'wei' });
+        const e2 = makePlayer('e2', { chained: false, faction: 'wei' });
+        const e3 = makePlayer('e3', { chained: true, faction: 'wei' });
+        e.players = [player, e1, e2, e3];
+        const result = skill.aiSelectTarget(player, [], {}, {});
+        expect(result).toHaveLength(2);
+        expect(result[0].id).toBe('e1');
+        expect(result[1].id).toBe('e2');
+    });
+});
+
+// ==================== 5. 端到端：dispatchTiming 集成 ====================
+describe('LianhuanSkill - 端到端：dispatchTiming("onActivateSkill")', () => {
+    it('skillMigration.lianhuan=true + hasPlayerSkill → 走新类', async () => {
+        const e = makeEngine({ skillMigration: { lianhuan: true } });
+        e.skillExecutor.askSkillUse = vi.fn().mockResolvedValue(true);
+
+        const player = makePlayer('p1', { handCards: [makeCard({ suit: 'club', id: 'c1' })] });
+        const p2 = makePlayer('p2', { chained: false });
+        e.players = [player, p2];
+        e.skillRegistry.attachToPlayer(player, ['lianhuan']);
+
+        await e.skillRegistry.dispatchTiming('onActivateSkill', {
+            skillId: 'lianhuan',
+            player,
+            sourceCard: player.handCards[0],
+            additionalData: { actionType: 'use' },
+            targets: [p2]
+        }, player);
+
+        expect(e.executeTiesuo).toHaveBeenCalled();
+    });
+});

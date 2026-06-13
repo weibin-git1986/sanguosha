@@ -251,71 +251,6 @@ class LeijiHandler extends PassiveSkillHandler {
     }
 }
 
-class GuidaoHandler extends PassiveSkillHandler {
-    constructor(skillMeta, player, game) {
-        super(skillMeta, player, game);
-    }
-
-    async doExecute(context = {}) {
-        const { target, judgeCard, judgeReason } = context;
-
-        if (!target || target.isDead) {
-            return { triggered: false, reason: 'noTarget' };
-        }
-
-        const result = await this.game.judgeCard(target, 'guidao');
-
-        if (result.card) {
-            if (result.card.key === 'black') {
-                if (this.player.isAI && this.player.advancedAI && judgeReason) {
-                    const isAlly = this.player.advancedAI.isAlly(this.game, target);
-                    const shouldModify = this.aiShouldModifyJudgeForGuidao(isAlly, judgeReason, result.card);
-                    if (!shouldModify) {
-                        return { triggered: true, obtained: false, skipped: true };
-                    }
-                }
-
-                await target.takeCardFromJudge(result.card, this.game, this.player, { reason: 'guidao' });
-
-                if (this.game.ui) {
-                    this.game.showSkillEffect(this.player, '鬼道');
-                }
-
-                return {
-                    triggered: true,
-                    obtained: true,
-                    card: result.card
-                };
-            }
-        }
-
-        return { triggered: true, obtained: false };
-    }
-
-    aiShouldModifyJudgeForGuidao(isAlly, judgeReason, currentCard) {
-        if (judgeReason === 'lebusishu') {
-            if (isAlly) return currentCard.suit !== 'heart';
-            return currentCard.suit === 'heart';
-        }
-        if (judgeReason === 'bingliang') {
-            if (isAlly) return currentCard.suit === 'club';
-            return currentCard.suit !== 'club';
-        }
-        if (judgeReason === 'shandian') {
-            const isLightningHit = currentCard.suit === 'spade' &&
-                currentCard.rank >= 2 && currentCard.rank <= 9;
-            if (isAlly) return !isLightningHit;
-            return isLightningHit;
-        }
-        return true;
-    }
-
-    static getHandlerClass(skillId) {
-        if (skillId === 'guidao') return GuidaoHandler;
-        return null;
-    }
-}
-
 class HuangtianHandler extends PassiveSkillHandler {
     constructor(skillMeta, player, game) {
         super(skillMeta, player, game);
@@ -376,7 +311,6 @@ if (typeof module !== 'undefined' && module.exports) {
         GanglieHandler,
         YijiHandler,
         LeijiHandler,
-        GuidaoHandler,
         HuangtianHandler
         // JiushiHandler 和 NiepanHandler 定义在其他文件中，不在此导出
     };
@@ -387,6 +321,5 @@ if (typeof window !== 'undefined') {
     window.GanglieHandler = GanglieHandler;
     window.YijiHandler = YijiHandler;
     window.LeijiHandler = LeijiHandler;
-    window.GuidaoHandler = GuidaoHandler;
     window.HuangtianHandler = HuangtianHandler;
 }

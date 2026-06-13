@@ -124,6 +124,60 @@ function makeEngine({
             await gameEngine.triggerTiming('afterCardDiscarded', { cards, player, reason: reason || 'discard' });
         },
 
+        // 第 5 批卡牌转移系统：gainCardsToHandAsync 统一入口 stub
+        gainCardsToHandAsync: async (targetPlayer, cards, options = {}) => {
+            const handBefore = targetPlayer.handCards.length;
+            targetPlayer.handCards.push(...cards);
+            const handAfter = targetPlayer.handCards.length;
+            if (!options.skipHandCardsChanged) {
+                await gameEngine.triggerTiming('handCardsChanged', {
+                    player: targetPlayer,
+                    changeType: 'gain',
+                    addedCards: cards,
+                    removedCards: [],
+                    delta: cards.length,
+                    reason: options.reason || 'gain',
+                    source: options.source,
+                    handBefore,
+                    handAfter,
+                    timestamp: Date.now()
+                });
+            }
+        },
+
+        // 第 5 批卡牌转移系统：loseCardsFromHandAsync 统一入口 stub
+        //   模拟 GameEngine.loseCardsFromHandAsync 的行为：
+        //   - destination='discard' 时：推到弃牌堆 + 触发 afterCardDiscarded + 记录 discardCalls
+        //   - destination='hand' 时：转移到目标玩家
+        loseCardsFromHandAsync: async (targetPlayer, cards, options = {}) => {
+            const handBefore = targetPlayer.handCards.length;
+            const cardIds = new Set(cards.map(c => c.id));
+            targetPlayer.handCards = targetPlayer.handCards.filter(c => !cardIds.has(c.id));
+            const handAfter = targetPlayer.handCards.length;
+            if (options.destination === 'discard') {
+                discardCalls.push({ cardCount: cards.length, playerId: targetPlayer.id, reason: options.reason });
+                for (const card of cards) {
+                    deck.discard(card);
+                }
+                await gameEngine.triggerTiming('afterCardDiscarded', { cards, player: targetPlayer, reason: options.reason || 'discard' });
+            }
+            if (!options.skipHandCardsChanged) {
+                await gameEngine.triggerTiming('handCardsChanged', {
+                    player: targetPlayer,
+                    changeType: 'lose',
+                    addedCards: [],
+                    removedCards: cards,
+                    delta: -cards.length,
+                    reason: options.reason || 'lose',
+                    destination: options.destination,
+                    handBefore,
+                    handAfter,
+                    timestamp: Date.now()
+                });
+            }
+            return cards;
+        },
+
         waitForResponse: async (playerId, responseType) => {
             const key = `${playerId}:${responseType}`;
             const resp = humanResponses.get(key);

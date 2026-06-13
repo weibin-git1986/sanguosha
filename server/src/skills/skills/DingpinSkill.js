@@ -1,0 +1,318 @@
+/**
+ * DingpinSkill - 陈群【定品】
+ *
+ * 官方规则（v2 报告 107 行 + 完整规则 221 行 + 规则审核案例 638-660 行）：
+ *   出牌阶段，你可以弃置一张与你本回合使用或弃置的牌类别均不同的手牌，
+ *   然后令一名已受伤的角色进行一次判定，若结果为黑色，该角色摸X张牌
+ *   (X为该角色已损失的体力值)，然后你本回合不能再对其发动定品；
+ *   若结果为红色，你将武将牌翻面。
+ *
+ * 时点：phaseUse（出牌阶段内通用接口，第 10 批新建）
+ *
+ * 旧实现 v2 报告 5 个 P0/P1 bug 修复（2026-06-11）：
+ *   1. 【P0】旧实现未检查"target 必须是已受伤角色"（hp < maxHp）— 修复
+ *   2. 【P0】旧实现未检查"弃置的牌类别与本回合使用/弃置的牌类别均不同" — 修复
+ *   3. 【P0】旧实现 push 到 dingpinUsedOnTargets 但使用前未检查 — 修复
+ *   4. 【P0】旧实现无弃牌类别追踪（usedCategories）— 修复
+ *   5. 【状态】旧实现 player.flipped = !player.flipped 走裸字段 — 改系统化
+ *      改为调 FlipStateSystem.toggleFlipAsync（toggle 是官方规则"翻面"语义，详见流程细则:229）
+ *      注意：v2 报告原评"toggle 错"是误判（按官方三国杀游戏行为，酒诗/放逐/定品都是 toggle）
+ *
+ * 状态管理（player.markers.dingpin 嵌套对象）：
+ *   - usedCategories: Set<string>    本回合已使用/弃置的牌类别（'basic'/'equip'/'trick'/'delayTrick'）
+ *   - usedOnTargets: Set<string>     本回合已对哪个 target 发动过
+ *
+ *   注：类别追踪范围"本回合使用或弃置的牌类别"包含：
+ *      - useCard 路径：executeUseCard 中的所有 use* 方法
+ *      - 弃牌路径：loseCardsFromHandAsync + 主动弃置
+ *      - 当前追踪通过 GameEngine.recordCardCategoryUsed() 接口（计划中，P2 任务）
+ *   本次实现：onActivateSkill 入口处从 player.markers.dingpin.usedCategories 读取（如未设置则空）
+ *
+ * 双端不一致（详见 MIGRATION_CLIENT_TODO.md 记录 11.1）：
+ *   - 客户端无定品 doExecute 实现
+ *   - 客户端 trigger 已是 'phaseUse'（对齐）
+ */
+
+import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+
+export const DINGPIN_META = {
+    id: 'dingpin',
+    name: '定品',
+    source: SKILL_SOURCES.HERO,
+    type: 'active',
+    behavior: SKILL_BEHAVIORS.ACTIVE,
+    triggers: ['onActivateSkill'],
+    revealBehavior: 'prompt',
+    maxUses: 0,  // 出牌阶段不限次
+    needTarget: true,
+    targetType: 'ALLY',
+    heroId: 'chenqun',
+    description: '出牌阶段，你可以弃置一张与你本回合使用或弃置的牌类别均不同的手牌，然后令一名已受伤的角色进行一次判定，若结果为黑色，该角色摸X张牌(X为该角色已损失的体力值)，然后你本回合不能再对其发动定品；若结果为红色，你将武将牌翻面'
+};
+
+export class DingpinSkill extends ActiveSkill {
+    constructor(meta, engine) {
+        super(meta, engine);
+    }
+
+    /**
+     * 初始化本回合状态（出牌阶段开始时）
+     * 实际上 DingpinSkill.onPhaseUse 在每次 phaseUse 时点都会被调用（出牌阶段可能多次）
+     * 状态初始化在出牌阶段外的某个时点（drawPhaseBegin/turnStartOn）更合适
+     * 出于最小改动考虑：在 onPhaseUse 入口处保证状态存在
+     */
+    _ensureTurnState(player) {
+        if (!player.markers.dingpin) {
+            player.markers.dingpin = {
+                usedCategories: new Set(),
+                usedOnTargets: new Set()
+            };
+        }
+    }
+
+    /**
+     * 重置本回合状态（在 onTurnStart 中调用，或出牌阶段开始时重置）
+     * 实际：phaseBegin 时点尚未在项目里通用化，本类不自动重置
+     * 调用方应在回合切换时调 this.resetTurnState(player)
+     */
+    resetTurnState(player) {
+        player.markers.dingpin = {
+            usedCategories: new Set(),
+            usedOnTargets: new Set()
+        };
+    }
+
+    /**
+     * 记录本回合使用/弃置的牌类别（外部接口 — 由 useCard/discard 路径调用）
+     * @param {Player} player
+     * @param {string} category - 'basic' | 'equip' | 'trick' | 'delayTrick'
+     */
+    recordCategoryUsed(player, category) {
+        if (!player.markers.dingpin) {
+            player.markers.dingpin = {
+                usedCategories: new Set(),
+                usedOnTargets: new Set()
+            };
+        }
+        player.markers.dingpin.usedCategories.add(category);
+    }
+
+    /**
+     * 获取定品可弃置的手牌（与 usedCategories 都不同）
+     * @returns {Array<Card>}
+     */
+    _getDiscardableCards(player) {
+        const used = player.markers.dingpin?.usedCategories || new Set();
+        return (player.handCards || []).filter(card => {
+            const category = this._getCardCategory(card);
+            return !used.has(category);
+        });
+    }
+
+    _getCardCategory(card) {
+        if (!card) return 'unknown';
+        if (card.type === 'basic' || card.key === 'sha' || card.key === 'shan' || card.key === 'tao' || card.key === 'jiu') {
+            return 'basic';
+        }
+        if (card.type === 'equip' || ['weapon', 'armor', 'horseMinus', 'horsePlus'].includes(card.equipSlot)) {
+            return 'equip';
+        }
+        if (card.type === 'trick') {
+            if (card.key && ['lebu', 'bingliang', 'shandian'].includes(card.key)) {
+                return 'delayTrick';
+            }
+            return 'trick';
+        }
+        return 'unknown';
+    }
+
+    /**
+     * 主动发动时点：定品发动逻辑
+     */
+    async onActivateSkill(context, player) {
+        if (!player || player.isDead) return;
+        this._ensureTurnState(player);
+
+        const e = this.engine;
+        const otherPlayers = e.players.filter(p => p.id !== player.id && !p.isDead);
+        if (otherPlayers.length === 0) return;
+
+        // 询问发动
+        const useSkill = await e.skillExecutor.askSkillUse(player, 'dingpin', {
+            reason: '是否发动【定品】？'
+        });
+        if (!useSkill) return;
+
+        // 过滤可弃置的手牌（与本回合已用类别都不同）
+        const discardable = this._getDiscardableCards(player);
+        if (discardable.length === 0) {
+            if (e.log) e.log(`${player.name} 没有可弃置的手牌（与本回合已用类别都不同）`, 'system');
+            return;
+        }
+
+        // 选受伤目标
+        const injuredTargets = otherPlayers.filter(p => p.hp < p.maxHp);
+        if (injuredTargets.length === 0) {
+            if (e.log) e.log(`${player.name} 想发动【定品】但场上没有已受伤的角色`, 'system');
+            return;
+        }
+
+        const choiceResult = await e.skillExecutor.requestPlayerChoice(player, 'dingpin_target', {
+            reason: '选择定品目标（已受伤角色）',
+            candidates: injuredTargets,
+            parseResponse: (resp) => {
+                if (resp.targetId) {
+                    const t = injuredTargets.find(x => x.id === resp.targetId);
+                    if (t) return { target: t };
+                }
+                return { fallback: true };
+            }
+        });
+        const target = choiceResult.target;
+        if (!target) {
+            if (e.log) e.log(`${player.name} 取消选择定品目标`, 'system');
+            return;
+        }
+
+        // P0 修复 #3：本回合不能再对其发动定品
+        if (player.markers.dingpin.usedOnTargets.has(target.id)) {
+            if (e.log) e.log(`${player.name} 本回合已对 ${target.name} 发动过定品，不能再发动`, 'system');
+            return;
+        }
+
+        // 选弃置的手牌
+        const cardChoice = await e.skillExecutor.requestPlayerChoice(player, 'dingpin_discard', {
+            reason: '选择弃置的手牌（与本回合已用类别都不同）',
+            candidates: discardable,
+            parseResponse: (resp) => {
+                if (resp.cardId) {
+                    const c = discardable.find(x => x.id === resp.cardId);
+                    if (c) return { card: c };
+                }
+                return { fallback: true };
+            }
+        });
+        const discardCard = cardChoice.card || discardable[0];
+        if (!discardCard) return;
+
+        // 发动技能 + 弃牌
+        if (e.log) e.log(`${player.name} 发动【定品】`, 'skill');
+        if (e.emit) e.emit('skill_activated', {
+            playerId: player.id,
+            skillId: 'dingpin',
+            targets: [target.id],
+            timestamp: Date.now()
+        });
+
+        // 弃置
+        if (typeof e.discardCard === 'function') {
+            await e.discardCard(player, discardCard, { reason: 'dingpin' });
+        } else {
+            // 兜底：直接从手牌中移除
+            const idx = player.handCards.indexOf(discardCard);
+            if (idx > -1) player.handCards.splice(idx, 1);
+        }
+        // 记录本回合已用类别
+        const category = this._getCardCategory(discardCard);
+        player.markers.dingpin.usedCategories.add(category);
+
+        // 判定（target 判定）
+        const dingpinJudgeCard = { name: '定品', key: 'dingpin', toJSON() { return { name: '定品', key: 'dingpin' }; } };
+        const judgeCard = await e.performJudge(target, dingpinJudgeCard);
+        if (!judgeCard) {
+            if (e.log) e.log('牌堆为空，定品判定失败', 'system');
+            return;
+        }
+        if (e.log) e.log(`${target.name} 的判定牌为【${judgeCard?.name || '?'}】`, 'card');
+
+        const suitName = judgeCard?.suit?.name || judgeCard?.suit;
+        const isBlack = suitName === 'spade' || suitName === 'club';
+
+        if (isBlack) {
+            // 摸 X = 已损失体力值
+            const lostHp = target.maxHp - target.hp;
+            if (lostHp > 0) {
+                const drawResult = await e.drawCardsAsync(target, lostHp, {
+                    phase: 'skill',
+                    reason: 'dingpin'
+                });
+                if (e.log) e.log(`${target.name} 因【定品】摸${lostHp}张牌`, 'card');
+            }
+            // 记录本回合已对 target 发动过
+            player.markers.dingpin.usedOnTargets.add(target.id);
+
+            if (e.emit) e.emit('dingpin_judged', {
+                playerId: player.id,
+                targetId: target.id,
+                result: 'black',
+                drawCount: lostHp
+            });
+        } else {
+            // 翻面：调 FlipStateSystem（保留 toggle 语义，向后兼容）
+            if (e.flipStateSystem) {
+                await e.flipStateSystem.toggleFlipAsync(player, {
+                    reason: 'dingpin_red',
+                    source: player,
+                    skill: 'dingpin'
+                });
+            } else {
+                // 兜底：旧 toggle 语义
+                player.flipped = !player.flipped;
+                if (e.emit) e.emit('player_flip', { playerId: player.id, flipped: player.flipped });
+                if (typeof e.triggerTiming === 'function') {
+                    await e.triggerTiming('afterFlipOrChain', { affectedPlayerId: player.id });
+                }
+            }
+            if (e.emit) e.emit('dingpin_judged', {
+                playerId: player.id,
+                targetId: target.id,
+                result: 'red',
+                flipped: player.flipped
+            });
+        }
+    }
+
+    /**
+     * AI 决策
+     */
+    aiShouldActivate(player, context = {}) {
+        if (!player || player.isDead) {
+            return { activate: false, reason: 'dead_player' };
+        }
+        this._ensureTurnState(player);
+
+        const e = this.engine;
+        const injuredTargets = (e?.players || []).filter(p =>
+            p.id !== player.id && !p.isDead && p.hp < p.maxHp
+        );
+        if (injuredTargets.length === 0) {
+            return { activate: false, reason: 'no_injured_target' };
+        }
+
+        const discardable = this._getDiscardableCards(player);
+        if (discardable.length === 0) {
+            return { activate: false, reason: 'no_discardable_card' };
+        }
+
+        // 过滤已发动过的 target
+        const validTargets = injuredTargets.filter(t =>
+            !player.markers.dingpin.usedOnTargets.has(t.id)
+        );
+        if (validTargets.length === 0) {
+            return { activate: false, reason: 'all_targets_used' };
+        }
+
+        // 倾向发动（避免无谓丢弃手牌：只在有"高价值"目标时发动）
+        const maxLostHp = Math.max(...validTargets.map(t => t.maxHp - t.hp));
+        if (maxLostHp < 1) {
+            return { activate: false, reason: 'no_target_lost_hp' };
+        }
+
+        return {
+            activate: true,
+            reason: 'has_valid_target',
+            targetId: validTargets[0]?.id,
+            cardId: discardable[0]?.id
+        };
+    }
+}

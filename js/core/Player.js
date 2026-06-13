@@ -1688,7 +1688,11 @@ class Player {
         this.tianyiActive = false;
         this.tianyiWon = false;
         this.shaDisabled = false;
-        this.rendeCardsGiven = 0;
+        // **C 修正**（2026-06-11，详见 MIGRATION_CLIENT_TODO.md 记录 3.1）：
+        //   仁德累计给出牌数：与服务器对齐，从 `rendeCardsGiven`（顶层）→ `markers.rende.cardsGivenThisTurn`（嵌套对象）
+        //   状态按 project_memory 规则存 markers（推荐嵌套对象），方便按技能名空间管理
+        this.markers = {};
+        this.markers.rende = { cardsGivenThisTurn: 0 };
         
         // 精策、定品相关重置
         this.cardsUsedThisTurn = 0;

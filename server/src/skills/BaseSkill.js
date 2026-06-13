@@ -1,0 +1,661 @@
+/**
+ * BaseSkill - 技能基类（方案 E：技能类化）
+ *
+ * 设计目标：
+ * 1. 统一所有技能（武将/装备/标记/阵法/延时锦囊）的实现接口
+ * 2. 技能可注册到多个时点（多 trigger）
+ * 3. 技能自管数据生命周期（markers 嵌套 + 内部 Map）
+ * 4. 技能自带 AI 决策（aiShouldActivate / aiSelectTarget / aiSelectCard）
+ * 5. 技能自包含跨系统效果（getDamageBonus / getDamageReduction / canUseSha 等）
+ *
+ * 边界规则（参考 project_memory）：
+ * - 简单 boolean/string/number → player.markers.技能名 = { field: value }（嵌套）
+ * - 复杂 per-target/per-key Map → 技能类内部 this.xxx: Map<playerId, Map<targetId, X>>
+ * - 跨玩家共享 Set → 保留在 GameEngine 顶层（engine.luoyiPlayers 等）
+ *
+ * 时点机制：
+ * - 子类声明 triggers = ['canRespondShan', 'afterDamage', ...]
+ * - 对应方法签名：onCanRespondShan(ctx) / onAfterDamage(ctx) / ...
+ * - 不需要实现的方法直接省略（基类默认 no-op）
+ *
+ * 调用入口（GameEngine.triggerTiming 流程）：
+ * 1. skillRegistry.getActiveSkills(timing) 取出所有注册到该时点的技能实例
+ * 2. 对每个玩家，遍历该玩家的 skillInstances
+ * 3. 若技能包含对应时点的方法，则调用
+ */
+
+export const SKILL_SOURCES = Object.freeze({
+    HERO: 'hero',                    // 武将技能
+    EQUIPMENT: 'equipment',          // 装备技能（武器/防具/坐骑）
+    FORMATION: 'formation',          // 阵法技能（未来扩展）
+    DELAYED_TRICK: 'delayed_trick',  // 延时锦囊技能（未来扩展）
+    MARK: 'mark',                    // 标记牌技能（未来扩展）
+    OTHER: 'other'                   // 其他
+});
+
+export const SKILL_TYPES = Object.freeze({
+    NORMAL: 'active',                // 普通技（主动/被动，区分靠 behavior）
+    LOCKED: 'locked',                // 锁定技
+    LORD: 'lord',                    // 主公技
+    LIMITED: 'limited',              // 限定技
+    AWAKENING: 'awakening',          // 觉醒技
+    DELAYED_TRICK: 'delayed_trick'   // 延时锦囊技
+});
+
+/**
+ * 技能行为（用于区分普通技中的主动 vs 被动）
+ */
+export const SKILL_BEHAVIORS = Object.freeze({
+    ACTIVE: 'active',                // 主动技（玩家选择发动）
+    PASSIVE: 'passive',              // 被动技（满足条件时自动触发）
+    TRIGGER: 'trigger'               // 触发技（满足条件时玩家选择是否触发）
+});
+
+/**
+ * BaseSkill - 所有技能的根基类
+ *
+ * 构造参数 meta（来自 SKILL_DATABASE）必须包含：
+ * - id: 技能 ID（中文拼音）
+ * - name: 技能中文名
+ * - source: SKILL_SOURCES 之一
+ * - type: SKILL_TYPES 之一
+ * - behavior: SKILL_BEHAVIORS 之一（默认 ACTIVE）
+ * - targetType: SKILL_TARGET_TYPES 之一（可选）
+ * - revealBehavior: 'auto' | 'prompt'（暗双将模式）
+ * - triggers: string[]  监听的时点列表
+ * - description: 技能描述（可选）
+ * - limit: 次数限制（可选，如 "once_per_turn"）
+ */
+export class BaseSkill {
+    /**
+     * @param {object} meta - 技能元数据
+     * @param {object} engine - GameEngine 引用（用于访问全局状态/触发事件）
+     */
+    constructor(meta, engine) {
+        if (!meta || !meta.id) {
+            throw new Error('BaseSkill requires meta.id');
+        }
+        this.meta = Object.freeze({
+            id: meta.id,
+            name: meta.name || meta.id,
+            source: meta.source || SKILL_SOURCES.HERO,
+            type: meta.type || SKILL_TYPES.NORMAL,
+            behavior: meta.behavior || SKILL_BEHAVIORS.ACTIVE,
+            targetType: meta.targetType || null,
+            revealBehavior: meta.revealBehavior || 'prompt',
+            triggers: Array.isArray(meta.triggers) ? [...meta.triggers] : [],
+            description: meta.description || '',
+            limit: meta.limit || null
+        });
+        this.engine = engine;
+        // 复杂 per-target 数据存这里（不在 markers 中）
+        // 子类可重写此结构
+        this._internalData = new Map();
+    }
+
+    get id() { return this.meta.id; }
+    get name() { return this.meta.name; }
+    get source() { return this.meta.source; }
+    get type() { return this.meta.type; }
+    get behavior() { return this.meta.behavior; }
+    get triggers() { return this.meta.triggers; }
+    get revealBehavior() { return this.meta.revealBehavior; }
+    get description() { return this.meta.description; }
+    get limit() { return this.meta.limit; }
+    get targetType() { return this.meta.targetType; }
+
+    // ==================== 生命周期钩子 ====================
+
+    /**
+     * 技能附加到玩家时调用（玩家获得此技能时一次性调用）
+     * 子类可重写以初始化数据
+     */
+    onAttach(player) {
+        // 初始化 markers 命名空间
+        if (!player.markers[this.id]) {
+            player.markers[this.id] = {};
+        }
+    }
+
+    /**
+     * 技能从玩家身上移除时调用
+     */
+    onDetach(player) {
+        delete player.markers[this.id];
+    }
+
+    /**
+     * 回合开始时调用（所有技能统一入口）
+     * 子类可重写以重置回合状态
+     */
+    onTurnStart(player) {
+        // 默认 no-op
+    }
+
+    /**
+     * 回合结束时调用（所有技能统一入口）
+     */
+    onTurnEnd(player) {
+        // 默认 no-op
+    }
+
+    /**
+     * 阶段开始时调用
+     */
+    onPhaseBegin(player, phase) {
+        // 默认 no-op
+    }
+
+    /**
+     * 阶段结束时调用
+     */
+    onPhaseEnd(player, phase) {
+        // 默认 no-op
+    }
+
+    // ==================== Markers 便捷访问器 ====================
+
+    /**
+     * 获取该技能在玩家 markers 中的命名空间对象
+     */
+    getMarkers(player) {
+        if (!player.markers[this.id]) {
+            player.markers[this.id] = {};
+        }
+        return player.markers[this.id];
+    }
+
+    /**
+     * 设置 marker 字段
+     */
+    setMarker(player, key, value) {
+        const markers = this.getMarkers(player);
+        markers[key] = value;
+    }
+
+    /**
+     * 读取 marker 字段
+     */
+    getMarker(player, key, defaultValue = undefined) {
+        const markers = this.getMarkers(player);
+        return markers[key] !== undefined ? markers[key] : defaultValue;
+    }
+
+    /**
+     * 清除该技能的所有 markers（重置）
+     */
+    clearMarkers(player) {
+        player.markers[this.id] = {};
+    }
+
+    // ==================== 跨系统效果接口（默认 no-op，子类按需重写） ====================
+
+    /**
+     * 造成伤害时附加的伤害加成
+     * @param {Player} player - 伤害来源
+     * @param {Player} target - 伤害目标
+     * @param {object} ctx - { amount, type, card, source }
+     * @returns {number} 伤害加成（0 = 无加成）
+     */
+    getDamageBonus(player, target, ctx) {
+        return 0;
+    }
+
+    /**
+     * 受到伤害时的减伤
+     * @returns {number} 减伤值（0 = 无减伤）
+     */
+    getDamageReduction(player, target, ctx) {
+        return 0;
+    }
+
+    /**
+     * 是否可以对该目标使用【杀】
+     * @returns {boolean}
+     */
+    canUseSha(player, target, ctx) {
+        return true;
+    }
+
+    /**
+     * 是否可以使用【闪】响应【杀】
+     * @returns {boolean}
+     */
+    canRespondShan(player, target, ctx) {
+        return true;
+    }
+
+    /**
+     * 距离修正
+     * @param {Player} from - 起点玩家
+     * @param {Player} to - 终点玩家
+     * @param {object} ctx - { phase, ... }
+     * @returns {number} 距离修正值（+1 = 距离+1，-1 = 距离-1）
+     */
+    getDistanceModifier(from, to, ctx) {
+        return 0;
+    }
+
+    /**
+     * 是否可以被某张卡牌选为目标（统一目标过滤接口）
+     * 默认 true（无过滤）
+     * 子类重写：空城/帷幕等锁定技过滤特定目标
+     *
+     * @param {object} player - 待作为目标的玩家（即"自己"）
+     * @param {string} cardKey - 使用的卡牌 key（'sha' / 'juedou' / 'guohe' / 'wuzhong' 等）
+     * @param {object} card - 使用的卡牌对象（可读花色）
+     * @param {object} ctx - { source, useCardType, ... }
+     * @returns {boolean} true = 合法目标，false = 过滤掉
+     */
+    canBeTargetedByCard(player, cardKey, card, ctx) {
+        return true;
+    }
+
+    /**
+     * 杀的使用次数上限（出牌阶段内）
+     * 默认 1（标准）
+     * 子类重写：咆哮 → Infinity（无限制）
+     *
+     * @param {Player} player - 使用杀的玩家
+     * @param {object} ctx - { phase, ... }
+     * @returns {number} 使用次数上限
+     */
+    getShaUsageLimit(player, ctx) {
+        return 1;
+    }
+
+    /**
+     * 使用【杀】时目标需要多少张【闪】才能抵消
+     * 默认 1（标准）
+     * 子类重写：无双（杀场景） → 2
+     *
+     * @param {Player} user - 杀的使用者
+     * @param {Player} target - 杀的目标
+     * @param {object} card - 使用的杀
+     * @param {object} ctx - { ... }
+     * @returns {number} 闪的数量
+     */
+    getRequiredShanCountForSha(user, target, card, ctx) {
+        return 1;
+    }
+
+    /**
+     * 决斗中对方需要多少张【杀】才能抵消一次
+     * 默认 1（标准）
+     * 子类重写：无双（决斗场景） → 2
+     *
+     * @param {Player} attacker - 当前轮次需要出杀的玩家
+     * @param {Player} defender - 决斗的反方
+     * @param {object} card - 决斗卡
+     * @param {object} ctx - { ... }
+     * @returns {number} 杀的数量
+     */
+    getRequiredShaCountForJuedou(attacker, defender, card, ctx) {
+        return 1;
+    }
+
+    /**
+     * 濒死状态时该玩家能否用【桃】救援濒死角色
+     * 默认 true
+     * 子类重写：完杀 → 非自己/非濒死角色不能救援
+     *
+     * @param {Player} player - 当前被询问使用桃的玩家
+     * @param {Player} dyingPlayer - 濒死状态的角色
+     * @param {object} ctx - { wanshaOwner, ... }
+     * @returns {boolean} true = 可以使用桃
+     */
+    canRescueWithTao(player, dyingPlayer, ctx) {
+        return true;
+    }
+
+    // ==================== AI 决策接口（默认实现，子类按需重写） ====================
+
+    /**
+     * AI 是否应该发动此技能
+     * @param {Player} player - 当前 AI 玩家
+     * @param {object} context - 触发时点的上下文
+     * @param {object} gameState - 简化游戏状态（players, phase, etc.）
+     * @returns {{ activate: boolean, reason?: string }}
+     */
+    aiShouldActivate(player, context, gameState) {
+        // 默认：被动技发动，主公/锁定/觉醒技也发动，普通主动技不自动发动
+        if (this.behavior === SKILL_BEHAVIORS.PASSIVE || this.type === SKILL_TYPES.LOCKED) {
+            return { activate: true, reason: 'passive/locked' };
+        }
+        return { activate: false, reason: 'no_ai_default' };
+    }
+
+    /**
+     * AI 选择技能目标
+     * @returns {Player|null} null = 不选目标（取消发动）
+     */
+    aiSelectTarget(player, candidates, context, gameState) {
+        return null;
+    }
+
+    // ============================================
+    // 卡牌转换协议（2026-06-10 设计 / 2026-06-11 方案 D 升级）
+    // ============================================
+    // 适用技能：可将"某种卡牌"转换为"另一种卡牌使用"的技能
+    //   - 奇袭：将黑色牌当【过河拆桥】使用
+    //   - 武圣：将红色牌当【杀】使用或打出（已走另一路径，这里指"主动转换"）
+    //   - 闪电/兵粮：作为延时锦囊由系统创建，不适用此协议
+    //
+    // 协议 4 + 1 个标准接口（方案 D：兼容单卡与多卡转换）：
+    //   1. isConvert (getter) — 标记技能是否具备转换协议
+    //   2. canConvert(cardOrCards, player) — 单卡 OR 多张卡判断（多态）
+    //   3. getConvertibleCards(player) — 单卡集过滤（手牌 + 装备区均可）
+    //   4. getConvertTo() — 外部获取转换目标类型
+    //   5. getConvertibleGroups(player) — 转换"组合"列表（每组 = 一组可被转换的源牌）
+    //       - 默认实现：每张可转换的牌单独一组 [card]
+    //       - 子类按需重写：乱击返回所有【同花色对子】[[c1, c2], [c3, c4], ...]
+    //
+    // 子类若希望成为"卡牌转换技能"，应：
+    //   1. 在 constructor 中设 this.isConvert = true
+    //   2. 重写 canConvert(cardOrCards, player) — 支持单卡和多张（多态）
+    //   3. 重写 getConvertibleCards(player) — 单卡集过滤
+    //   4. 重写 getConvertTo() — 转换目标
+    //   5. 按需重写 getConvertibleGroups(player) — 转换"组合"列表
+    // ============================================
+
+    /**
+     * 是否为卡牌转换技能
+     * 默认 false
+     * 子类重写时需设为 true
+     */
+    get isConvert() {
+        return false;
+    }
+
+    /**
+     * 判断某张或多张手牌能否被此技能转换（多态接口，方案 D）
+     * - 默认实现：支持 cardOrCards（单卡 OR 数组）
+     *   - 单卡传入：仅判断该卡是否在玩家手牌中（不做业务过滤）
+     *   - 数组传入：判断每张卡是否在玩家手牌中（且数组非空）
+     * - 默认实现仅做"卡牌是否在玩家手牌中"的最弱检查
+     * - 子类必须重写做业务过滤（花色/类别/对子/装备区等）
+     *
+     * @param {object|Array<object>} cardOrCards - 待判断的卡牌（单卡）或卡牌数组
+     * @param {object} player - 当前玩家
+     * @returns {boolean} 是否可被转换
+     */
+    canConvert(cardOrCards, player) {
+        if (!cardOrCards || !player || !player.handCards) return false;
+        const cards = Array.isArray(cardOrCards) ? cardOrCards : [cardOrCards];
+        if (cards.length === 0) return false;
+        // 默认：仅判断所有卡牌是否都在玩家手牌中
+        return cards.every(c => c && player.handCards.some(h => h.id === c.id));
+    }
+
+    /**
+     * 获取该玩家手牌中可被此技能转换的所有牌
+     * 默认返回 []（无）
+     * 子类重写：filter(canConvert)
+     *
+     * 用于：
+     *   - 客户端 UI 高亮可选的牌
+     *   - 服务端 useCard 流程中过滤可转换的源牌
+     *
+     * @param {object} player - 当前玩家
+     * @returns {Array<object>} 可被转换的手牌列表
+     */
+    getConvertibleCards(player) {
+        if (!player || !player.handCards) return [];
+        return [];
+    }
+
+    /**
+     * 获取该玩家可被此技能转换的所有"组合"（方案 D 新增）
+     * - 默认实现：每张可转换的牌单独一组 [card]
+     * - 子类按需重写：乱击返回所有【同花色对子】[[c1, c2], [c3, c4], ...]
+     *   - 武圣/国色/奇袭/连环 等单卡转换技能无需重写（默认实现即正确）
+     *
+     * @param {object} player - 当前玩家
+     * @returns {Array<Array<object>>} 组合列表（每组为可被一次转换使用的源牌数组）
+     */
+    getConvertibleGroups(player) {
+        return this.getConvertibleCards(player).map(c => [c]);
+    }
+
+    /**
+     * 获取转换目标卡牌的 key
+     * 默认返回 null（无转换）
+     * 子类重写：返回 'guohe' / 'sha' / 'shan' 等
+     *
+     * @returns {string|null} 转换目标卡牌 key
+     */
+    getConvertTo() {
+        return null;
+    }
+
+    /**
+     * AI 选择卡牌（手牌/装备）
+     * @returns {object|null}
+     */
+    aiSelectCard(player, candidates, context, gameState) {
+        return null;
+    }
+
+    // ==================== 序列化 ====================
+
+    toJSON() {
+        return {
+            id: this.meta.id,
+            name: this.meta.name,
+            source: this.meta.source,
+            type: this.meta.type
+        };
+    }
+}
+
+/**
+ * ActiveSkill - 主动技（玩家选择发动）
+ */
+export class ActiveSkill extends BaseSkill {
+    constructor(meta, engine) {
+        super({ ...meta, behavior: meta.behavior || SKILL_BEHAVIORS.ACTIVE }, engine);
+    }
+}
+
+/**
+ * PassiveSkill - 被动技（满足条件自动触发）
+ */
+export class PassiveSkill extends BaseSkill {
+    constructor(meta, engine) {
+        super({ ...meta, behavior: SKILL_BEHAVIORS.PASSIVE }, engine);
+    }
+}
+
+/**
+ * LockedSkill - 锁定技
+ *
+ * 锁定技特性：
+ * - 永远发动（无法取消）
+ * - 不计入"出牌阶段限一次"等限制
+ * - 通常 revealBehavior = 'auto'
+ */
+export class LockedSkill extends BaseSkill {
+    constructor(meta, engine) {
+        super({ ...meta, type: SKILL_TYPES.LOCKED }, engine);
+    }
+
+    aiShouldActivate(player, context, gameState) {
+        return { activate: true, reason: 'locked' };
+    }
+}
+
+/**
+ * LordSkill - 主公技
+ *
+ * 主公技特性：
+ * - 仅当玩家身份为主公时生效
+ * - 友方（忠臣）也可在主公存活时使用
+ */
+export class LordSkill extends BaseSkill {
+    constructor(meta, engine) {
+        super({ ...meta, type: SKILL_TYPES.LORD }, engine);
+    }
+
+    /**
+     * 检查主公技是否生效（主公存活 + 玩家身份符合）
+     */
+    isLordSkillActive(player, context) {
+        const lord = this.engine?.players?.find(p => p.role === 'lord' && !p.isDead);
+        if (!lord) return false;
+        // 主公自己
+        if (player.id === lord.id) return true;
+        // 忠臣：主公存活时可使用主公技
+        if (player.role === 'loyalist' && context?.allowAlly !== false) return true;
+        return false;
+    }
+
+    onAttach(player) {
+        super.onAttach(player);
+        // 主公技不需要通用 markers 初始化（按需子类重写）
+    }
+}
+
+/**
+ * LimitedSkill - 限定技
+ *
+ * 限定技特性：
+ * - 整局游戏仅可使用一次
+ * - 跨时点重置（无回合重置）
+ */
+export class LimitedSkill extends BaseSkill {
+    constructor(meta, engine) {
+        super({ ...meta, type: SKILL_TYPES.LIMITED }, engine);
+    }
+
+    onAttach(player) {
+        super.onAttach(player);
+        // 初始化"已使用"标记（整局游戏）
+        this.setMarker(player, 'usedInGame', false);
+    }
+
+    /**
+     * 检查限定技是否还可使用
+     */
+    canUse(player) {
+        return !this.getMarker(player, 'usedInGame', false);
+    }
+
+    /**
+     * 标记限定技已使用
+     */
+    markUsed(player) {
+        this.setMarker(player, 'usedInGame', true);
+        if (this.engine?.skillUsedInGame) {
+            this.engine.skillUsedInGame.add(`${player.id}:${this.id}`);
+        }
+    }
+}
+
+/**
+ * AwakeningSkill - 觉醒技
+ *
+ * 觉醒技特性：
+ * - 满足特定条件时强制觉醒（修改技能状态）
+ * - 觉醒前 / 觉醒后是两个不同的技能
+ * - 一旦觉醒不可逆
+ */
+export class AwakeningSkill extends BaseSkill {
+    constructor(meta, engine) {
+        super({ ...meta, type: SKILL_TYPES.AWAKENING }, engine);
+    }
+
+    onAttach(player) {
+        super.onAttach(player);
+        // 初始化觉醒状态
+        this.setMarker(player, 'awakened', false);
+    }
+
+    /**
+     * 检查是否满足觉醒条件
+     * 子类必须重写
+     */
+    checkAwakeningCondition(player, context) {
+        return false;
+    }
+
+    /**
+     * 触发觉醒效果
+     * 子类必须重写
+     */
+    onAwaken(player, context) {
+        this.setMarker(player, 'awakened', true);
+    }
+
+    /**
+     * 是否已觉醒
+     */
+    isAwakened(player) {
+        return this.getMarker(player, 'awakened', false);
+    }
+}
+
+/**
+ * EquipmentSkill - 装备技能
+ *
+ * 装备技能特性：
+ * - 装备时才生效（无装备时不能触发）
+ * - 不触发亮将（revealBehavior 固定 'auto'，且不实际亮将）
+ * - source 固定为 EQUIPMENT
+ */
+export class EquipmentSkill extends BaseSkill {
+    constructor(meta, engine) {
+        super({
+            ...meta,
+            source: SKILL_SOURCES.EQUIPMENT,
+            revealBehavior: 'auto'
+        }, engine);
+    }
+
+    /**
+     * 检查玩家是否装备了对应的装备
+     * 子类必须重写
+     */
+    isEquipped(player) {
+        return false;
+    }
+}
+
+/**
+ * DelayedTrickSkill - 延时锦囊技
+ *
+ * 延时锦囊技特性：
+ * - 判定后触发
+ * - 不属于武将/装备
+ */
+export class DelayedTrickSkill extends BaseSkill {
+    constructor(meta, engine) {
+        super({ ...meta, source: SKILL_SOURCES.DELAYED_TRICK }, engine);
+    }
+}
+
+/**
+ * 根据元数据自动选择合适的技能类
+ * @param {object} meta - 技能元数据
+ * @param {object} engine - GameEngine 引用
+ * @returns {BaseSkill} 技能实例
+ */
+export function createSkillByType(meta, engine) {
+    switch (meta.type) {
+        case SKILL_TYPES.LOCKED:
+            return new LockedSkill(meta, engine);
+        case SKILL_TYPES.LORD:
+            return new LordSkill(meta, engine);
+        case SKILL_TYPES.LIMITED:
+            return new LimitedSkill(meta, engine);
+        case SKILL_TYPES.AWAKENING:
+            return new AwakeningSkill(meta, engine);
+        case SKILL_TYPES.DELAYED_TRICK:
+            return new DelayedTrickSkill(meta, engine);
+        case SKILL_TYPES.NORMAL:
+        default:
+            if (meta.behavior === SKILL_BEHAVIORS.PASSIVE) {
+                return new PassiveSkill(meta, engine);
+            }
+            return new ActiveSkill(meta, engine);
+    }
+}

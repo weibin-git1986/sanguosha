@@ -21,6 +21,7 @@
 
 import { Utils } from '../utils/Utils.js';
 import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
+import { GAME_PHASES } from './GameEngine.js'; // 第 24 批（2026-06-12）：补 import；line 62 e.GAME_PHASES 误用修复
 
 export class ShaUseSystem {
     constructor(engine) {
@@ -59,7 +60,7 @@ export class ShaUseSystem {
         if (!additionalData.liuliRedirected && !additionalData.skipShaCount) {
             const shaLimit = e.getShaLimit(attacker);
             const currentShaCount = e.shaCount.get(attacker.id) || 0;
-            const isOwnPlayPhase = (e.phase === e.GAME_PHASES.PLAY && e.getCurrentPlayer().id === attacker.id);
+            const isOwnPlayPhase = (e.phase === GAME_PHASES.PLAY && e.getCurrentPlayer().id === attacker.id);
             if (isOwnPlayPhase && currentShaCount >= shaLimit) {
                 return { success: false, error: '杀的使用次数已用尽' };
             }
@@ -133,9 +134,11 @@ export class ShaUseSystem {
         }
 
         // 触发时点：杀结算前
-        const shanNeededCtx = { attacker, target, shanNeeded: 1 };
-        e.triggerTimingSync('modifyShaNeeded', shanNeededCtx);
-        const shanNeeded = shanNeededCtx.shanNeeded;
+        // 第 24 批（2026-06-12）：无双改造
+        // 改调统一查询接口 e.skillRegistry.getRequiredShanCountForSha(attacker, target, card)
+        // 替代原来的 triggerTimingSync('modifyShaNeeded')（0 个技能监听，无双永远不触发）
+        // 见 MIGRATION_CLIENT_TODO.md:2227 P2 任务
+        const shanNeeded = e.skillRegistry?.getRequiredShanCountForSha(attacker, target, shaCard) || 1;
 
         const beforeShaCtx = {
             attacker,
@@ -347,6 +350,14 @@ export class ShaUseSystem {
             }
         }
 
+        // 第 10 批（2026-06-11）：猛进 MengjinSkill.onAfterShaDodged 路由
+        // 第 23 批（2026-06-12）：移除 skillMigration 守卫，直接走 SkillRegistry
+        if (e.skillRegistry?.hasPlayerSkill(attacker, 'mengjin')) {
+            await e.skillRegistry.dispatchTiming('afterShaDodged', context, attacker);
+            return;
+        }
+
+        // 旧逻辑（保留作为兜底）
         if (attacker.hasSkill('猛进')) {
             const equipSlots = ['weapon', 'armor', 'horseMinus', 'horsePlus'];
             const targetCards = [
@@ -447,9 +458,9 @@ export class ShaUseSystem {
             }
         }
 
-        if (!context.skipDamage && attacker.hasSkill('潜袭')) {
-            await e.skillExecutor.executeQianxi(attacker, [target], { context });
-        }
+        // 第 10 批（2026-06-11）：潜袭已完全迁移到 QianxiSkill.onBeforeDamage
+        // 触发位置：DamageSystem.dealDamageAsync 中的 beforeDamage 时点（line 100）
+        // 旧 SkillExecutor.executeQianxi 死代码已完全删除
     }
 
     /**

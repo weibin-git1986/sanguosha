@@ -1,0 +1,272 @@
+/**
+ * BeigeSkill - 悲歌（蔡茂）
+ *
+ * 技能描述：当一名角色受到【杀】造成的伤害后，若其存活，你可以弃置一张牌，
+ *           令其进行判定：黑桃，伤害来源翻面；红桃，其回复1点体力；
+ *           方块，其摸两张牌；梅花，伤害来源弃置两张牌。
+ *
+ * 技能类型：ActiveSkill（"可以"语义主动发动）+ 触发型
+ * 触发时点：afterDamage（受到【杀】造成的伤害后时点）
+ *
+ * 设计说明（方案 E：技能类化迁移，第 15 批 15.4）：
+ * - 完美复刻 GameEngine 内联触发代码（line 5630-5656）+ SkillExecutor.executeBeige 旧实现（1707-1857）
+ * - **官方规则完全对齐**（2026-06-12 用户硬约束审核）：
+ *   - ✅ 当一名角色受到【杀】（含火杀/雷杀）造成的伤害后
+ *   - ✅ 若其存活（target.isDead 守卫）
+ *   - ✅ 你可以弃置一张牌（手牌或装备）
+ *   - ✅ 令其进行判定：黑桃/红桃/方块/梅花 4 种效果
+ *   - ✅ "可以"语义 → 询问玩家
+ *   - ✅ revealBehavior = 'prompt'（与元数据一致）
+ * - **P5 摸牌流程统一**（2026-06-11）：方块摸 2 张走 drawCardsAsync 触发完整 6 个时点
+ *   **修复 v2 报告 P0 BUG**：旧实现走 e.deck.draw() + e.gainCardsAsync（不走 6 个时点）
+ *
+ * 死代码清理（已完成，2026-06-12 第 15 批）：
+ * - GameEngine 中悲歌内联触发代码（line 5630-5656，26 行）完全删除
+ * - 改为统一 dispatchTiming('afterDamage', context, target) 路由
+ * - SkillExecutor.executeBeige (SkillExecutor.js:1707-1857) 150 行内联代码完全删除
+ * - SkillExecutor.registerHandler('beige') 旧绑定 → 改为 lambda 返回错误
+ * - OnlineSkillHandler.executeBeige (OnlineSkillHandler.js:157-...) 旧实现完全删除
+ *
+ * AI 决策（用户决定 2026-06-12：智能 AI）：
+ * - 发动条件：手牌 >= 1（至少有可弃的牌）
+ * - 选弃牌：价值最低的 1 张（手牌中排序：basic < trick < equip）
+ * - 收益预估：方块（摸 2 张）> 红桃（回 1 血）> 梅花（弃 source 2 张）> 黑桃（source 翻面）
+ * - 注意：手牌 < 2 时不发动（避免自损）
+ *
+ * 双端不一致（详见 MIGRATION_CLIENT_TODO.md 第 15 批记录）：
+ * - 客户端 trigger='afterDamage'（与服务端元数据一致）
+ * - 客户端 GameResponseDialog.js:632 处理响应
+ * - 客户端 Game_check.js:7377-7450 完整实代码
+ *
+ * ⚠️ 武将归属争议：shared/skills.js heroId='caimao'（蔡茂）
+ *    官方三国杀中【悲歌】属于蔡茂，heroId 正确，无需修改
+ */
+
+import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+
+export class BeigeSkill extends ActiveSkill {
+    constructor(meta, engine) {
+        super({
+            ...meta,
+            source: SKILL_SOURCES.HERO,
+            type: 'active',
+            behavior: SKILL_BEHAVIORS.ACTIVE,
+            triggers: ['afterDamage']
+        }, engine);
+    }
+
+    /**
+     * 受到【杀】造成的伤害后时点：悲歌发动
+     * @param {object} ctx - afterDamage 上下文
+     *   - target: 受到伤害的角色
+     *   - source: 伤害来源
+     *   - damage: 伤害值
+     *   - damageType: 伤害类型（'normal'/'fire'/'thunder'）
+     *   - lastDamageCard: 造成伤害的牌（含 key='sha'/'huosha'/'leisha'）
+     * @param {Player} self - 悲歌拥有者（蔡茂，可能等于 target）
+     */
+    async onAfterDamage(ctx, self) {
+        if (!self || self.isDead) return;
+        if (!self.hasSkill('悲歌')) return;
+
+        const e = this.engine;
+        const { target, source, damage, lastDamageCard } = ctx || {};
+        if (!target || target.isDead) return;  // 守卫：目标存活
+
+        // 1. 守卫：必须是【杀】造成的伤害（含火杀/雷杀）
+        const damageCardKey = lastDamageCard?.key;
+        if (damageCardKey !== 'sha' && damageCardKey !== 'huosha' && damageCardKey !== 'leisha') {
+            return;
+        }
+
+        // 2. 守卫：自己有可弃置的牌（手牌或装备）
+        const handCards = self.handCards || [];
+        const equipCards = self.equipments ? Object.values(self.equipments).filter(eq => eq !== null) : [];
+        if (handCards.length === 0 && equipCards.length === 0) return;
+
+        // 3. 询问（"可以"语义）
+        const useBeige = await e.skillExecutor.askSkillUse(self, {
+            responseType: 'beige',
+            skillName: '悲歌',
+            reason: `${target.name} 受到杀伤害，是否发动【悲歌】弃置一张牌令其判定？`,
+            sourcePlayerId: target.id
+        });
+        if (!useBeige) return;
+
+        // 4. 选 1 张牌弃置（手牌或装备）
+        const cardIdResp = await e.skillExecutor.requestPlayerChoice(self, 'beige_card', {
+            emitData: {
+                reason: '发动【悲歌】，请选择一张手牌或装备弃置',
+                availableCardIds: [
+                    ...handCards.map(c => c.id),
+                    ...equipCards.map(c => c.id)
+                ]
+            },
+            aiChoice: () => {
+                // AI 选价值最低的牌（手牌优先 basic < trick < equip，装备次选）
+                if (handCards.length > 0) {
+                    const sorted = [...handCards].sort((a, b) => {
+                        const typeOrder = { basic: 0, trick: 1, equip: 2 };
+                        return (typeOrder[a.type] || 0) - (typeOrder[b.type] || 0);
+                    });
+                    return { cardId: sorted[0].id, isEquip: false };
+                }
+                return { cardId: equipCards[0].id, isEquip: true };
+            }
+        });
+        if (!cardIdResp || !cardIdResp.cardId) return;
+
+        let discardCard = handCards.find(c => c.id === cardIdResp.cardId);
+        let isEquipCard = false;
+        if (!discardCard) {
+            const slot = ['weapon', 'armor', 'horseMinus', 'horsePlus'].find(s => self.equipments[s]?.id === cardIdResp.cardId);
+            if (slot) {
+                discardCard = self.equipments[slot];
+                isEquipCard = true;
+            }
+        }
+        if (!discardCard) return;
+
+        // 5. 暗双将亮将
+        e.checkAndRevealForSkill(self, '悲歌');
+
+        // 6. 弃置选中的牌
+        await e.discardCard(self, discardCard, { reason: 'beige', from: isEquipCard ? 'equip' : 'hand' });
+        e.log(`${e.getPlayerLogName(self)} 弃置了【${discardCard.name}】`, 'card', { playerId: self.id });
+
+        // 7. 判定（performJudge）
+        const beigeJudgeCard = { name: '悲歌', key: 'beige', toJSON: () => ({ name: '悲歌', key: 'beige' }) };
+        const judgeCard = await e.performJudge(target, beigeJudgeCard);
+        if (!judgeCard) return;
+
+        const suitName = typeof judgeCard.suit === 'object' ? judgeCard.suit.name : judgeCard.suit;
+        const effect = this._applyBeigeEffect(target, source, suitName, e, damage);
+        e.log(`${e.getPlayerLogName(self)} 发动【悲歌】，判定为${suitName}，效果：${effect}`, 'skill', {
+            playerId: self.id,
+            skill: 'beige',
+            targetId: target.id,
+            sourceId: source?.id,
+            suit: suitName,
+            effect
+        });
+
+        // 8. 事件
+        e.emit('skill_activated', {
+            playerId: self.id,
+            skillId: 'beige',
+            targets: [target.id],
+            result: { success: true, triggered: true, effect, suit: suitName, judgeCard: judgeCard.toJSON ? judgeCard.toJSON() : judgeCard },
+            timestamp: Date.now()
+        });
+    }
+
+    /**
+     * 悲歌判定效果（4 种花色）
+     * @returns {string} 效果描述
+     */
+    _applyBeigeEffect(target, source, suitName, e, damage) {
+        if (suitName === 'spade') {
+            // 黑桃：伤害来源翻面
+            if (source && !source.isDead) {
+                source.flipped = !source.flipped;
+                e.emit('player_flip', { playerId: source.id, flipped: source.flipped, timestamp: Date.now() });
+                e.log(`${e.getPlayerLogName(source)} 翻面`, 'system', { playerId: source.id });
+                e.triggerTiming('afterFlipOrChain', { affectedPlayerId: source.id });
+            }
+            return 'flip';
+        } else if (suitName === 'heart') {
+            // 红桃：其回复 1 点体力
+            if (target.hp < target.maxHp) {
+                const before = target.hp;
+                target.hp = Math.min(target.maxHp, target.hp + 1);
+                e.emit('heal', { playerId: target.id, amount: 1, currentHp: target.hp, timestamp: Date.now() });
+                e.log(`${e.getPlayerLogName(target)} 回复1点体力`, 'heal', { playerId: target.id, hpBefore: before });
+            }
+            return 'heal';
+        } else if (suitName === 'diamond') {
+            // 方块：其摸两张牌（**走 P5 统一入口 drawCardsAsync 触发完整 6 个时点**）
+            (async () => {
+                await e.drawCardsAsync(target, 2, { phase: 'skill', reason: 'beige_diamond' });
+            })();
+            return 'draw';
+        } else if (suitName === 'club') {
+            // 梅花：伤害来源弃置两张牌
+            if (source && !source.isDead) {
+                const sourceHand = source.handCards || [];
+                const sourceEquip = source.equipments ? Object.values(source.equipments).filter(eq => eq !== null) : [];
+                const allSourceCards = [...sourceHand, ...sourceEquip];
+                const maxDiscard = Math.min(2, allSourceCards.length);
+                if (maxDiscard > 0) {
+                    (async () => {
+                        const cardIdsResp = await e.skillExecutor.requestPlayerChoice(source, 'beige_club_discard', {
+                            emitData: {
+                                reason: `【悲歌】判定为梅花，请选择${maxDiscard}张牌弃置（手牌/装备）`,
+                                availableCardIds: allSourceCards.map(c => c.id),
+                                maxDiscard
+                            },
+                            aiChoice: () => {
+                                // AI 选价值最低的 maxDiscard 张
+                                const sorted = [...allSourceCards].sort((a, b) => {
+                                    const typeOrder = { basic: 0, trick: 1, equip: 2 };
+                                    return (typeOrder[a.type] || 0) - (typeOrder[b.type] || 0);
+                                });
+                                return { cardIds: sorted.slice(0, maxDiscard).map(c => c.id) };
+                            }
+                        });
+                        if (cardIdsResp && cardIdsResp.cardIds) {
+                            for (const cid of cardIdsResp.cardIds.slice(0, maxDiscard)) {
+                                let c = sourceHand.find(cc => cc.id === cid);
+                                let isEq = false;
+                                if (!c) {
+                                    const slot = ['weapon', 'armor', 'horseMinus', 'horsePlus'].find(s => source.equipments[s]?.id === cid);
+                                    if (slot) {
+                                        c = source.equipments[slot];
+                                        isEq = true;
+                                    }
+                                }
+                                if (c) {
+                                    await e.discardCard(source, c, { reason: 'beige', from: isEq ? 'equip' : 'hand' });
+                                }
+                            }
+                        }
+                    })();
+                }
+            }
+            return 'discard';
+        }
+        return 'unknown';
+    }
+
+    /**
+     * AI 决策：手牌 >= 1 时考虑发动
+     * 智能策略：手牌 < 2 时不发动（避免自损），手牌 >= 2 时优先发动
+     * @returns {{ activate: boolean, reason?: string }}
+     */
+    aiShouldActivate(player, context, gameState) {
+        if (player.isDead) return { activate: false, reason: 'dead' };
+        const handCards = player.handCards || [];
+        const equipCards = player.equipments ? Object.values(player.equipments).filter(eq => eq !== null) : [];
+        if (handCards.length === 0 && equipCards.length === 0) {
+            return { activate: false, reason: 'no_card' };
+        }
+        // 手牌 < 2 时不发动（避免自损）
+        if (handCards.length < 2 && equipCards.length === 0) {
+            return { activate: false, reason: 'too_few_cards' };
+        }
+        return { activate: true, reason: 'beige_smart' };
+    }
+}
+
+export const BEIGE_META = {
+    id: 'beige',
+    name: '悲歌',
+    source: SKILL_SOURCES.HERO,
+    type: 'active',
+    behavior: SKILL_BEHAVIORS.ACTIVE,
+    targetType: 'ALLY',
+    triggers: ['afterDamage'],
+    revealBehavior: 'prompt',
+    description: '当一名角色受到【杀】造成的伤害后，若其存活，你可以弃置一张牌，令其进行判定：黑桃，伤害来源翻面；红桃，其回复1点体力；方块，其摸两张牌；梅花，伤害来源弃置两张牌',
+    heroId: 'caimao',  // ⚠️ 蔡茂（不是曹植）
+    isLordSkill: false
+};

@@ -1,0 +1,238 @@
+/**
+ * LuanwuSkill - 乱武（贾诩）
+ *
+ * 技能描述：限定技，出牌阶段，你可以令除你外的所有角色依次对与其距离最近的另一名角色使用一张【杀】；无法如此做者失去1点体力。
+ * 技能类型：**限定技**（SKILL_TYPES.LIMITED，整局游戏限一次）+ 主动技
+ * 触发时点：onActivateSkill（玩家主动发动技能时）
+ *
+ * 设计说明（方案 E：技能类化迁移，第 14 批）：
+ * - 限定技：用 LimitedSkill 基类 + setMarker('usedInGame', true) 永久标记
+ * - 完美复刻 SkillExecutor.executeLuanwu 的核心流程
+ * - **v2:98 "全员伤错" 修复**：
+ *   - 旧实现错误：把"无杀者"用 `dealDamageAsync` 当作伤害（有来源）
+ *   - 官方规则："无法如此做者**失去1点体力**" → 应用 `loseHpAsync`（无来源）
+ *   - 距离最近目标：平局时**由玩家选择**，不再 random
+ *   - 出杀流程：调用 e.executeShaWithSource(乱武发动者, target, ...) 走标准杀流程
+ *
+ * 时点设计：
+ * - 用 onActivateSkill（玩家主动发动技能时，与制衡/奇袭/青囊/国色/乱击共用）
+ *
+ * 旧实现位置（保留作为兜底，本类通过 skillMigration.luanwu 开关切换）：
+ * - SkillExecutor.executeLuanwu (SkillExecutor.js:2226-2293, v2:98 bug)
+ *
+ * 双端不一致（详见 MIGRATION_CLIENT_TODO.md）：
+ * - 客户端 trigger='phaseUse'（旧版）
+ * - 服务端类化用 onActivateSkill + LimitedSkill
+ * - 客户端需补 limited 标识（限定技特殊 UI）
+ */
+
+import { LimitedSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+
+export class LuanwuSkill extends LimitedSkill {
+    constructor(meta, engine) {
+        super({
+            ...meta,
+            source: SKILL_SOURCES.HERO,
+            behavior: SKILL_BEHAVIORS.ACTIVE,
+            triggers: ['onActivateSkill']  // 玩家主动发动技能时
+        }, engine);
+    }
+
+    /**
+     * 玩家主动发动技能时点：乱武发动逻辑
+     * - 检查限定技是否还可使用（基类 canUse）
+     * - 询问发动
+     * - 标记限定技已用
+     * - 遍历其他角色：
+     *   - 找距离最近的目标（平局时由玩家选择）
+     *   - 如手牌有杀 → 对最近目标出杀
+     *   - 如手牌无杀 → 失去1点体力（loseHpAsync，无来源）
+     */
+    async onActivateSkill(ctx, player) {
+        if (ctx.skillId !== 'luanwu') return;
+
+        const e = this.engine;
+
+        // 1. 检查限定技是否可用
+        if (!this.canUse(player)) {
+            e.log(`${e.getPlayerLogName(player)} 【乱武】本局游戏已使用过,不能再发动`, 'skill');
+            return;
+        }
+
+        // 2. 检查是否还有其他角色（乱武需要至少 1 个其他角色）
+        const otherPlayers = e.players.filter(p => !p.isDead && p.id !== player.id);
+        if (otherPlayers.length === 0) {
+            e.log(`${e.getPlayerLogName(player)} 【乱武】没有其他角色可作用`, 'skill');
+            return;
+        }
+
+        // 3. 询问发动
+        const useLuanwu = await e.skillExecutor.askSkillUse(player, {
+            responseType: 'luanwu',
+            skillName: '乱武',
+            reason: `是否发动限定技【乱武】？令除你外的所有角色依次对与其距离最近的另一名角色使用【杀】,无法出杀者失去1点体力`
+        });
+        if (!useLuanwu) return;
+
+        // 4. 暗双将亮将
+        e.checkAndRevealForSkill(player, '乱武');
+
+        // 5. 标记限定技已用
+        this.markUsed(player);
+
+        e.log(`${e.getPlayerLogName(player)} 发动限定技【乱武】`, 'skill', {
+            playerId: player.id,
+            skill: 'luanwu',
+            limited: true
+        });
+
+        // 6. 遍历其他角色
+        const affectedPlayers = [];
+        for (const p of otherPlayers) {
+            if (p.isDead) continue;
+
+            // 6.1 找距离最近的目标（排除自己）
+            const closestTargets = this._findClosestTargets(p, player);
+            if (closestTargets.length === 0) {
+                // 场上只有自己(已死) → 失去1点体力
+                await e.loseHpAsync(p, 1);
+                e.log(`${e.getPlayerLogName(p)} 没有可作用的目标,失去1点体力`, 'damage');
+                affectedPlayers.push({ playerId: p.id, action: 'lose_hp', reason: 'no_target' });
+                continue;
+            }
+
+            // 6.2 平局时由玩家选择（closestTargets 长度 > 1）
+            let target = closestTargets[0];
+            if (closestTargets.length > 1) {
+                const chosen = await e.skillExecutor.requestPlayerChoice(p, 'luanwu_selectTarget', {
+                    candidates: closestTargets,
+                    emitData: {
+                        reason: `【乱武】请选择对 ${e.getPlayerLogName(p)} 距离最近的目标之一`,
+                        availableTargets: closestTargets.map(t => ({ id: t.id, name: t.name })),
+                        timeout: e.TIMEOUT_CONFIG?.COUNTDOWN_TIMES?.DEFAULT
+                    },
+                    parseResponse: (resp) => {
+                        if (resp.targetId) {
+                            const t = closestTargets.find(c => c.id === resp.targetId);
+                            if (t) return { target: t };
+                        }
+                        return { fallback: true };
+                    }
+                });
+                target = chosen.target || closestTargets[0];
+            }
+
+            // 6.3 检查手牌是否有杀
+            const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
+            const shaCard = (p.handCards || []).find(c => shaKeys.includes(c.key));
+            if (!shaCard) {
+                // **官方规则：无法如此做者失去1点体力（loseHpAsync，无来源）**
+                await e.loseHpAsync(p, 1);
+                e.log(`${e.getPlayerLogName(p)} 无法对 ${e.getPlayerLogName(target)} 使用【杀】,失去1点体力`, 'damage');
+                affectedPlayers.push({ playerId: p.id, action: 'lose_hp', reason: 'no_sha', targetId: target.id });
+                continue;
+            }
+
+            // 6.4 有杀 → 出杀
+            e.log(`${e.getPlayerLogName(p)} 对 ${e.getPlayerLogName(target)} 使用了一张【杀】`, 'card');
+            affectedPlayers.push({ playerId: p.id, action: 'sha', targetId: target.id, cardId: shaCard.id });
+
+            try {
+                // 弃杀（统一入口）
+                await e.loseCardsFromHandAsync(p, [shaCard], {
+                    reason: 'luanwu',
+                    destination: 'discard'
+                });
+                // 复用 e.executeSha 走标准闪/伤害流程
+                // 标记 isLuanwuSha 让 GameEngine 知道这是乱武强制出杀,不会回退给"乱武发动者"作为伤害来源
+                await e.executeSha(p, target, {
+                    card: shaCard,
+                    skipShaCount: true,
+                    source: 'luanwu',  // 标记来源
+                    luanwuOwnerId: player.id  // 标记乱武发动者（仅日志用）
+                });
+            } catch (err) {
+                console.error('[LuanwuSkill] executeSha error:', err);
+            }
+        }
+
+        // 7. emit
+        e.emit('skill_activated', {
+            playerId: player.id,
+            skillId: 'luanwu',
+            targets: [],
+            result: {
+                success: true,
+                limited: true,
+                affectedPlayers
+            }
+        });
+
+        return { success: true, triggered: true, affectedPlayers };
+    }
+
+    /**
+     * 找与 p 距离最近的目标（排除 p 自己 + 排除乱武发动者 player + 排除死亡）
+     * 返回所有平局目标
+     */
+    _findClosestTargets(p, excludePlayer) {
+        const e = this.engine;
+        const candidates = e.players.filter(t =>
+            !t.isDead && t.id !== p.id && t.id !== excludePlayer.id
+        );
+        if (candidates.length === 0) {
+            // 没有可作用目标：考虑 p 对 excludePlayer 距离
+            if (excludePlayer && !excludePlayer.isDead) {
+                return [excludePlayer];
+            }
+            return [];
+        }
+        let minDistance = Infinity;
+        let closest = [];
+        for (const target of candidates) {
+            const distance = e.calculateDistance(p, target);
+            if (distance < minDistance) {
+                minDistance = distance;
+                closest = [target];
+            } else if (distance === minDistance) {
+                closest.push(target);
+            }
+        }
+        return closest;
+    }
+
+    /**
+     * AI 决策
+     * - 限定技已用 → 不发动
+     * - 其他角色 <1 → 不发动
+     * - 敌对数 ≥ 1 → 发动（乱武是群体战技能）
+     */
+    aiShouldActivate(player, context, gameState) {
+        if (!this.canUse(player)) {
+            return { activate: false, reason: 'already_used' };
+        }
+        const e = this.engine;
+        const otherPlayers = e.players.filter(p => !p.isDead && p.id !== player.id);
+        if (otherPlayers.length === 0) {
+            return { activate: false, reason: 'no_other_players' };
+        }
+        // 简化：有人就发动
+        return { activate: true, reason: 'have_targets' };
+    }
+}
+
+/**
+ * 乱武技能元数据
+ */
+export const LUANWU_META = {
+    id: 'luanwu',
+    name: '乱武',
+    source: SKILL_SOURCES.HERO,
+    type: 'limited',
+    behavior: SKILL_BEHAVIORS.ACTIVE,
+    targetType: 'AOE',
+    triggers: ['onActivateSkill'],
+    revealBehavior: 'prompt',
+    limited: true,  // 限定技标识
+    description: '限定技，出牌阶段，你可以令除你外的所有角色依次对与其距离最近的另一名角色使用一张【杀】；无法如此做者失去1点体力。'
+};

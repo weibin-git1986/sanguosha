@@ -1,0 +1,654 @@
+/**
+ * SkillRegistry - 技能注册表（方案 E：技能类化）
+ *
+ * 职责：
+ * 1. 注册技能类（registerSkillClass）
+ * 2. 创建技能实例（绑定到玩家）
+ * 3. 时点订阅路由（getActiveSkills / getAllHandlersForTiming）
+ * 4. 统一查询接口（getDamageBonuses / getDamageReductions / canUseSha / canRespondShan / getDistanceModifier）
+ * 5. AI 协调入口（aiShouldActivate / aiSelectTarget / aiSelectCard）
+ * 6. 回合重置路由（resetTurnState / resetPhaseState）
+ *
+ * 调用入口（GameEngine 流程）：
+ * - 启动时：registry.bootstrap(engine)  注册所有技能类
+ * - 注册新玩家：registry.attachToPlayer(player)  为该玩家创建所有相关技能实例
+ * - 时点触发：GameEngine.triggerTiming(timing, ctx) → registry.dispatchTiming(timing, ctx, player)
+ *   取出该玩家所有注册到该时点的技能实例，依次调用
+ *
+ * 关键约定：
+ * - 技能实例与 player 绑定（player.skillInstances: Map<skillId, BaseSkill>）
+ * - 玩家身上的技能 ID 来自 heroData.skillIds
+ * - 装备技能 ID 来自 CardTemplate.skillId
+ * - 主公技仅主公/忠臣生效（isLordSkillActive 检查）
+ * - 觉醒技觉醒前/后是两个不同方法（按 isAwakened 路由）
+ * - 限定技受 canUse 检查
+ */
+
+import {
+    BaseSkill,
+    SKILL_SOURCES,
+    SKILL_TYPES,
+    SKILL_BEHAVIORS,
+    createSkillByType
+} from './BaseSkill.js';
+
+export class SkillRegistry {
+    /**
+     * @param {object} engine - GameEngine 引用
+     */
+    constructor(engine) {
+        this.engine = engine;
+        // 技能类注册表: skillId → Class<BaseSkill>
+        this._classRegistry = new Map();
+        // 技能类元数据缓存: skillId → meta
+        this._metaCache = new Map();
+        // 技能实例与 player 绑定: playerId → Map<skillId, BaseSkill>
+        this._playerSkills = new Map();
+        // 时点索引: timing → Set<skillId>（该时点订阅的技能 ID）
+        this._timingIndex = new Map();
+    }
+
+    // ==================== 注册技能类 ====================
+
+    /**
+     * 注册技能类（启动时调用一次）
+     * @param {object} meta - 技能元数据
+     * @param {Class<BaseSkill>} [skillClass] - 自定义技能类（默认用 createSkillByType 创建）
+     */
+    registerSkillClass(meta, skillClass = null) {
+        if (!meta || !meta.id) {
+            throw new Error('registerSkillClass requires meta.id');
+        }
+        this._metaCache.set(meta.id, meta);
+        if (skillClass) {
+            this._classRegistry.set(meta.id, skillClass);
+        }
+        // 更新时点索引
+        if (Array.isArray(meta.triggers)) {
+            for (const timing of meta.triggers) {
+                if (!this._timingIndex.has(timing)) {
+                    this._timingIndex.set(timing, new Set());
+                }
+                this._timingIndex.get(timing).add(meta.id);
+            }
+        }
+    }
+
+    /**
+     * 批量注册（从 SKILL_DATABASE 一次性注册）
+     */
+    registerFromDatabase(skillDatabase) {
+        for (const [id, meta] of Object.entries(skillDatabase || {})) {
+            this.registerSkillClass({ id, ...meta });
+        }
+    }
+
+    /**
+     * 启动注册（bootstrap）
+     * 接受一个函数或元数据数组，调用 registerSkillClass 批量注册
+     * @param {Function|Array|object} arg
+     *   - Function: 注册函数，接收 (registry) => { ... }
+     *   - Array<{meta, class?}>: 元数据 + 自定义类列表
+     *   - object: SKILL_DATABASE（key=skillId, value=meta）
+     */
+    bootstrap(arg) {
+        if (typeof arg === 'function') {
+            arg(this);
+        } else if (Array.isArray(arg)) {
+            for (const item of arg) {
+                if (item && item.meta) {
+                    this.registerSkillClass(item.meta, item.class || null);
+                }
+            }
+        } else if (arg && typeof arg === 'object') {
+            this.registerFromDatabase(arg);
+        }
+        return this;
+    }
+
+    // ==================== 玩家技能挂载 ====================
+
+    /**
+     * 为玩家创建所有相关技能实例
+     * @param {Player} player
+     * @param {string[]} skillIds - 该玩家应拥有的技能 ID 列表
+     */
+    attachToPlayer(player, skillIds) {
+        if (!player.id) {
+            throw new Error('attachToPlayer requires player.id');
+        }
+        if (!player.markers) {
+            player.markers = {};
+        }
+        if (!player.skillInstances) {
+            player.skillInstances = new Map();
+        }
+        const instanceMap = new Map();
+        for (const skillId of skillIds) {
+            const meta = this._metaCache.get(skillId);
+            if (!meta) {
+                // 未注册的技能 ID（可能在新设计之前已存在的旧技能）
+                continue;
+            }
+            const instance = this._createInstance(meta);
+            if (instance) {
+                instanceMap.set(skillId, instance);
+                // 同步到 player.skillInstances（双向引用）
+                if (!player.skillInstances) {
+                    player.skillInstances = new Map();
+                }
+                player.skillInstances.set(skillId, instance);
+                // 调用生命周期钩子
+                try {
+                    instance.onAttach(player);
+                } catch (e) {
+                    console.error(`[SkillRegistry] onAttach failed for ${skillId}:`, e);
+                }
+            }
+        }
+        this._playerSkills.set(player.id, instanceMap);
+    }
+
+    /**
+     * 从玩家身上移除所有技能实例
+     */
+    detachFromPlayer(player) {
+        const instances = this._playerSkills.get(player.id);
+        if (instances) {
+            for (const [skillId, instance] of instances.entries()) {
+                try {
+                    instance.onDetach(player);
+                } catch (e) {
+                    console.error(`[SkillRegistry] onDetach failed for ${skillId}:`, e);
+                }
+            }
+        }
+        this._playerSkills.delete(player.id);
+        if (player.skillInstances) {
+            player.skillInstances.clear();
+        }
+    }
+
+    /**
+     * 给玩家添加单个技能（动态获得技能时使用，如观星获得牌等）
+     */
+    addSkillToPlayer(player, skillId) {
+        const meta = this._metaCache.get(skillId);
+        if (!meta) return null;
+        let instanceMap = this._playerSkills.get(player.id);
+        if (!instanceMap) {
+            instanceMap = new Map();
+            this._playerSkills.set(player.id, instanceMap);
+        }
+        if (instanceMap.has(skillId)) return instanceMap.get(skillId);
+        const instance = this._createInstance(meta);
+        if (instance) {
+            instanceMap.set(skillId, instance);
+            // 同步到 player.skillInstances（双向引用）
+            if (!player.skillInstances) {
+                player.skillInstances = new Map();
+            }
+            player.skillInstances.set(skillId, instance);
+            instance.onAttach(player);
+        }
+        return instance;
+    }
+
+    /**
+     * 从玩家身上移除单个技能
+     */
+    removeSkillFromPlayer(player, skillId) {
+        const instanceMap = this._playerSkills.get(player.id);
+        if (!instanceMap) return;
+        const instance = instanceMap.get(skillId);
+        if (instance) {
+            try {
+                instance.onDetach(player);
+            } catch (e) {
+                console.error(`[SkillRegistry] onDetach failed for ${skillId}:`, e);
+            }
+            instanceMap.delete(skillId);
+        }
+        if (player.skillInstances) {
+            player.skillInstances.delete(skillId);
+        }
+    }
+
+    _createInstance(meta) {
+        const SkillClass = this._classRegistry.get(meta.id);
+        if (SkillClass) {
+            return new SkillClass(meta, this.engine);
+        }
+        return createSkillByType(meta, this.engine);
+    }
+
+    // ==================== 时点路由 ====================
+
+    /**
+     * 获取某时点的所有订阅技能 ID
+     */
+    getSubscribedSkillIds(timing) {
+        return Array.from(this._timingIndex.get(timing) || []);
+    }
+
+    /**
+     * 时点分发（由 GameEngine.triggerTiming 调用）
+     * 取出该玩家所有订阅该时点的技能实例，依次调用 onXxx 方法
+     * @param {string} timing - 时点名（如 'canRespondShan'）
+     * @param {object} context - 时点上下文
+     * @param {Player} player - 触发玩家
+     * @returns {Promise<Array>} 各技能实例的返回值
+     */
+    async dispatchTiming(timing, context, player) {
+        if (!player) return [];
+        const instanceMap = this._playerSkills.get(player.id);
+        if (!instanceMap) return [];
+        const methodName = this._timingToMethodName(timing);
+        const results = [];
+        for (const [skillId, instance] of instanceMap.entries()) {
+            if (typeof instance[methodName] !== 'function') continue;
+            // 装备技能需检查是否装备
+            if (instance.source === SKILL_SOURCES.EQUIPMENT) {
+                if (typeof instance.isEquipped === 'function' && !instance.isEquipped(player)) {
+                    continue;
+                }
+            }
+            // 觉醒技觉醒前/后路由
+            if (instance.type === SKILL_TYPES.AWAKENING) {
+                if (!this._shouldCallAwakeningMethod(instance, methodName, player)) {
+                    continue;
+                }
+            }
+            // 限定技限制检查
+            if (instance.type === SKILL_TYPES.LIMITED) {
+                if (typeof instance.canUse === 'function' && !instance.canUse(player)) {
+                    continue;
+                }
+            }
+            try {
+                const result = await instance[methodName](context, player);
+                results.push({ skillId, result });
+            } catch (e) {
+                console.error(`[SkillRegistry] ${skillId}.${methodName} failed:`, e);
+                results.push({ skillId, result: null, error: e });
+            }
+        }
+        return results;
+    }
+
+    /**
+     * 时点名 → 方法名转换
+     * - 'canRespondShan' → 'onCanRespondShan'
+     * - 'afterDamage' → 'onAfterDamage'
+     * - 'turnEnd' → 'onTurnEnd'
+     * - 'beforeDraw_skipPhase' → 'onBeforeDraw_SkipPhase'（下划线分隔体现流程节点）
+     * - 'selectTargets_filter' → 'onSelectTargets_Filter'
+     *
+     * 设计原则：时点名用下划线分隔"阶段"和"动作/节点"，方法名保留下划线
+     * 让代码读起来就知道这是流程节点时点，而非普通阶段时点
+     */
+    _timingToMethodName(timing) {
+        // 已经是 'onXxx' 形式
+        if (timing.startsWith('on')) return timing;
+        // 按下划线拆分（如果有），对每段首字母大写，保留下划线分隔
+        if (timing.includes('_')) {
+            return 'on' + timing
+                .split('_')
+                .map(s => s.charAt(0).toUpperCase() + s.slice(1))
+                .join('_');
+        }
+        // 'camelCase' → 'onCamelCase'（按大写字母切分）
+        const parts = timing.split(/(?=[A-Z])/);
+        return 'on' + parts.map(s => s.charAt(0).toUpperCase() + s.slice(1)).join('');
+    }
+
+    _shouldCallAwakeningMethod(instance, methodName, player) {
+        // 觉醒技觉醒前调用 beforeXxx，觉醒后调用 afterXxx（子类可重写）
+        // 默认实现：已觉醒则调用原方法，未觉醒则跳过
+        if (typeof instance.isAwakened !== 'function') return true;
+        return instance.isAwakened(player);
+    }
+
+    // ==================== 统一查询接口（跨系统效果聚合） ====================
+
+    /**
+     * 聚合某玩家造成伤害时的所有伤害加成
+     */
+    getDamageBonuses(player, target, ctx) {
+        const instanceMap = this._playerSkills.get(player.id);
+        if (!instanceMap) return 0;
+        let total = 0;
+        for (const instance of instanceMap.values()) {
+            if (instance.source === SKILL_SOURCES.EQUIPMENT) {
+                if (typeof instance.isEquipped === 'function' && !instance.isEquipped(player)) continue;
+            }
+            if (typeof instance.getDamageBonus === 'function') {
+                total += instance.getDamageBonus(player, target, ctx) || 0;
+            }
+        }
+        return total;
+    }
+
+    /**
+     * 聚合某玩家受到伤害时的所有减伤
+     */
+    getDamageReductions(player, target, ctx) {
+        const instanceMap = this._playerSkills.get(player.id);
+        if (!instanceMap) return 0;
+        let total = 0;
+        for (const instance of instanceMap.values()) {
+            if (instance.source === SKILL_SOURCES.EQUIPMENT) {
+                if (typeof instance.isEquipped === 'function' && !instance.isEquipped(player)) continue;
+            }
+            if (typeof instance.getDamageReduction === 'function') {
+                total += instance.getDamageReduction(player, target, ctx) || 0;
+            }
+        }
+        return total;
+    }
+
+    /**
+     * 检查玩家能否对该目标使用【杀】
+     * 任一技能返回 false 即不可用
+     */
+    canUseSha(player, target, ctx) {
+        const instanceMap = this._playerSkills.get(player.id);
+        if (!instanceMap) return true;
+        for (const instance of instanceMap.values()) {
+            if (instance.source === SKILL_SOURCES.EQUIPMENT) {
+                if (typeof instance.isEquipped === 'function' && !instance.isEquipped(player)) continue;
+            }
+            if (typeof instance.canUseSha === 'function' && !instance.canUseSha(player, target, ctx)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * 检查玩家能否使用【闪】响应【杀】
+     */
+    canRespondShan(player, target, ctx) {
+        const instanceMap = this._playerSkills.get(player.id);
+        if (!instanceMap) return true;
+        for (const instance of instanceMap.values()) {
+            if (instance.source === SKILL_SOURCES.EQUIPMENT) {
+                if (typeof instance.isEquipped === 'function' && !instance.isEquipped(player)) continue;
+            }
+            if (typeof instance.canRespondShan === 'function' && !instance.canRespondShan(player, target, ctx)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * 聚合距离修正
+     */
+    getDistanceModifier(from, to, ctx) {
+        let total = 0;
+        for (const instanceMap of this._playerSkills.values()) {
+            for (const instance of instanceMap.values()) {
+                if (instance.source === SKILL_SOURCES.EQUIPMENT) {
+                    // 装备技能的距离修正需要 from 装备
+                    if (typeof instance.isEquipped === 'function' && !instance.isEquipped(from)) continue;
+                }
+                if (typeof instance.getDistanceModifier === 'function') {
+                    total += instance.getDistanceModifier(from, to, ctx) || 0;
+                }
+            }
+        }
+        return total;
+    }
+
+    /**
+     * 聚合 canBeTargetedByCard：任一技能返回 false 即过滤
+     * 用于 handleTimingBeforeTargeted 等场景
+     */
+    canBeTargetedByCard(player, cardKey, card, ctx) {
+        const instanceMap = this._playerSkills.get(player.id);
+        if (!instanceMap) return true;
+        for (const instance of instanceMap.values()) {
+            if (instance.source === SKILL_SOURCES.EQUIPMENT) {
+                if (typeof instance.isEquipped === 'function' && !instance.isEquipped(player)) continue;
+            }
+            if (typeof instance.canBeTargetedByCard === 'function' &&
+                !instance.canBeTargetedByCard(player, cardKey, card, ctx)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * 聚合杀使用次数上限：取 max（咆哮 = Infinity）
+     */
+    getShaUsageLimit(player, ctx) {
+        const instanceMap = this._playerSkills.get(player.id);
+        if (!instanceMap) return 1;
+        let max = 1;
+        for (const instance of instanceMap.values()) {
+            if (instance.source === SKILL_SOURCES.EQUIPMENT) {
+                if (typeof instance.isEquipped === 'function' && !instance.isEquipped(player)) continue;
+            }
+            if (typeof instance.getShaUsageLimit === 'function') {
+                const limit = instance.getShaUsageLimit(player, ctx);
+                if (typeof limit === 'number' && limit > max) max = limit;
+            }
+        }
+        return max;
+    }
+
+    /**
+     * 聚合使用【杀】时目标需要的【闪】数量：取 max（无双 = 2）
+     */
+    getRequiredShanCountForSha(user, target, card, ctx) {
+        const instanceMap = this._playerSkills.get(user.id);
+        if (!instanceMap) return 1;
+        let max = 1;
+        for (const instance of instanceMap.values()) {
+            if (instance.source === SKILL_SOURCES.EQUIPMENT) {
+                if (typeof instance.isEquipped === 'function' && !instance.isEquipped(user)) continue;
+            }
+            if (typeof instance.getRequiredShanCountForSha === 'function') {
+                const count = instance.getRequiredShanCountForSha(user, target, card, ctx);
+                if (typeof count === 'number' && count > max) max = count;
+            }
+        }
+        return max;
+    }
+
+    /**
+     * 聚合决斗需要的【杀】数量：取 max（无双 = 2）
+     * 决斗双方都可能有无双，所以扫描 attacker 和 defender 双方的技能
+     */
+    getRequiredShaCountForJuedou(attacker, defender, card, ctx) {
+        let max = 1;
+        for (const player of [attacker, defender]) {
+            const instanceMap = this._playerSkills.get(player.id);
+            if (!instanceMap) continue;
+            for (const instance of instanceMap.values()) {
+                if (instance.source === SKILL_SOURCES.EQUIPMENT) {
+                    if (typeof instance.isEquipped === 'function' && !instance.isEquipped(player)) continue;
+                }
+                if (typeof instance.getRequiredShaCountForJuedou === 'function') {
+                    const count = instance.getRequiredShaCountForJuedou(attacker, defender, card, ctx);
+                    if (typeof count === 'number' && count > max) max = count;
+                }
+            }
+        }
+        return max;
+    }
+
+    /**
+     * 聚合 canRescueWithTao：任一技能返回 false 即不能使用桃（完杀）
+     * 注意：扫描的是场上所有玩家的技能（完杀是他人技能限制当前玩家）
+     */
+    canRescueWithTao(player, dyingPlayer, ctx) {
+        for (const instanceMap of this._playerSkills.values()) {
+            for (const instance of instanceMap.values()) {
+                if (instance.source === SKILL_SOURCES.EQUIPMENT) continue;  // 装备不参与完杀
+                if (typeof instance.canRescueWithTao === 'function' &&
+                    !instance.canRescueWithTao(player, dyingPlayer, ctx)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    // ==================== AI 协调入口 ====================
+
+    /**
+     * AI 是否应发动此技能
+     */
+    aiShouldActivate(player, skillId, context, gameState) {
+        const instance = this.getPlayerSkill(player, skillId);
+        if (!instance || typeof instance.aiShouldActivate !== 'function') {
+            return { activate: false, reason: 'no_skill_instance' };
+        }
+        return instance.aiShouldActivate(player, context, gameState);
+    }
+
+    /**
+     * AI 选择技能目标
+     */
+    aiSelectTarget(player, skillId, candidates, context, gameState) {
+        const instance = this.getPlayerSkill(player, skillId);
+        if (!instance || typeof instance.aiSelectTarget !== 'function') {
+            return null;
+        }
+        return instance.aiSelectTarget(player, candidates, context, gameState);
+    }
+
+    /**
+     * AI 选择卡牌
+     */
+    aiSelectCard(player, skillId, candidates, context, gameState) {
+        const instance = this.getPlayerSkill(player, skillId);
+        if (!instance || typeof instance.aiSelectCard !== 'function') {
+            return null;
+        }
+        return instance.aiSelectCard(player, candidates, context, gameState);
+    }
+
+    // ==================== 生命周期路由 ====================
+
+    /**
+     * 回合开始时调用所有相关技能
+     */
+    onTurnStart(player) {
+        const instanceMap = this._playerSkills.get(player.id);
+        if (!instanceMap) return;
+        for (const instance of instanceMap.values()) {
+            try {
+                instance.onTurnStart(player);
+            } catch (e) {
+                console.error(`[SkillRegistry] ${instance.id}.onTurnStart failed:`, e);
+            }
+        }
+    }
+
+    /**
+     * 回合结束时调用所有相关技能
+     */
+    onTurnEnd(player) {
+        const instanceMap = this._playerSkills.get(player.id);
+        if (!instanceMap) return;
+        for (const instance of instanceMap.values()) {
+            try {
+                instance.onTurnEnd(player);
+            } catch (e) {
+                console.error(`[SkillRegistry] ${instance.id}.onTurnEnd failed:`, e);
+            }
+        }
+    }
+
+    /**
+     * 阶段开始时调用
+     */
+    onPhaseBegin(player, phase) {
+        const instanceMap = this._playerSkills.get(player.id);
+        if (!instanceMap) return;
+        for (const instance of instanceMap.values()) {
+            try {
+                instance.onPhaseBegin(player, phase);
+            } catch (e) {
+                console.error(`[SkillRegistry] ${instance.id}.onPhaseBegin failed:`, e);
+            }
+        }
+    }
+
+    /**
+     * 阶段结束时调用
+     */
+    onPhaseEnd(player, phase) {
+        const instanceMap = this._playerSkills.get(player.id);
+        if (!instanceMap) return;
+        for (const instance of instanceMap.values()) {
+            try {
+                instance.onPhaseEnd(player, phase);
+            } catch (e) {
+                console.error(`[SkillRegistry] ${instance.id}.onPhaseEnd failed:`, e);
+            }
+        }
+    }
+
+    // ==================== 通用查询 ====================
+
+    has(skillId) {
+        return this._metaCache.has(skillId);
+    }
+
+    get(skillId) {
+        return this._metaCache.get(skillId) || null;
+    }
+
+    getPlayerSkill(player, skillId) {
+        const instanceMap = this._playerSkills.get(player.id);
+        return instanceMap?.get(skillId) || null;
+    }
+
+    hasPlayerSkill(player, skillId) {
+        const instanceMap = this._playerSkills.get(player.id);
+        return instanceMap?.has(skillId) || false;
+    }
+
+    /**
+     * 获取玩家所有技能实例
+     */
+    getPlayerSkills(player) {
+        return Array.from(this._playerSkills.get(player.id)?.values() || []);
+    }
+
+    /**
+     * 按来源查询技能
+     */
+    getSkillsBySource(player, source) {
+        return this.getPlayerSkills(player).filter(s => s.source === source);
+    }
+
+    /**
+     * 按类型查询技能
+     */
+    getSkillsByType(player, type) {
+        return this.getPlayerSkills(player).filter(s => s.type === type);
+    }
+
+    /**
+     * 获取所有已注册的技能 ID
+     */
+    getAllRegisteredIds() {
+        return Array.from(this._metaCache.keys());
+    }
+
+    /**
+     * 清空（游戏重置时）
+     */
+    clear() {
+        this._classRegistry.clear();
+        this._metaCache.clear();
+        this._playerSkills.clear();
+        this._timingIndex.clear();
+    }
+}

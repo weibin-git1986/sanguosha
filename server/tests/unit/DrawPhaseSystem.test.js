@@ -120,6 +120,26 @@ function makeEngine({
             await gameEngine.triggerTiming('afterCardDiscarded', { cards, player, reason: reason || 'discard' });
         },
 
+        gainCardsToHandAsync: async (targetPlayer, cards, options = {}) => {
+            targetPlayer.handCards.push(...cards);
+            const handBefore = targetPlayer.handCards.length - cards.length;
+            const handAfter = targetPlayer.handCards.length;
+            if (!options.skipHandCardsChanged) {
+                await gameEngine.triggerTiming('handCardsChanged', {
+                    player: targetPlayer,
+                    changeType: 'gain',
+                    addedCards: cards,
+                    removedCards: [],
+                    delta: cards.length,
+                    reason: options.reason || 'gain',
+                    source: options.source,
+                    handBefore,
+                    handAfter,
+                    timestamp: Date.now()
+                });
+            }
+        },
+
         takeCardFromHand: async (target, card, taker, options = {}) => {
             target.handCards = target.handCards.filter(c => c.id !== card.id);
             taker.handCards.push(card);

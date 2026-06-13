@@ -601,20 +601,6 @@ class SkillManager {
         return { unlimitedSha: true };
     }
 
-    handleJianxiong(context) {
-        const { player } = context;
-
-        if (!player) {
-            return null;
-        }
-
-        if (!this.getPlayerSkill(player, 'jianxiong')) {
-            return null;
-        }
-
-        return { canGain: true };
-    }
-
     handleTuxi(context) {
         const { player, game } = context;
 
@@ -756,6 +742,16 @@ class SkillManager {
         }
 
         if (!card || card.type !== CARD_TYPES.TRICK) {
+            return null;
+        }
+
+        // 官方规则：集智仅在"使用普通锦囊"时触发（[v2:227](file:///e:/WB/CODE/kimi_sanguosha/.trae/documents/三国杀技能规则对齐审核报告_v2.md#L227)）
+        // 排除延时锦囊（乐不思蜀/兵粮寸断/闪电）
+        // 客户端 CARD_DATABASE 用 `delay: true` 标记延时锦囊，无 `trickType` 字段
+        // 兼容两种判定：直接 `delay: true` 字段 或 `usageType: CARD_USAGE_TYPES.DELAY`
+        const delayCardKeys = ['lebusishu', 'bingliang', 'shandian'];
+        if (delayCardKeys.includes(card.key) || card.delay === true
+            || card.usageType === CARD_USAGE_TYPES.DELAY) {
             return null;
         }
 
@@ -956,10 +952,15 @@ class SkillManager {
             return null;
         }
 
+        // **D 修正**（2026-06-11，详见 MIGRATION_CLIENT_TODO.md 记录 3.5）：
+        //   官方规则：离间"令**两名男性角色**进行【决斗】"（[三国杀完整规则.md:246](file:///e:/WB/CODE/kimi_sanguosha/.trae/documents/三国杀完整规则.md#L246)）
+        //   客户端旧实现 `p.gender !== 'female'` 错把"未知性别"也算成有效目标
+        //   修复：对齐服务端 LijianSkill（[LijianSkill.js:115](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/LijianSkill.js#L115)），严格用 `p.gender === 'male'`
+        //   避免联机时客户端选错目标，服务器拒绝 → 通信失败/双端状态不一致
         const maleTargets = game.players.filter(p =>
             p !== player &&
             !p.isDead &&
-            p.gender !== 'female'
+            p.gender === 'male'
         );
 
         if (maleTargets.length < 2) {
@@ -1182,7 +1183,11 @@ class SkillManager {
     handleLuoying(context) {
         const { card, source, reason, game } = context;
 
-        if (!card || card.suit !== SUITS.CLUB) {
+        // **P1 bug 修复**：[v2:228](file:///e:/WB/CODE/kimi_sanguosha/.trae/documents/三国杀技能规则对齐审核报告_v2.md#L228)
+        //   旧实现 `card.suit !== SUITS.CLUB` 不处理 `suit` 是对象 `{name:'club'}` 情况
+        //   修复：suit 兼容字符串 'club' 和对象 {name:'club'} 两种格式
+        //   与服务端 LuoyingSkill._normalizeSuit 对齐
+        if (!card || this._normalizeSuit(card.suit) !== 'club') {
             return { taken: false };
         }
 
@@ -1222,6 +1227,20 @@ class SkillManager {
             luoyingPlayers,
             canTake: true
         };
+    }
+
+    /**
+     * suit 字段兼容：可能是字符串 'club' 也可能是对象 {name:'club'}
+     * 修复 v2 报告 P1 bug（[v2:228](file:///e:/WB/CODE/kimi_sanguosha/.trae/documents/三国杀技能规则对齐审核报告_v2.md#L228)）
+     * 与服务端 LuoyingSkill._normalizeSuit 对齐
+     */
+    _normalizeSuit(suit) {
+        if (!suit) return null;
+        if (typeof suit === 'string') return suit;
+        if (typeof suit === 'object' && suit.name) return suit.name;
+        // SUITS.CLUB 形式（{name:'♣', color:'black', class:'club'}）的 class 字段
+        if (typeof suit === 'object' && suit.class) return suit.class;
+        return null;
     }
     
     async executeLuoying(game, player, card) {

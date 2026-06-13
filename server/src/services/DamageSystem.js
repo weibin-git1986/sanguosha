@@ -9,84 +9,15 @@ export class DamageSystem {
     }
 
     dealDamage(target, source, amount, type = 'normal', fromChain = false, card = null) {
-        const e = this.engine;
-        if (target.isDead) return { success: false, error: '目标已死亡' };
-        if (e.gameState === 'ended') return { success: false, error: '游戏已结束' };
-
-        const wasChainedBeforeDeath = target.chained;
-
-        const beforeContext = { target, source, amount, type, cancelled: false };
-        e.triggerTimingSync('beforeDamage', beforeContext);
-        if (beforeContext.cancelled) return { success: true, cancelled: true };
-
-        const damageContext = { source, target, amount, type, card };
-        e.triggerTimingSync('modifyDamageAmount', damageContext);
-        amount = damageContext.amount;
-
-        e.triggerTimingSync('onCausingDamage', { source, target, amount, type, skillType: 'hero' });
-        if (source && source.equipments) {
-            e.triggerTimingSync('onCausingDamage', { source, target, amount, type, skillType: 'equip' });
-        }
-
-        e.triggerTimingSync('onReceivingDamage', { target, source, amount, type, skillType: 'hero' });
-        if (target && target.equipments) {
-            e.triggerTimingSync('onReceivingDamage', { target, source, amount, type, skillType: 'equip' });
-        }
-        e.triggerTimingSync('onReceivingDamage', { target, source, amount, type, skillType: 'other' });
-
-        const damageTypeName = { normal: '普通', fire: '火焰', thunder: '雷电', poison: '毒' }[type] || '普通';
-        const hpBefore = target.hp;
-        const handBefore = target.handCards ? target.handCards.length : 0;
-        target.hp -= amount;
-        target.lastDamageSource = source;
-        target.lastDamageCard = card;
-        if (card && card.convertedCards && card.convertedCards.length > 0) {
-            target.lastDamageSourceCards = card.convertedCards;
-        } else {
-            target.lastDamageSourceCards = null;
-        }
-        target.damageTaken += amount;
-        if (source) source.damageDealt += amount;
-
-        e.triggerTimingSync('onDamage', { target, source, amount, type });
-
-        e.log(`${e.getPlayerLogName(target)} 受到${source ? '来自' + e.getPlayerLogName(source) + '的' : ''}${amount}点${damageTypeName}伤害${Utils.formatStateChange(target, { hpBefore, handBefore })}`, 'damage', {
-            targetId: target.id, sourceId: source?.id, amount, type, currentHp: target.hp, fromChain
-        });
-
-        e.emit('damage', {
-            targetId: target.id, sourceId: source?.id, amount, type,
-            currentHp: target.hp, maxHp: target.maxHp, gameState: e.getGameState(), fromChain
-        });
-
-        e.emit('damage_after', { targetId: target.id, sourceId: source?.id, amount, type, fromChain });
-
-        if (target.hp <= 0) {
-            e.triggerTimingSync('onDying', { player: target, source });
-            target.isDead = true;
-            // handlePlayerDeath 是 async,这里同步调用会立即返回 Promise (truthy)
-            // 修复: 不要用其返回值判断游戏结束(永远 truthy 会导致铁索连环传导被截断)
-            // 改为: 仅调用,然后在传导/propagateChainDamageSync 中通过 gameState 判断
-            e.handlePlayerDeath(target, source);
-            if (e.gameState === 'ended') return { success: true, remainingHp: target.hp, gameEnded: true };
-        }
-
-        if (e.gameState === 'ended') return { success: true, remainingHp: target.hp, gameEnded: true };
-
-        if (source && !source.isDead) {
-            e.triggerTimingSync('afterCausingDamage', { source, target, amount, type });
-        }
-
-        if (!target.isDead && target.hp > 0) {
-            e.triggerTimingSync('afterDamage', { target, source, amount, type });
-        }
-
-        if (!fromChain && wasChainedBeforeDeath && (type === 'fire' || type === 'thunder')) {
-            e.ignoreArmorInDamage.delete(source?.id);
-            this.propagateChainDamageSync(target, source, amount, type);
-        }
-
-        return { success: true, remainingHp: target.hp };
+        // 第 20 批（2026-06-12）：dealDamage 同步版已完全删除
+        // 历史背景：早期同步实现，使用 triggerTimingSync/onDying/handlePlayerDeath 等同步时点
+        // 删除原因：整个同步处理链（dealDamage sync → propagateChainDamageSync → dealDamage sync）全为死代码
+        //   - 外部代码 0 处调用 e.dealDamage() 同步版（全部用 dealDamageAsync — 19+ 处）
+        //   - 同步版调用 handlePlayerDeath（async）有 Promise 同步性问题
+        //   - 同步版用 triggerTimingSync 而非 triggerTiming，与异步 Skill 化体系不兼容
+        // 保留异步版 dealDamageAsync（被外部 19+ 处使用）
+        // ⚠️ 不要重新引入此方法，否则会破坏"全异步化"一致性
+        throw new Error('DamageSystem.dealDamage (sync) has been removed in Batch 20 (2026-06-12). Use DamageSystem.dealDamageAsync instead.');
     }
 
     async dealDamageAsync(target, source, amount, type = 'normal', fromChain = false, card = null) {
@@ -184,10 +115,15 @@ export class DamageSystem {
         const e = this.engine;
         e.log('【铁索连环】传导伤害！', 'skill');
 
+        // 第 19 批（2026-06-12）：铁索连环传导 — 解除横置改用 ChainStateSystem
+        // 旧实现：直接 `originTarget.chained = false` + emit('chain_unbind')
+        // 新实现：unchainPlayerAsync — 触发 beforeUnchain / afterUnchain 时点
         if (originTarget.chained) {
-            originTarget.chained = false;
-            e.emit('chain_unbind', { playerId: originTarget.id, gameState: e.getGameState() });
-            e.log(`${e.getPlayerLogName(originTarget)} 解除连环状态`, 'system');
+            await e.chainStateSystem.unchainPlayerAsync(originTarget, {
+                reason: 'tiesuo_propagate',
+                source,
+                skill: 'tiesuo'
+            });
         }
 
         const originIdx = e.players.indexOf(originTarget);
@@ -204,11 +140,16 @@ export class DamageSystem {
             if (e.gameState === 'ended') return;
             if (chained.isDead) continue;
 
-            chained.chained = false;
-            e.emit('chain_unbind', { playerId: chained.id, gameState: e.getGameState() });
+            // 第 19 批：解除横置走 ChainStateSystem
+            await e.chainStateSystem.unchainPlayerAsync(chained, {
+                reason: 'tiesuo_propagate',
+                source,
+                skill: 'tiesuo'
+            });
 
             const result = await this.dealDamageAsync(chained, source, originalAmount, type, true, originTarget.lastDamageCard);
             if (result && result.cancelled) {
+                // 取消时反弹横置状态 — 直接字段修改（保持原语义）
                 chained.chained = true;
                 e.emit('chain_change', { playerId: chained.id, chained: true, gameState: e.getGameState() });
             }
@@ -216,38 +157,15 @@ export class DamageSystem {
     }
 
     propagateChainDamageSync(originTarget, source, originalAmount, type) {
-        const e = this.engine;
-        e.log('【铁索连环】传导伤害！', 'skill');
-
-        if (originTarget.chained) {
-            originTarget.chained = false;
-            e.emit('chain_unbind', { playerId: originTarget.id, gameState: e.getGameState() });
-            e.log(`${e.getPlayerLogName(originTarget)} 解除连环状态`, 'system');
-        }
-
-        const originIdx = e.players.indexOf(originTarget);
-        const orderedChained = [];
-        for (let i = 1; i < e.players.length; i++) {
-            const idx = (originIdx - i + e.players.length) % e.players.length;
-            const player = e.players[idx];
-            if (player.chained && !player.isDead && player !== originTarget) {
-                orderedChained.push(player);
-            }
-        }
-
-        for (const chained of orderedChained) {
-            if (e.gameState === 'ended') return;
-            if (chained.isDead) continue;
-
-            chained.chained = false;
-            e.emit('chain_unbind', { playerId: chained.id, gameState: e.getGameState() });
-
-            const result = this.dealDamage(chained, source, originalAmount, type, true, originTarget.lastDamageCard);
-            if (result && result.cancelled) {
-                chained.chained = true;
-                e.emit('chain_change', { playerId: chained.id, chained: true, gameState: e.getGameState() });
-            }
-        }
+        // 第 20 批（2026-06-12）：propagateChainDamageSync 同步版已完全删除
+        // 历史背景：早期 dealDamage 同步版内部递归调用
+        // 删除原因：整个同步处理链（dealDamage sync → propagateChainDamageSync → dealDamage sync）全为死代码
+        //   - 外部代码 0 处调用 e.dealDamage() 同步版（全部用 dealDamageAsync）
+        //   - propagateChainDamageSync 同步版 0 处外部调用
+        //   - 同步版用 triggerTimingSync 而非 triggerTiming，与异步 Skill 化体系不兼容
+        // 保留异步版 propagateChainDamage（被 propagateChainDamageSync 同步版调用 — 删除后也无外部调用，但保留作为 API）
+        // ⚠️ 不要重新引入此方法，否则会破坏"全异步化"一致性
+        throw new Error('DamageSystem.propagateChainDamageSync has been removed in Batch 20 (2026-06-12). Use DamageSystem.propagateChainDamage (async) instead.');
     }
 
     loseHp(target, amount) {

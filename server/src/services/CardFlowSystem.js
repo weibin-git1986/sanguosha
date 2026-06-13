@@ -29,6 +29,12 @@
 //   - 阶段绑定技能（如英姿 +1 / 裸衣 -1 / 突袭 跳过摸牌）必须放在 DrawPhaseSystem，
 //     因为它们只在摸牌阶段触发，不能影响奖励/技能触发的非阶段摸牌
 
+// 第 24 批（2026-06-12）：补 import { Utils }
+// 原 line 100 误用 e.Utils.formatStateChange（e 是 GameEngine 实例，实例上无 Utils 属性）
+// 导致摸牌流程崩溃：TypeError: Cannot read properties of undefined (reading 'formatStateChange')
+// 修复：改为模块级 Utils.formatStateChange（与 GameEngine.js 风格一致）
+import { Utils } from '../utils/Utils.js';
+
 export class CardFlowSystem {
     constructor(engine) {
         this.engine = engine;
@@ -82,13 +88,22 @@ export class CardFlowSystem {
         const finalCount = Math.max(0, ctx.drawCount);
         const source = ctx.source || 'top';
 
-        // 5. 实际摸牌
-        ctx.cards = this._drawFromSource(player, finalCount, source);
-        const cards = ctx.cards;
+        // 5. 实际摸牌 — 第 5 批 Step 3（2026-06-10）卡牌转移系统兼容：
+        //    改走 gainCardsToHandAsync（统一入口），用 skipHandCardsChanged=true 避免末尾重复触发
+        const rawCards = this._drawFromSourceRaw(player, finalCount, source);
+        if (rawCards.length > 0) {
+            await e.gainCardsToHandAsync(player, rawCards, {
+                reason: 'draw',
+                source: source,
+                skipHandCardsChanged: true
+            });
+        }
+        const cards = player.handCards.slice(-rawCards.length);
+        ctx.cards = cards;
 
         // 日志
         const handBefore = player.handCards.length - cards.length;
-        e.log(`${e.getPlayerLogName(player)} 从${this._sourceLabel(source)}摸了${cards.length}张牌${e.Utils.formatStateChange(player, { handBefore })}`, 'card', {
+        e.log(`${e.getPlayerLogName(player)} 从${this._sourceLabel(source)}摸了${cards.length}张牌${Utils.formatStateChange(player, { handBefore })}`, 'card', {
             playerId: player.id,
             drawCount: cards.length,
             source,
@@ -154,32 +169,51 @@ export class CardFlowSystem {
             await e.triggerTiming('discardBefore', ctx);
         }
 
-        // 实际弃牌（从手牌/装备区移除）
-        const discarded = [];
+        // 第 5 批 Step 3（2026-06-10）卡牌转移系统兼容：
+        //   手牌部分走 loseCardsFromHandAsync(destination='discard')，触发完整 4 时点 + 移到弃牌堆
+        //   装备部分单独处理（不走 loseCardsFromHandAsync，因为是 equip→discard 而不是 hand→discard）
+        const handCardsToDiscard = [];
+        const equipCardsToDiscard = [];
         for (const card of ctx.cards) {
             const handIdx = player.handCards.findIndex(c => c.id === card.id);
             if (handIdx >= 0) {
-                player.handCards.splice(handIdx, 1);
-                discarded.push(card);
+                handCardsToDiscard.push(card);
                 continue;
             }
             if (player.equipments) {
-                let removed = false;
                 for (const slot of Object.keys(player.equipments)) {
                     if (player.equipments[slot] && player.equipments[slot].id === card.id) {
-                        player.equipments[slot] = null;
-                        discarded.push(card);
-                        removed = true;
+                        equipCardsToDiscard.push({ card, slot });
                         break;
                     }
                 }
-                if (removed) continue;
             }
         }
 
-        // 推送弃牌堆 + 触发 afterCardDiscarded 时点（沿用 GameEngine.discardCards 逻辑）
-        if (discarded.length > 0) {
-            await e.discardCards(discarded, player, ctx.reason);
+        // 1. 手牌部分走 loseCardsFromHandAsync（统一入口，内部处理移到弃牌堆 + afterCardDiscarded）
+        //    用 skipHandCardsChanged=true 避免末尾重复触发
+        let discarded = [];
+        if (handCardsToDiscard.length > 0) {
+            const handLost = await e.loseCardsFromHandAsync(player, handCardsToDiscard, {
+                reason: ctx.reason,
+                destination: 'discard',
+                skipHandCardsChanged: true
+            });
+            discarded.push(...handLost);
+        }
+
+        // 2. 装备部分单独处理（直接调 e.discardCards 触发 afterCardDiscarded）
+        if (equipCardsToDiscard.length > 0) {
+            for (const { card, slot } of equipCardsToDiscard) {
+                player.equipments[slot] = null;
+                discarded.push(card);
+            }
+            if (discarded.length > 0 || equipCardsToDiscard.length > 0) {
+                const equipOnly = equipCardsToDiscard.map(item => item.card);
+                await e.discardCards(equipOnly, player, ctx.reason);
+                // discardCards 也会 emit cards_discarded（与 loseCardsFromHandAsync 重复），但是装备区弃牌目前没有统一入口
+                // 保留 emit 是为了不破坏 GameEventRouter.onCardsDiscarded 监听
+            }
         }
 
         // 触发 afterHandCardLost（如果手牌丢光）
@@ -191,7 +225,7 @@ export class CardFlowSystem {
             await e.triggerTiming('discardAfter', ctx);
         }
 
-        // 手牌改变时点（统一通告：弃掉了 N 张牌）
+        // 手牌改变时点（统一通告：弃掉了 N 张牌）— 与 loseCardsFromHandAsync 内部的手牌部分互补
         if (discarded.length > 0) {
             await e.triggerTiming('handCardsChanged', {
                 player,
@@ -209,7 +243,82 @@ export class CardFlowSystem {
     // ===== 私有方法 =====
 
     /**
-     * 从指定源摸 N 张牌
+     * 从指定源摸 N 张牌（**不**自动 push 到 player.handCards）— 第 5 批 Step 3 卡牌转移系统兼容
+     * 由 executeDraw 配合 gainCardsToHandAsync 统一入口使用
+     * @param {string} source  'top' | 'bottom' | 'discard' | 'otherHand'
+     */
+    _drawFromSourceRaw(player, count, source) {
+        const e = this.engine;
+        switch (source) {
+            case 'top':
+                return this._drawFromTopRaw(player, count, e.deck);
+            case 'bottom':
+                return this._drawFromBottomRaw(player, count, e.deck);
+            case 'discard':
+                return this._drawFromDiscardPileRaw(player, count, e.deck);
+            case 'otherHand':
+                return this._drawFromOtherHandRaw(player, count, e._drawSourceOther || null);
+            default:
+                // 未知 source 退化为牌堆顶
+                return this._drawFromTopRaw(player, count, e.deck);
+        }
+    }
+
+    _drawFromTopRaw(player, count, deck) {
+        const cards = [];
+        for (let i = 0; i < count; i++) {
+            const card = deck.draw();
+            if (card) cards.push(card);
+            else break;
+        }
+        return cards;
+    }
+
+    _drawFromBottomRaw(player, count, deck) {
+        // 未来扩展：从牌堆底摸（如奇策、闪电某些场景）
+        const cards = [];
+        for (let i = 0; i < count; i++) {
+            if (deck.cards.length === 0) {
+                deck.reshuffleDiscard();
+            }
+            const card = deck.cards.shift(); // 从底部取
+            if (card) cards.push(card);
+            else break;
+        }
+        return cards;
+    }
+
+    _drawFromDiscardPileRaw(player, count, deck) {
+        // 未来扩展：从弃牌堆摸
+        const cards = [];
+        for (let i = 0; i < count; i++) {
+            if (deck.discardPile && deck.discardPile.length > 0) {
+                cards.push(deck.discardPile.pop());
+            } else {
+                break;
+            }
+        }
+        return cards;
+    }
+
+    _drawFromOtherHandRaw(player, count, target) {
+        // 未来扩展：从其他玩家手牌摸（突袭目前在 DrawPhaseSystem.beforeDrawPhase 中处理）
+        if (!target || !target.handCards || target.handCards.length === 0) {
+            return [];
+        }
+        const cards = [];
+        for (let i = 0; i < count && target.handCards.length > 0; i++) {
+            const idx = Math.floor(Math.random() * target.handCards.length);
+            const card = target.handCards[idx];
+            target.handCards.splice(idx, 1);
+            cards.push(card);
+        }
+        return cards;
+    }
+
+    /**
+     * 从指定源摸 N 张牌（旧版，**会**直接 push 到 player.handCards）— 保留向后兼容
+     * @deprecated 推荐使用 _drawFromSourceRaw + gainCardsToHandAsync 统一入口
      * @param {string} source  'top' | 'bottom' | 'discard' | 'otherHand'
      */
     _drawFromSource(player, count, source) {

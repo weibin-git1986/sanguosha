@@ -1,0 +1,259 @@
+/**
+ * LijianSkill - 离间（貂蝉）
+ *
+ * 技能描述：出牌阶段限一次，你可以弃置一张牌，令两名男性角色进行【决斗】。
+ * 技能类型：主动技（type: 'active'，出牌阶段限一次）
+ * 触发时点：onActivateSkill（玩家主动发动技能时）
+ * 效果：
+ *   1. 询问发动
+ *   2. 选两名男性角色
+ *   3. 弃置一张手牌
+ *   4. target1 对 target2 发起决斗（target1 先出杀，target2 后出杀，循环直到一方不出杀掉血）
+ *
+ * 设计说明（方案 E：技能类化迁移）：
+ * - 完美复刻 SkillExecutor.executeLijian 的完整流程
+ * - 限一次：走 GameEngine.getSkillLimit('lijian') → { limit: 1, scope: 'turn' }
+ *   **不在 onActivateSkill 内调 recordSkillUsed**，由 GameEngine.activateSkill 末尾统一兜底
+ *   （同 ZhihengSkill / FanjianSkill 模式，规避"双倍记录"反模式）
+ * - 不需要 canConvert 等卡牌转换协议（离间不是转换技能）
+ * - 复用 SkillExecutor.askSkillUse / requestCard 通用网络通信
+ * - 复用 GameEngine.checkAndRevealForSkill 暗双将亮将
+ * - 复用 GameEngine.discardCard 通用弃牌
+ * - 复用 GameEngine.executeJuedou 通用决斗
+ *
+ * 时点设计：
+ * - 用 onActivateSkill（玩家主动发动技能时，与苦肉/奇袭/青囊/仁德/制衡/国色/反间共用）
+ * - 限一次由 GameEngine.getSkillLimit + recordSkillUsed 统一管理
+ *
+ * AI 决策（aiShouldActivate 完美复刻 AIBrain.decideLijian）：
+ *   - 没有手牌或男性敌对角色 < 2 → 不发动
+ *   - 选手牌最多的两名男性敌对角色
+ *
+ * 旧实现位置（保留作为兜底，本类通过 skillMigration.lijian 开关切换）：
+ * - SkillExecutor.executeLijian (SkillExecutor.js:1735-1786)
+ * - AIBrain.decideLijian (AIBrain.js:738-747)
+ *
+ * 双端不一致（详见 MIGRATION_CLIENT_TODO.md）：
+ * - 客户端 trigger='phaseUse' + maxUses=1 + limit=1
+ * - 服务端类化用 onActivateSkill + GameEngine.getSkillLimit
+ *
+ * 官方规则对齐：
+ * - 完整规则: [三国杀完整规则.md:246](file:///e:/WB/CODE/kimi_sanguosha/.trae/documents/三国杀完整规则.md#L246)
+ * - "出牌阶段限一次，你可以弃置一张牌，令两名男性角色进行【决斗】"
+ * - 实现 ✓ 完全对齐（限一次 / 弃一张牌 / 选两名男性 / 决斗）
+ */
+
+import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+
+export class LijianSkill extends ActiveSkill {
+    constructor(meta, engine) {
+        super({
+            ...meta,
+            source: SKILL_SOURCES.HERO,
+            behavior: SKILL_BEHAVIORS.ACTIVE,
+            triggers: ['onActivateSkill']  // 玩家主动发动技能时
+        }, engine);
+    }
+
+    /**
+     * 玩家主动发动技能时点：离间发动逻辑
+     * 完美复刻 SkillExecutor.executeLijian 的完整流程
+     *
+     * @param {object} ctx - 激活上下文 { player, skillId, targets, additionalData, sourceCard, ... }
+     * @param {Player} player - 当前回合玩家（貂蝉）
+     */
+    async onActivateSkill(ctx, player) {
+        // 仅处理离间
+        if (ctx.skillId !== 'lijian') return;
+
+        const e = this.engine;
+
+        // 1. 限一次检查（已用 → return）—— GameEngine.activateSkill 已做 checkSkillLimit，
+        //    这里再兜底一次（防止外部直接 dispatchTiming 触发 onActivateSkill）
+        const limitInfo = e.getSkillLimit('lijian');
+        if (limitInfo && e.hasUsedSkillThisTurn(player.id, 'lijian', limitInfo.scope)) {
+            e.log(`${e.getPlayerLogName(player)} 本回合已发动过【离间】`, 'skill');
+            return;
+        }
+
+        // 2. 检查手牌
+        if (player.handCards.length === 0) {
+            e.log(`${e.getPlayerLogName(player)} 没有手牌可弃置发动【离间】`, 'skill');
+            return;
+        }
+
+        // 3. 询问发动
+        const useLijian = await e.skillExecutor.askSkillUse(player, {
+            responseType: 'lijian',
+            skillName: '离间',
+            reason: `是否发动【离间】？弃置一张牌，令两名男性角色进行【决斗】`
+        });
+        if (!useLijian) {
+            // 玩家取消/超时兜底（与放逐对齐）：不算限一次已用，但显式 log 让玩家知晓
+            e.log(`${e.getPlayerLogName(player)} 取消了【离间】`, 'skill', {
+                playerId: player.id,
+                skill: 'lijian',
+                cancelled: true
+            });
+            return;
+        }
+
+        // 4. 选两名男性角色（ctx.targets 已有 → 验证 + 跳过）
+        let target1, target2;
+        const ctxTargets = ctx.targets?.length >= 2 ? ctx.targets : null;
+        if (ctxTargets) {
+            [target1, target2] = ctxTargets;
+            if (target1.gender === 'female' || target2.gender === 'female') {
+                e.log(`${e.getPlayerLogName(player)} 选的离间目标有女性，不合法`, 'skill');
+                return;
+            }
+            if (target1.isDead || target2.isDead) {
+                e.log(`${e.getPlayerLogName(player)} 选的离间目标已死亡，不合法`, 'skill');
+                return;
+            }
+        } else {
+            const maleTargets = e.players.filter(p => !p.isDead && p.gender === 'male' && p.id !== player.id);
+            if (maleTargets.length < 2) {
+                e.log(`${e.getPlayerLogName(player)} 男性角色不足 2 人，无法发动【离间】`, 'skill');
+                return;
+            }
+            e.emit('response_required', {
+                playerId: player.id,
+                responseType: 'lijian_selectTargets',
+                reason: '请选择两名男性角色进行【离间】',
+                availableTargets: maleTargets.map(p => ({ id: p.id, name: p.name, gender: p.gender })),
+                timeout: e.TIMEOUT_CONFIG?.COUNTDOWN_TIMES?.DEFAULT
+            });
+            const targetResp = await e.waitForResponse(player.id, 'lijian_selectTargets', e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT);
+            const selectedIds = Array.isArray(targetResp.targetIds) ? targetResp.targetIds : (targetResp.targetId ? [targetResp.targetId] : []);
+            const selected = selectedIds
+                .map(id => maleTargets.find(p => p.id === id))
+                .filter(p => p);
+            if (selected.length < 2) {
+                // 兜底：选前 2 个
+                [target1, target2] = maleTargets.slice(0, 2);
+            } else {
+                [target1, target2] = [selected[0], selected[1]];
+            }
+        }
+        if (!target1 || !target2) return;
+
+        // 5. 暗双将亮将
+        e.checkAndRevealForSkill(player, '离间');
+
+        // 6. 选手牌（ctx.additionalData.cardId 已有 → 跳过）
+        let discardCard = null;
+        if (ctx.additionalData?.cardId) {
+            discardCard = player.handCards.find(c => c.id === ctx.additionalData.cardId);
+        } else if (ctx.additionalData?.cardIds && ctx.additionalData.cardIds.length > 0) {
+            discardCard = player.handCards.find(c => c.id === ctx.additionalData.cardIds[0]);
+        }
+        if (!discardCard) {
+            const result = await e.skillExecutor.requestCard(player, 'lijian_card', {
+                reason: '发动【离间】，请选择一张手牌弃置'
+            });
+            discardCard = result.card;
+        }
+        if (!discardCard) return;
+
+        const handBefore = player.handCards.length;
+
+        e.log(`${e.getPlayerLogName(player)} 发动【离间】，弃置【${discardCard.name}】，让 ${e.getPlayerLogName(target1)} 对 ${e.getPlayerLogName(target2)} 发起决斗`, 'skill', {
+            playerId: player.id,
+            skill: 'lijian',
+            targetIds: [target1.id, target2.id],
+            discardedCard: discardCard.toJSON ? discardCard.toJSON() : discardCard
+        });
+
+        // 7. 弃牌
+        await e.discardCard(player, discardCard, { reason: 'lijian' });
+
+        // 8. 发起决斗（target1 对 target2）
+        const juedouCard = {
+            key: 'juedou',
+            name: '决斗',
+            type: 'trick',
+            suit: 'special',
+            rank: 0,
+            id: `lijian_juedou_${Date.now()}`
+        };
+        const juedouResult = await e.executeJuedou(target1, target2, juedouCard);
+
+        // 9. emit skill_activated
+        //     注意：限一次的 recordSkillUsed 由 GameEngine.activateSkill 末尾统一兜底
+        e.emit('skill_activated', {
+            playerId: player.id,
+            skillId: 'lijian',
+            targets: [target1.id, target2.id],
+            result: {
+                success: true,
+                targetIds: [target1.id, target2.id],
+                discardedCard: discardCard.toJSON ? discardCard.toJSON() : discardCard,
+                juedouResult
+            }
+        });
+    }
+
+    /**
+     * AI 决策（完美复刻 AIBrain.decideLijian）
+     * 没有手牌或男性敌对角色 < 2 → 不发动
+     * 选手牌最多的两名男性敌对角色
+     */
+    aiShouldActivate(player, context, gameState) {
+        const e = this.engine;
+        // 限一次检查
+        const limitInfo = e.getSkillLimit('lijian');
+        if (limitInfo && e.hasUsedSkillThisTurn(player.id, 'lijian', limitInfo.scope)) {
+            return { activate: false, reason: 'already_used_this_turn' };
+        }
+        if (player.handCards.length === 0) {
+            return { activate: false, reason: 'no_hand_cards' };
+        }
+        const maleEnemies = (e.players || []).filter(p =>
+            !p.isDead && p.gender === 'male' && p.id !== player.id &&
+            (p.faction !== player.faction || p.team !== player.team)
+        );
+        if (maleEnemies.length < 2) {
+            return { activate: false, reason: 'not_enough_male_enemies' };
+        }
+        return { activate: true, reason: 'have_2_male_enemies_and_hand_cards' };
+    }
+
+    /**
+     * AI 选择卡牌（弃第一张手牌）
+     */
+    aiSelectCard(player, candidates, context, gameState) {
+        return player.handCards[0] || null;
+    }
+
+    /**
+     * AI 选择目标（选手牌最多的两名男性敌对角色）
+     */
+    aiSelectTarget(player, candidates, context, gameState) {
+        const e = this.engine;
+        const maleEnemies = (candidates?.length > 0 ? candidates : e.players).filter(p =>
+            !p.isDead && p.gender === 'male' && p.id !== player.id &&
+            (p.faction !== player.faction || p.team !== player.team)
+        );
+        if (maleEnemies.length < 2) return null;
+        const sorted = [...maleEnemies].sort((a, b) => b.handCards.length - a.handCards.length);
+        return [sorted[0], sorted[1]];
+    }
+}
+
+/**
+ * 离间技能元数据
+ * 与 shared/skills.js 中的 lijian 元数据完全一致
+ */
+export const LIJIAN_META = {
+    id: 'lijian',
+    name: '离间',
+    source: SKILL_SOURCES.HERO,
+    type: 'active',
+    behavior: SKILL_BEHAVIORS.ACTIVE,
+    targetType: 'OTHER',  // 两名男性角色
+    triggers: ['onActivateSkill'],  // 玩家主动发动技能时
+    revealBehavior: 'prompt',
+    maxUses: 1,  // 出牌阶段限一次
+    description: '出牌阶段限一次，你可以弃置一张牌，令两名男性角色进行【决斗】。'
+};

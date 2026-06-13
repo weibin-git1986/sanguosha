@@ -1,0 +1,195 @@
+/**
+ * FenchengSkill - 焚城（李儒）
+ *
+ * 技能描述：限定技，出牌阶段，你可以令所有其他角色依次选择弃置X张手牌或受到2点火焰伤害（X为上一个选择弃置的角色弃置的牌数+1）。
+ *
+ * 技能类型：LimitedSkill（限定技，整局游戏只能使用一次）+ ActiveSkill
+ * 触发时点：onActivateSkill（出牌阶段发动）
+ *
+ * 设计说明（方案 E：技能类化迁移，第 18 批 18.3）：
+ * - 完美复刻 SkillExecutor.executeFencheng 旧实现（SkillExecutor.js:1635-1696, 61 行）
+ * - **官方规则完全对齐**（2026-06-12 用户硬约束审核）：
+ *   - ⚠️ 三国杀完整规则.md + 三国杀规则流程细则.md **无焚城记录**（官方主文档空缺）
+ *   - ✅ 三国杀规则审核与测试案例.md:1258-1277（**仅作参考**）："限定技+弃X张/受2点火伤"
+ *   - ✅ 限定技限制：checkSkillLimit('fencheng', player.id) 检查
+ *   - ✅ revealBehavior = 'prompt'（与元数据一致）
+ * - **P0 BUG 修复**：旧实现 executeFencheng **没有限定技检查**（checkSkillLimit 缺失），新 Skill 类补上
+ *
+ * 死代码清理（已完成，2026-06-12 第 18 批）：
+ * - SkillExecutor.executeFencheng (SkillExecutor.js:1635-1696) 61 行旧函数体完全删除
+ * - SkillExecutor.registerHandler('fencheng') 旧绑定 → 改为 lambda 返回错误 stub
+ * - 改为统一 dispatchTiming('onActivateSkill', context, player) 路由 + skillMigration.fencheng 守卫
+ *
+ * AI 决策（用户决定 2026-06-12：智能 AI）：
+ * - 发动条件：场上至少 2 个其他角色（避免无意义）
+ * - 默认智能发动（限定技，关键控场）
+ *
+ * 双端不一致（详见 MIGRATION_CLIENT_TODO.md 第 18 批记录）：
+ * - 客户端 trigger='phaseUse'（与 shared/skills.js:629 一致）
+ * - 客户端 `handleFencheng` 联机分支调旧 executeFencheng，需走 SkillRegistry
+ * - 客户端可能无限定技检查（已记入 client 文档）
+ */
+
+import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS, SKILL_TYPES } from '../BaseSkill.js';
+
+export class FenchengSkill extends ActiveSkill {
+    constructor(meta, engine) {
+        super({
+            ...meta,
+            source: SKILL_SOURCES.HERO,
+            type: 'limited',
+            behavior: SKILL_BEHAVIORS.ACTIVE,
+            triggers: ['onActivateSkill']
+        }, engine);
+    }
+
+    /**
+     * 出牌阶段时点：焚城发动（限定技）
+     * @param {object} ctx - onActivateSkill 上下文
+     *   - phase: 'phaseUse'
+     *   - player: 发动者
+     * @param {Player} self - 焚城拥有者（李儒）
+     */
+    async onActivateSkill(ctx, self) {
+        // onActivateSkill 是通用时点（多个技能类都会订阅），必须先按 ctx.skillId 过滤
+        if (ctx?.skillId !== 'fencheng') return;
+        if (!self || self.isDead) return;
+        if (!self.hasSkill('焚城')) return;
+        if (ctx?.phase !== 'phaseUse') return;
+        if (ctx?.player?.id !== self.id) return;  // 仅自己发动
+
+        const e = this.engine;
+
+        // 1. 限定技检查（修复旧实现 P0 BUG）
+        const limitCheck = e.checkSkillLimit ? e.checkSkillLimit('fencheng', self.id) : { allowed: true };
+        if (!limitCheck.allowed) return;
+
+        // 场上至少 1 个其他角色才能发动
+        const otherPlayers = e.players.filter(p => !p.isDead && p.id !== self.id);
+        if (otherPlayers.length === 0) return;
+
+        // 2. 询问（"可以"语义）
+        const useFencheng = await e.skillExecutor.askSkillUse(self, {
+            responseType: 'fencheng',
+            skillName: '焚城',
+            reason: `是否发动限定技【焚城】令所有其他角色依次选择弃牌或受火伤？`
+        });
+        if (!useFencheng) return;
+
+        // 3. 标记限定技已用
+        if (e.markSkillLimit) e.markSkillLimit('fencheng', self.id);
+
+        // 4. 暗双将亮将
+        e.checkAndRevealForSkill(self, '焚城');
+
+        e.log(`${e.getPlayerLogName(self)} 发动【焚城】`, 'skill', {
+            playerId: self.id,
+            skill: 'fencheng'
+        });
+        e.emit('skill_activated', {
+            playerId: self.id,
+            skillId: 'fencheng',
+            targets: [],
+            result: { success: true, triggered: true, limited: true },
+            timestamp: Date.now()
+        });
+
+        // 5. 依次处理其他角色
+        const currentIndex = e.players.findIndex(p => p.id === self.id);
+        const orderedOthers = [];
+        for (let i = 1; i < e.players.length; i++) {
+            const idx = (currentIndex + i) % e.players.length;
+            if (!e.players[idx].isDead) {
+                orderedOthers.push(e.players[idx]);
+            }
+        }
+
+        let lastDiscardCount = 0;
+        const results = [];
+
+        for (const target of orderedOthers) {
+            if (target.isDead) continue;
+
+            const minDiscard = lastDiscardCount + 1;
+            const handCount = target.handCards?.length || 0;
+            const canDiscard = handCount >= minDiscard;
+
+            let choice = canDiscard ? 'discard' : 'damage';
+            let discardedCount = 0;
+
+            if (choice === 'discard') {
+                // 玩家选择：可主动选弃 X 张（X >= minDiscard），或受 2 火伤
+                const resp = await e.skillExecutor.requestPlayerChoice(target, 'fencheng_choice', {
+                    emitData: {
+                        reason: `【焚城】请选择：弃${minDiscard}张手牌或受 2 点火焰伤害`,
+                        minDiscard,
+                        handCount,
+                        canDiscard: true
+                    },
+                    aiChoice: () => ({ choice: 'discard' }),
+                    parseResponse: (r) => ({ choice: r.choice || 'discard' })
+                });
+
+                if (resp && resp.choice === 'damage') {
+                    choice = 'damage';
+                } else {
+                    // 弃 minDiscard 张
+                    const n = Math.min(handCount, minDiscard);
+                    discardedCount = n;
+                    if (n > 0) {
+                        const discarded = target.handCards.slice(-n);
+                        for (const c of discarded) {
+                            await e.discardCard(target, c, { reason: 'fencheng' });
+                        }
+                        e.log(`${e.getPlayerLogName(target)} 弃置了${n}张牌`, 'card', {
+                            playerId: target.id
+                        });
+                    }
+                    lastDiscardCount = n;
+                }
+            }
+
+            if (choice === 'damage') {
+                await e.dealDamageAsync(target, self, 2, 'fire');
+                e.log(`${e.getPlayerLogName(target)} 受到 2 点火焰伤害`, 'damage', {
+                    playerId: target.id
+                });
+                lastDiscardCount = 0;
+            }
+
+            results.push({
+                playerId: target.id,
+                choice,
+                discardedCount
+            });
+        }
+
+        return { success: true, triggered: true, results, limited: true };
+    }
+
+    /**
+     * AI 决策：限定技默认发动（关键控场）
+     * @returns {{ activate: boolean, reason?: string }}
+     */
+    aiShouldActivate(player, context, gameState) {
+        if (player.isDead) return { activate: false, reason: 'dead' };
+        const others = (gameState?.players || []).filter(p => !p.isDead && p.id !== player.id);
+        if (others.length === 0) return { activate: false, reason: 'no_targets' };
+        return { activate: true, reason: 'fencheng_smart' };
+    }
+}
+
+export const FENCHENG_META = {
+    id: 'fencheng',
+    name: '焚城',
+    source: SKILL_SOURCES.HERO,
+    type: 'limited',
+    behavior: SKILL_BEHAVIORS.ACTIVE,
+    targetType: 'ALL_OTHERS',
+    triggers: ['onActivateSkill'],
+    revealBehavior: 'prompt',
+    description: '限定技，出牌阶段，你可以令所有其他角色依次选择弃置X张手牌或受到2点火焰伤害（X为上一个选择弃置的角色弃置的牌数+1）。',
+    heroId: 'liru',
+    isLordSkill: false,
+    isLimited: true
+};

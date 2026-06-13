@@ -31,7 +31,7 @@
     const getAvailableConverts = protocol.getAvailableConverts;
     const createDefaultRequestResponse = protocol.createDefaultRequestResponse;
 
-    // 同步暴露到 window（方便 devtools 调试）
+    // 同步暴露到 window（方便 devtools 调试 + 业务侧非 ESM 模块直接调用）
     if (typeof window !== 'undefined') {
         window.RESPONSE_TYPES = RESPONSE_TYPES;
         window.VIRTUAL_CARDS = VIRTUAL_CARDS;
@@ -39,5 +39,10 @@
         window.DEFAULT_TIMEOUTS = DEFAULT_TIMEOUTS;
         window.REQUEST_RESPONSE_FIELDS = REQUEST_RESPONSE_FIELDS;
         window.PROTOCOL_VERSION = PROTOCOL_VERSION;
+        // 工具函数（2026-06 重构）：同步暴露到 window，便于 GameResponseDialog 等
+        // 非 ESM 模块直接调用，避免每个 caller 都走 window.NetworkProtocol.xxx
+        window.isValidResponseType = isValidResponseType;
+        window.getAvailableConverts = getAvailableConverts;
+        window.createDefaultRequestResponse = createDefaultRequestResponse;
     }
 })();

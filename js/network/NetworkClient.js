@@ -16,6 +16,19 @@ class NetworkClient {
         this.usingWebSocket = false;
         this.connectionResolve = null;
         this.connectionReject = null;
+        this.token = null;
+        this.user = null;
+        // 自动从 localStorage 恢复 token (auto-guest)
+        try {
+            const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('sgs_auth') : null;
+            if (raw) {
+                const obj = JSON.parse(raw);
+                if (obj && obj.token) {
+                    this.token = obj.token;
+                    this.user = obj.user || null;
+                }
+            }
+        } catch (_) { /* 忽略解析错误 */ }
     }
 
     connect() {
@@ -36,12 +49,15 @@ class NetworkClient {
     }
 
     useSocketIO() {
-        this.socket = io(this.serverUrl, {
+        const ioOpts = {
             transports: ['websocket', 'polling'],
             reconnection: false,
             timeout: 10000,
             forceNew: true
-        });
+        };
+        // 把 token 透传给服务端 io.use 中间件 (handshake.auth.token)
+        if (this.token) ioOpts.auth = { token: this.token };
+        this.socket = io(this.serverUrl, ioOpts);
 
         this.socket.on('connect', () => {
             console.log('[NetworkClient] Socket.IO connected');
@@ -332,6 +348,10 @@ class NetworkClient {
     }
 
     sendResponse(response, cardId = null, extraData = null) {
+        // 协议层标准化（2026-06 重构）：见 shared/network_protocol.js
+        //   - 必传字段：response, cardId, responseType
+        //   - 8 字段标准化返回（server 端 requestResponse 已对齐）：response, cardId, cardIds, virtual, viaSkill, useAs, convertedBy, raw
+        //   - 虚拟牌响应（酒诗→酒等）必须带 virtual + viaSkill；实牌转化可带 convertedBy + useAs
         // 优先使用调用方显式传入的 responseType；否则使用当前跟踪的 responseType（由
         // 最近的 response_required 事件/弹窗设置）；都没有时回退为 response 动作本身。
         let type = response;
@@ -342,9 +362,31 @@ class NetworkClient {
         }
         const data = { response, cardId, responseType: type };
         if (extraData) {
-            Object.assign(data, extraData);
+            // 仅复制 REQUEST_RESPONSE_FIELDS 标准化字段，避免业务侧散字段污染（同时保持向后兼容：
+            // 未在白名单里的字段也会被透传，方便后续扩展，但新代码应使用标准字段）
+            const knownFields = (typeof window !== 'undefined' && window.REQUEST_RESPONSE_FIELDS) || [];
+            const whitelist = new Set([...knownFields, 'responseType', 'targetId', 'targetIds', 'suit', 'cardIndex', 'slot', 'cardIds']);
+            for (const key of Object.keys(extraData)) {
+                if (whitelist.has(key)) {
+                    data[key] = extraData[key];
+                } else {
+                    // 未识别字段：仍透传（兼容老调用），但 development 环境下给出 warn
+                    data[key] = extraData[key];
+                    if (typeof console !== 'undefined' && this._debugLogEnabled) {
+                        console.warn(`[NetworkClient] sendResponse: extraData.${key} 不在 REQUEST_RESPONSE_FIELDS 白名单中（${(knownFields || []).join(',')}）`);
+                    }
+                }
+            }
             // 确保 extraData 中的 responseType 不会覆盖解析后的 type
             data.responseType = type;
+        }
+        // 虚拟牌响应：response 不等于 responseType 且不是 'use'/'pass' 时，自动补上 virtual 字段
+        // （与 server 端 requestResponse 的 isVirtualUse 判定对齐，见 GameEngine.js#requestResponse）
+        if (data.virtual) {
+            // 调用方已显式提供 virtual，无需推断
+        } else if (type && data.response && data.response !== type && data.response !== 'use' && data.response !== 'pass') {
+            data.virtual = { key: data.response, name: data.response };
+            data.viaSkill = data.response;
         }
         console.log('[NetworkClient] sendResponse:', data);
         return this.send('respond', data);
@@ -458,6 +500,83 @@ class NetworkClient {
         this.eventHandlers.clear();
         this.pendingCallbacks.clear();
         this.messageQueue = [];
+    }
+
+    // ============================================================
+    // 自动游客认证 (auto-guest auth)
+    // 客户端没有登录 UI；这里在首次连接时自动注册一个 guest_<random> 用户，
+    // 并把 token+user 存到 localStorage。后续刷新页面复用同一个 token。
+    // ============================================================
+    static _generateGuestCreds() {
+        // 用 crypto.getRandomValues (带 Math.random fallback)，符合项目 Utils 规范
+        let rndHex = '';
+        if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+            const buf = new Uint8Array(8);
+            crypto.getRandomValues(buf);
+            rndHex = Array.from(buf).map(b => b.toString(16).padStart(2, '0')).join('');
+        } else {
+            rndHex = Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 10);
+        }
+        // username 3-20 字符；password 8+ 含字母+数字
+        return {
+            username: 'g_' + rndHex.slice(0, 12),
+            password: 'gp_' + rndHex.slice(0, 8) + 'A1'
+        };
+    }
+
+    static async _postJSON(url, body) {
+        const resp = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        });
+        let data = null;
+        try { data = await resp.json(); } catch (_) {}
+        return { ok: resp.ok, status: resp.status, data };
+    }
+
+    static async ensureAuth(serverUrl) {
+        // 1) 先尝试从 localStorage 读取已存的 token
+        try {
+            const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('sgs_auth') : null;
+            if (raw) {
+                const obj = JSON.parse(raw);
+                if (obj && obj.token) {
+                    return { token: obj.token, user: obj.user || null, reused: true };
+                }
+            }
+        } catch (_) { /* ignore */ }
+
+        // 2) 没存过 -> 自动注册一个 guest 用户
+        const base = String(serverUrl || '').replace(/\/$/, '');
+        const creds = NetworkClient._generateGuestCreds();
+        let reg;
+        try {
+            reg = await NetworkClient._postJSON(base + '/api/auth/register', creds);
+        } catch (e) {
+            reg = { ok: false, status: 0, data: { error: e.message } };
+        }
+        if (reg.ok && reg.data && reg.data.success) {
+            const stored = { token: reg.data.token, user: reg.data.user || null };
+            try { if (typeof localStorage !== 'undefined') localStorage.setItem('sgs_auth', JSON.stringify(stored)); } catch (_) {}
+            return Object.assign({}, stored, { reused: false });
+        }
+
+        // 3) 注册失败 -> 尝试登录
+        try {
+            const login = await NetworkClient._postJSON(base + '/api/auth/login', creds);
+            if (login.ok && login.data && login.data.success) {
+                const stored = { token: login.data.token, user: login.data.user || null };
+                try { if (typeof localStorage !== 'undefined') localStorage.setItem('sgs_auth', JSON.stringify(stored)); } catch (_) {}
+                return Object.assign({}, stored, { reused: false });
+            }
+        } catch (_) { /* ignore */ }
+
+        throw new Error('auto-guest auth failed: ' + (reg.data && reg.data.error ? reg.data.error : ('http ' + reg.status)));
+    }
+
+    static clearAuth() {
+        try { if (typeof localStorage !== 'undefined') localStorage.removeItem('sgs_auth'); } catch (_) {}
     }
 }
 

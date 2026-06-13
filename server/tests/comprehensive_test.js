@@ -114,7 +114,8 @@ console.log('\n=== 2. SkillEffectHandler 模块测试 ===\n');
     const result2 = handler.modifyDamage({ id: 'p2' }, { id: 'p3' }, 1, 'normal');
     assert(result2.damage === 1, 'SkillEffectHandler', `无裸衣伤害不变: ${result2.damage} (期望1)`);
 
-    assert(handler.canUseSkill('kurou', { hp: 1 }) === false, 'SkillEffectHandler', '苦肉HP=1不可用');
+    // 苦肉无血量下限（HP=1 也可发动，玩家自负责任进入濒死，2026-06-10 修正）
+    assert(handler.canUseSkill('kurou', { hp: 1 }) === true, 'SkillEffectHandler', '苦肉HP=1可用（自残进入濒死）');
     assert(handler.canUseSkill('kurou', { hp: 2 }) === true, 'SkillEffectHandler', '苦肉HP=2可用');
     assert(handler.canUseSkill('rende', { handCards: [] }) === false, 'SkillEffectHandler', '仁德无手牌不可用');
     assert(handler.canUseSkill('rende', { handCards: [1] }) === true, 'SkillEffectHandler', '仁德有手牌可用');

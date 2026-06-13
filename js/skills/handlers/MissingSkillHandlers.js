@@ -1,91 +1,6 @@
 // 缺失技能处理器 - 填补没有Handler类的技能
 // 这些Handler实现了实际的游戏逻辑
 
-class GuanxingHandler extends ActiveSkillHandler {
-    constructor(skillMeta, player, game) {
-        super(skillMeta, player, game);
-        this.state = {};
-    }
-
-    async doExecute(context = {}) {
-        return { triggered: false, reason: 'handledDirectly' };
-    }
-
-    shouldTrigger(context = {}) {
-        return false;
-    }
-}
-
-class BiyueHandler extends PassiveSkillHandler {
-    constructor(skillMeta, player, game) {
-        super(skillMeta, player, game);
-    }
-
-    async doExecute(context = {}) {
-        if (!this.player.isMyTurn()) {
-            return { triggered: false, reason: 'notYourTurn' };
-        }
-
-        const drawnCards = [];
-        for (let i = 0; i < 1; i++) {
-            const card = this.game.deck.pop();
-            if (card) {
-                drawnCards.push(card);
-                this.player.gainCards(card);
-            }
-        }
-
-        this.game.showSkillEffect(this.player, '闭月');
-
-        return {
-            triggered: true,
-            skillId: this.skillId,
-            drawCount: drawnCards.length,
-            cards: drawnCards
-        };
-    }
-
-    shouldTrigger(context = {}) {
-        return context.phase === 'end' && this.player.isMyTurn();
-    }
-}
-
-class JizhiHandler extends PassiveSkillHandler {
-    constructor(skillMeta, player, game) {
-        super(skillMeta, player, game);
-    }
-
-    async doExecute(context = {}) {
-        const { card } = context;
-
-        if (!card) {
-            return { triggered: false, reason: 'noCard' };
-        }
-
-        const drawnCards = [];
-        for (let i = 0; i < 1; i++) {
-            const drawn = this.game.deck.pop();
-            if (drawn) {
-                drawnCards.push(drawn);
-                this.player.gainCards(drawn);
-            }
-        }
-
-        this.game.showSkillEffect(this.player, '集智');
-
-        return {
-            triggered: true,
-            skillId: this.skillId,
-            drawCount: drawnCards.length,
-            cards: drawnCards
-        };
-    }
-
-    shouldTrigger(context = {}) {
-        return context.event === 'cardUsed' && context.card && context.card.type === 'trick';
-    }
-}
-
 class QicaiHandler extends LockedSkillHandler {
     constructor(skillMeta, player, game) {
         super(skillMeta, player, game);
@@ -111,51 +26,6 @@ class QianxunHandler extends LockedSkillHandler {
             skillId: this.skillId,
             effect: 'ignoreTricks'
         };
-    }
-}
-
-class LianyingHandler extends PassiveSkillHandler {
-    constructor(skillMeta, player, game) {
-        super(skillMeta, player, game);
-        this.state.cardsLost = 0;
-    }
-
-    async doExecute(context = {}) {
-        const { lostCount } = context;
-
-        if (lostCount < 2) {
-            return { triggered: false, reason: 'notEnoughCards' };
-        }
-
-        this.state.cardsLost += lostCount;
-        const drawCount = Math.floor(this.state.cardsLost / 2);
-
-        const drawnCards = [];
-        for (let i = 0; i < drawCount; i++) {
-            const card = this.game.deck.pop();
-            if (card) {
-                drawnCards.push(card);
-                this.player.gainCards(card);
-            }
-        }
-
-        this.game.showSkillEffect(this.player, '连营');
-
-        return {
-            triggered: true,
-            skillId: this.skillId,
-            drawCount: drawnCards.length,
-            cards: drawnCards
-        };
-    }
-
-    shouldTrigger(context = {}) {
-        return context.event === 'cardLost' && context.lostCount >= 2 && this.player.hand.length === 0;
-    }
-
-    reset() {
-        super.reset();
-        this.state.cardsLost = 0;
     }
 }
 
@@ -338,42 +208,6 @@ class QingnangHandler extends ActiveSkillHandler {
     async canUseSkill(context = {}) {
         const { target } = context;
         return target && target.hp < target.maxHp;
-    }
-}
-
-class JijiuHandler extends PassiveSkillHandler {
-    constructor(skillMeta, player, game) {
-        super(skillMeta, player, game);
-    }
-
-    async doExecute(context = {}) {
-        const { card, player } = context;
-
-        if (!card) {
-            return { triggered: false, reason: 'noCard' };
-        }
-
-        if (card.isRed && !this.player.isMyTurn()) {
-            this.player.gainCards(card);
-
-            this.game.showSkillEffect(this.player, '急救');
-
-            return {
-                triggered: true,
-                skillId: this.skillId,
-                card: card,
-                usedAs: 'tao'
-            };
-        }
-
-        return { triggered: false, reason: 'notRedOrNotYourTurn' };
-    }
-
-    shouldTrigger(context = {}) {
-        return context.event === 'cardLost' &&
-               context.card &&
-               context.card.isRed &&
-               !this.player.isMyTurn();
     }
 }
 
@@ -628,18 +462,13 @@ class CardLostHandler extends PassiveSkillHandler {
 
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
-        GuanxingHandler,
-        BiyueHandler,
-        JizhiHandler,
         QicaiHandler,
         QianxunHandler,
-        LianyingHandler,
         QixiHandler,
         KurouHandler,
         GuoseHandler,
         LiuliHandler,
         QingnangHandler,
-        JijiuHandler,
         LuanjiHandler,
         BeigeHandler,
         HangshangHandler,
@@ -650,18 +479,13 @@ if (typeof module !== 'undefined' && module.exports) {
 }
 
 if (typeof window !== 'undefined') {
-    window.GuanxingHandler = GuanxingHandler;
-    window.BiyueHandler = BiyueHandler;
-    window.JizhiHandler = JizhiHandler;
     window.QicaiHandler = QicaiHandler;
     window.QianxunHandler = QianxunHandler;
-    window.LianyingHandler = LianyingHandler;
     window.QixiHandler = QixiHandler;
     window.KurouHandler = KurouHandler;
     window.GuoseHandler = GuoseHandler;
     window.LiuliHandler = LiuliHandler;
     window.QingnangHandler = QingnangHandler;
-    window.JijiuHandler = JijiuHandler;
     window.LuanjiHandler = LuanjiHandler;
     window.BeigeHandler = BeigeHandler;
     window.HangshangHandler = HangshangHandler;

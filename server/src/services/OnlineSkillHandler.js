@@ -133,16 +133,15 @@ export class OnlineSkillHandler {
         return player && !player.isDead ? player : null;
     }
 
-    drawCards(player, count) {
-        const cards = [];
-        for (let i = 0; i < count; i++) {
-            const card = this.gameEngine.deck.draw();
-            if (card) {
-                cards.push(card);
-                player.handCards.push(card);
-            }
-        }
-        return cards;
+    /**
+     * 摸牌统一入口（P5 摸牌流程统一，2026-06-11）
+     * 内部委托给 GameEngine.drawCardsAsync，触发完整 6 个时点：
+     *   drawBefore → modifyDrawCount → modifyDrawSource → drawOn → drawAfter → handCardsChanged
+     * 同时内部已 emit('card_draw')，调用方不要再 emitCardDraw
+     */
+    async drawCardsAsync(player, count, options = {}) {
+        const result = await this.gameEngine.drawCardsAsync(player, count, options);
+        return result.cards || [];
     }
 
     discardCard(card) {
@@ -155,112 +154,12 @@ export class OnlineSkillHandler {
         return this.gameEngine.calculateDistance(from, to);
     }
 
-    async executeBeige(player, target, damage, source) {
-        if (target.isDead || target.hp <= 0) {
-            return { success: false, error: '目标已死亡或无效' };
-        }
-
-        if (!player.handCards || player.handCards.length === 0) {
-            return { success: false, error: '没有手牌可以弃置' };
-        }
-
-        const beigeJudgeCard = { name: '悲歌', key: 'beige', toJSON() { return { name: '悲歌', key: 'beige' }; } };
-        const judgeCard = await this.gameEngine.performJudge(target, beigeJudgeCard);
-        if (!judgeCard) {
-            return { success: false, error: '牌堆为空' };
-        }
-
-        this.gameEngine.log(`${player.name} 发动【悲歌】`, 'skill');
-        this.emitSkillAnimation(player.id, 'beige', [target]);
-
-        const suitName = judgeCard.suit;
-        let effect = null;
-
-        if (suitName === 'spade') {
-            if (source) {
-                source.flipped = !source.flipped;
-                this.emitPlayerFlip(source.id, source.flipped);
-                this.gameEngine.log(`${source.name} 翻面`, 'system');
-            }
-            effect = 'flip';
-        } else if (suitName === 'heart') {
-            if (target.hp < target.maxHp) {
-                target.hp = Math.min(target.maxHp, target.hp + 1);
-                this.emitHeal(target.id, 1);
-                this.gameEngine.log(`${target.name} 回复1点体力`, 'heal');
-            }
-            effect = 'heal';
-        } else if (suitName === 'diamond') {
-            const drawnCards = this.drawCards(target, 2);
-            this.emitCardDraw(target.id, drawnCards);
-            this.gameEngine.log(`${target.name} 摸了2张牌`, 'card');
-            effect = 'draw';
-        } else if (suitName === 'club') {
-            if (source && !source.isDead) {
-                const getSourceCards = () => {
-                    const hand = source.handCards || [];
-                    const equip = source.equipments ? Object.values(source.equipments).filter(e => e !== null) : [];
-                    return [...hand, ...equip];
-                };
-                const allCards = getSourceCards();
-                const maxDiscard = Math.min(2, allCards.length);
-                if (maxDiscard > 0) {
-                    if (source.isAI) {
-                        for (let i = 0; i < maxDiscard; i++) {
-                            const cards = getSourceCards();
-                            if (cards.length === 0) break;
-                            const c = cards[Math.floor(Math.random() * cards.length)];
-                            await this.gameEngine.discardCard(source, c, { reason: 'beige' });
-                        }
-                        this.gameEngine.log(`${source.name} 弃置了${maxDiscard}张牌`, 'card');
-                    } else {
-                        this.gameEngine.emit('response_required', {
-                            playerId: source.id,
-                            responseType: 'beige_club_discard',
-                            reason: `【悲歌】判定为梅花，请选择${maxDiscard}张牌弃置（手牌/装备）`,
-                            availableCardIds: allCards.map(c => c.id),
-                            maxDiscard: maxDiscard,
-                            timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT,
-                            gameState: this.gameEngine.getGameState(source.id)
-                        });
-                        const resp = await this.gameEngine.waitForResponse(source.id, 'beige_club_discard', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
-                        if (resp.extraData && resp.extraData.cardIds && resp.extraData.cardIds.length > 0) {
-                            for (const cid of resp.extraData.cardIds.slice(0, maxDiscard)) {
-                                let card = (source.handCards || []).find(c => c.id === cid);
-                                if (!card && source.equipments) {
-                                    for (const slot of ['weapon', 'armor', 'horseMinus', 'horsePlus']) {
-                                        if (source.equipments[slot] && source.equipments[slot].id === cid) {
-                                            card = source.equipments[slot];
-                                            break;
-                                        }
-                                    }
-                                }
-                                if (card) {
-                                    await this.gameEngine.discardCard(source, card, { reason: 'beige' });
-                                }
-                            }
-                        } else {
-                            for (let i = 0; i < maxDiscard; i++) {
-                                const cards = getSourceCards();
-                                if (cards.length === 0) break;
-                                const c = cards[Math.floor(Math.random() * cards.length)];
-                                await this.gameEngine.discardCard(source, c, { reason: 'beige' });
-                            }
-                        }
-                        this.gameEngine.log(`${source.name} 弃置了牌`, 'card');
-                    }
-                }
-            }
-            effect = 'discard';
-        }
-
-        return {
-            success: true,
-            triggered: true,
-            judgeCard: this.serializeCard(judgeCard),
-            suit: suitName,
-            effect
-        };
+    // executeBeige 死代码已完全删除（2026-06-12 第 15 批）
+    // 迁移到 BeigeSkill.onAfterDamage（bootstrap.js 注册）
+    // 旧 P0 bug 修复：方块摸 2 张原实现绕过时点，新实现走 drawCardsAsync
+    // 4 花色效果：黑桃(翻面source)/红桃(+1hp target)/方块(摸2张 target)/梅花(弃 source 2张)
+    async executeBeige() {
+        return { success: false, error: 'BeigeSkill has been migrated to skill class. Use skillRegistry.dispatchTiming("afterDamage", ctx, player) instead.' };
     }
 
     async executeDuanchang(player, killer) {
@@ -327,91 +226,17 @@ export class OnlineSkillHandler {
         };
     }
 
+    // 第 18 批（2026-06-12）：executeFangzhu 已迁移到 FangzhuSkill.onAfterDamage
+    // 旧实现完全删除（OnlineSkillHandler.js:229-259, 30 行内联代码）
     async executeFangzhu(player, target) {
-        if (!target || target.isDead) {
-            return { success: false, error: '无效的目标' };
-        }
-
-        const lostHp = player.maxHp - player.hp;
-        if (lostHp <= 0) {
-            return { success: false, error: '没有损失的体力' };
-        }
-
-        this.gameEngine.log(`${player.name} 发动【放逐】`, 'skill');
-        this.emitSkillAnimation(player.id, 'fangzhu', [target]);
-
-        target.flipped = !target.flipped;
-        this.emitPlayerFlip(target.id, target.flipped);
-
-        const drawnCards = this.drawCards(target, lostHp);
-        this.emitCardDraw(target.id, drawnCards);
-        this.gameEngine.log(`${target.name} 摸了${lostHp}张牌`, 'card');
-
-        return {
-            success: true,
-            triggered: true,
-            flipped: target.flipped,
-            drawCount: lostHp,
-            drawnCards: drawnCards.map(c => this.serializeCard(c))
-        };
+        return { success: false, error: 'FangzhuSkill has been migrated to skill class. Use skillRegistry.dispatchTiming("afterDamage", ctx, player) instead.' };
     }
 
-    async executeSongwei(player, judgePlayer, judgeCard) {
-        if (player.role !== 'lord') {
-            return { success: false, error: '不是主公' };
-        }
+    // 第 15 批（2026-06-12）：executeSongwei 已迁移到 SongweiSkill.onAfterJudge
+    // 旧实现完全删除（OnlineSkillHandler.js:364-394, 31 行内联代码）
 
-        if (!judgePlayer || judgePlayer.isDead || judgePlayer.faction !== 'wei') {
-            return { success: false, error: '无效的魏势力角色' };
-        }
-
-        const suitName = typeof judgeCard.suit === 'object' ? judgeCard.suit.name : judgeCard.suit;
-        if (suitName !== 'spade' && suitName !== 'club') {
-            return { success: false, error: '判定牌不是黑色' };
-        }
-
-        this.gameEngine.log(`${player.name} 的主公技【颂威】触发！`, 'skill');
-        this.emitSkillAnimation(player.id, 'songwei', [judgePlayer]);
-
-        const drawnCards = this.drawCards(player, 1);
-        this.emitCardDraw(player.id, drawnCards);
-        this.gameEngine.log(`${player.name} 摸了一张牌`, 'card');
-
-        return {
-            success: true,
-            triggered: true,
-            drawCount: 1,
-            drawnCards: drawnCards.map(c => this.serializeCard(c))
-        };
-    }
-
-    async executeLuoying(player, sourcePlayer, card) {
-        if (!card) {
-            return { success: false, error: '没有可获得的牌' };
-        }
-
-        if (card.suit.name !== 'club' && card.suit !== 'club') {
-            return { success: false, error: '不是梅花牌' };
-        }
-
-        const delayCardKeys = ['lebusishu', 'bingliang', 'shandian'];
-        if (delayCardKeys.includes(card.key)) {
-            return { success: false, error: '延时锦囊不能触发落英' };
-        }
-
-        this.gameEngine.log(`${player.name} 发动【落英】`, 'skill');
-        this.emitSkillAnimation(player.id, 'luoying', sourcePlayer ? [sourcePlayer] : []);
-
-        player.handCards.push(card);
-        this.emitCardTransfer(sourcePlayer?.id || 'deck', player.id, [card]);
-        this.gameEngine.log(`${player.name} 获得了【${card.name}】`, 'card');
-
-        return {
-            success: true,
-            triggered: true,
-            card: this.serializeCard(card)
-        };
-    }
+    // 第 9 批（2026-06-11）：executeLuoying 已迁移到 LuoyingSkill.onAfterCardDiscarded，死代码完全删除
+    // 旧 P0 bug（line 401 旧实现 `card.suit.name !== 'club' && card.suit !== 'club'`）已被新类彻底规避
 
     async executeJiushi(player) {
         if (player.flipped) {
@@ -440,8 +265,11 @@ export class OnlineSkillHandler {
         this.gameEngine.log(`${player.name} 发动【天义】`, 'skill');
         this.emitSkillAnimation(player.id, 'tianyi', [target]);
 
-        const drawnCards = this.drawCards(player, 2);
-        this.emitCardDraw(player.id, drawnCards);
+        // P5 摸牌流程统一（2026-06-11）：走 executeDraw 触发完整时点
+        const drawnCards = await this.drawCardsAsync(player, 2, {
+            phase: 'skill',
+            reason: 'tianyi'
+        });
         this.gameEngine.log(`${player.name} 摸了2张牌`, 'card');
 
         return {
@@ -452,159 +280,27 @@ export class OnlineSkillHandler {
         };
     }
 
-    async executeXiaoji(player) {
-        this.gameEngine.log(`${player.name} 发动【枭姬】`, 'skill');
-        this.emitSkillAnimation(player.id, 'xiaoji', []);
+    // 第 9 批（2026-06-11）：executeXiaoji 已迁移到 XiaojiSkill.onAfterEquipLost，死代码完全删除
 
-        const drawnCards = this.drawCards(player, 2);
-        this.emitCardDraw(player.id, drawnCards);
-        this.gameEngine.log(`${player.name} 摸了2张牌`, 'card');
-
-        return {
-            success: true,
-            triggered: true,
-            drawCount: 2,
-            drawnCards: drawnCards.map(c => this.serializeCard(c))
-        };
+    // executeJieyin 死代码已完全删除（2026-06-12 第 15 批）
+    // 迁移到 JieyinSkill.onActivateSkill（bootstrap.js 注册）
+    // 旧 P0 bug 修复：原实现缺少 target.gender='male' 和 target.hp<maxHp 检查
+    // 新实现走 loseCardsFromHandAsync 统一失去入口
+    async executeJieyin() {
+        return { success: false, error: 'JieyinSkill has been migrated to skill class. Use skillRegistry.dispatchTiming("onActivateSkill", ctx, player) instead.' };
     }
 
-    async executeJieyin(player, target) {
-        if (!target || target.isDead) {
-            return { success: false, error: '无效的目标' };
-        }
-
-        if (player.handCards.length < 2) {
-            return { success: false, error: '手牌不足' };
-        }
-
-        this.gameEngine.log(`${player.name} 发动【结姻】`, 'skill');
-        this.emitSkillAnimation(player.id, 'jieyin', [target]);
-
-        const discarded = player.handCards.slice(-2);
-        for (const c of discarded) await this.gameEngine.discardCard(player, c, { reason: 'jieyin' });
-        this.gameEngine.log(`${player.name} 弃置了2张手牌`, 'card');
-
-        let healed = 0;
-        if (player.hp < player.maxHp) {
-            player.hp = Math.min(player.maxHp, player.hp + 1);
-            this.emitHeal(player.id, 1);
-            healed++;
-        }
-        if (target.hp < target.maxHp) {
-            target.hp = Math.min(target.maxHp, target.hp + 1);
-            this.emitHeal(target.id, 1);
-            healed++;
-        }
-
-        if (healed > 0) {
-            this.gameEngine.log(`${healed > 1 ? '双方' : '目标'}回复了${healed > 1 ? '各' : ''}1点体力`, 'heal');
-        }
-
-        return {
-            success: true,
-            triggered: true,
-            discardedCards: discarded.map(c => this.serializeCard(c)),
-            healed: healed
-        };
+    // executeDingpin 死代码已完全删除（2026-06-11 第 11 批）
+    // 迁移到 DingpinSkill.onActivateSkill（bootstrap.js 注册）
+    // 旧实现 5 个 P0/P1 bug：未检查受伤、未检查类别差异、未查 usedOnTargets、无类别追踪、翻面 toggle 错
+    async executeDingpin() {
+        return { success: false, error: 'DingpinSkill has been migrated to skill class. Use skillRegistry.dispatchTiming("onActivateSkill", ctx, player) instead.' };
     }
 
-    async executeJingce(player) {
-        const cardsUsed = player.cardsUsedThisTurn || 0;
-
-        if (cardsUsed < player.hp) {
-            return { success: false, error: '使用的牌数不足' };
-        }
-
-        this.gameEngine.log(`${player.name} 发动【精策】`, 'skill');
-        this.emitSkillAnimation(player.id, 'jingce', []);
-
-        const drawnCards = this.drawCards(player, 2);
-        this.emitCardDraw(player.id, drawnCards);
-        this.gameEngine.log(`${player.name} 摸了2张牌`, 'card');
-
-        return {
-            success: true,
-            triggered: true,
-            drawCount: 2,
-            drawnCards: drawnCards.map(c => this.serializeCard(c))
-        };
-    }
-
-    async executeDingpin(player, target, card) {
-        if (!target || target.isDead) {
-            return { success: false, error: '无效的目标' };
-        }
-
-        if (player.handCards.length < 1) {
-            return { success: false, error: '没有手牌可弃置' };
-        }
-
-        this.gameEngine.log(`${player.name} 发动【定品】`, 'skill');
-        this.emitSkillAnimation(player.id, 'dingpin', [target]);
-
-        const cardIndex = player.handCards.indexOf(card);
-        if (cardIndex > -1) {
-            await this.gameEngine.discardCard(player, card, { reason: 'dingpin' });
-        }
-        this.gameEngine.log(`${player.name} 弃置了【${card?.name || '牌'}】`, 'card');
-
-        const dingpinJudgeCard = { name: '定品', key: 'dingpin', toJSON() { return { name: '定品', key: 'dingpin' }; } };
-        const judgeCard = await this.gameEngine.performJudge(target, dingpinJudgeCard);
-        if (!judgeCard) {
-            return { success: false, error: '牌堆为空' };
-        }
-        this.gameEngine.log(`${target.name} 的判定牌为【${judgeCard?.name || '?'}】`, 'card');
-
-        const suitName = judgeCard?.suit?.name || judgeCard?.suit;
-        const isBlack = suitName === 'spade' || suitName === 'club';
-
-        let result = null;
-        if (isBlack) {
-            const lostHp = target.maxHp - target.hp;
-            const drawnCards = this.drawCards(target, lostHp);
-            this.emitCardDraw(target.id, drawnCards);
-            this.gameEngine.log(`${target.name} 摸了${lostHp}张牌`, 'card');
-
-            if (!player.dingpinUsedOnTargets) {
-                player.dingpinUsedOnTargets = [];
-            }
-            player.dingpinUsedOnTargets.push(target.id);
-
-            result = { type: 'black', drawCount: lostHp, drawnCards: drawnCards.map(c => this.serializeCard(c)) };
-        } else {
-            player.flipped = !player.flipped;
-            this.emitPlayerFlip(player.id, player.flipped);
-            this.gameEngine.log(`${player.name} 的武将牌翻面`, 'system');
-            result = { type: 'red', flipped: player.flipped };
-        }
-
-        return {
-            success: true,
-            triggered: true,
-            judgeCard: this.serializeCard(judgeCard),
-            suit: suitName,
-            ...result
-        };
-    }
-
+    // 第 18 批（2026-06-12）：executeFaen 已迁移到 FaenSkill.onAfterFlipOrChain
+    // 旧实现完全删除（OnlineSkillHandler.js:326-347, 21 行内联代码）
     async executeFaen(player, target) {
-        if (!target || target.isDead) {
-            return { success: false, error: '无效的目标' };
-        }
-
-        this.gameEngine.log(`${player.name} 发动【法恩】`, 'skill');
-        this.emitSkillAnimation(player.id, 'faen', [target]);
-
-        const drawnCards = this.drawCards(target, 1);
-        this.emitCardDraw(target.id, drawnCards);
-        this.gameEngine.log(`${target.name} 摸了一张牌`, 'card');
-
-        return {
-            success: true,
-            triggered: true,
-            drawCount: 1,
-            drawnCards: drawnCards.map(c => this.serializeCard(c))
-        };
+        return { success: false, error: 'FaenSkill has been migrated to skill class. Use skillRegistry.dispatchTiming("afterFlipOrChain", ctx, player) instead.' };
     }
 
     async executeNiepan(player) {
@@ -663,8 +359,11 @@ export class OnlineSkillHandler {
 
         player.chained = false;
 
-        const drawnCards = this.drawCards(player, 3);
-        this.emitCardDraw(player.id, drawnCards);
+        // P5 摸牌流程统一（2026-06-11）：走 executeDraw 触发完整时点
+        const drawnCards = await this.drawCardsAsync(player, 3, {
+            phase: 'skill',
+            reason: 'niepan'
+        });
         this.gameEngine.log(`${player.name} 摸了3张牌`, 'card');
 
         player.hp = 3;
@@ -683,27 +382,16 @@ export class OnlineSkillHandler {
         };
     }
 
-    async executeWansha(player) {
-        const currentPlayer = this.gameEngine.players[this.gameEngine.currentPlayerIndex];
-        if (currentPlayer !== player) {
-            return { success: false, error: '不是当前回合角色' };
-        }
-
-        return {
-            success: true,
-            passive: true,
-            wanshaActive: true,
-            message: '完杀生效，除贾诩外只有濒死角色才能使用桃'
-        };
+    // executeWansha 死代码已完全删除（2026-06-11 第 12 批）
+    // 迁移到 WanshaSkill.canRescueWithTao（LockedSkill + 纯被动统一查询接口）
+    async executeWansha() {
+        return { success: false, error: 'WanshaSkill has been migrated to skill class. Use skillRegistry.canRescueWithTao instead.' };
     }
 
-    async executeWeimu(player) {
-        return {
-            success: true,
-            passive: true,
-            weimuActive: true,
-            message: '帷幕生效，不能成为黑色锦囊的目标'
-        };
+    // executeWeimu 死代码已完全删除（2026-06-11 第 12 批）
+    // 迁移到 WeimuSkill.canBeTargetedByCard（LockedSkill + 纯被动统一查询接口）
+    async executeWeimu() {
+        return { success: false, error: 'WeimuSkill has been migrated to skill class. Use skillRegistry.canBeTargetedByCard instead.' };
     }
 
     async executeLuanwu(player) {
@@ -772,52 +460,15 @@ export class OnlineSkillHandler {
         };
     }
 
-    async executeMengjin(player, target) {
-        if (!target || target.isDead) {
-            return { success: false, error: '无效的目标' };
-        }
+    // 第 10 批（2026-06-11）：executeMengjin 已迁移到 MengjinSkill.onAfterShaDodged，死代码完全删除
+    // 触发时点：afterShaDodged（已存在，2026-06-10 项目补正）；ShaUseSystem.handleTimingAfterShaDodged 加 skillMigration.mengjin 守卫
 
-        this.gameEngine.log(`${player.name} 发动【猛进】`, 'skill');
-        this.emitSkillAnimation(player.id, 'mengjin', [target]);
-
-        const equipSlots = ['weapon', 'armor', 'horseMinus', 'horsePlus'];
-        const allCards = [
-            ...(target.handCards || []),
-            ...equipSlots.map(slot => target.equipments?.[slot]).filter(c => c)
-        ];
-
-        if (allCards.length === 0) {
-            return { success: true, triggered: true, discarded: null };
-        }
-
-        const discardedCard = allCards[Math.floor(Math.random() * allCards.length)];
-
-        await this.gameEngine.discardCard(target, discardedCard, { reason: 'mengjin' });
-        this.gameEngine.log(`${target.name} 弃置了【${discardedCard?.name || '牌'}】`, 'card');
-
-        return {
-            success: true,
-            triggered: true,
-            discardedCard: this.serializeCard(discardedCard)
-        };
-    }
-
-    async executeJuece(player, target) {
-        if (!target || target.isDead) {
-            return { success: false, error: '无效的目标' };
-        }
-
-        this.gameEngine.log(`${player.name} 发动【绝策】`, 'skill');
-        this.emitSkillAnimation(player.id, 'juece', [target]);
-
-        await this.gameEngine.dealDamageAsync(target, player, 1, 'normal');
-        this.gameEngine.log(`${target.name} 受到1点伤害`, 'damage');
-
-        return {
-            success: true,
-            triggered: true,
-            damage: 1
-        };
+    // executeJuece 死代码已完全删除（2026-06-12 第 15 批）
+    // 迁移到 JueceSkill.onTurnEndBefore（bootstrap.js 注册）
+    // 旧 P0 bug 修复：原实现是空 stub，未实现本回合失去过牌过滤
+    // 新实现：turnEndBefore 时点自动触发，targets 列表来自 ctx.lostCardTargets
+    async executeJuece() {
+        return { success: false, error: 'JueceSkill has been migrated to skill class. Use skillRegistry.dispatchTiming("turnEndBefore", ctx, player) instead.' };
     }
 
     async executeMieji(player, target, card) {
@@ -860,67 +511,11 @@ export class OnlineSkillHandler {
         };
     }
 
+    // 第 18 批（2026-06-12）：executeFencheng 已迁移到 FenchengSkill.onActivateSkill
+    // 旧实现完全删除（OnlineSkillHandler.js:557-618, 61 行内联代码）
+    // **修复 P0 BUG**：旧实现用 state.used 简易标志限定技，新 Skill 类改用 checkSkillLimit
     async executeFencheng(player) {
-        const state = this.getOrCreateSkillState(player.id, 'fencheng');
-        if (state.used) {
-            return { success: false, error: '焚城已使用' };
-        }
-
-        this.gameEngine.log(`${player.name} 发动【焚城】`, 'skill');
-        this.emitSkillAnimation(player.id, 'fencheng', []);
-
-        const currentIndex = this.gameEngine.players.findIndex(p => p.id === player.id);
-        const otherPlayers = [];
-
-        for (let i = 1; i < this.gameEngine.players.length; i++) {
-            const idx = (currentIndex + i) % this.gameEngine.players.length;
-            if (!this.gameEngine.players[idx].isDead) {
-                otherPlayers.push(this.gameEngine.players[idx]);
-            }
-        }
-
-        let lastDiscardCount = 0;
-        const results = [];
-
-        for (const target of otherPlayers) {
-            const minDiscard = lastDiscardCount + 1;
-            const canDiscard = (target.handCards?.length || 0) >= minDiscard;
-
-            let choice = canDiscard ? 'discard' : 'damage';
-            let discardedCount = 0;
-
-            if (choice === 'discard') {
-                const handCount = target.handCards?.length || 0;
-                discardedCount = Math.min(handCount, minDiscard);
-
-                const discarded = target.handCards.slice(-discardedCount);
-                for (const c of discarded) await this.gameEngine.discardCard(target, c, { reason: 'fencheng' });
-
-                if (discarded.length > 0) {
-                    this.gameEngine.log(`${target.name} 弃置了${discardedCount}张牌`, 'card');
-                }
-
-                lastDiscardCount = discardedCount;
-            } else {
-                await this.gameEngine.dealDamageAsync(target, player, 2, 'fire');
-                this.gameEngine.log(`${target.name} 受到2点火焰伤害`, 'damage');
-                lastDiscardCount = 0;
-            }
-
-            results.push({
-                playerId: target.id,
-                choice,
-                discardedCount
-            });
-        }
-
-        state.used = true;
-
-        return {
-            success: true,
-            triggered: true,
-            results
-        };
+        return { success: false, error: 'FenchengSkill has been migrated to skill class. Use skillRegistry.dispatchTiming("onActivateSkill", ctx, player) instead.' };
     }
 
     async executeQicai(player) {
@@ -957,77 +552,27 @@ export class OnlineSkillHandler {
     }
 
     async executeTieji(player, target) {
-        if (!target || target.isDead) {
-            return { success: false, error: '无效的目标' };
-        }
-
-        this.gameEngine.log(`${player.name} 发动【铁骑】`, 'skill');
-        this.emitSkillAnimation(player.id, 'tieji', [target]);
-
-        return {
-            success: true,
-            triggered: true,
-            cannotBeDodged: true,
-            targetId: target.id
-        };
+        // ⚠️ 死代码 + Bug（2026-06-09 审核发现）
+        // 真实执行路径：GameEngine.handleTimingCanRespondShan:5283-5318（与服务端同源，联机模式走同一时点）
+        // 旧实现是简化版：直接 cannotBeDodged=true 跳过判定，这是规则级严重 bug（铁骑必须判定红色才生效）。
+        // 联机模式不会真的走到这里，但保留旧入口会导致回归风险。
+        // 任何调用方都会立即报错，便于发现遗漏的迁移点。
+        throw new Error(
+            '[OnlineSkillHandler.executeTieji] 死代码 + Bug：铁骑已由 handleTimingCanRespondShan 统一处理（联机/单机同源），请使用 SkillRegistry 而非本入口。'
+        );
     }
 
-    async executeJijiu(player, card) {
-        if (player.isMyTurn && player.isMyTurn()) {
-            return { success: false, error: '回合外才能发动急救' };
-        }
+    // executeJijiu 已于 2026-06-11 第 8 批迁移中清理
+    // 旧实现：OnlineSkillHandler.executeJijiu (OnlineSkillHandler.js:948-972) 协议占位
+    // 新实现：JijiuSkill.js（isConvert=true + onActivateSkill + GameEngine.handleDyingAsync 路由）
+    // 死代码处理：用户决定 2026-06-11 "不保留（旧实现作死代码清理）"
+    // → 完全删除函数体
 
-        if (!card || (!card.isRed && card.suit?.color !== 'red')) {
-            return { success: false, error: '红色牌才能当桃使用' };
-        }
-
-        this.gameEngine.log(`${player.name} 发动【急救】`, 'skill');
-        this.emitSkillAnimation(player.id, 'jijiu', []);
-
-        if (player.hp < player.maxHp) {
-            player.hp = Math.min(player.maxHp, player.hp + 1);
-            this.emitHeal(player.id, 1);
-            this.gameEngine.log(`${player.name} 回复1点体力`, 'heal');
-        }
-
-        return {
-            success: true,
-            triggered: true,
-            usedAs: 'tao',
-            healed: 1
-        };
-    }
-
-    async executeLeiji(player, target) {
-        if (!target || target.isDead) {
-            return { success: false, error: '无效的目标' };
-        }
-
-        this.gameEngine.log(`${player.name} 发动【雷击】`, 'skill');
-        this.emitSkillAnimation(player.id, 'leiji', [target]);
-
-        const leijiJudgeCard = { name: '雷击', key: 'leiji', toJSON() { return { name: '雷击', key: 'leiji' }; } };
-        const judgeCard = await this.gameEngine.performJudge(player, leijiJudgeCard);
-        if (!judgeCard) {
-            return { success: false, error: '牌堆为空' };
-        }
-        this.gameEngine.log(`${target.name} 的判定牌为【${judgeCard?.name || '?'}】`, 'card');
-
-        const suitName = judgeCard?.suit?.name || judgeCard?.suit;
-        let damaged = false;
-
-        if (suitName === 'spade' && judgeCard?.rank >= 2 && judgeCard?.rank <= 9) {
-            await this.gameEngine.dealDamageAsync(target, player, 2, 'thunder');
-            this.gameEngine.log(`${target.name} 受到2点雷电伤害`, 'damage');
-            damaged = true;
-        }
-
-        return {
-            success: true,
-            triggered: true,
-            judgeCard: this.serializeCard(judgeCard),
-            damaged
-        };
+    // executeLeiji 死代码已完全删除（2026-06-12 第 16 批）
+    // 迁移到 LeijiSkill.onAfterShanPlayed（bootstrap.js 注册）
+    // 旧 P0 bug 修复：判定 `rank >= 2 && rank <= 9` 是闪电的限制，官方规则雷击只判花色 = 黑桃
+    async executeLeiji() {
+        return { success: false, error: 'LeijiSkill has been migrated to skill class. Use skillRegistry.dispatchTiming("afterShanPlayed", ctx, player) instead.' };
     }
 
     async executeGuidao(player, target) {
@@ -1046,15 +591,11 @@ export class OnlineSkillHandler {
         };
     }
 
-    async executeLianhuan(player) {
-        return {
-            success: true,
-            passive: true,
-            canConvert: true,
-            convertTo: 'tiesuo',
-            message: '连环：可将梅花牌当铁索连环使用'
-        };
-    }
+    // executeLianhuan 已于 2026-06-11 第 8 批迁移中清理
+    // 旧实现：OnlineSkillHandler.executeLianhuan (OnlineSkillHandler.js:1022-1030) 协议占位（返回 convertTo='tiesuo'）
+    // 新实现：LianhuanSkill.js（isConvert=true + onActivateSkill + executeTiesuo/recastCardAsync 复用）
+    // 死代码处理：用户决定 2026-06-11 "不保留（旧实现作死代码清理）"
+    // → 完全删除函数体
 
     async executeBuqu(player, damageCard) {
         this.gameEngine.log(`${player.name} 发动【不屈】`, 'skill');

@@ -1,0 +1,163 @@
+/**
+ * MengjinSkill - 猛进（庞德）
+ *
+ * 技能描述：当你使用的【杀】被其他角色使用的【闪】抵消时，你可以弃置该角色的一张牌。
+ *
+ * 技能类型：主动技（杀被闪抵消时询问发动）
+ * 触发时点：afterShaDodged（杀被闪抵消后时点）
+ *
+ * 设计说明（方案 E：技能类化迁移）：
+ * - 完美复刻 SkillExecutor.js:2651-2700 的 executeMengjin 实现
+ * - **P1 bug 修复**：[v2:95](file:///e:/WB/CODE/kimi_sanguosha/.trae/documents/三国杀技能规则对齐审核报告_v2.md#L95) 旧实现
+ *   `target.cannotBeTargeted` 错 — 实际是检查 target.handCards 缺失场景
+ *   新类化重写更直接：扫描 target.handCards + target.equipments 收集 allCards，过滤空
+ * - **触发条件**：attacker 有猛进 + 杀被闪抵消（afterShaDodged 时点已隐含"被闪抵消"语义）
+ * - **目标选择**：target 的一张牌（手牌 + 装备）
+ * - **执行依赖**：调用 GameEngine.discardCard 弃置
+ *
+ * 时点设计（2026-06-11 用户确认）：
+ * - 用 afterShaDodged（已存在，2026-06-10 项目补正）
+ * - shared/skills.js trigger='shaDodged' 是其别名
+ * - 实际触发位置：ShaUseSystem.handleTimingAfterShaDodged
+ * - 需要加 skillMigration.mengjin 守卫
+ *
+ * AI 决策：
+ * - 旧实现 AI 策略：target.handCards.length === 0 && 装备齐全 → 发动弃装备
+ * - 新类化保留同样策略
+ *
+ * 旧实现位置（保留作为兜底，本类通过 skillMigration.mengjin 开关切换）：
+ * - SkillExecutor.executeMengjin (SkillExecutor.js:2651)
+ *
+ * 双端不一致（详见 MIGRATION_CLIENT_TODO.md）：
+ * - 客户端 trigger='shaDodged'（与服务端 afterShaDodged 同义）
+ * - 客户端 cannotBeTargeted 错（[v2:95](file:///e:/WB/CODE/kimi_sanguosha/.trae/documents/三国杀技能规则对齐审核报告_v2.md#L95)）— 新类化已修复
+ */
+
+import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+
+const EQUIP_SLOTS = ['weapon', 'armor', 'horseMinus', 'horsePlus'];
+
+export class MengjinSkill extends ActiveSkill {
+    constructor(meta, engine) {
+        super({
+            ...meta,
+            source: SKILL_SOURCES.HERO,
+            behavior: SKILL_BEHAVIORS.ACTIVE,
+            triggers: ['afterShaDodged']  // 杀被闪抵消后
+        }, engine);
+    }
+
+    /**
+     * 杀被闪抵消时点：猛进发动逻辑
+     * 完美复刻 SkillExecutor.executeMengjin
+     *
+     * @param {object} ctx - afterShaDodged 上下文 { source, target, shaCard }
+     * @param {Player} source - 杀的使用者（猛进持有者）
+     */
+    async onAfterShaDodged(ctx, source) {
+        // 1. 必传字段检查
+        if (!source || source.isDead) return;
+        const { target } = ctx || {};
+        if (!target || target.isDead) return;
+        const e = this.engine;
+
+        // 2. 收集 target 的所有牌（手牌 + 装备）
+        const allCards = [
+            ...(target.handCards || []),
+            ...EQUIP_SLOTS.map(slot => target.equipments?.[slot]).filter(c => c)
+        ];
+
+        if (allCards.length === 0) {
+            return { success: true, triggered: false, reason: 'no_cards_to_discard' };
+        }
+
+        // 3. 询问发动
+        const useMengjin = await e.skillExecutor.askSkillUse(source, {
+            responseType: 'mengjin',
+            skillName: '猛进',
+            reason: `是否发动【猛进】弃置${target.name}的一张牌？`
+        });
+        if (!useMengjin) return;
+
+        // 4. 暗双将亮将
+        e.checkAndRevealForSkill(source, '猛进');
+
+        // 5. log + emit
+        e.log(`${e.getPlayerLogName(source)} 发动【猛进】`, 'skill', { playerId: source.id, skill: 'mengjin' });
+        e.emit('skill_activated', {
+            playerId: source.id,
+            skillId: 'mengjin',
+            targets: [target.id],
+            timestamp: Date.now()
+        });
+
+        // 6. 选择 target 的哪张牌弃置
+        const pickResult = await e.skillExecutor.requestPlayerChoice(source, {
+            responseType: 'mengjin_card',
+            candidates: allCards,
+            reason: `发动【猛进】，请选择弃置${target.name}的哪张牌`,
+            parseResponse: (resp) => {
+                if (resp.cardId) {
+                    const card = allCards.find(c => c.id === resp.cardId);
+                    if (card) return { card };
+                }
+                return { fallback: true };
+            },
+            aiChoice: () => {
+                // AI 策略：手牌优先（手牌价值更高）→ 但实际是放弃对方的手牌，AI 倾向弃装备（更稳）
+                const equipCards = allCards.filter(c =>
+                    EQUIP_SLOTS.some(slot => target.equipments?.[slot]?.id === c.id)
+                );
+                if (equipCards.length > 0) {
+                    return { card: equipCards[Math.floor(Math.random() * equipCards.length)] };
+                }
+                return { card: allCards[Math.floor(Math.random() * allCards.length)] };
+            }
+        });
+        if (!pickResult?.card) return;
+        const discardedCard = pickResult.card;
+
+        // 7. 弃置该牌
+        await e.discardCard(target, discardedCard, { reason: 'mengjin' });
+
+        return {
+            success: true,
+            triggered: true,
+            discardedCard: discardedCard.toJSON ? discardedCard.toJSON() : discardedCard
+        };
+    }
+
+    /**
+     * AI 决策：默认发动（弃置对方一张牌是收益高的）
+     * - 目标无牌时（手牌 + 装备 = 0）已在外层拦截（allCards.length === 0）
+     */
+    aiShouldActivate(player, context, gameState) {
+        const target = context?.target;
+        if (!target || target.isDead) {
+            return { activate: false, reason: 'no_valid_target' };
+        }
+        // target 至少有一张牌
+        const hasHandCard = target.handCards && target.handCards.length > 0;
+        const hasEquip = EQUIP_SLOTS.some(slot => target.equipments?.[slot]);
+        if (!hasHandCard && !hasEquip) {
+            return { activate: false, reason: 'no_cards_to_discard' };
+        }
+        return { activate: true, reason: 'discard_opponent_card' };
+    }
+}
+
+/**
+ * 猛进技能元数据
+ * 与 shared/skills.js 中的 mengjin 元数据完全一致
+ */
+export const MENGJIN_META = {
+    id: 'mengjin',
+    name: '猛进',
+    source: SKILL_SOURCES.HERO,
+    type: 'active',
+    behavior: SKILL_BEHAVIORS.ACTIVE,
+    targetType: null,
+    triggers: ['afterShaDodged'],
+    revealBehavior: 'prompt',
+    description: '当你使用的【杀】被其他角色使用的【闪】抵消时，你可以弃置该角色的一张牌。'
+};

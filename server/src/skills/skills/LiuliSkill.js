@@ -1,0 +1,242 @@
+/**
+ * LiuliSkill - 流离（大乔）
+ *
+ * 技能描述：当你成为【杀】的目标后，你可以弃置一张牌并选择你攻击范围内的一名其他角色，
+ *          将此【杀】转移给该角色。
+ *
+ * 技能类型：ActiveSkill（主动发动型）
+ * 触发方式：afterTargeted 时点
+ *
+ * 设计说明（方案 E：技能类化迁移，第 22 批）：
+ * - 挂 afterTargeted 时点（杀成为目标后）
+ * - **官方规则完全对齐**：
+ *   - 触发时点：成为【杀】的目标**之后**（afterTargeted）
+ *   - "弃置一张牌" = 主动弃 1 张（手牌/装备）
+ *   - 选择大乔**攻击范围内**的一名其他角色（除大乔自己 + 杀的使用者）
+ *   - 将此【杀】**转移**给新目标（不影响使用者、卡牌）
+ *   - **连续转移**：用户决策 2026-06-12 - "不限制，可连续转移"（不阻止新目标再次流离）
+ *
+ * 旧实现位置（保留作为兜底，本类通过 skillMigration.liuli 开关切换）：
+ * - GameEngine.handleTimingAfterTargeted (GameEngine.js:5304-5374, 内联 ~60 行)
+ * - ShaUseSystem.js:75-82 消费 context.newTarget 重新调用 executeSha
+ *
+ * 转移机制（与现有实现保持一致）：
+ * - 设置 context.redirected = true; context.newTarget = newTarget
+ * - ShaUseSystem 检测后递归调用 e.executeSha(attacker, newTarget, { ..., liuliRedirected: true })
+ * - 新目标重新走 beforeTargeted → onTargeted → afterTargeted 流程
+ * - **递归流离**：如新目标也是大乔 + 满足条件，可再次流离（用户决策不限制）
+ *
+ * AI 策略（用户决定 2026-06-12：智能 AI）：
+ * - 是否发动：成为杀目标 + 有可弃的牌 + 攻击范围内有可转移的角色 → 发动
+ * - 目标选择：选 hp 最少的攻击范围内其他角色
+ * - 弃牌选择：选价值最低的牌
+ *
+ * 双端不一致（详见 MIGRATION_CLIENT_TODO.md）：
+ * - 客户端 trigger='becomeTarget'（UI 分类字段）
+ * - 客户端 AI 是 random → 现 Skill 类已完善为智能 AI
+ * - 元数据已统一为 ACTIVE 类型
+ */
+
+import { BaseSkill, SKILL_SOURCES, SKILL_TYPES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+
+export class LiuliSkill extends BaseSkill {
+    constructor(meta, engine) {
+        super({
+            ...meta,
+            source: SKILL_SOURCES.HERO,
+            type: SKILL_TYPES.ACTIVE,
+            behavior: SKILL_BEHAVIORS.TRIGGER,
+            triggers: ['afterTargeted']
+        }, engine);
+    }
+
+    /**
+     * 杀成为目标时点
+     * 完美复刻 官方规则"当你成为【杀】的目标后，你可以弃置一张牌并选择你攻击范围内的一名其他角色，将此【杀】转移给该角色"
+     *
+     * @param {object} ctx - afterTargeted context
+     *   { source, target, cardKey, card, redirected, newTarget }
+     * @param {Player} player - 杀的目标（大乔）
+     */
+    async onAfterTargeted(ctx, player) {
+        if (!ctx || !player || player.isDead) return;
+        if (ctx.cardKey !== 'sha') return;
+        if (ctx.redirected) return;  // 已被流离转移过的不再处理（避免循环）
+
+        const source = ctx.source;
+        if (!source || source.id === player.id) return;
+
+        // 检查大乔是否有可弃的牌
+        const handCards = player.handCards || [];
+        const equipCards = Object.values(player.equipments || {}).filter(e => e !== null);
+        const allCards = [...handCards, ...equipCards];
+        if (allCards.length === 0) return;
+
+        // 找大乔攻击范围内**其他**角色（除自己 + 杀使用者）
+        const validTargets = (this.engine?.players || []).filter(p =>
+            !p.isDead && p.id !== player.id && p.id !== source.id &&
+            this._isInAttackRange(player, p)
+        );
+        if (validTargets.length === 0) return;
+
+        // 询问大乔是否发动
+        let activate = false;
+        if (player.isAI) {
+            const aiResult = this.aiShouldActivate(player, ctx, { source, validTargets });
+            activate = aiResult.activate;
+        } else {
+            activate = await this.engine.skillExecutor.askSkillUse(player, {
+                responseType: 'liuli',
+                skillName: '流离',
+                reason: '是否发动【流离】将杀转移给其他角色？',
+                extraEmitData: {
+                    availableTargets: validTargets.map(p => ({ id: p.id, name: p.name })),
+                    sourcePlayerId: source.id
+                }
+            });
+        }
+        if (!activate) return;
+
+        // AI 选择目标
+        let newTarget = null;
+        if (player.isAI) {
+            newTarget = this.aiSelectTarget(player, validTargets, ctx, { source });
+        } else {
+            const targetResp = await this.engine.skillExecutor.askAndPick?.(player, {
+                responseType: 'liuli',
+                skillName: '流离',
+                reason: '请选择将杀转移给哪名角色？',
+                extraEmitData: {
+                    availableTargets: validTargets.map(p => ({ id: p.id, name: p.name })),
+                    sourcePlayerId: source.id
+                },
+                pickFrom: 'target'
+            });
+            if (targetResp?.targetId) {
+                newTarget = this.engine.getPlayer?.(targetResp.targetId);
+            }
+        }
+        if (!newTarget || newTarget.isDead) return;
+
+        // AI / 人类玩家：选择弃牌
+        let discardCard = null;
+        if (player.isAI) {
+            discardCard = this.aiSelectCard(player, allCards, ctx, {});
+        } else {
+            const cardResp = await this.engine.skillExecutor.askAndPick?.(player, {
+                responseType: 'liuli',
+                skillName: '流离',
+                reason: '请选择一张牌弃置（包括手牌和装备）',
+                extraEmitData: {
+                    handCardIds: handCards.map(c => c.id),
+                    equipCardIds: equipCards.map(c => c.id)
+                },
+                pickFrom: 'card'
+            });
+            if (cardResp?.cardId) {
+                discardCard = handCards.find(c => c.id === cardResp.cardId) ||
+                              equipCards.find(c => c.id === cardResp.cardId);
+            }
+            if (!discardCard) discardCard = handCards[0] || equipCards[0];
+        }
+        if (!discardCard) return;
+
+        // 弃牌
+        await this.engine.discardCard(player, discardCard, { reason: 'liuli' });
+
+        // 标记 context 为已重定向
+        ctx.redirected = true;
+        ctx.newTarget = newTarget;
+
+        this.engine.log(`${player.name} 发动【流离】，弃置【${discardCard.name}】，将杀转移给 ${newTarget.name}`, 'skill');
+        this.engine.emit('skill_activated', {
+            playerId: player.id,
+            skillId: 'liuli',
+            targets: [source.id, newTarget.id],
+            discardedCard: discardCard.toJSON ? discardCard.toJSON() : discardCard
+        });
+
+        // 如果是手牌，触发 afterHandCardLost 时点（连营可能触发）
+        const isEquipCard = equipCards.includes(discardCard);
+        if (!isEquipCard && player.handCards.length === 0) {
+            await this.engine.triggerTiming?.('afterHandCardLost', { playerId: player.id, lostCount: 1 });
+        }
+    }
+
+    /**
+     * 检查大乔是否在攻击范围内能到 target
+     * 复用 engine.isInAttackRange（与现有 GameEngine 内联实现一致）
+     */
+    _isInAttackRange(from, to) {
+        if (typeof this.engine?.isInAttackRange === 'function') {
+            return this.engine.isInAttackRange(from, to);
+        }
+        // 兜底：座位距离 <= 1
+        const players = this.engine?.players || [];
+        const fromIdx = players.findIndex(p => p.id === from.id);
+        const toIdx = players.findIndex(p => p.id === to.id);
+        if (fromIdx === -1 || toIdx === -1) return false;
+        const n = players.length;
+        const cw = (toIdx - fromIdx + n) % n;
+        const ccw = (fromIdx - toIdx + n) % n;
+        return Math.min(cw, ccw) === 1;
+    }
+
+    /**
+     * AI 是否应该发动
+     * 条件：成为杀目标 + 有可弃的牌 + 攻击范围内有可转移的角色
+     */
+    aiShouldActivate(player, context, gameState) {
+        const handCards = player.handCards || [];
+        const equipCards = Object.values(player.equipments || {}).filter(e => e !== null);
+        if (handCards.length === 0 && equipCards.length === 0) {
+            return { activate: false, reason: 'no_cards_to_discard' };
+        }
+        if (!gameState?.validTargets || gameState.validTargets.length === 0) {
+            return { activate: false, reason: 'no_valid_targets' };
+        }
+        // 智能：仅在攻击范围内有 hp 比我少的目标时发动（避免转移给更强的敌人）
+        const weakerTargets = gameState.validTargets.filter(p => p.hp <= player.hp);
+        if (weakerTargets.length === 0) {
+            return { activate: false, reason: 'no_weaker_targets' };
+        }
+        return { activate: true, reason: 'has_weaker_targets' };
+    }
+
+    /**
+     * AI 选择目标
+     * 策略：选 hp 最少的攻击范围内其他角色（已过滤）
+     */
+    aiSelectTarget(player, candidates, context, gameState) {
+        if (!candidates || candidates.length === 0) return null;
+        const sorted = [...candidates].sort((a, b) => a.hp - b.hp);
+        return sorted[0];
+    }
+
+    /**
+     * AI 选择弃牌
+     * 策略：选价值最低的牌（手牌/装备）
+     */
+    aiSelectCard(player, candidates, context, gameState) {
+        if (!candidates || candidates.length === 0) return null;
+        // 简化：弃第一张（实际可优化为按"是否关键装备"或"花色价值"评估）
+        return candidates[0];
+    }
+}
+
+/**
+ * 流离技能元数据
+ * 与 shared/skills.js 中的 liuli 元数据完全一致
+ */
+export const LIULI_META = {
+    id: 'liuli',
+    name: '流离',
+    source: SKILL_SOURCES.HERO,
+    type: SKILL_TYPES.ACTIVE,
+    behavior: SKILL_BEHAVIORS.TRIGGER,
+    targetType: 'SELF',
+    triggers: ['afterTargeted'],
+    revealBehavior: 'prompt',  // 触发时由玩家决定
+    description: '当你成为【杀】的目标后，你可以弃置一张牌并选择你攻击范围内的一名其他角色，将此【杀】转移给该角色。',
+    heroId: 'daqiao'
+};

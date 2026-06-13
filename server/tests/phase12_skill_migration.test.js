@@ -39,58 +39,117 @@ describe('Phase 12: P0 核心助手', () => {
     });
 });
 
-describe('Phase 12: P1 4 个 thin wrapper', () => {
-    const wrappers = [
-        { name: 'executeFankui', target: 'executeFankui' },
-        { name: 'executeGanglie', target: 'executeGanglie' },
-        { name: 'executeJianxiong', target: 'executeJianxiong' },
-        { name: 'executeYiji', target: 'executeYiji' },
+describe('Phase 12: P1 4 个已迁移技能（无 thin wrapper 模式）', () => {
+    // 第 23 批（2026-06-12）：4 个已迁移技能（Fankui/Ganglie/Jianxiong/Yiji）
+    // - 旧 GameEngine.executeXxx thin wrapper 已完全删除
+    // - 改为 SkillRegistry.dispatchTiming('afterDamage', ...) 路由到 Skill.onAfterDamage
+    // - SkillExecutor.executeXxx 改为错误 stub（"XxxSkill has been migrated"）
+    const skills = [
+        { skill: 'fankui', classFile: 'FankuiSkill.js' },
+        { skill: 'ganglie', classFile: 'GanglieSkill.js' },
+        { skill: 'jianxiong', classFile: 'JianxiongSkill.js' },
+        { skill: 'yiji', classFile: 'YijiSkill.js' },
     ];
 
-    wrappers.forEach(({ name, target }) => {
-        it(`GameEngine.${name} 是 thin wrapper（单行调用 skillExecutor.${target}）`, () => {
-            // 匹配 "async executeXxx(...) { return ... this.skillExecutor.executeXxx ... }"
-            const pattern = new RegExp(
-                `(?:async\\s+)?${name}\\s*\\([^)]*\\)\\s*\\{[^}]*this\\.skillExecutor\\.${target}`
+    skills.forEach(({ skill, classFile }) => {
+        it(`${skill} Skill 类已存在 + 实现 onAfterDamage`, () => {
+            const src = fs.readFileSync(
+                path.join(SERVER_ROOT, `src/skills/skills/${classFile}`),
+                'utf8'
             );
-            expect(gameEngineSrc).toMatch(pattern);
+            const className = skill.charAt(0).toUpperCase() + skill.slice(1) + 'Skill';
+            expect(src).toMatch(new RegExp(`class\\s+${className}`));
+            expect(src).toMatch(/async\s+onAfterDamage\s*\(/);
         });
     });
 });
 
-describe('Phase 12: P2 4 个新迁移技能', () => {
+describe('Phase 12: P2 4 个新迁移技能（SkillRegistry 路由）', () => {
+    // 第 10 批（2026-06-11）：潜袭(qianxi)已完全删除 SkillExecutor.executeQianxi 旧函数体
+    // 改为走 QianxiSkill.onBeforeDamage + DamageSystem.dealDamageAsync 的 beforeDamage 时点
+    // 旧调用点：ShaUseSystem.handleTimingBeforeShaHit（已删除 e.skillExecutor.executeQianxi 调用）
+    // 第 18 批（2026-06-12）：放逐(fangzhu)、焚城(fencheng) 已完全删除 SkillExecutor.executeFangzhu/executeFencheng 旧函数体
+    // 改为走 FangzhuSkill.onAfterDamage / FenchengSkill.onActivateSkill 时点
+    // 第 23 批（2026-06-12）彻底清理双轨后：
+    // - executeNiepan 旧占位 stub 也已完全删除
+    // - executeZhangba 保留为装备技能（不在 shared/skills.js，未迁移）
+    // - 4 个装备技能：zhangba/keji/shuangxiong/jiuchi
     const skills = [
-        { name: 'executeFangzhu', wrapper: 'executeFangzhu' },
-        { name: 'executeNiepan', wrapper: 'executeNiepanDying' },
-        { name: 'executeZhangba', wrapper: 'executeZhangbaSkill' },
-        { name: 'executeQianxi', wrapper: null /* inline in handleTimingBeforeShaHit */ },
+        { name: 'executeZhangba', equip: true },
+        { name: 'executeKeji', equip: true },
+        { name: 'executeShuangxiong', equip: true },
+        { name: 'executeJiuchi', equip: true }
     ];
 
-    skills.forEach(({ name, wrapper }) => {
-        it(`SkillExecutor.${name} 已存在`, () => {
-            const pattern = new RegExp(`async\\s+${name}\\s*\\(`);
-            expect(skillExecutorSrc).toMatch(pattern);
-        });
+    skills.forEach(({ name, classFile, method, equip }) => {
+        if (equip) {
+            it(`SkillExecutor.${name} 保留为装备技能（方法存在）`, () => {
+                // 第 23 批：executeZhangba 改为 async，但其他 3 个装备技能是同步方法
+                const pattern = new RegExp(`(\\b${name}\\s*\\(|\\basync\\s+${name}\\s*\\()`);
+                expect(skillExecutorSrc).toMatch(pattern);
+            });
+        } else {
+            it(`SkillExecutor.${name} 旧死代码已删除`, () => {
+                const pattern = new RegExp(`async\\s+${name}\\s*\\(`);
+                expect(skillExecutorSrc).not.toMatch(pattern);
+            });
 
-        if (wrapper) {
-            it(`GameEngine.${wrapper} 是 thin wrapper（调用 skillExecutor.${name}）`, () => {
-                const pattern = new RegExp(
-                    `(?:async\\s+)?${wrapper}\\s*\\([^)]*\\)\\s*\\{[^}]*this\\.skillExecutor\\.${name}`
+            it(`${classFile.replace('.js', '')} Skill 类已存在 + 实现 ${method}`, () => {
+                const src = fs.readFileSync(
+                    path.join(SERVER_ROOT, `src/skills/skills/${classFile}`),
+                    'utf8'
                 );
-                expect(gameEngineSrc).toMatch(pattern);
+                const className = classFile.replace('Skill.js', '');
+                expect(src).toMatch(new RegExp(`class\\s+${className}`));
+                expect(src).toMatch(new RegExp(`async\\s+${method}\\s*\\(`));
             });
         }
     });
 
-    it('潜袭 (qianxi) 在 ShaUseSystem.handleTimingBeforeShaHit 中通过 skillExecutor 调用', () => {
-        // 验证 handleTimingBeforeShaHit 中有 executeQianxi 调用（已从 GameEngine 迁移到 ShaUseSystem）
+    it('放逐 (fangzhu) 已完全迁移到 FangzhuSkill.onAfterDamage + afterDamage 时点', () => {
+        // 第 18 批（2026-06-12）：executeFangzhu 旧死代码已完全删除
+        // 第 23 批（2026-06-12）：GameEngine.handleTimingAfterDamage 内的 'fangzhu' case + skillMigration.fangzhu 守卫已删除
+        // 新路径：GameEngine.handleTimingAfterDamage 直接 dispatchTiming('afterDamage', ...) → 遍历所有 onAfterDamage 技能 → FangzhuSkill.onAfterDamage
+        expect(skillExecutorSrc).not.toMatch(/async\s+executeFangzhu\s*\(/);
+        // FangzhuSkill 类应存在 + 实现 onAfterDamage
+        const fangzhuSkillSrc = fs.readFileSync(
+            path.join(SERVER_ROOT, 'src/skills/skills/FangzhuSkill.js'),
+            'utf8'
+        );
+        expect(fangzhuSkillSrc).toMatch(/class\s+FangzhuSkill/);
+        expect(fangzhuSkillSrc).toMatch(/async\s+onAfterDamage\s*\(/);
+    });
+
+    it('焚城 (fencheng) 已完全迁移到 FenchengSkill.onActivateSkill + onActivateSkill 时点', () => {
+        // 第 18 批（2026-06-12）：executeFencheng 旧死代码已完全删除
+        // 新路径：GameEngine.activateSkill 的通用 skillMigration 守卫 + onActivateSkill 时点 + FenchengSkill.onActivateSkill
+        expect(skillExecutorSrc).not.toMatch(/async\s+executeFencheng\s*\(/);
+        // FenchengSkill 类应存在
+        const fenchengSkillSrc = fs.readFileSync(
+            path.join(SERVER_ROOT, 'src/skills/skills/FenchengSkill.js'),
+            'utf8'
+        );
+        expect(fenchengSkillSrc).toMatch(/class\s+FenchengSkill/);
+        expect(fenchengSkillSrc).toMatch(/async\s+onActivateSkill\s*\(/);
+    });
+
+    it('潜袭 (qianxi) 已完全迁移到 QianxiSkill.onBeforeDamage + DamageSystem.beforeDamage 时点', () => {
+        // 第 10 批（2026-06-11）：executeQianxi 旧死代码已完全删除
+        // 新路径：DamageSystem.dealDamageAsync → triggerTiming('beforeDamage') → GameEngine.handleTimingBeforeDamage → skillRegistry.dispatchTiming('beforeDamage', ...) → QianxiSkill.onBeforeDamage
+        const damageSystemSrc = fs.readFileSync(
+            path.join(SERVER_ROOT, 'src/services/DamageSystem.js'),
+            'utf8'
+        );
+        // DamageSystem 中应触发 beforeDamage 时点
+        expect(damageSystemSrc).toMatch(/triggerTiming\(['"]beforeDamage['"]/);
+        // SkillExecutor.js 中 executeQianxi 旧死代码应已删除（无 async executeQianxi 方法签名）
+        expect(skillExecutorSrc).not.toMatch(/async\s+executeQianxi\s*\(/);
+        // ShaUseSystem.js 中不再调用 e.skillExecutor.executeQianxi
         const shaUseSystemSrc = fs.readFileSync(
             path.join(SERVER_ROOT, 'src/services/ShaUseSystem.js'),
             'utf8'
         );
-        // ShaUseSystem 中使用 e.skillExecutor（e = this.engine）
-        const pattern = /(?:this\.engine|e)\.skillExecutor\.executeQianxi\s*\(/;
-        expect(shaUseSystemSrc).toMatch(pattern);
+        expect(shaUseSystemSrc).not.toMatch(/(?:this\.engine|e)\.skillExecutor\.executeQianxi\s*\(/);
     });
 });
 
@@ -101,19 +160,30 @@ describe('Phase 12: 死代码清理', () => {
         expect(skillExecutorSrc).toMatch(pattern);
     });
 
-    it('SkillExecutor.executeFangzhu 旧死代码已删除（重新引入应可用）', () => {
+    it('SkillExecutor.executeFangzhu 旧死代码已完全删除（第 18 批）', () => {
+        // 第 18 批（2026-06-12）：executeFangzhu 旧死代码已完全删除
+        // 改为走 FangzhuSkill.onAfterDamage + GameEngine.handleTimingAfterDamage 守卫
         const pattern = /async\s+executeFangzhu\s*\(/;
-        expect(skillExecutorSrc).toMatch(pattern);
+        expect(skillExecutorSrc).not.toMatch(pattern);
     });
 
-    it('SkillExecutor.executeNiepan 旧死代码已删除（重新引入应可用）', () => {
+    it('SkillExecutor.executeFencheng 旧死代码已完全删除（第 18 批）', () => {
+        // 第 18 批（2026-06-12）：executeFencheng 旧死代码已完全删除
+        // 改为走 FenchengSkill.onActivateSkill + GameEngine.activateSkill 通用守卫
+        const pattern = /async\s+executeFencheng\s*\(/;
+        expect(skillExecutorSrc).not.toMatch(pattern);
+    });
+
+    // 第 23 批（2026-06-12）：executeNiepan 旧死代码已完全删除（涅盘已迁移为 NiepanSkill.onActivateSkill）
+    it('SkillExecutor.executeNiepan 旧死代码已完全删除（第 23 批）', () => {
         const pattern = /async\s+executeNiepan\s*\(/;
-        expect(skillExecutorSrc).toMatch(pattern);
+        expect(skillExecutorSrc).not.toMatch(pattern);
     });
 
-    it('SkillExecutor.executeQianxi 旧死代码已删除（重新引入应可用）', () => {
-        const pattern = /async\s+executeQianxi\s*\(/;
-        expect(skillExecutorSrc).toMatch(pattern);
+    // 第 23 批（2026-06-12）：executeQianxi 旧死代码已完全删除（涅盘/放逐/焚城旧死代码也都已完全删除）
+    // executeQianxi 改为走 DamageSystem.beforeDamage 时点 + QianxiSkill.onBeforeDamage
+    it('SkillExecutor.executeQianxi 旧死代码已完全删除（不在 SkillExecutor 中）', () => {
+        expect(skillExecutorSrc).not.toMatch(/async\s+executeQianxi\s*\(/);
     });
 });
 

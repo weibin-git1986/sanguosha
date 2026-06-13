@@ -977,7 +977,7 @@ class NetworkGameMixin {
             }
             this._cleanupPlayerPanelTargetSelect();
 
-            const { playerId, requestType, responseType, reason, sourcePlayerId, cards, yourPlayerId, shownCard, judgeResult, judgeEffectName, timeout, gameState } = data;
+            const { playerId, requestType, responseType, reason, sourcePlayerId, cards, yourPlayerId, shownCard, judgeResult, judgeEffectName, timeout, gameState, targetPlayerId, dyingPlayerId, virtualOptions } = data;
 
             // 在分发响应弹窗前，把当前 responseType 同步到 networkAdapter，
             // 这样 sendResponse 就能把正确的 type 一并发送给服务器。
@@ -1032,7 +1032,7 @@ class NetworkGameMixin {
                     message: reason,
                     timeout: responseTimeout,
                     targetPlayerId: targetPlayerId || null,
-                    dyingPlayerId: data.dyingPlayerId || dyingPlayerId || null,
+                    dyingPlayerId: dyingPlayerId || null,
                     virtualOptions: virtualOptions || null,
                     ...extra
                 };
