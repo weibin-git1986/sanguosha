@@ -6,19 +6,24 @@
 
 ---
 
-## 任务总览（按优先级排序）
+## 任务总览（按优先级 + 状态排序）
 
-| 优先级 | 任务 | 涉及行数 | 风险 | 预计工时 |
-|--------|------|---------|------|---------|
-| 🔴 P0 | OnlineSkillHandler 死代码整文件删除 | -641 | 🟢 低 | ~30 分钟 |
-| 🟢 P5 | 锁定技 inline `hasSkill` 替换为统一接口 | ~10 处 | 🟢 低 | ~1 小时 |
-| 🔴 P1 | 装备技能类化（22 个 inline → EquipmentSkill） | ~300 | 🟡 中 | ~3-4 小时 |
-| 🟡 P2 | 4 个装备技能 + `executeSkill` 入口清理 | ~150 | 🟡 中 | ~1 小时 |
-| 🟡 P3 | SkillExecutor.js 拆分（595 → ~150 行） | -445 | 🟠 中高 | ~2 小时 |
-| 🟡 P4 | GameEngine.js 进一步拆分（6498 行） | 待定 | 🟠 中高 | ~4+ 小时 |
-| 🟢 P6 | GameEventRouter 合并路径审计 | 纯审计 | 🟢 低 | ~30 分钟 |
+| 状态 | 优先级 | 任务 | 涉及行数 | 风险 | 预计工时 |
+|------|--------|------|---------|------|---------|
+| ✅ | 🔴 P0 | OnlineSkillHandler 死代码整文件删除 | -641 | 🟢 低 | ~30 分钟 |
+| ✅ | 🟢 P5 | 锁定技 inline `hasSkill` 替换为统一接口 | ~10 处 | 🟢 低 | ~1 小时 |
+| ✅ | 🟢 P6 | GameEventRouter + SkillExecutor 完整审计（产出 P3 重设计） | 纯审计 | 🟢 低 | ~30 分钟 |
+| ⏳ | 🔴 P1 | 装备技能类化（22 个 inline → EquipmentSkill） | ~300 | 🟡 中 | ~3-4 小时 |
+| ⏳ | 🟡 P2 | 4 个装备技能 + `executeSkill` 入口清理 | ~150 | 🟡 中 | ~1 小时 |
+| ⏳ | 🔴 P3 | SkillExecutor 完整迁移（重设计 6 阶段） | -445 | 🟠 中高 | ~8-10 小时 |
+| ⏳ | 🟡 P4 | GameEngine.js 进一步拆分（6498 行） | 待定 | 🟠 中高 | ~4+ 小时 |
 
 **预期总收益**：~1500+ 行代码减少 + 23 个死代码方法清理 + 22 个 inline 装备效果类化
+
+**P6 关键发现**（详见后文）：
+- SkillExecutor.js 595 行可分为 4 类：实代码 4 助手 + 4 装备执行 + 死代码 6 方法 + 冗余代理 2 方法
+- 完整迁移需 6 阶段 8-10 小时，最终彻底删除 SkillExecutor.js + SkillEffectHandler 类
+- 阶段 3.1（死代码清理 30 分钟）可立即执行，零风险
 
 ---
 
@@ -308,51 +313,6 @@ export class ZhugeSkill extends EquipmentSkill {
 
 ---
 
-## 🟡 P3：SkillExecutor.js 拆分（595 → ~150 行）
-
-### 任务目标
-将 [SkillExecutor.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/SkillExecutor.js) 内的辅助方法拆分到合适归属。
-
-### 拆分方向
-
-| 当前方法 | 建议归属 | 行数 | 优先级 |
-|---------|---------|------|-------|
-| `TRIGGER_ALIASES` 静态 | SkillRegistry（项目级常量）| ~20 | 中 |
-| `getActiveSkills` / `getConvertSkills` | 已是 SkillRegistry 代理，**删除** | ~30 | 中 |
-| `findResponseCard` | 用统一 `isConvert + canConvert` 接口替代 | ~60 | 中 |
-| `requestPlayerChoice` / `askSkillUse` / `askAndPick` | 独立 `PlayerQueryService` 或 GameEngine | ~150 | 低 |
-| `requestCard` / `discardEquip` | GameEngine 自身 | ~30 | 低 |
-
-### 拆分后 SkillExecutor 形态
-```javascript
-// 预计保留 ~150 行：
-// - 4 个装备技能 executeXxx（P2 完成后会再删 → ~50 行）
-// - executeSkill 入口（P2 完成后会删）
-// - 兜底 throw stub（防误调用）
-```
-
-### 执行步骤
-
-#### Step 3.1：迁移静态常量
-- `TRIGGER_ALIASES` → SkillRegistry 顶层常量
-- 验证 `getActiveSkills` / `getConvertSkills` 调用方（如已是代理，可直接删除）
-
-#### Step 3.2：findResponseCard 替换
-- 参照 [QixiSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/QixiSkill.js) 的 `isConvert + canConvert + getConvertibleCards` 协议
-- 改造 wusheng/longdan/zhangba/jijiu 4 个卡牌转换技能类
-- 替换 [findResponseCard](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/SkillExecutor.js#L136-L194) 全部调用
-
-#### Step 3.3：询问方法提取
-- 评估是否需要独立 `PlayerQueryService.js`
-- 或者保留在 SkillExecutor（视项目偏好决定）
-
-#### Step 3.4：测试 + 提交
-
-### 完成记录
-（待填写）
-
----
-
 ## 🟡 P4：GameEngine.js 进一步拆分（6498 行）
 
 ### 任务目标
@@ -389,48 +349,176 @@ export class ZhugeSkill extends EquipmentSkill {
 
 ---
 
-## 🟢 P6：GameEventRouter 合并路径审计
+## 🟢 P6：GameEventRouter + SkillExecutor 完整审计
 
-### 任务目标
-审计 [GameEventRouter.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/GameEventRouter.js)（20363 字节）是否充分利用，确认所有 `registerTimingHandler` 都经过此 router。
+> **用户目标（2026-06-13）**：把 SkillExecutor 完全迁移出去，它的职能已经都被技能类代替了。
+> 因此 P6 任务从"GameEventRouter 审计"升级为"SkillExecutor 完整审计 + 拆解方案"。
 
-### 执行步骤
-```bash
-# 1. 列出所有 registerTimingHandler 调用
-grep -rn "registerTimingHandler" server/src --include="*.js"
+### 1️⃣ GameEventRouter 审计结论
 
-# 2. 确认 GameEngine 中是否仍有直接调用
-grep -n "registerTimingHandler" server/src/services/GameEngine.js
+**GameEventRouter 与 SkillExecutor 职责完全独立，无整合必要**：
 
-# 3. 列出所有 handleTiming* 方法
-grep -n "handleTiming[A-Z]" server/src/services/GameEngine.js | wc -l
-```
+| 类 | 职责 | 与 SkillExecutor 关系 |
+|----|------|---------------------|
+| **GameEventRouter** | Socket.IO 50+ 事件路由（card_discarded / damage_dealt 等纯转发）| 无重叠 |
+| **SkillExecutor** | 技能激活逻辑 + 通用助手方法 | 待拆分 |
 
-### 完成标准
-- 所有 `registerTimingHandler` 都集中在 GameEventRouter 或明确职责的 System
-- GameEngine 中无散落的 `registerTimingHandler` 调用
+`registerTimingHandler` 是 SkillRegistry 时点系统（独立于 engine.on()），由 GameEngine 内部 30+ `handleTiming*` 方法承接，**不归 GameEventRouter 管**。
+
+### 2️⃣ SkillExecutor.js 当前状态（595 行）
+
+#### 实际有调用（REAL CODE）
+
+| 方法 | 行号 | 调用方数 | 备注 |
+|------|------|---------|------|
+| `askSkillUse(player, opts)` | 196-219 | 21+ Skill 类 + 3 系统 | 必需 |
+| `askAndPick(player, opts)` | 221-310 | 6+ Skill 类 | 必需 |
+| `requestPlayerChoice(player, opts)` | 67-97 | 12+ Skill 类 | 必需 |
+| `requestCard(player, opts)` | 99-115 | 4 处 | 必需 |
+| `executeSkill(skillId, ...)` | 36-61 | 1 (index.js:635) | P2 整合 |
+| `executeZhangba(player, ...)` | 317-404 | 1 (GameEngine.js:714) | P2 装备类化 |
+| `getActiveSkills(player)` | 465-486 | 1 (GameEngine.js:1307) | SkillRegistry 已有 |
+| `getConvertSkills(player)` | 488-518 | 2 (GameEngine.js:3864, 3882) | SkillRegistry 已有 |
+| `executeJiuchi/Keji/Shuangxiong` | 409-431 | 0（仅 registerDefaultHandlers 调用）| P2 装备类化 |
+
+#### 死代码（DEAD CODE - 0 调用）
+
+| 方法 | 行号 | 备注 |
+|------|------|------|
+| `findResponseCard` | 132-194 | P3 doc 提及但实际无人调 |
+| `discardEquip` | 117-130 | 0 调用 |
+| `hasHandler` | 63-65 | 0 调用 |
+| `TRIGGER_ALIASES` (static) | 436-451 | 0 调用 |
+| `checkSkillTrigger` | 453-463 | 0 调用 |
+| `registerHandler` (map wrapper) | 32-34 | 0 外部调用 |
+
+#### SkillEffectHandler 类（519-594 行，独立类）
+
+| 方法 | 行号 | 调用方 | 备注 |
+|------|------|--------|------|
+| `modifyDamage(source, target, base, type)` | 531-552 | ⚠️ 待确认 | 已被 `triggerTiming('modifyDamageAmount')` 替代 |
+| `canUseSkill(skillId, player)` | 554-594 | GameEngine.js:1307 | 走 SkillRegistry 统一接口 |
+| `registerModifier(key, fn)` | 527-529 | 0 调用 | 死代码 |
+
+#### 实例化点（2 个）
+- `GameEngine.js:140` `this.skillExecutor = new SkillExecutor(this);`
+- `GameEngine.js:140` `this.skillEffectHandler = new SkillEffectHandler(this);`
+
+### 3️⃣ SkillExecutor 完整迁移路径（用户目标导向）
+
+> 目标：**最终彻底删除 SkillExecutor.js 和 SkillEffectHandler 类**。
+
+---
+
+## 🔴 P3（重设计）：SkillExecutor 完整迁移
+
+> **原 P3 计划 2 小时已不够**，完整迁移需 8-10 小时，分 6 个阶段。
+
+### 阶段 3.1：死代码清理（~30 分钟）
+- 删除 `findResponseCard / discardEquip / hasHandler / TRIGGER_ALIASES / checkSkillTrigger / registerHandler`（共 ~120 行）
+- 删除 `SkillEffectHandler.registerModifier`（3 行）
+- 测试影响：🟢 0（无外部调用）
+- 测试基线：89 文件 / 1841 通过
+
+### 阶段 3.2：装备技能类化（~2 小时，需先做 P2）
+- 4 个装备技能迁为 `EquipmentSkill` 子类：
+  - **ZhangbaSkill**（丈八蛇矛，~88 行实代码）
+  - **JiuchiSkill**（酒诗，~9 行）
+  - **KejiSkill**（克己，~3 行）
+  - **ShuangxiongSkill**（双雄，~3 行）
+- 删除 `registerDefaultHandlers` + 4 个 `executeXxx` + `skillHandlers` Map
+- 涉及 `bootstrap.js` 注册 + 4 个新 Skill 类 + 4 个测试文件
+- 与 P2 装备技能类化合并实施
+
+### 阶段 3.3：通用助手下放（~2 小时）
+4 个必需助手方法下放到 GameEngine 自身：
+- `askSkillUse` / `askAndPick` / `requestPlayerChoice` / `requestCard`
+- 调用方全部从 `this.engine.skillExecutor.x` 改为 `this.engine.x`（机械替换 ~60 处）
+- 测试 mock 同步改造
+- 这是 21+ Skill 类的硬性依赖，必须保留
+
+### 阶段 3.4：executeSkill 入口整合（~30 分钟）
+- 删除 `SkillExecutor.executeSkill`（P2 完成后仅剩 zhangba 等 4 个 handler）
+- `index.js:635` `skillExecutor.executeSkill` → `gameEngine.activateSkill`（已统一入口）
+
+### 阶段 3.5：getActiveSkills / getConvertSkills 整合（~30 分钟）
+- 这两个方法在内部已经代理到 SkillRegistry，是冗余层
+- `GameEngine.js:1307` `skillExecutor.getActiveSkills` → `this.skillRegistry.getActiveSkills('play')`
+- `GameEngine.js:3864, 3882` `skillExecutor.getConvertSkills` → `this.skillRegistry.getConvertSkills(player, 'play')`
+- 删除 `getActiveSkills` / `getConvertSkills` 方法
+
+### 阶段 3.6：SkillEffectHandler 处理（~1 小时）
+- `canUseSkill` → SkillRegistry 统一接口 `canActivateSkill`
+- `modifyDamage` → 已被 `triggerTiming('modifyDamageAmount')` 替代，删除方法
+- 若有 fallback 需求，保留 throw stub
+
+### 阶段 3.7：测试改造（~1 小时）
+- `server/tests/unit/SkillExecutor.test.js` → 改为测试 GameEngine 新助手
+- `server/tests/comprehensive_test.js` 第 1/3/10 章节改造
+- `server/tests/phase12_skill_migration.test.js` 部分断言更新
+- mock 改造：`e.skillExecutor.askSkillUse` → `e.askSkillUse`
+
+### 阶段 3.8：删除 SkillExecutor.js + SkillEffectHandler 类
+- 最终删除两个文件
+- 清理 `GameEngine.js:140` 两个实例化
+- `server/src/index.js` 中的 import
+
+### 总时间预算
+
+| 阶段 | 工时 | 风险 | 依赖 |
+|------|------|------|------|
+| 3.1 死代码清理 | 30 分钟 | 🟢 低 | - |
+| 3.2 装备技能类化 | 2 小时 | 🟡 中 | P2 框架 |
+| 3.3 助手下放 | 2 小时 | 🟡 中 | 21+ Skill 类 |
+| 3.4 executeSkill 整合 | 30 分钟 | 🟢 低 | 3.2 |
+| 3.5 getActiveSkills 整合 | 30 分钟 | 🟢 低 | - |
+| 3.6 SkillEffectHandler | 1 小时 | 🟡 中 | - |
+| 3.7 测试改造 | 1 小时 | 🟡 中 | 3.3 |
+| 3.8 文件删除 | 15 分钟 | 🟢 低 | 全部 |
+| **合计** | **8-10 小时** | - | - |
 
 ### 完成记录
 （待填写）
 
 ---
 
+## P6 完成记录
+
+**2026-06-13 ✅ 完成**
+- 审计产出：GameEventRouter 与 SkillExecutor 职责完全独立（无整合必要）
+- SkillExecutor.js (595 行) 完整分类清单：
+  - 4 个必需助手方法：`askSkillUse` / `askAndPick` / `requestPlayerChoice` / `requestCard`
+  - 4 个装备执行方法：`executeZhangba` / `executeJiuchi` / `executeKeji` / `executeShuangxiong`（P2 装备类化目标）
+  - 6 个死代码方法：`findResponseCard` / `discardEquip` / `hasHandler` / `TRIGGER_ALIASES` / `checkSkillTrigger` / `registerHandler`
+  - 2 个冗余代理方法：`getActiveSkills` / `getConvertSkills`（已代理到 SkillRegistry）
+  - 1 个独立类 `SkillEffectHandler`：`canUseSkill` / `modifyDamage` / `registerModifier`
+- **形成 P3 重设计 6 阶段方案**（见上方"🔴 P3（重设计）"），目标彻底删除 SkillExecutor.js + SkillEffectHandler 类
+- 阶段 3.1 死代码清理可立即执行，🟢 零风险，30 分钟
+
+---
+
 ## 执行顺序建议
 
 ```
-Day 1（约 2 小时）
-  → P0 删除 OnlineSkillHandler（30 分钟）
-  → P5 锁定技接口替换（1 小时）
-  → P6 GameEventRouter 审计（30 分钟）
+Day 1（约 2 小时）✅ 已完成
+  ✅ P0 删除 OnlineSkillHandler（30 分钟）
+  ✅ P5 锁定技接口替换（1 小时）
+  ✅ P6 GameEventRouter + SkillExecutor 审计（30 分钟）
 
-Day 2-3（约 4-5 小时）
+Day 2-3（约 4-5 小时）⏳ 待执行
   → P1 装备技能类化（3-4 小时，分 3 阶段）
   → P2 4 个装备技能 + executeSkill 清理（1 小时）
 
-Day 4+（可选，约 6+ 小时）
-  → P3 SkillExecutor 拆分（2 小时）
+Day 4+（约 13+ 小时）⏳ 待执行
+  → P3 SkillExecutor 完整迁移（8-10 小时，6 阶段）— 用户终极目标
   → P4 GameEngine 进一步拆分（4+ 小时）
 ```
+
+**建议执行顺序**（按依赖关系）：
+1. **P3 阶段 3.1** 死代码清理（30 分钟，🟢 零风险，可立即执行）
+2. **P1 → P2**（4-5 小时，为 P3 阶段 3.2 做准备）
+3. **P3 阶段 3.2-3.8**（7-9 小时，分批执行，每批独立可测）
+4. **P4** GameEngine 拆分（4+ 小时）
 
 **前置条件**：每个任务完成后必须跑 `npx vitest run` 确认 89 文件 / 1841 用例通过，0 失败
 
