@@ -70,35 +70,10 @@ describe('Phase 12: P2 4 个新迁移技能（SkillRegistry 路由）', () => {
     // 第 23 批（2026-06-12）彻底清理双轨后：
     // - executeNiepan 旧占位 stub 也已完全删除
     // - P2 简化（2026-06-13）：3 个 stub 装备技能（executeKeji/executeShuangxiong/executeJiuchi）已删除
-    // - 1 个装备技能：executeZhangba（唯一有真实实现，下一阶段 P2 类化）
-    const skills = [
-        { name: 'executeZhangba', equip: true }
-    ];
-
-    skills.forEach(({ name, classFile, method, equip }) => {
-        if (equip) {
-            it(`SkillExecutor.${name} 保留为装备技能（方法存在）`, () => {
-                // 第 23 批：executeZhangba 改为 async，但其他 3 个装备技能是同步方法
-                const pattern = new RegExp(`(\\b${name}\\s*\\(|\\basync\\s+${name}\\s*\\()`);
-                expect(skillExecutorSrc).toMatch(pattern);
-            });
-        } else {
-            it(`SkillExecutor.${name} 旧死代码已删除`, () => {
-                const pattern = new RegExp(`async\\s+${name}\\s*\\(`);
-                expect(skillExecutorSrc).not.toMatch(pattern);
-            });
-
-            it(`${classFile.replace('.js', '')} Skill 类已存在 + 实现 ${method}`, () => {
-                const src = fs.readFileSync(
-                    path.join(SERVER_ROOT, `src/skills/skills/${classFile}`),
-                    'utf8'
-                );
-                const className = classFile.replace('Skill.js', '');
-                expect(src).toMatch(new RegExp(`class\\s+${className}`));
-                expect(src).toMatch(new RegExp(`async\\s+${method}\\s*\\(`));
-            });
-        }
-    });
+    // 第 24 批 P1+P2 合并（2026-06-13）后：
+    // - 1 个装备技能（zhangba）已完全迁出 SkillExecutor → ZhangbaSkill.js
+    // - 0 个 active 技能保留在 SkillExecutor
+    // - SkillExecutor 现在只持有辅助方法（5 个）+ 查询方法（2 个）+ SkillEffectHandler 类
 
     it('放逐 (fangzhu) 已完全迁移到 FangzhuSkill.onAfterDamage + afterDamage 时点', () => {
         // 第 18 批（2026-06-12）：executeFangzhu 旧死代码已完全删除
@@ -148,10 +123,32 @@ describe('Phase 12: P2 4 个新迁移技能（SkillRegistry 路由）', () => {
 });
 
 describe('Phase 12: 死代码清理', () => {
-    it('SkillExecutor.executeZhangba 旧死代码已删除（重新引入应可用）', () => {
-        // executeZhangba 应在 SkillExecutor 中可用
+    it('SkillExecutor.executeZhangba 已迁出（第 24 批 P1+P2 合并）', () => {
+        // 第 24 批 P1+P2 合并（2026-06-13）：zhangba 已完全迁出 SkillExecutor → ZhangbaSkill.js
+        // 新路径：GameEngine.activateSkill → onActivateSkill 时点 → dispatchTiming → ZhangbaSkill.onActivateSkill
         const pattern = /async\s+executeZhangba\s*\(/;
-        expect(skillExecutorSrc).toMatch(pattern);
+        expect(skillExecutorSrc).not.toMatch(pattern);
+    });
+
+    it('SkillExecutor.executeSkill 入口已删除（统一走 onActivateSkill 时点）', () => {
+        // 第 24 批 P1+P2 合并（2026-06-13）：executeSkill / skillHandlers / registerHandler 全部删除
+        // 技能发动统一走：GameEngine.activateSkill → triggerTiming('onActivateSkill') → skillRegistry.dispatchTiming
+        const pattern = /async\s+executeSkill\s*\(/;
+        expect(skillExecutorSrc).not.toMatch(pattern);
+        expect(skillExecutorSrc).not.toMatch(/skillHandlers\s*=/);
+        expect(skillExecutorSrc).not.toMatch(/registerHandler\s*\(/);
+    });
+
+    it('ZhangbaSkill.js 已创建 + 实现 onActivateSkill', () => {
+        const zhangbaSkillSrc = fs.readFileSync(
+            path.join(SERVER_ROOT, 'src/skills/skills/ZhangbaSkill.js'),
+            'utf8'
+        );
+        expect(zhangbaSkillSrc).toMatch(/class\s+ZhangbaSkill/);
+        expect(zhangbaSkillSrc).toMatch(/async\s+onActivateSkill\s*\(/);
+        // 丈八蛇矛逻辑：2 张手牌当杀使用
+        expect(zhangbaSkillSrc).toMatch(/丈八蛇矛/);
+        expect(zhangbaSkillSrc).toMatch(/cardIds\.length\s*<\s*2/);
     });
 
     it('SkillExecutor.executeFangzhu 旧死代码已完全删除（第 18 批）', () => {

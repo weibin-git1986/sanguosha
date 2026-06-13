@@ -79,6 +79,14 @@ import { QICAI_META, QicaiSkill } from './skills/QicaiSkill.js';
 import { QIANXUN_META, QianxunSkill } from './skills/QianxunSkill.js';
 import { HUJIA_META, HujiaSkill } from './skills/HujiaSkill.js';
 import { LIULI_META, LiuliSkill } from './skills/LiuliSkill.js';
+import { ZHUGE_META, ZhugeSkill } from './skills/ZhugeSkill.js';
+import { BAIYIN_META, BaiyinSkill } from './skills/BaiyinSkill.js';
+import { HORSE_PLUS_META, HORSE_MINUS_META, HorsePlusSkill, HorseMinusSkill } from './skills/HorseSkill.js';
+import { TENGJIA_META, TengjiaSkill } from './skills/TengjiaSkill.js';
+import { BAGUA_META, BaguaSkill } from './skills/BaguaSkill.js';
+import { FANGTIAN_META, FangtianSkill } from './skills/FangtianSkill.js';
+import { ZHUQUE_META, ZhuqueSkill } from './skills/ZhuqueSkill.js';
+import { ZHANGBA_META, ZhangbaSkill } from './skills/ZhangbaSkill.js';
 
 export const SKILL_REGISTRY_BOOTSTRAP = (registry) => {
     // 第 1 批：裸衣（2026-06-09 首个迁移样板）
@@ -348,5 +356,23 @@ export const SKILL_REGISTRY_BOOTSTRAP = (registry) => {
     //   - 旧 GameEngine.handleTimingAskingForShan (护驾 ~120 行) + handleTimingAfterTargeted (流离 ~60 行) 保留作为兜底
     registry.registerSkillClass(HUJIA_META, HujiaSkill);
     registry.registerSkillClass(LIULI_META, LiuliSkill);
+
+    // ==================== P1+P2 合并：8 个装备技能类化（2026-06-13） ====================
+    // 7 个被动装备技能（zhuge/baiyin/horse/tengjia/bagua/fangtian/zhuque）
+    // 1 个主动装备技能（zhangba — onActivateSkill 时点）
+    // 设计：
+    //   - 通过 SkillRegistry.addSkillToPlayer + EquipmentSkill.isEquipped() 实现动态挂载
+    //   - 玩家装备/卸下装备时由 GameEngine 维护 skillInstance 生命周期
+    //   - 旧 inline 效果已替换为 dispatchTiming（详见 GameEngine.js 修改点）
+    // 旧 SkillExecutor.executeZhangba 已删除（详见 SkillExecutor.js 修改点）
+    registry.registerSkillClass(ZHUGE_META, ZhugeSkill);
+    registry.registerSkillClass(BAIYIN_META, BaiyinSkill);
+    registry.registerSkillClass(HORSE_PLUS_META, HorsePlusSkill);
+    registry.registerSkillClass(HORSE_MINUS_META, HorseMinusSkill);
+    registry.registerSkillClass(TENGJIA_META, TengjiaSkill);
+    registry.registerSkillClass(BAGUA_META, BaguaSkill);
+    registry.registerSkillClass(FANGTIAN_META, FangtianSkill);
+    registry.registerSkillClass(ZHUQUE_META, ZhuqueSkill);
+    registry.registerSkillClass(ZHANGBA_META, ZhangbaSkill);
 };
 

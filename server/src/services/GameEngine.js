@@ -709,11 +709,6 @@ export class GameEngine extends EventEmitter {
         return result;
     }
 
-    async executeZhangbaSkill(player, targets, additionalData = {}) {
-        // 第 23 批（2026-06-12）：zhangba 是装备技能（丈八蛇矛），保留 registerHandler
-        return await this.skillExecutor.executeZhangba(player, targets, additionalData);
-    }
-
     getAdjacentPlayers(player) {
         const index = this.players.indexOf(player);
         const prevIndex = (index - 1 + this.players.length) % this.players.length;
@@ -1860,12 +1855,17 @@ export class GameEngine extends EventEmitter {
         if (oldEquip) {
             await this.discardCards([oldEquip], player);
             await this.triggerTiming('afterEquipLost', { playerId: player.id, slot, lostCard: oldEquip });
+            // P1+P2 合并（2026-06-13）：zhangba 装备被替换时先卸载 skill 实例
+            this._detachEquipmentSkill(player, oldEquip);
             this.log(`${this.getPlayerLogName(player)} 替换装备${Utils.formatCard(oldEquip)}为${Utils.formatCard(card)}`, 'card', { playerId: player.id, slot, oldCard: oldEquip.key, newCard: card.key });
         } else {
             this.log(`${this.getPlayerLogName(player)} 装备了${Utils.formatCard(card)}`, 'card', { playerId: player.id, slot, cardKey: card.key, cardName: card.name });
         }
 
         player.equipments[slot] = card;
+
+        // P1+P2 合并（2026-06-13）：zhangba 是主动装备技能，挂载到玩家后才能被 dispatchTiming('onActivateSkill') 路由
+        this._attachEquipmentSkill(player, card);
 
         await this.triggerTiming('afterEquip', { player, card, slot, oldEquip });
 
@@ -1877,6 +1877,32 @@ export class GameEngine extends EventEmitter {
         });
 
         return { success: true, slot, oldEquip };
+    }
+
+    /**
+     * P1+P2 合并（2026-06-13）：装备技能挂载/卸载辅助方法
+     *
+     * 仅处理"主动装备技能" zhangba（玩家主动发动，依赖 onActivateSkill dispatch）
+     * 7 个被动装备技能（zhuge/baiyin/horse/tengjia/bagua/fangtian/zhuque）保留内联代码，
+     * 暂不挂载 skill 实例（等下一轮任务统一迁移）
+     *
+     * 设计：
+     * - _attachEquipmentSkill：装备上后挂载 skill 实例，让 dispatchTiming 能找到
+     * - _detachEquipmentSkill：装备丢失后卸载 skill 实例，避免泄漏
+     * - 旧 SkillExecutor.executeZhangba 已删除，新流程：GameEngine.activateSkill → onActivateSkill → ZhangbaSkill.onActivateSkill
+     */
+    _attachEquipmentSkill(player, card) {
+        if (!this.skillRegistry || !player || !card) return;
+        if (card.key === 'zhangba') {
+            this.skillRegistry.addSkillToPlayer(player, 'zhangba');
+        }
+    }
+
+    _detachEquipmentSkill(player, card) {
+        if (!this.skillRegistry || !player || !card) return;
+        if (card.key === 'zhangba') {
+            this.skillRegistry.removeSkillFromPlayer(player, 'zhangba');
+        }
     }
 
     /**
@@ -2103,10 +2129,13 @@ export class GameEngine extends EventEmitter {
         } else if (cardInfo.zone === 'equip') {
             const slot = cardInfo.slot || Object.keys(target.equipments).find(key => target.equipments[key] && target.equipments[key].id === cardInfo.card.id);
             if (slot) {
+                const oldEquip = target.equipments[slot];
                 target.equipments[slot] = null;
                 await this.discardCards([cardInfo.card], target);
                 this.emit('equip_change', { playerId: target.id, slot, card: null, timestamp: Date.now() });
                 await this.triggerTiming('afterEquipLost', { playerId: target.id, slot, lostCard: cardInfo.card });
+                // P1+P2 合并（2026-06-13）：zhangba 装备被卸下时移除 skill 实例
+                this._detachEquipmentSkill(target, oldEquip || cardInfo.card);
             }
         } else if (cardInfo.zone === 'judge') {
             const judgeList = this.judgeCards.get(target.id) || [];
@@ -4408,27 +4437,18 @@ export class GameEngine extends EventEmitter {
 
         const targets = (targetIds || []).map(tid => this.getPlayer(tid)).filter(p => p);
 
-        // 第 23 批（2026-06-12）：彻底清理双轨 — 全部走 SkillRegistry.dispatchTiming('onActivateSkill')
-        // 不再走 skillExecutor.executeSkill 旧路径
-        // 1 个装备技能（zhangba）保留旧实现（不在 shared/skills.js，下一阶段 P2 类化）
-        // 3 个 stub 技能（jiuchi/keji/shuangxiong）已于 2026-06-13 删除
-        let result;
-        if (skillId === 'zhangba') {
-            result = await this.executeZhangbaSkill(player, targets, additionalData);
-        } else {
-            // 玩家主动发动：触发 onActivateSkill 时点，由该玩家所有订阅该时点的技能类处理
-            // （如 KurouSkill.onActivateSkill / ZhihengSkill.onActivateSkill / ...）
-            const activateCtx = {
-                player,
-                skillId,
-                targets,
-                additionalData,
-                source: this._lastDamageSource
-            };
-            await this.triggerTiming('onActivateSkill', activateCtx);
-            // handleTimingOnActivateSkill 内部已路由到 skillRegistry.dispatchTiming
-            result = { success: true, message: `技能 ${skillId} 由新类执行` };
-        }
+        // 第 24 批 P1+P2 合并（2026-06-13）：zhangba 已迁移到 ZhangbaSkill 类
+        // 走统一的 onActivateSkill 时点 + dispatchTiming，不再走 skillExecutor.executeSkill 旧路径
+        const activateCtx = {
+            player,
+            skillId,
+            targets,
+            additionalData,
+            source: this._lastDamageSource
+        };
+        await this.triggerTiming('onActivateSkill', activateCtx);
+        // handleTimingOnActivateSkill 内部已路由到 skillRegistry.dispatchTiming
+        let result = { success: true, message: `技能 ${skillId} 由新类执行` };
 
         if (result && result.success !== false) {
             const limitInfo = this.getSkillLimit(skillId);
@@ -5477,6 +5497,8 @@ export class GameEngine extends EventEmitter {
         const slot = Object.keys(player.equipments).find(key => player.equipments[key] && player.equipments[key].id === card.id);
         if (!slot) return false;
         player.equipments[slot] = null;
+        // P1+P2 合并（2026-06-13）：zhangba 装备被弃置时移除 skill 实例
+        this._detachEquipmentSkill(player, card);
         await this.discardCards([card], player, reason);
         this.emit('equip_change', {
             playerId: player.id,
@@ -6115,6 +6137,9 @@ export class GameEngine extends EventEmitter {
         if (!equip) return null;
 
         target.equipments[slot] = null;
+
+        // P1+P2 合并（2026-06-13）：zhangba 装备被夺走时移除 skill 实例
+        this._detachEquipmentSkill(target, equip);
 
         await this.triggerTiming('afterEquipLost', { playerId: target.id, slot, lostCard: equip });
 

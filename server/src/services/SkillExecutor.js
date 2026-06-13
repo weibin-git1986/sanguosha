@@ -3,66 +3,29 @@ import { SKILL_DATABASE } from '../config/heroes.js';
 import { t } from '../i18n.js';
 
 /**
- * 第 23 批（2026-06-12）彻底清理双轨 + P3 阶段 3.1 死代码清理（2026-06-13） + P2 简化（2026-06-13）：
- * - 58 个 shared 技能已全部迁移到 SkillRegistry（新类）
- * - registerDefaultHandlers 仅注册 1 个装备技能（zhangba）— 3 个 stub 已删
- *   （P3 阶段 3.2 完成后也将迁出，SkillExecutor 最终彻底删除）
- * - 主入口 GameEngine.activateSkill 走 triggerTiming('onActivateSkill') → handleTimingOnActivateSkill → skillRegistry.dispatchTiming
- * - SkillExecutor.executeSkill 主要供 OnlineSkillHandler 等外部调用 zhangba
+ * 第 24 批 P1+P2 合并（2026-06-13）— zhangba 完全迁出：
+ * - 8 个装备技能全部迁移到 SkillRegistry（新类）
+ *   - 1 个主动装备技能（zhangba）— ZhangbaSkill.onActivateSkill
+ *   - 7 个被动装备技能（zhuge/baiyin/horse/tengjia/bagua/fangtian/zhuque）— 暂保留内联代码
+ * - registerDefaultHandlers / registerHandler / executeSkill / skillHandlers 全部删除
+ *   （已无任何 active handler，下一阶段将逐步删除 SkillExecutor.js 整体）
  * - 保留通用辅助方法：requestPlayerChoice / requestCard / discardEquip / askSkillUse / askAndPick
  *   （P3 阶段 3.3 将下放到 GameEngine）
  * - 保留 getActiveSkills / getConvertSkills（P3 阶段 3.5 整合到 SkillRegistry）
  * - 保留 SkillEffectHandler 类（P3 阶段 3.6 处理）
  * - 已删除死代码（P3 阶段 3.1）：
  *   findResponseCard / hasHandler / checkSkillTrigger / TRIGGER_ALIASES / registerModifier
- * - 已删除 stub 技能（P2 简化）：
- *   executeJiuchi / executeKeji / executeShuangxiong（用户确认无具体实现且无实际使用）
- * - 保留 executeZhangba（唯一有真实实现的装备技能，下一阶段 P2 类化）
+ * - 已删除 stub 装备技能（P2 简化）：
+ *   executeJiuchi / executeKeji / executeShuangxiong（无实现且无实际使用）
+ * - 已删除 executeZhangba 真实装备技能（P1+P2 合并）：
+ *   迁移到 ZhangbaSkill.js 走 onActivateSkill 时点 + dispatchTiming
  */
 export class SkillExecutor {
     constructor(gameEngine) {
         this.gameEngine = gameEngine;
-        this.skillHandlers = new Map();
-        this.registerDefaultHandlers();
     }
 
-    registerDefaultHandlers() {
-        // P2 简化（2026-06-13）：3 个 stub 技能（jiuchi/keji/shuangxiong）已删除
-        // 用户确认：均无具体实现，且当前无实际使用
-        // 保留 zhangba（唯一有真实实现的装备技能，下一阶段 P2 类化）
-        this.registerHandler('zhangba', this.executeZhangba.bind(this));
-    }
-
-    registerHandler(skillId, handler) {
-        this.skillHandlers.set(skillId, handler);
-    }
-
-    async executeSkill(skillId, player, targets = [], additionalData = {}) {
-        const handler = this.skillHandlers.get(skillId);
-        if (!handler) {
-            console.warn(`[SkillExecutor] No handler for skill: ${skillId}`);
-            return { success: false, error: t('skill.unknown', { skillId }) };
-        }
-
-        const limitCheck = this.gameEngine.checkSkillLimit(skillId, player.id);
-        if (!limitCheck.allowed) {
-            return { success: false, error: limitCheck.reason };
-        }
-
-        try {
-            const result = await handler(player, targets, additionalData);
-            if (result && result.success !== false) {
-                const limitInfo = this.gameEngine.getSkillLimit(skillId);
-                if (limitInfo) {
-                    this.gameEngine.recordSkillUsed(player.id, skillId, limitInfo.scope);
-                }
-            }
-            return result;
-        } catch (error) {
-            console.error(`[SkillExecutor] Error executing skill ${skillId}:`, error);
-            return { success: false, error: error.message };
-        }
-    }
+    // ==================== 静态方法与查询 ====================
 
     async discardEquip(player, card) {
         const slot = Object.keys(player.equipments).find(key => player.equipments[key] && player.equipments[key].id === card.id);
@@ -263,99 +226,13 @@ export class SkillExecutor {
         return result;
     }
 
-    // ==================== 4 个装备技能（保留旧实现，不在 shared/skills.js） ====================
-
-    /**
-     * 丈八蛇矛（武器技能）：两张手牌当杀使用
-     */
-    async executeZhangba(player, targets, additionalData = {}) {
-        const cardIds = additionalData.cardIds || [];
-        if (cardIds.length < 2) {
-            return { success: false, error: '丈八蛇矛需要 2 张手牌' };
-        }
-
-        if (targets.length === 0) {
-            return { success: false, error: '需要选择目标' };
-        }
-
-        const target = targets[0];
-        if (!target || target.isDead) {
-            return { success: false, error: '目标已死亡' };
-        }
-        if (!this.gameEngine.isInAttackRange(player, target)) {
-            return { success: false, error: '距离过远' };
-        }
-
-        const shaLimit = this.gameEngine.getShaLimit(player);
-        const currentShaCount = this.gameEngine.shaCount.get(player.id) || 0;
-        const isOwnPlayPhase = (this.gameEngine.phase === 'play' && this.gameEngine.getCurrentPlayer().id === player.id);
-        if (isOwnPlayPhase && currentShaCount >= shaLimit) {
-            return { success: false, error: '杀的使用次数已用尽' };
-        }
-
-        const cardsToRemove = [];
-        for (const cid of cardIds) {
-            const card = player.handCards.find(c => c.id === cid);
-            if (card) {
-                cardsToRemove.push(card);
-            }
-        }
-
-        if (cardsToRemove.length < 2) {
-            return { success: false, error: '手牌不存在' };
-        }
-
-        for (const card of cardsToRemove) {
-            player.handCards = player.handCards.filter(c => c.id !== card.id);
-        }
-        await this.gameEngine.discardCards(cardsToRemove, player, 'use');
-
-        this.gameEngine.log(`${this.gameEngine.getPlayerLogName(player)} 发动【丈八蛇矛】，2 张手牌当杀使用`, 'skill', {
-            playerId: player.id,
-            skillId: 'zhangba',
-            targetIds: [target.id]
-        });
-
-        this.gameEngine.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'zhangba',
-            targets: [target.id],
-            result: { success: true, usedAsSha: true }
-        });
-
-        const zhangbaCard = {
-            key: 'sha',
-            name: '杀',
-            type: 'basic',
-            suit: 'special',
-            rank: 0,
-            id: 'zhangba_sha_' + Date.now(),
-            isConvertedCard: true,
-            convertedBy: 'zhangba',
-            convertedCards: cardsToRemove.map(c => ({ id: c.id, key: c.key, name: c.name, suit: c.suit, rank: c.rank }))
-        };
-
-        this.gameEngine.emit('card_played', {
-            playerId: player.id,
-            cardId: null,
-            card: zhangbaCard,
-            targets: [target.id],
-            gameState: this.gameEngine.getGameState()
-        });
-
-        const shaResult = await this.gameEngine.executeSha(player, target, { convertedBy: 'zhangba' }, zhangbaCard);
-
-        this.gameEngine.emit('card_use', {
-            playerId: player.id,
-            cardId: null,
-            card: zhangbaCard,
-            targets: [target.id],
-            result: shaResult,
-            gameState: this.gameEngine.getGameState()
-        });
-
-        return shaResult;
-    }
+    // ==================== 装备技能实现已全部迁出 ====================
+    // 第 24 批 P1+P2 合并（2026-06-13）：
+    // - zhangba（丈八蛇矛）→ ZhangbaSkill.js（onActivateSkill 时点）
+    // - zhuge/baiyin/horse/tengjia/bagua/fangtian/zhuque 7 个 → 对应 EquipmentSkill.js（暂保留内联代码）
+    // - jiuchi/shuangxiong/keji 3 个 stub → 已删除（无具体实现）
+    // SkillExecutor 当前不再包含任何 active 技能实现。
+    // 下一阶段（P3 3.3）下放辅助方法到 GameEngine，P3 3.5 整合查询接口。
 
     // ==================== 静态方法与查询 ====================
 

@@ -155,10 +155,6 @@ function getOrCreateGameEngine(roomId) {
   return gameEngines.get(roomId);
 }
 
-function getSkillExecutor(roomId) {
-  return skillExecutors.get(roomId);
-}
-
 function getAIBrain(roomId) {
   return aiBrains.get(roomId);
 }
@@ -605,45 +601,45 @@ async function handleUseSkill(socket, data) {
     }
 
     const { skillId, targetIds, cardIds, additionalData } = data;
-    const skillExecutor = getSkillExecutor(room.id);
+    // 第 24 批 P1+P2 合并（2026-06-13）：zhangba 已迁移到 ZhangbaSkill 类
+    // 统一走 GameEngine.activateSkill（新流程：onActivateSkill 时点 + dispatchTiming）
+    // 不再调用 skillExecutor.executeSkill 旧路径（SkillExecutor 内部 zhangba + executeSkill 入口已删除）
 
-    if (skillExecutor) {
-      const player = gameEngine.getPlayer(socket.id);
-      if (!player) {
-        socket.emit('game_error', { code: 'INVALID_PLAYER', message: '玩家不存在' });
-        return;
-      }
+    const player = gameEngine.getPlayer(socket.id);
+    if (!player) {
+      socket.emit('game_error', { code: 'INVALID_PLAYER', message: '玩家不存在' });
+      return;
+    }
 
-      const limitCheck = gameEngine.checkSkillLimit(skillId, player.id);
-      if (!limitCheck.allowed) {
-        socket.emit('game_error', { code: 'SKILL_LIMIT', message: limitCheck.reason });
-        return;
-      }
+    const limitCheck = gameEngine.checkSkillLimit(skillId, player.id);
+    if (!limitCheck.allowed) {
+      socket.emit('game_error', { code: 'SKILL_LIMIT', message: limitCheck.reason });
+      return;
+    }
 
-      // 验证所有目标是否在同房间游戏中
-      if (targetIds && Array.isArray(targetIds)) {
-        for (const tid of targetIds) {
-          const targetPlayer = gameEngine.getPlayer(tid);
-          if (!targetPlayer) {
-            socket.emit('game_error', { code: 'INVALID_TARGET', message: '目标玩家不存在' });
-            return;
-          }
+    // 验证所有目标是否在同房间游戏中
+    if (targetIds && Array.isArray(targetIds)) {
+      for (const tid of targetIds) {
+        const targetPlayer = gameEngine.getPlayer(tid);
+        if (!targetPlayer) {
+          socket.emit('game_error', { code: 'INVALID_TARGET', message: '目标玩家不存在' });
+          return;
         }
       }
-
-      const targets = (targetIds || []).map(tid => gameEngine.getPlayer(tid)).filter(p => p);
-      const result = await skillExecutor.executeSkill(skillId, player, targets, { cardIds, ...additionalData });
-
-      if (!result.success) {
-        socket.emit('action_result', { success: false, error: result.error || '技能发动失败' });
-        return;
-      }
-
-      // I-12 修复：删除 handleUseSkill 中的 io.to.emit('skill_activated', ...)。
-      // GameEngine 内部已统一通过 emit('skill_activated', ...) → engine.on('skill_activated', ...) → broadcastToRoom 转发
-      // （参见 line 325-331）。原来这里的直接 emit 会导致客户端收到两次 skill_activated，UI 闪烁。
-      // fanjian 等"额外 result 字段"已包含在 GameEngine 内部 emit 的 data 中（如 targets, message, drawnCards 等）。
     }
+
+    // 第 24 批：handleUseSkill 走 GameEngine.activateSkill → onActivateSkill → ZhangbaSkill.onActivateSkill
+    const result = await gameEngine.activateSkill(skillId, player.id, targetIds || [], { cardIds, ...additionalData });
+
+    if (!result || !result.success) {
+      socket.emit('action_result', { success: false, error: (result && result.error) || '技能发动失败' });
+      return;
+    }
+
+    // I-12 修复：删除 handleUseSkill 中的 io.to.emit('skill_activated', ...)。
+    // GameEngine 内部已统一通过 emit('skill_activated', ...) → engine.on('skill_activated', ...) → broadcastToRoom 转发
+    // （参见 line 325-331）。原来这里的直接 emit 会导致客户端收到两次 skill_activated，UI 闪烁。
+    // fanjian 等"额外 result 字段"已包含在 GameEngine 内部 emit 的 data 中（如 targets, message, drawnCards 等）。
   } catch (error) {
     console.error('[GameHandler] Use skill error:', error);
     socket.emit('game_error', { code: 'USE_SKILL_ERROR', message: error.message });
