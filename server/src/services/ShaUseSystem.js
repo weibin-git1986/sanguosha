@@ -86,55 +86,10 @@ export class ShaUseSystem {
             if (afterTargetCtx.redirected && afterTargetCtx.newTarget) {
                 return await e.executeSha(attacker, afterTargetCtx.newTarget, { ...additionalData, liuliRedirected: true }, shaCard);
             }
-        }
 
-        // 雌雄双股剑效果：异性目标选择弃手牌或让攻击者摸牌
-        if (attacker.equipments.weapon && attacker.equipments.weapon.key === 'cixiong') {
-            if (attacker.gender !== undefined && target.gender !== undefined && attacker.gender !== target.gender) {
-                e.log(`${e.getPlayerLogName(attacker)} 装备【雌雄双股剑】，触发效果！`, 'skill');
-
-                let choice = null;
-                if (!target.isAI) {
-                    e.emit('response_required', {
-                        playerId: target.id,
-                        responseType: 'cixiong',
-                        reason: `${attacker.name} 对你发动【雌雄双股剑】，请选择一项：弃置一张手牌，或让对方摸一张牌`,
-                        yesText: '弃置一张手牌',
-                        noText: '让对方摸一张牌',
-                        timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.MEDIUM
-                    });
-                    const resp = await e.waitForResponse(target.id, 'cixiong', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.MEDIUM);
-                    choice = resp.response === 'discard' ? 'discard' : 'draw';
-                } else {
-                    choice = target.handCards && target.handCards.length > 0 ? 'discard' : 'draw';
-                }
-
-                if (choice === 'discard') {
-                    if (target.handCards && target.handCards.length > 0) {
-                        let discardCard = null;
-                        const cixiongResp = await e.requestResponse(target, {
-                            responseType: 'cixiong_discard',
-                            reason: `雌雄双股剑效果：请选择一张手牌弃置`,
-                            extraEmitData: { handCardIds: target.handCards.map(c => c.id) },
-                            aiDecide: async () => ({ card: target.handCards[Math.floor(Math.random() * target.handCards.length)] })
-                        });
-                        if (cixiongResp.cardId) {
-                            discardCard = target.handCards.find(c => c.id === cixiongResp.cardId);
-                        }
-                        if (!discardCard) {
-                            discardCard = target.handCards[0];
-                        }
-
-                        if (discardCard) {
-                            await e.discardCard(target, discardCard, { reason: 'cixiong' });
-                            e.log(`${e.getPlayerLogName(target)} 弃置了【${discardCard.name}】`, 'card');
-                        }
-                    }
-                } else {
-                    const handBefore = attacker.handCards.length;
-                    attacker.drawCards(1, e.deck);
-                    e.log(`${e.getPlayerLogName(target)} 选择让${e.getPlayerLogName(attacker)}摸一张牌${Utils.formatStateChange(attacker, { handBefore })}`, 'card');
-                }
+            // P25 批次 3：雌雄双股剑效果（CixiongSkill.onAfterTargeted，attacker 视角 dispatch）
+            if (e.skillRegistry?.hasPlayerSkill(attacker, 'cixiong')) {
+                await e.skillRegistry.dispatchTiming('afterTargeted', afterTargetCtx, attacker);
             }
         }
 
@@ -298,54 +253,15 @@ export class ShaUseSystem {
         const { attacker, target, card, damageElement } = context;
         if (!attacker || attacker.isDead) return;
 
-        if (attacker.equipments.weapon && attacker.equipments.weapon.key === 'guanshi' && attacker.handCards.length >= 2) {
-            const useGuanshi = await e.skillExecutor.askSkillUse(attacker, {
-                responseType: 'guanshi_activate',
-                skillName: '贯石斧',
-                reason: '贯石斧：是否弃置两张牌强制造成伤害？',
-                extraEmitData: { targetId: target.id }
-            });
-
-            if (useGuanshi) {
-                const luoyingCards = [];
-                const handCardsCopy = [...attacker.handCards];
-                for (let i = 0; i < 2 && handCardsCopy.length > 0; i++) {
-                    const idx = Math.floor(Math.random() * handCardsCopy.length);
-                    luoyingCards.push(handCardsCopy.splice(idx, 1)[0]);
-                }
-                const discarded = luoyingCards.map(c => c.toJSON ? c.toJSON() : c);
-                for (const c of luoyingCards) {
-                    await e.discardCard(attacker, c, { reason: 'guanshi' });
-                }
-                e.log(`${e.getPlayerLogName(attacker)} 发动【贯石斧】强制命中！`, 'skill');
-                e.emit('equip_effect', { playerId: attacker.id, equip: '贯石斧', message: '贯石斧：弃置两张牌强制命中', discarded });
-                context.forceHit = true;
-                return;
-            }
+        // P25 批次 3：贯石斧（GuanshiSkill.onAfterShaDodged，attacker 视角 dispatch）
+        if (e.skillRegistry?.hasPlayerSkill(attacker, 'guanshi')) {
+            await e.skillRegistry.dispatchTiming('afterShaDodged', context, attacker);
+            if (context.forceHit) return;
         }
 
-        if (attacker.equipments.weapon && attacker.equipments.weapon.key === 'qinglong') {
-            const shaCards = attacker.handCards.filter(c => ['sha', 'huosha', 'leisha', 'bing_sha'].includes(c.key));
-            if (shaCards.length > 0) {
-                const qinglongResp = await e.skillExecutor.askAndPick(attacker, {
-                    responseType: 'qinglong_continue',
-                    skillName: '青龙偃月刀',
-                    reason: '青龙偃月刀：是否继续出杀？',
-                    extraEmitData: {
-                        targetId: target.id,
-                        availableCards: shaCards.map(c => c.toJSON ? c.toJSON() : c)
-                    },
-                    pickFrom: 'card',
-                    aiPick: () => ({ used: true, cardId: shaCards[0].id })
-                });
-                const continueSha = qinglongResp.used && qinglongResp.cardId;
-                const continueShaCardId = qinglongResp.cardId || null;
-
-                if (continueSha) {
-                    context.continueSha = true;
-                    context.continueShaCardId = continueShaCardId;
-                }
-            }
+        // P25 批次 3：青龙偃月刀（QinglongSkill.onAfterShaDodged，attacker 视角 dispatch）
+        if (e.skillRegistry?.hasPlayerSkill(attacker, 'qinglong')) {
+            await e.skillRegistry.dispatchTiming('afterShaDodged', context, attacker);
         }
 
         // 第 10 批（2026-06-11）：猛进 MengjinSkill.onAfterShaDodged 路由

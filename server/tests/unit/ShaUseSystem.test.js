@@ -254,14 +254,99 @@ function makeEngine({
                         }
                     }
                 }
+                if (timing === 'afterShaDodged') {
+                    // P25 批次 3：模拟 GuanshiSkill.onAfterShaDodged（attacker 视角）
+                    // 真实实现：走 e.skillExecutor.askSkillUse 统一接口
+                    if (player.equipments.weapon && player.equipments.weapon.key === 'guanshi' && player.handCards.length >= 2) {
+                        const useGuanshi = await gameEngine.skillExecutor.askSkillUse(player, {
+                            responseType: 'guanshi_activate',
+                            skillName: '贯石斧',
+                            reason: '贯石斧：是否弃置两张牌强制造成伤害？'
+                        });
+                        if (useGuanshi) {
+                            // 模拟弃 2 张手牌
+                            const handCardsCopy = [...player.handCards];
+                            for (let i = 0; i < 2 && handCardsCopy.length > 0; i++) {
+                                const idx = 0;
+                                const card = handCardsCopy.splice(idx, 1)[0];
+                                player.handCards = player.handCards.filter(c => c.id !== card.id);
+                                discardCalls.push({ playerId: player.id, cardId: card.id, from: 'hand' });
+                            }
+                            gameEngine.emit('equip_effect', { playerId: player.id, equip: '贯石斧', message: '贯石斧：弃置两张牌强制命中' });
+                            ctx.forceHit = true;
+                        }
+                    }
+                    // P25 批次 3：模拟 QinglongSkill.onAfterShaDodged（attacker 视角）
+                    // 真实实现：走 e.skillExecutor.askAndPick(pickFrom: 'card', aiPick) 统一接口
+                    if (!ctx.forceHit && player.equipments.weapon && player.equipments.weapon.key === 'qinglong' && !ctx.continueSha) {
+                        const shaCards = (player.handCards || []).filter(c => ['sha', 'huosha', 'leisha', 'bing_sha'].includes(c.key));
+                        if (shaCards.length > 0) {
+                            const qinglongResp = await gameEngine.skillExecutor.askAndPick(player, {
+                                responseType: 'qinglong_continue',
+                                skillName: '青龙偃月刀',
+                                reason: '青龙偃月刀：是否继续出杀？',
+                                pickFrom: 'card',
+                                extraEmitData: {
+                                    availableCards: shaCards.map(c => ({ cardId: c.id, name: c.name }))
+                                }
+                            });
+                            if (qinglongResp.used && qinglongResp.cardId) {
+                                ctx.continueSha = true;
+                                ctx.continueShaCardId = qinglongResp.cardId;
+                            }
+                        }
+                    }
+                }
+                if (timing === 'afterTargeted') {
+                    // P25 批次 3：模拟 CixiongSkill.onAfterTargeted（attacker 视角）
+                    // 真实实现：走 e.requestResponse 统一接口（与 LiuliSkill 选牌同模式）
+                    if (player.equipments.weapon && player.equipments.weapon.key === 'cixiong' && ctx.target) {
+                        if (player.gender !== undefined && ctx.target.gender !== undefined && player.gender !== ctx.target.gender) {
+                            const t = ctx.target;
+                            const targetHandCards = t.handCards || [];
+                            // 模拟 e.requestResponse
+                            const cixiongResp = await gameEngine.requestResponse(t, {
+                                responseType: 'cixiong',
+                                reason: '雌雄双股剑：请选择弃手牌或让对方摸牌',
+                                aiDecide: async () => (targetHandCards.length > 0 ? { response: 'discard' } : { response: 'draw' })
+                            });
+                            if (cixiongResp.response === 'discard' && targetHandCards.length > 0) {
+                                // 模拟选牌
+                                const pickResp = await gameEngine.requestResponse(t, {
+                                    responseType: 'cixiong_discard',
+                                    reason: '雌雄双股剑效果：请选择一张手牌弃置',
+                                    aiDecide: async () => ({ card: targetHandCards[0] })
+                                });
+                                let discardCard = pickResp.cardId ? targetHandCards.find(c => c.id === pickResp.cardId) : targetHandCards[0];
+                                if (discardCard) {
+                                    t.handCards = t.handCards.filter(c => c.id !== discardCard.id);
+                                    discardCalls.push({ playerId: t.id, cardId: discardCard.id, from: 'hand' });
+                                }
+                            } else {
+                                // 让 attacker 摸 1 张牌
+                                gameEngine.emit('card_draw', { playerId: player.id, count: 1, reason: 'cixiong' });
+                            }
+                        }
+                    }
+                }
             },
             // 第 24 批（2026-06-12）无双改造：统一查询接口 mock
             // 真实逻辑：聚合所有技能的 getRequiredShanCountForSha，本测试无双 = 1
             getRequiredShanCountForSha: () => 1,
             // 第 23 批（2026-06-12）：SkillRegistry.hasPlayerSkill mock
             // 真实逻辑：检查玩家是否已挂载指定 skill 实例
-            // 本测试不预挂载 skill，全部返回 false
-            hasPlayerSkill: () => false
+            // P25 批次 3（2026-06-13）：根据装备自动判断（与真实 _attachEquipmentSkill 行为一致）
+            hasPlayerSkill: (player, skillId) => {
+                if (!player || !player.equipments) return false;
+                // 武器类装备：key 匹配 skillId
+                if (player.equipments.weapon && player.equipments.weapon.key === skillId) return true;
+                // 防具类装备：key 匹配 skillId
+                if (player.equipments.armor && player.equipments.armor.key === skillId) return true;
+                // 马匹（+1/-1）→ horsePlus/horseMinus
+                if (skillId === 'horsePlus' && player.equipments.horsePlus) return true;
+                if (skillId === 'horseMinus' && player.equipments.horseMinus) return true;
+                return false;
+            }
         },
 
         waitForResponse: async (playerId, responseType) => {

@@ -99,6 +99,13 @@ import { GUDINGDAO_META, GudingdaoSkill } from './equipment/GudingdaoSkill.js';
 // - qilin：afterShaHit 时点（attacker 视角，询问是否弃置目标坐骑）
 import { HANBING_META, HanbingSkill } from './equipment/HanbingSkill.js';
 import { QILIN_META, QilinSkill } from './equipment/QilinSkill.js';
+// P25 批次 3（2026-06-13）：3 个半主动装备技能
+// - cixiong：afterTargeted 时点（attacker 视角 dispatch，目标选弃手牌/让摸牌）
+// - guanshi：afterShaDodged 时点（attacker 视角，询问是否弃2张牌强制命中）
+// - qinglong：afterShaDodged 时点（attacker 视角，询问是否续杀+选哪张杀）
+import { CIXIONG_META, CixiongSkill } from './equipment/CixiongSkill.js';
+import { GUANSHI_META, GuanshiSkill } from './equipment/GuanshiSkill.js';
+import { QINGLONG_META, QinglongSkill } from './equipment/QinglongSkill.js';
 
 export const SKILL_REGISTRY_BOOTSTRAP = (registry) => {
     // 第 1 批：裸衣（2026-06-09 首个迁移样板）
@@ -412,9 +419,24 @@ export const SKILL_REGISTRY_BOOTSTRAP = (registry) => {
     //   - ShaUseSystem.handleTimingBeforeShaHit 中 hanbing 内联代码（30 行）完全删除
     //   - ShaUseSystem.handleTimingAfterShaHit 中 qilin 内联代码（40 行）完全删除
     // askSkillUse 依赖解除（已完成）：
-    //   - 旧实现用 e.skillExecutor.askSkillUse（依赖 SkillExecutor）
-    //   - 新实现用 e.emit('response_required') + e.waitForResponse（与 QingnangSkill/LuanjiSkill 同模式）
+    //   - 旧实现自写 emit+waitForResponse（依赖 SkillExecutor 内部）
+    //   - 新实现用 e.skillExecutor.askSkillUse / askAndPick（统一接口，与贯石斧/八卦阵/青囊同模式）
     registry.registerSkillClass(HANBING_META, HanbingSkill);
     registry.registerSkillClass(QILIN_META, QilinSkill);
+
+    // P25 批次 3 装备技能：
+    //   - cixiong（CixiongSkill）：afterTargeted 时点（attacker 视角 dispatch）
+    //   - guanshi（GuanshiSkill）：afterShaDodged 时点（attacker 视角 dispatch）
+    //   - qinglong（QinglongSkill）：afterShaDodged 时点（attacker 视角 dispatch）
+    // 死代码清理（已完成）：
+    //   - ShaUseSystem.executeSha 中雌雄双股剑内联代码（49 行）完全删除
+    //   - ShaUseSystem.handleTimingAfterShaDodged 中贯石斧内联代码（25 行）完全删除
+    //   - ShaUseSystem.handleTimingAfterShaDodged 中青龙偃月刀内联代码（23 行）完全删除
+    // 统一接口：雌雄双股剑用 e.requestResponse（与 LiuliSkill 选牌同模式）
+    //          贯石斧用 e.skillExecutor.askSkillUse（与原内联代码同模式）
+    //          青龙偃月刀用 e.skillExecutor.askAndPick（与原内联代码同模式）
+    registry.registerSkillClass(CIXIONG_META, CixiongSkill);
+    registry.registerSkillClass(GUANSHI_META, GuanshiSkill);
+    registry.registerSkillClass(QINGLONG_META, QinglongSkill);
 };
 
