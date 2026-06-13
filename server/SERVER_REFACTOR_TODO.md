@@ -526,9 +526,13 @@ Day 4+（约 13+ 小时）⏳ 待执行
 
 ## 版本基线
 
-- **当前 commit**：待定（提交后填入）
+- **P6 commit**：`ec73883` (docs(server): P6 审计 + P3 重设计 6 阶段方案)
 - **测试基线**：89 文件 / 1841 用例通过 | 1 跳过 | 0 失败
 - **下次基线检查点**：每个任务完成后立即验证
+- **历史 commits**：
+  - `8071297` refactor(server): P5 锁定技 inline hasSkill 替换为 SkillRegistry 统一接口
+  - `5cfdd05` refactor(server): 删除 OnlineSkillHandler 死代码（641 行）
+  - `e2e1dca` chore(server): 提交第 24 批 + 形成服务器端重构任务清单
 
 ---
 
