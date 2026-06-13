@@ -67,6 +67,9 @@ function makeEngine({
             for (const h of list) {
                 await h(ctx);
             }
+            // P25 批次 1（2026-06-13）：
+            // mock 不自动 dispatch skillRegistry。dispatch 由调用方（ShaUseSystem.execute / GameEngine）显式调用
+            // 真实流程：handleTimingBeforeShaResolve 内部 dispatch 给 attacker 和 target
         },
 
         triggerTimingSync: (timing, ctx) => {
@@ -138,6 +141,55 @@ function makeEngine({
         getGameState: () => ({}),
         log: () => {},
         sleep: async () => {},
+
+        // P25 批次 1（2026-06-13）：mock skillRegistry
+        // 原内联装备代码（qinggang/renwang/tengjia）已删除，新代码走 skillRegistry.dispatchTiming
+        // 此处 mock 提供等价 dispatch 逻辑，让 ShaUseSystem 测试继续工作
+        // 真实注册由 GameEngine + bootstrap.js 维护，本测试用 mock 替代
+        skillRegistry: {
+            dispatchTiming: async (timing, ctx, player) => {
+                if (!player || !player.equipments) return;
+                if (timing === 'beforeShaResolve') {
+                    // 模拟 QinggangSkill：attacker 装备青釭剑 → ctx.ignoreArmor = true
+                    if (player.equipments.weapon && player.equipments.weapon.key === 'qinggang') {
+                        ctx.ignoreArmor = true;
+                    }
+                    // 模拟 RenwangSkill：target 装备仁王盾 + 黑色杀 → cancelled
+                    if (player.equipments.armor && player.equipments.armor.key === 'renwang' && !ctx.ignoreArmor) {
+                        if (ctx.cardColor === 'black') {
+                            ctx.cancelled = true;
+                            ctx.cancelReason = 'renwang';
+                        }
+                    }
+                    // P25 修复：TengjiaSkill.onBeforeShaResolve（杀路径）→
+                    //   target 装备藤甲 + 普通杀 → cancelled（走 dodged 路径）
+                    if (player.equipments.armor && player.equipments.armor.key === 'tengjia' && !ctx.ignoreArmor) {
+                        // 仅防普通杀（火杀/雷杀穿透）
+                        const isNormalSha = !ctx.card || ctx.card.key === 'sha';
+                        if (isNormalSha && (ctx.damageElement === undefined || ctx.damageElement === 'normal')) {
+                            ctx.cancelled = true;
+                            ctx.cancelReason = 'tengjia';
+                        }
+                    }
+                }
+                if (timing === 'beforeTargeted') {
+                    // 模拟 TengjiaSkill.onBeforeTargeted（AOE 路径）
+                    if (player.equipments.armor && player.equipments.armor.key === 'tengjia') {
+                        if (ctx.cardKey === 'nanman' || ctx.cardKey === 'wanjian') {
+                            ctx.cancelled = true;
+                            ctx.cancelReason = 'tengjia';
+                        }
+                    }
+                }
+            },
+            // 第 24 批（2026-06-12）无双改造：统一查询接口 mock
+            // 真实逻辑：聚合所有技能的 getRequiredShanCountForSha，本测试无双 = 1
+            getRequiredShanCountForSha: () => 1,
+            // 第 23 批（2026-06-12）：SkillRegistry.hasPlayerSkill mock
+            // 真实逻辑：检查玩家是否已挂载指定 skill 实例
+            // 本测试不预挂载 skill，全部返回 false
+            hasPlayerSkill: () => false
+        },
 
         waitForResponse: async (playerId, responseType) => {
             const resp = humanResponses.get(`${playerId}:${responseType}`);

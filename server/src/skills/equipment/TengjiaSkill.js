@@ -3,29 +3,33 @@
  *
  * 技能描述：装备后，【南蛮入侵】【万箭齐发】和普通【杀】对你无效。
  * 技能类型：装备技能（被动）
- * 触发时点：beforeTargeted（成为普通【杀】/AOE 目标前时点）
+ * 触发时点：beforeShaResolve（杀路径）+ beforeTargeted（AOE 路径）
  *
- * 设计说明（P1 装备技能类化迁移）：
- * - 完美复刻 GameEngine.handleShaResolve 中藤甲防具分支 (GameEngine.js:2177-2183)
- *   旧实现：
- *     const hasTengjia = target.equipments.armor && target.equipments.armor.key === 'tengjia';
- *     if (hasTengjia) { results.push({dodged: true, reason: 'tengjia'}); }
- * - 通过 EquipmentSkill.isEquipped() 自动过滤
+ * 设计说明（P25 修复 — 2026-06-13）：
+ * - P1+P2 迁移时只触发 beforeTargeted 时点，但 ShaUseSystem 路径下 ctx.cancelled=true
+ *   会导致 result.success=false, error='tengjia'，**不**走 dodged=true 路径
+ * - 这破坏了 ShaUseSystem 的语义（杀被防具抵消 = dodged=true, reason='tengjia'）
+ * - 修复：TengjiaSkill 监听**两个时点**，按 ctx.cardKey 路由：
+ *   - sha 路径 → onBeforeShaResolve（走 ShaUseSystem.handleTimingBeforeShaResolve 的 dispatch）
+ *   - AOE 路径 → onBeforeTargeted（走 GameEngine.executeAOE 的 dispatch）
  *
  * 官方规则：
  * - 藤甲防【南蛮入侵】【万箭齐发】+ 普通【杀】
  * - 藤甲**不防**【火杀】+【雷杀】（火杀能穿透藤甲是新版规则）
- * - 本类只处理"普通杀"路径（AOE 由 AoeSystem 单独处理）
  *
  * 时点设计：
- * - beforeTargeted 时点（已存在，GameEngine.handleShaResolve 触发）
- * - ctx = { source, target, card, cardKey, cardName, cancelled, cancelReason }
- * - 藤甲命中 → cancelled = true + cancelReason = 'tengjia'
+ * - beforeShaResolve 时点（已存在，ShaUseSystem.handleTimingBeforeShaResolve 触发）
+ *   ctx = { attacker, target, card, cardColor, damageElement, ignoreArmor, cancelled, ... }
+ *   藤甲命中 → ctx.cancelled = true + ctx.cancelReason = 'tengjia'（走 dodged 路径）
+ * - beforeTargeted 时点（已存在，GameEngine.executeAOE 触发）
+ *   ctx = { source, target, cardKey, cancelled, ... }
+ *   藤甲命中 → ctx.cancelled = true + ctx.cancelReason = 'tengjia'（AOE 防具路径）
  *
  * AI 决策：装备技能，自动触发，无需 aiShouldActivate
  *
  * 旧实现位置（保留作为兜底，本类通过 SkillRegistry dispatch 替代）：
- * - GameEngine.handleShaResolve 中的藤甲防具分支（已在 P1 阶段迁移完成）
+ * - ShaUseSystem.handleTimingBeforeShaResolve 中 tengjia 分支（已在 P25 批次 1 迁移完成）
+ * - GameEngine.executeAOE 中 tengjia 防具分支
  */
 
 import { EquipmentSkill, SKILL_SOURCES, SKILL_TYPES, SKILL_BEHAVIORS } from '../BaseSkill.js';
@@ -37,7 +41,8 @@ export class TengjiaSkill extends EquipmentSkill {
             source: SKILL_SOURCES.EQUIPMENT,
             type: SKILL_TYPES.NORMAL,
             behavior: SKILL_BEHAVIORS.PASSIVE,
-            triggers: ['beforeTargeted']
+            // P25 修复：监听两个时点（杀路径 + AOE 路径）
+            triggers: ['beforeShaResolve', 'beforeTargeted']
         }, engine);
     }
 
@@ -52,25 +57,52 @@ export class TengjiaSkill extends EquipmentSkill {
     }
 
     /**
-     * beforeTargeted 时点：装备藤甲 → 普通【杀】/【南蛮入侵】/【万箭齐发】对其无效
+     * beforeShaResolve 时点（杀路径）：装备藤甲 → 普通【杀】对自己无效
+     * @param {object} ctx - beforeShaResolve 上下文
+     *   关键字段：card (含 key), damageElement ('normal' | 'fire' | 'thunder'), ignoreArmor, cancelled
+     * @param {Player} player - 藤甲装备者（成为杀目标的玩家）
+     */
+    onBeforeShaResolve(ctx, player) {
+        if (!ctx || !player) return;
+        if (ctx.cancelled) return;
+
+        // 藤甲不防【火杀】【雷杀】
+        if (ctx.damageElement && ctx.damageElement !== 'normal') return;
+        // 保险：检查 card.key
+        if (ctx.card && (ctx.card.key === 'huosha' || ctx.card.key === 'leisha' || ctx.card.key === 'bing_sha')) return;
+
+        // 藤甲防具内不需要关心 ignoreArmor（防具本来就被青釭剑无视）
+        // 但青釭剑已经走了 ctx.ignoreArmor = true 防具路径，这里需要尊重
+        if (ctx.ignoreArmor) return;
+
+        const e = this.engine;
+        e.emit('equip_effect', {
+            playerId: player.id,
+            equip: '藤甲',
+            message: `藤甲：对${player.name}的普通杀无效`
+        });
+        e.log(`${e.getPlayerLogName(player)} 的【藤甲】使普通【杀】无效`, 'system');
+
+        ctx.cancelled = true;
+        ctx.cancelReason = 'tengjia';
+    }
+
+    /**
+     * beforeTargeted 时点（AOE 路径）：装备藤甲 → 【南蛮入侵】/【万箭齐发】对自己无效
      * @param {object} ctx - beforeTargeted 上下文
-     *   必填字段：source, target, cardKey ('sha' / 'nanman' / 'wanjian'), card
-     *   可选字段：cardName（默认从 cardKey 推断）
-     * @param {Player} player - 被指定为目标的玩家（藤甲装备者）
+     *   关键字段：cardKey ('nanman' | 'wanjian'), cancelled, results
+     * @param {Player} player - 藤甲装备者（AOE 目标）
      */
     onBeforeTargeted(ctx, player) {
         if (!ctx || !player) return;
         if (ctx.cancelled) return;
 
-        // 仅处理 普通【杀】/【南蛮入侵】/【万箭齐发】路径
-        if (ctx.cardKey !== 'sha' && ctx.cardKey !== 'nanman' && ctx.cardKey !== 'wanjian') return;
-
-        // 藤甲不防【火杀】【雷杀】（保留旧语义，待官方规则进一步明确）
-        if (ctx.card && (ctx.card.key === 'huosha' || ctx.card.key === 'leisha')) return;
-
-        const cardName = ctx.cardName || (ctx.cardKey === 'sha' ? '杀' : (ctx.cardKey === 'nanman' ? '南蛮入侵' : '万箭齐发'));
+        // 仅处理 AOE 路径（南蛮入侵 / 万箭齐发），杀路径走 onBeforeShaResolve
+        if (ctx.cardKey !== 'nanman' && ctx.cardKey !== 'wanjian') return;
 
         const e = this.engine;
+        const cardName = ctx.cardKey === 'nanman' ? '南蛮入侵' : '万箭齐发';
+
         e.emit('equip_effect', {
             playerId: player.id,
             equip: '藤甲',
@@ -80,7 +112,7 @@ export class TengjiaSkill extends EquipmentSkill {
 
         ctx.cancelled = true;
         ctx.cancelReason = 'tengjia';
-        // 同时填充 results 条目（让 handleShaResolve / executeAOE 能直接 push）
+        // 同时填充 results 条目（让 executeAOE 能直接 push）
         if (Array.isArray(ctx.results)) {
             ctx.results.push({
                 targetId: player.id,
@@ -102,7 +134,7 @@ export const TENGJIA_META = {
     type: SKILL_TYPES.NORMAL,
     behavior: SKILL_BEHAVIORS.PASSIVE,
     targetType: null,
-    triggers: ['beforeTargeted'],
+    triggers: ['beforeShaResolve', 'beforeTargeted'],
     revealBehavior: 'auto',
     description: '装备后，【南蛮入侵】【万箭齐发】和普通【杀】对你无效。'
 };

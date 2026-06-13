@@ -20,9 +20,14 @@ import { Utils } from '../utils/Utils.js';
 import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
 import { secureShuffle, secureShuffledCopy } from '../utils/SecureRandom.js';
 
-// P1 完成版（2026-06-13）：所有 8 个装备技能 ID 集合
+// P1 完成版（2026-06-13）：装备技能 ID 集合
 // 用于 _attachEquipmentSkill / _detachEquipmentSkill 判定是否需要挂载/卸载 skill 实例
 // 与 server/src/skills/bootstrap.js 中 registerSkillClass 的 ID 一致
+//
+// 马匹映射（2026-06-13 修复）：
+// Deck.js 中的马牌 key 是各自的名字（chitu/dawan/zixing/dilu/zhuahuang/jueying/hualiu），
+// 而 SkillRegistry 中注册的是 'horseMinus' / 'horsePlus' 两个抽象技能 ID。
+// _attachEquipmentSkill 通过 card.subtype 识别马匹类型，再挂载到对应的 skill 实例。
 const EQUIPMENT_SKILL_KEYS = new Set([
     'zhuge',     // 诸葛连弩（武器）
     'baiyin',    // 白银狮子（防具）
@@ -31,9 +36,23 @@ const EQUIPMENT_SKILL_KEYS = new Set([
     'fangtian',  // 方天画戟（武器）
     'zhuque',    // 朱雀羽扇（武器）
     'zhangba',   // 丈八蛇矛（武器，主动）
-    'horsePlus', // ＋1 马（坐骑）
-    'horseMinus' // -1 马（坐骑）
+    'qinggang',  // 青釭剑（武器，P25 批次 1）
+    'guanshi',   // 贯石斧（武器，P25 批次 2）
+    'qinglong',  // 青龙偃月刀（武器，P25 批次 3）
+    'hanbing',   // 寒冰剑（武器，P25 批次 2）
+    'qilin',     // 麒麟弓（武器，P25 批次 2）
+    'gudingdao', // 古锭刀（武器，P25 批次 1）
+    'renwang',   // 仁王盾（防具，P25 批次 1）
+    'horsePlus', // ＋1 马（坐骑，subtype 路由）
+    'horseMinus' // -1 马（坐骑，subtype 路由）
 ]);
+
+// 马匹 subtype → 抽象 skill ID 映射（P25 修复）
+// Deck.js 中马牌 subtype 已是 'horsePlus' / 'horseMinus'，可直接路由
+const HORSE_SUBTYPE_TO_SKILL = {
+    'horsePlus': 'horsePlus',
+    'horseMinus': 'horseMinus'
+};
 
 const SUIT_NAMES = {
     heart: '♥',
@@ -1919,16 +1938,31 @@ export class GameEngine extends EventEmitter {
      */
     _attachEquipmentSkill(player, card) {
         if (!this.skillRegistry || !player || !card) return;
-        // card.key 即装备技能 ID（与 SkillRegistry 注册的 ID 一致）
+        // 装备技能 ID 解析（2026-06-13 P25 修复）：
+        // - 武器/防具：card.key === 抽象 skill ID（zhuge/baiyin/.../qinggang/.../renwang）
+        // - 马匹：card.key 是马匹名（chitu/dilujueying/hualiu/...），
+        //   card.subtype 才是 'horsePlus' / 'horseMinus'，需通过 HORSE_SUBTYPE_TO_SKILL 路由
+        let skillId = null;
         if (EQUIPMENT_SKILL_KEYS.has(card.key)) {
-            this.skillRegistry.addSkillToPlayer(player, card.key);
+            skillId = card.key;
+        } else if (card.subtype && HORSE_SUBTYPE_TO_SKILL[card.subtype]) {
+            skillId = HORSE_SUBTYPE_TO_SKILL[card.subtype];
+        }
+        if (skillId) {
+            this.skillRegistry.addSkillToPlayer(player, skillId);
         }
     }
 
     _detachEquipmentSkill(player, card) {
         if (!this.skillRegistry || !player || !card) return;
+        let skillId = null;
         if (EQUIPMENT_SKILL_KEYS.has(card.key)) {
-            this.skillRegistry.removeSkillFromPlayer(player, card.key);
+            skillId = card.key;
+        } else if (card.subtype && HORSE_SUBTYPE_TO_SKILL[card.subtype]) {
+            skillId = HORSE_SUBTYPE_TO_SKILL[card.subtype];
+        }
+        if (skillId) {
+            this.skillRegistry.removeSkillFromPlayer(player, skillId);
         }
     }
 

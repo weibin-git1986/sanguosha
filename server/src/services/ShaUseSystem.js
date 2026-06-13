@@ -67,6 +67,11 @@ export class ShaUseSystem {
 
             const beforeTargetCtx = { source: attacker, target, cardKey: 'sha', card: additionalData.card, cancelled: false };
             await e.triggerTiming('beforeTargeted', beforeTargetCtx);
+            // P25 设计决策（2026-06-13）：
+            // ShaUseSystem.execute **不** dispatch beforeTargeted 给 target。
+            // beforeTargeted 时点 = 通用"被目标前"，适用于 AOE/锦囊/杀
+            // 但 ShaUseSystem 路径的 tengjia 防护已迁移到 beforeShaResolve（更贴合"杀是否有效"语义）
+            // AOE 路径的 tengjia 防护由 GameEngine.executeAOE 单独 dispatch beforeTargeted 给 target
             if (beforeTargetCtx.cancelled) {
                 return { success: false, error: beforeTargetCtx.cancelReason || '目标不可被指定' };
             }
@@ -244,37 +249,30 @@ export class ShaUseSystem {
 
     /**
      * 杀结算前时点
-     * 监听器：青钢剑（ignoreArmor）/ 仁王盾（黑色杀无效）/ 藤甲（普通杀无效）
+     * 监听器：青釭剑/仁王盾/藤甲（已全部迁移到 EquipmentSkill，统一通过 SkillRegistry dispatch）
+     * P25 批次 1（2026-06-13）：
+     *   - 青釭剑：QinggangSkill.onBeforeShaResolve（attacker 视角，ctx.ignoreArmor = true）
+     *   - 仁王盾：RenwangSkill.onBeforeShaResolve（target 视角，黑色杀 → ctx.cancelled = true）
+     *   - 藤甲：TengjiaSkill.onBeforeTargeted（target 视角，普通杀 → ctx.cancelled = true）
+     *     - 藤甲走的是 beforeTargeted 时点，在杀流程更早的"被目标前"位置触发
+     *     - 此处不再处理（避免重复触发）
      * 注意：
      *  - 铁骑不在此时点处理，铁骑改写的是"目标能否响应闪"，应在闪响应流程的 canRespondShan 时点处理
      *  - 八卦阵不在此时点处理，统一在 ShanResponseSystem 的 producingShan 时点处理
      */
     async handleTimingBeforeShaResolve(context) {
         const e = this.engine;
-        const { attacker, target, card, cardColor, damageElement } = context;
+        const { attacker, target } = context;
         if (!attacker || attacker.isDead) return;
 
-        // 青钢剑：无视防具
-        if (attacker.equipments.weapon && attacker.equipments.weapon.key === 'qinggang') {
-            context.ignoreArmor = true;
-            e.emit('equip_effect', { playerId: attacker.id, equip: '青钢剑', message: '青钢剑：无视防具' });
-        }
-
-        // 仁王盾：黑色杀无效（已被青钢剑无视则跳过）
-        // 藤甲：普通属性杀无效（已被青钢剑无视则跳过）
-        if (target.equipments.armor && !context.ignoreArmor) {
-            const armorKey = target.equipments.armor.key;
-            if (armorKey === 'renwang' && context.cardColor === 'black') {
-                e.emit('equip_effect', { playerId: target.id, equip: '仁王盾', message: `仁王盾：对${target.name}的黑色杀无效` });
-                context.cancelled = true;
-                context.cancelReason = 'renwang';
-                return;
-            }
-            if (armorKey === 'tengjia' && damageElement === 'normal') {
-                e.emit('equip_effect', { playerId: target.id, equip: '藤甲', message: `藤甲：对${target.name}的普通杀无效` });
-                context.cancelled = true;
-                context.cancelReason = 'tengjia';
-                return;
+        // P25 批次 1：装备技能（青釭剑/仁王盾）由 SkillRegistry dispatch
+        // - attacker 视角：青釭剑（attacker 装备）
+        // - target 视角：仁王盾（target 装备）
+        // 藤甲不走此时点（已迁移到 beforeTargeted）
+        if (e.skillRegistry) {
+            await e.skillRegistry.dispatchTiming('beforeShaResolve', context, attacker);
+            if (target && !target.isDead && target !== attacker) {
+                await e.skillRegistry.dispatchTiming('beforeShaResolve', context, target);
             }
         }
 

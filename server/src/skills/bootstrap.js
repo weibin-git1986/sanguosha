@@ -88,6 +88,12 @@ import { BAGUA_META, BaguaSkill } from './equipment/BaguaSkill.js';
 import { FANGTIAN_META, FangtianSkill } from './equipment/FangtianSkill.js';
 import { ZHUQUE_META, ZhuqueSkill } from './equipment/ZhuqueSkill.js';
 import { ZHANGBA_META, ZhangbaSkill } from './equipment/ZhangbaSkill.js';
+// P25 批次 1（2026-06-13）：3 个纯被动装备技能
+// - qinggang/renwang：beforeShaResolve 时点（青釭剑 attacker 视角 / 仁王盾 target 视角）
+// - gudingdao：onCausingDamage 时点（古锭刀 source 视角，目标无手牌伤害+1）
+import { QINGGANG_META, QinggangSkill } from './equipment/QinggangSkill.js';
+import { RENWANG_META, RenwangSkill } from './equipment/RenwangSkill.js';
+import { GUDINGDAO_META, GudingdaoSkill } from './equipment/GudingdaoSkill.js';
 
 export const SKILL_REGISTRY_BOOTSTRAP = (registry) => {
     // 第 1 批：裸衣（2026-06-09 首个迁移样板）
@@ -375,5 +381,21 @@ export const SKILL_REGISTRY_BOOTSTRAP = (registry) => {
     registry.registerSkillClass(FANGTIAN_META, FangtianSkill);
     registry.registerSkillClass(ZHUQUE_META, ZhuqueSkill);
     registry.registerSkillClass(ZHANGBA_META, ZhangbaSkill);
+
+    // ==================== P25 批次 1（2026-06-13）：3 个纯被动装备技能 ====================
+    // 3 个时点：beforeShaResolve（qinggang/renwang）+ onCausingDamage（gudingdao）
+    // 时点设计：
+    //   - beforeShaResolve（attacker 视角） → QinggangSkill
+    //   - beforeShaResolve（target 视角） → RenwangSkill
+    //   - onCausingDamage（source 视角） → GudingdaoSkill
+    // 死代码清理（已完成）：
+    //   - ShaUseSystem.handleTimingBeforeShaResolve 中 qinggang/renwang/tengjia 内联代码（22 行）完全删除
+    //   - DamageSystem.dealDamageAsync 中 gudingdao 内联代码（6 行）完全删除
+    // 马匹 bug 修复（已完成）：
+    //   - _attachEquipmentSkill / _detachEquipmentSkill 改用 card.subtype 识别马匹（HORSE_SUBTYPE_TO_SKILL 映射）
+    //   - 旧实现中 EQUIPMENT_SKILL_KEYS.has(card.key) 永远 false（马牌 key 是 chitu/dilujueying/hualiu/...），导致 horsePlus/horseMinus skill 从未被挂载
+    registry.registerSkillClass(QINGGANG_META, QinggangSkill);
+    registry.registerSkillClass(RENWANG_META, RenwangSkill);
+    registry.registerSkillClass(GUDINGDAO_META, GudingdaoSkill);
 };
 

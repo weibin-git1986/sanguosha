@@ -40,16 +40,21 @@ export class DamageSystem {
         e.triggerTimingSync('modifyDamageAmount', damageContext);
         amount = damageContext.amount;
 
-        await e.triggerTiming('onCausingDamage', { source, target, amount, type, skillType: 'hero' });
-
+        // P25 批次 1（2026-06-13）：古锭刀 → GudingdaoSkill.onCausingDamage
+        // 旧内联代码已删除，新流程：DamageSystem.dealDamageAsync 构造 ctx（含 card/source/target/amount）
+        // → skillRegistry.dispatchTiming('onCausingDamage', ctx, source) 派发到攻击者装备
+        // → GudingdaoSkill 自己修改 ctx.amount
+        // onCausingDamage 时点通过 triggerTiming 仍调用（hero / equip 分类，便于未来扩展）
+        // 但实际伤害加成走 dispatch 路径，不再走内联 if
+        const onCausingCtx = { source, target, amount, type, card, skillType: 'hero' };
+        await e.triggerTiming('onCausingDamage', onCausingCtx);
         if (source && source.equipments) {
-            await e.triggerTiming('onCausingDamage', { source, target, amount, type, skillType: 'equip' });
-            if (source.equipments.weapon && source.equipments.weapon.key === 'gudingdao') {
-                if (target && target.handCards && target.handCards.length === 0) {
-                    amount += 1;
-                    e.log(`${e.getPlayerLogName(source)} 装备【古锭刀】，目标无手牌，伤害+1`, 'skill');
-                }
-            }
+            const equipCtx = { source, target, amount, type, card, skillType: 'equip' };
+            await e.triggerTiming('onCausingDamage', equipCtx);
+            // 装备技能（古锭刀）由 SkillRegistry dispatch
+            await e.skillRegistry?.dispatchTiming('onCausingDamage', equipCtx, source);
+            // 同步 dispatch 修改后的 amount 回局部变量
+            amount = equipCtx.amount;
         }
 
         await e.triggerTiming('onReceivingDamage', { target, source, amount, type, skillType: 'hero' });
