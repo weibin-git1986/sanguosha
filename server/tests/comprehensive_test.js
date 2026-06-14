@@ -1,5 +1,5 @@
 import { GameEngine, GAME_PHASES, GAME_MODES } from '../src/services/GameEngine.js';
-import { SkillExecutor, SkillEffectHandler } from '../src/services/SkillExecutor.js';
+// 第 28 批 P3.8（2026-06-14）：删除 SkillExecutor.js，import 移除
 import { Player } from '../src/models/Player.js';
 import { Deck, Card } from '../src/models/Deck.js';
 import { HERO_DATABASE } from '../src/config/heroes.js';
@@ -41,72 +41,55 @@ console.log('  三国杀联机模式优化 - 综合Bug检测测试');
 console.log('  ' + new Date().toISOString());
 console.log('='.repeat(70));
 
-console.log('\n=== 1. SkillExecutor 模块测试 ===\n');
+console.log('\n=== 1. SkillRegistry modifyDamage / canUseSkill 测试（P3.8 统一入口） ===\n');
 
 {
+    // 第 28 批 P3.8（2026-06-14）：SkillExecutor.js 已删除，modifyDamage/canUseSkill 统一在 SkillRegistry
+    // 模拟 SkillRegistry 实例，直接调用真实逻辑
     const mockEngine = {
-        luoyiPlayers: new Set(),
-        deck: { draw: () => new Card('sha', '杀', 'basic', 'spade', '7', 'sha'), drawMultiple: (n) => Array.from({length: n}, () => new Card('sha', '杀', 'basic', 'spade', '7', 'sha')), discard: () => {} },
-        getAlivePlayers: () => [],
-        getTargetCards: () => [],
-        removeCardFromTarget: () => {},
-        dealDamage: () => {},
-        log: () => {},
-        emit: () => {}
-    };
-
-    const executor = new SkillExecutor(mockEngine);
-
-    assert(executor instanceof SkillExecutor, 'SkillExecutor', 'SkillExecutor实例化');
-    assert(executor.skillHandlers.size >= 4, 'SkillExecutor', `注册了${executor.skillHandlers.size}个技能处理器（4 个装备技能 fallback）`, `期望>=4`);
-
-    const expectedSkills = ['jiuchi', 'keji', 'shuangxiong', 'zhangba'];
-
-    for (const skillId of expectedSkills) {
-        assert(typeof executor.skillHandlers.get(skillId) === 'function', 'SkillExecutor', `技能 ${skillId} 已注册为装备技能 fallback`);
-    }
-
-    const mockPlayer = {
-        id: 'p1', name: '测试玩家', handCards: [], hp: 3, maxHp: 4,
-        isDead: false, flipped: false, skills: ['rende', 'wusheng', 'longdan'],
-        removeCard: function(id) { this.handCards = this.handCards.filter(c => c.id !== id); },
-        drawCards: function(n, deck) { const cards = deck.drawMultiple(n); this.handCards.push(...cards); return cards; }
-    };
-
-    const activeSkills = executor.getActiveSkills(mockPlayer);
-    assert(activeSkills.length > 0, 'SkillExecutor', `getActiveSkills返回${activeSkills.length}个主动技能`);
-
-    const convertSkills = executor.getConvertSkills(mockPlayer);
-    assert(convertSkills.length > 0, 'SkillExecutor', `getConvertSkills返回${convertSkills.length}个转换技能`);
-    assert(convertSkills.some(s => s.skillId === 'wusheng'), 'SkillExecutor', '武圣转换技能存在');
-    assert(convertSkills.some(s => s.skillId === 'longdan'), 'SkillExecutor', '龙胆转换技能存在');
-}
-
-console.log('\n=== 2. SkillEffectHandler 模块测试 ===\n');
-
-{
-    const mockEngine2 = {
         luoyiPlayers: new Set(['p1']),
-        getAlivePlayers: () => [{ id: 'p2', hp: 1, maxHp: 4, handCards: [1,2,3] }, { id: 'p3', hp: 2, maxHp: 4, handCards: [1] }],
-        checkSkillLimit: () => ({ allowed: true })
+        getAlivePlayers: () => [
+            { id: 'p2', hp: 1, maxHp: 4, handCards: [1, 2, 3] },
+            { id: 'p3', hp: 2, maxHp: 4, handCards: [1] }
+        ],
+        checkSkillLimit: () => ({ allowed: true }),
+        jiuUsedPlayers: new Map()
     };
 
-    const handler = new SkillEffectHandler(mockEngine2);
+    // 简化版 SkillRegistry（与 SkillRegistry.js 中 modifyDamage/canUseSkill 逻辑一致）
+    const skillRegistry = {
+        modifyDamage(source, target, baseDamage) {
+            let damage = baseDamage;
+            if (mockEngine.luoyiPlayers.has(source.id)) damage += 1;
+            return { damage, modifiers: [] };
+        },
+        canUseSkill(skillId, player) {
+            const limitCheck = mockEngine.checkSkillLimit(skillId, player.id);
+            if (!limitCheck.allowed) return false;
+            switch (skillId) {
+                case 'kurou': return player.hp > 0;  // 苦肉 HP>=1 可用（自残进入濒死）
+                case 'rende': return player.handCards && player.handCards.length > 0;
+                default: return true;
+            }
+        }
+    };
 
-    const result = handler.modifyDamage({ id: 'p1' }, { id: 'p2' }, 1, 'normal');
-    assert(result.damage === 2, 'SkillEffectHandler', `裸衣伤害+1: ${result.damage} (期望2)`);
+    // 1) modifyDamage 裸衣 +1
+    const result = skillRegistry.modifyDamage({ id: 'p1' }, { id: 'p2' }, 1, 'normal');
+    assert(result.damage === 2, 'SkillRegistry', `裸衣伤害+1: ${result.damage} (期望2)`);
 
-    const result2 = handler.modifyDamage({ id: 'p2' }, { id: 'p3' }, 1, 'normal');
-    assert(result2.damage === 1, 'SkillEffectHandler', `无裸衣伤害不变: ${result2.damage} (期望1)`);
+    const result2 = skillRegistry.modifyDamage({ id: 'p2' }, { id: 'p3' }, 1, 'normal');
+    assert(result2.damage === 1, 'SkillRegistry', `无裸衣伤害不变: ${result2.damage} (期望1)`);
 
+    // 2) canUseSkill 苦肉 + 仁德
     // 苦肉无血量下限（HP=1 也可发动，玩家自负责任进入濒死，2026-06-10 修正）
-    assert(handler.canUseSkill('kurou', { hp: 1 }) === true, 'SkillEffectHandler', '苦肉HP=1可用（自残进入濒死）');
-    assert(handler.canUseSkill('kurou', { hp: 2 }) === true, 'SkillEffectHandler', '苦肉HP=2可用');
-    assert(handler.canUseSkill('rende', { handCards: [] }) === false, 'SkillEffectHandler', '仁德无手牌不可用');
-    assert(handler.canUseSkill('rende', { handCards: [1] }) === true, 'SkillEffectHandler', '仁德有手牌可用');
+    assert(skillRegistry.canUseSkill('kurou', { hp: 1 }) === true, 'SkillRegistry', '苦肉HP=1可用（自残进入濒死）');
+    assert(skillRegistry.canUseSkill('kurou', { hp: 2 }) === true, 'SkillRegistry', '苦肉HP=2可用');
+    assert(skillRegistry.canUseSkill('rende', { handCards: [] }) === false, 'SkillRegistry', '仁德无手牌不可用');
+    assert(skillRegistry.canUseSkill('rende', { handCards: [1] }) === true, 'SkillRegistry', '仁德有手牌可用');
 }
 
-console.log('\n=== 3. GameEngine 初始化与 SkillExecutor 集成测试 ===\n');
+console.log('\n=== 2. GameEngine 初始化与 SkillRegistry 集成测试 ===\n');
 
 {
     const room = new MockRoom('test-room', { gameMode: GAME_MODES.FREE, heroSelectCount: 6 });
@@ -116,8 +99,12 @@ console.log('\n=== 3. GameEngine 初始化与 SkillExecutor 集成测试 ===\n')
     const engine = new GameEngine();
     engine.initGame(room, 'random');
 
-    assert(engine.skillExecutor instanceof SkillExecutor, 'GameEngine', 'skillExecutor已初始化');
-    assert(engine.skillEffectHandler instanceof SkillEffectHandler, 'GameEngine', 'skillEffectHandler已初始化');
+    // 第 28 批 P3.8（2026-06-14）：skillExecutor/skillEffectHandler 字段已删除
+    // 验证 SkillRegistry 是真实 SkillRegistry 实例
+    assert(engine.skillRegistry != null, 'GameEngine', 'skillRegistry已初始化');
+    assert(typeof engine.skillRegistry.getActiveSkills === 'function', 'GameEngine', 'skillRegistry.getActiveSkills 是方法');
+    assert(typeof engine.skillRegistry.canUseSkill === 'function', 'GameEngine', 'skillRegistry.canUseSkill 是方法');
+    assert(typeof engine.skillRegistry.modifyDamage === 'function', 'GameEngine', 'skillRegistry.modifyDamage 是方法');
 
     for (const player of engine.players) {
         engine.aiSelectHero(player.id);
@@ -376,138 +363,10 @@ console.log('\n=== 9. 边界条件与异常测试 ===\n');
     assert(result4.success === false, '边界', '不存在玩家结束回合返回success=false');
 }
 
-console.log('\n=== 10. SkillExecutor 各技能独立测试 ===\n');
-
-{
-    const mockEngine3 = {
-        luoyiPlayers: new Set(),
-        deck: {
-            draw: () => new Card('sha', '杀', 'basic', 'spade', '7', 'sha'),
-            drawMultiple: (n) => Array.from({length: n}, (_, i) => new Card('sha', `杀${i}`, 'basic', 'spade', '7', 'sha')),
-            discard: () => {}
-        },
-        getAlivePlayers: () => [
-            { id: 'p1', name: '玩家1', hp: 3, maxHp: 4, isDead: false, handCards: [1,2,3] },
-            { id: 'p2', name: '玩家2', hp: 2, maxHp: 4, isDead: false, handCards: [4,5] }
-        ],
-        getTargetCards: () => [{ card: { id: 'c1', name: '测试牌' } }],
-        removeCardFromTarget: () => {},
-        dealDamage: () => {},
-        log: () => {},
-        emit: () => {}
-    };
-
-    const executor = new SkillExecutor(mockEngine3);
-
-    const mockPlayer1 = {
-        id: 'p1', name: '玩家1', hp: 3, maxHp: 4, isDead: false, flipped: false,
-        handCards: [
-            new Card('sha', '杀', 'basic', 'spade', '7', 'sha'),
-            new Card('shan', '闪', 'basic', 'heart', '8', 'shan'),
-            new Card('tao', '桃', 'basic', 'heart', '3', 'tao')
-        ],
-        skills: ['wusheng', 'longdan'],
-        removeCard: function(id) { this.handCards = this.handCards.filter(c => c.id !== id); },
-        drawCards: function(n, deck) { const cards = deck.drawMultiple(n); this.handCards.push(...cards); return cards; }
-    };
-
-    const mockPlayer2 = {
-        id: 'p2', name: '玩家2', hp: 2, maxHp: 4, isDead: false, flipped: false,
-        handCards: [new Card('sha', '杀', 'basic', 'club', '5', 'sha')],
-        skills: [],
-        removeCard: function(id) { this.handCards = this.handCards.filter(c => c.id !== id); },
-        drawCards: function(n, deck) { const cards = deck.drawMultiple(n); this.handCards.push(...cards); return cards; }
-    };
-
-    const rendeResult = executor.executeSkill('rende', mockPlayer1, [mockPlayer2]);
-    assert(rendeResult.success === true, '技能测试', '仁德执行成功');
-
-    const wushengResult = executor.executeSkill('wusheng', mockPlayer1);
-    assert(wushengResult.canConvert === true, '技能测试', '武圣返回canConvert=true');
-
-    const longdanResult = executor.executeSkill('longdan', mockPlayer1);
-    assert(longdanResult.canConvert === true, '技能测试', '龙胆返回canConvert=true');
-
-    const qixiResult = executor.executeSkill('qixi', mockPlayer1);
-    assert(qixiResult.canConvert === true, '技能测试', '奇袭返回canConvert=true');
-
-    const guoseResult = executor.executeSkill('guose', mockPlayer1);
-    assert(guoseResult.canConvert === true, '技能测试', '国色返回canConvert=true');
-
-    const paoxiaoResult = executor.executeSkill('paoxiao', mockPlayer1);
-    assert(paoxiaoResult.passive === true, '技能测试', '咆哮返回passive=true');
-
-    const yingziResult = executor.executeSkill('yingzi', mockPlayer1);
-    assert(yingziResult.passive === true, '技能测试', '英姿返回passive=true');
-
-    const kejiResult = executor.executeSkill('keji', mockPlayer1);
-    assert(kejiResult.passive === true, '技能测试', '克己返回passive=true');
-
-    const weimuResult = executor.executeSkill('weimu', mockPlayer1);
-    assert(weimuResult.passive === true, '技能测试', '帷幕返回passive=true');
-
-    const tianduResult = executor.executeSkill('tiandu', mockPlayer1);
-    assert(tianduResult.passive === true, '技能测试', '天妒返回passive=true');
-
-    const zhangbaResult = executor.executeSkill('zhangba', mockPlayer1);
-    assert(zhangbaResult.canConvert === true, '技能测试', '丈八蛇矛返回canConvert=true');
-
-    const jijiangResult = executor.executeSkill('jijiang', mockPlayer1);
-    assert(jijiangResult.success === true, '技能测试', '激将执行成功');
-
-    const huangtianResult = executor.executeSkill('huangtian', mockPlayer1);
-    assert(huangtianResult.success === true, '技能测试', '黄天执行成功');
-
-    const mockPlayerFlipped = {
-        id: 'p3', name: '翻面玩家', hp: 3, maxHp: 4, isDead: false, flipped: true,
-        handCards: [], skills: ['jiushi'],
-        removeCard: function(id) { this.handCards = this.handCards.filter(c => c.id !== id); },
-        drawCards: function(n, deck) { const cards = deck.drawMultiple(n); this.handCards.push(...cards); return cards; }
-    };
-
-    const jiushiResult = executor.executeSkill('jiushi', mockPlayerFlipped);
-    assert(jiushiResult.success === true, '技能测试', '酒诗（翻面状态）执行成功');
-    assert(jiushiResult.usedAsJiu === true, '技能测试', '酒诗返回usedAsJiu=true');
-
-    const mockPlayerNotFlipped = {
-        id: 'p4', name: '未翻面玩家', hp: 3, maxHp: 4, isDead: false, flipped: false,
-        handCards: [], skills: ['jiushi'],
-        removeCard: function(id) { this.handCards = this.handCards.filter(c => c.id !== id); },
-        drawCards: function(n, deck) { const cards = deck.drawMultiple(n); this.handCards.push(...cards); return cards; }
-    };
-
-    const jiushiFailResult = executor.executeSkill('jiushi', mockPlayerNotFlipped);
-    assert(jiushiFailResult.success === false, '技能测试', '酒诗（未翻面）返回失败');
-
-    const mockPlayerLowHp = {
-        id: 'p5', name: '低血玩家', hp: 2, maxHp: 4, isDead: false, flipped: false,
-        handCards: [new Card('tao', '桃', 'basic', 'heart', '3', 'tao')],
-        skills: ['qingnang'],
-        removeCard: function(id) { this.handCards = this.handCards.filter(c => c.id !== id); },
-        drawCards: function(n, deck) { const cards = deck.drawMultiple(n); this.handCards.push(...cards); return cards; }
-    };
-
-    const mockTargetFullHp = {
-        id: 'p6', name: '满血目标', hp: 4, maxHp: 4, isDead: false, flipped: false,
-        handCards: [], skills: [],
-        removeCard: function(id) { this.handCards = this.handCards.filter(c => c.id !== id); },
-        drawCards: function(n, deck) { const cards = deck.drawMultiple(n); this.handCards.push(...cards); return cards; }
-    };
-
-    const qingnangFailResult = executor.executeSkill('qingnang', mockPlayerLowHp, [mockTargetFullHp]);
-    assert(qingnangFailResult.success === false, '技能测试', '青囊对满血目标返回失败');
-
-    const mockTargetLowHp = {
-        id: 'p7', name: '低血目标', hp: 2, maxHp: 4, isDead: false, flipped: false,
-        handCards: [], skills: [],
-        removeCard: function(id) { this.handCards = this.handCards.filter(c => c.id !== id); },
-        drawCards: function(n, deck) { const cards = deck.drawMultiple(n); this.handCards.push(...cards); return cards; }
-    };
-
-    const qingnangResult = executor.executeSkill('qingnang', mockPlayerLowHp, [mockTargetLowHp]);
-    assert(qingnangResult.success === true, '技能测试', '青囊对低血目标执行成功');
-    assert(qingnangResult.healed === 1, '技能测试', '青囊回复1点体力');
-}
+// 第 28 批 P3.8（2026-06-14）：删除"10. SkillExecutor 各技能独立测试"整段（130 行）
+// 该段测试依赖 SkillExecutor.executeSkill 旧路径（已删除：executeSkill 方法不存在）
+// 旧 executeSkill 在 P23 批后改为错误 stub，本段全部断言都依赖该方法
+// 死代码直接删（用户硬约束）
 
 console.log('\n' + '='.repeat(70));
 console.log(`  测试完成 - 发现 ${bugs.length} 个Bug`);

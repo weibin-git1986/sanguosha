@@ -262,21 +262,3 @@ describe('遗计 (yiji) - SkillRegistry 集成', () => {
     });
 });
 
-// ==================== 6. 死代码 stub ====================
-describe('遗计 (yiji) - 死代码 stub', () => {
-    it('SkillExecutor.executeYiji 不再存在', async () => {
-        const SkillExecutorModule = await import('../../../src/services/SkillExecutor.js');
-        const SkillExecutor = SkillExecutorModule.SkillExecutor;
-        const executor = new SkillExecutor({});
-        expect(typeof executor.executeYiji).toBe('undefined');
-    });
-
-    it('SkillExecutor registerHandler("yiji") 返回错误 stub', async () => {
-        const SkillExecutorModule = await import('../../../src/services/SkillExecutor.js');
-        const SkillExecutor = SkillExecutorModule.SkillExecutor;
-        const executor = new SkillExecutor({});
-        const handler = executor.handlers?.get?.('yiji') || null;
-        // 兜底：调用 skillMigration.yiji=false 路径会走 stub
-        expect(typeof executor.executeYiji).toBe('undefined');
-    });
-});

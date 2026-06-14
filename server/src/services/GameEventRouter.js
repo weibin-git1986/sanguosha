@@ -14,9 +14,10 @@ export class GameEventRouter {
         //   - engine: GameEngine 实例
         //   - roomManager: RoomManager 实例
         //   - aiTurnRunning: Set<roomId>（避免并发 AI）
-        //   - gameEngines/aiGameRunners/skillExecutors/aiBrains: Map
+        //   - gameEngines/aiGameRunners/aiBrains: Map
         //   - runAITurnsForRoom: (roomId) => Promise<void>
         //   - broadcastToRoom: (eventName, data, targetPlayerId?) => void
+        // 第 28 批 P3.8（2026-06-14）：删除 skillExecutors Map 引用（SkillExecutor.js 已删除）
     }
 
     /**
@@ -322,7 +323,7 @@ export class GameEventRouter {
             this.ctx.engine.removeAllListeners();
             this.ctx.gameEngines.delete(this.ctx.roomId);
             this.ctx.aiGameRunners.delete(this.ctx.roomId);
-            this.ctx.skillExecutors.delete(this.ctx.roomId);
+            // 第 28 批 P3.8（2026-06-14）：删除 skillExecutors.delete 调用（SkillExecutor.js 已删除）
             this.ctx.aiBrains.delete(this.ctx.roomId);
             // M-7 修复：roomManager.removeRoom 之前广播 room_closed
             this.ctx.io.to(this.ctx.roomId).emit('room_closed', { roomId: this.ctx.roomId, reason: 'game_ended_cleanup' });

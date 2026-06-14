@@ -10,7 +10,7 @@ import { HERO_DATABASE } from './config/heroes.js';
 import { RoomManager } from './services/RoomManager.js';
 import { GameEngine } from './services/GameEngine.js';
 import { GameEventRouter } from './services/GameEventRouter.js';
-import { SkillExecutor, SkillEffectHandler } from './services/SkillExecutor.js';
+// 第 28 批 P3.8（2026-06-14）：删除 SkillExecutor.js，SkillEffectHandler 已迁到 SkillRegistry
 import { AIBrain, AIGameRunner } from './services/AIBrain.js';
 import { RoomHandler } from './handlers/RoomHandler.js';
 import { AuthHandler, RateLimiter } from './handlers/AuthHandler.js';
@@ -86,7 +86,7 @@ const io = new Server(httpServer, {
 
 const roomManager = new RoomManager();
 const gameEngines = new Map();
-const skillExecutors = new Map();
+// 第 28 批 P3.8（2026-06-14）：删除 skillExecutors Map（SkillExecutor.js 已删除）
 const aiBrains = new Map();
 const aiGameRunners = new Map();
 const authHandler = new AuthHandler(io);
@@ -106,8 +106,8 @@ function getOrCreateGameEngine(roomId) {
     engine.aiThinkDelay = 1500;
     gameEngines.set(roomId, engine);
 
-    const skillExecutor = new SkillExecutor(engine);
-    skillExecutors.set(roomId, skillExecutor);
+    // 第 28 批 P3.8（2026-06-14）：删除外层 SkillExecutor 实例化（SkillExecutor.js 已删除）
+    // 所有技能逻辑已统一到 engine.skillRegistry
 
     const aiBrain = new AIBrain(engine);
     aiBrains.set(roomId, aiBrain);
@@ -146,7 +146,6 @@ function getOrCreateGameEngine(roomId) {
       aiTurnRunning,
       gameEngines,
       aiGameRunners,
-      skillExecutors,
       aiBrains,
       runAITurnsForRoom,
       broadcastToRoom

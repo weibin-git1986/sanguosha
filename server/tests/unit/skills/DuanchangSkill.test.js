@@ -167,12 +167,3 @@ describe('断肠 (duanchang) - SkillRegistry 集成', () => {
     });
 });
 
-// ==================== 5. 死代码 stub ====================
-describe('断肠 (duanchang) - 死代码 stub', () => {
-    it('SkillExecutor.executeDuanchang 不再存在', async () => {
-        const SkillExecutorModule = await import('../../../src/services/SkillExecutor.js');
-        const SkillExecutor = SkillExecutorModule.SkillExecutor;
-        const executor = new SkillExecutor({});
-        expect(typeof executor.executeDuanchang).toBe('undefined');
-    });
-});

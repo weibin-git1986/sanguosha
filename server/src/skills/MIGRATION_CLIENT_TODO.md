@@ -4370,3 +4370,70 @@ dealDamage(target, source, amount, type, fromChain, card) {
 - 决策 C 选择 3：暂不修复 GameEngine.triggerTiming
 
 **客户端待修点**：第 26 批**无**新增客户端待修点（纯服务端 dispatch 逻辑）
+
+## 第 28 批 P3.5+P3.6+P3.8 SkillRegistry 统一入口 + 删除 SkillExecutor.js
+
+**用户确认意向 2026-06-14**: 删除 SkillExecutor.js、统一接口到 SkillRegistry
+
+### 28.1 文档审核
+
+[三国杀完整规则.md](file:///e:/WB/CODE/kimi_sanguosha/.trae/documents/三国杀完整规则.md) + [三国杀规则流程细则.md](file:///e:/WB/CODE/kimi_sanguosha/.trae/documents/三国杀规则流程细则.md) 2 个主文档
+无客户端/游戏规则变更。变更只是服务端架构重构。
+
+### 28.2 代码审核
+
+| 调用点 | 更改前 | 更改后 | 状态 |
+|---|---|---|---|
+| getActiveSkills(player) | this.skillExecutor.getActiveSkills(player) | this.skillRegistry.getActiveSkills(player) | P3.5 完成 |
+| getConvertSkills(player) | this.skillExecutor.getConvertSkills(player) | this.skillRegistry.getConvertSkills(player) | P3.5 完成 |
+| modifyDamage(source,target,base,type) | this.skillEffectHandler.modifyDamage(...) | this.skillRegistry.modifyDamage(...) | P3.6 至 P3.8 |
+| canUseSkill(skillId,player) | this.skillEffectHandler.canUseSkill(...) | this.skillRegistry.canUseSkill(...) | P3.6 至 P3.8 |
+| engine.skillExecutor 字段 | this.skillExecutor = new SkillExecutor(this) | 删除字段 | P3.8 完成 |
+| engine.skillEffectHandler 字段 | this.skillEffectHandler = new SkillEffectHandler(this) | 删除字段 | P3.8 完成 |
+
+### 28.3 SkillRegistry 功能新增
+
+**getActiveSkills(player)** (line 114+): 返回 type=NORMAL 和 behavior=ACTIVE 的技能实例
+
+**getConvertSkills(player)** (line 140+): 双路处理
+- 类内 isConvert getter 或 canConvert 方法
+- 元数据级 meta.isConvert=true
+返回 { skillId, convertTo, filter, convertibleCount }
+
+**modifyDamage(source,target,baseDamage,damageType)** (line 363-397):
+- luoyiPlayers 判定裸衣伤害+1
+- getDamageBonuses/getDamageReductions 聚合攻击方和防御方技能
+
+**canUseSkill(skillId,player)** (line 450-495):
+- 17 个 case 硬编码: tuxi/luoyi/guanxing/qingnang/kurou/rende/zhiheng/jieyin/niepan/dingpin/fencheng/luanwu/tianyi/jijiu/leiji/jiushi
+- 限定技检查用 checkSkillLimit
+
+### 28.4 文件删除
+
+**删除**
+- `server/src/services/SkillExecutor.js` (-47 行)
+- `server/tests/unit/SkillExecutor.test.js`
+- `server/tests/phase12_skill_migration.test.js`
+- `server/tests/comprehensive_test.js` 第 10 段`SkillExecutor 各技能独立测试` (-130 行)
+- `server/tests/unit/skills/{Yiji,Hangshang,Duanchang}Skill.test.js`中"死代码 stub"段
+
+**保留**
+- SkillRegistry.js 作为统一入口
+- comprehensive_test.js 第 1+2 段改测 SkillRegistry 接口
+
+### 28.5 测试
+
+**87 files / 1819 tests passed | 1 skipped (1820)** — zero 失败
+- 比上批 89/1846 减少 2 个文件 (SkillExecutor.test + phase12) 和 27 个测试
+- E2E 冒烟 2/2 pass (2 个 AI 5 回合 + 3 个 AI 3 回合)
+
+### 28.6 客户端待修点
+
+**第 28 批无新增客户端待修点**
+服务端全部删除、准化、交互字段保持不变 (P3.5 + P3.6 + P3.8 统一入口内部重构)
+
+### 28.7 用户决策
+
+- "死代码直接删" 原则实施
+- "实代码且确实错才改": 4 个测试文件: YijiSkill/HangshangSkill/DuanchangSkill 去除"死代码 stub"段 + comprehensive_test.js 第 10 段删除
+- "服务端统一入口和内部重构": 完成

@@ -347,6 +347,154 @@ export class SkillRegistry {
     // ==================== 统一查询接口（跨系统效果聚合） ====================
 
     /**
+     * P3.6 整合：伤害聚合（从 SkillEffectHandler 迁入）
+     *
+     * 计算某次伤害的最终值（聚合所有相关技能）：
+     * 1. 裸衣（luoyiPlayers Set 中）→ 伤害+1
+     * 2. 各技能的 getDamageBonus（聚合）
+     * 3. 各技能的 getDamageReduction（聚合）
+     *
+     * @param {object} source - 伤害来源
+     * @param {object} target - 伤害目标
+     * @param {number} baseDamage - 基础伤害
+     * @param {string} damageType - 伤害类型
+     * @returns {{damage: number, modifiers: string[]}}
+     */
+    modifyDamage(source, target, baseDamage, damageType) {
+        let modifiedDamage = baseDamage;
+        const modifiers = [];
+
+        // 1) 裸衣（luoyiPlayers Set 中）→ 伤害+1
+        if (this.engine && this.engine.luoyiPlayers && this.engine.luoyiPlayers.has(source.id)) {
+            modifiedDamage += 1;
+            modifiers.push('luoyi');
+        }
+
+        // 2) 攻击方技能加成
+        if (source) {
+            modifiedDamage += this.getDamageBonuses(source, target, { damageType });
+            if (modifiers.length > 0 && modifiers[0] === 'luoyi') {
+                // luoyi 已记录，不重复
+            } else {
+                const bonuses = this._getDamageBonusIds(source, target, { damageType });
+                modifiers.push(...bonuses);
+            }
+        }
+
+        // 3) 防御方技能减伤
+        if (target) {
+            modifiedDamage -= this.getDamageReductions(target, source, { damageType });
+            const reductions = this._getDamageReductionIds(target, source, { damageType });
+            if (reductions.length > 0) {
+                modifiers.push(...reductions);
+            }
+        }
+
+        return {
+            damage: modifiedDamage,
+            modifiers
+        };
+    }
+
+    /**
+     * 辅助：获取某玩家造成伤害时实际生效的技能 ID 列表（用于 modifiers 字段）
+     */
+    _getDamageBonusIds(player, target, ctx) {
+        const instanceMap = this._playerSkills.get(player.id);
+        if (!instanceMap) return [];
+        const ids = [];
+        for (const instance of instanceMap.values()) {
+            if (instance.source === SKILL_SOURCES.EQUIPMENT) {
+                if (typeof instance.isEquipped === 'function' && !instance.isEquipped(player)) continue;
+            }
+            if (typeof instance.getDamageBonus === 'function') {
+                const bonus = instance.getDamageBonus(player, target, ctx);
+                if (bonus && bonus > 0 && instance.id) ids.push(instance.id);
+            }
+        }
+        return ids;
+    }
+
+    /**
+     * 辅助：获取某玩家受到伤害时实际生效的减伤技能 ID 列表
+     */
+    _getDamageReductionIds(player, target, ctx) {
+        const instanceMap = this._playerSkills.get(player.id);
+        if (!instanceMap) return [];
+        const ids = [];
+        for (const instance of instanceMap.values()) {
+            if (instance.source === SKILL_SOURCES.EQUIPMENT) {
+                if (typeof instance.isEquipped === 'function' && !instance.isEquipped(player)) continue;
+            }
+            if (typeof instance.getDamageReduction === 'function') {
+                const reduction = instance.getDamageReduction(player, target, ctx);
+                if (reduction && reduction > 0 && instance.id) ids.push(instance.id);
+            }
+        }
+        return ids;
+    }
+
+    /**
+     * P3.6 整合：主动技可用性判定（从 SkillEffectHandler 迁入）
+     *
+     * 17 个 case 硬编码条件：tuxi/luoyi/guanxing/qingnang/kurou/rende/zhiheng/jieyin/niepan/
+     *                       dingpin/fencheng/luanwu/tianyi/jijiu/leiji/jiushi
+     *
+     * 注意：限定技限制由 checkSkillLimit 统一处理（GameEngine.js:913）
+     * 默认（不在列表中）返回 true
+     *
+     * @param {string} skillId
+     * @param {object} player
+     * @returns {boolean}
+     */
+    canUseSkill(skillId, player) {
+        if (!skillId || !player) return false;
+
+        // 限定技限制
+        if (this.engine && typeof this.engine.checkSkillLimit === 'function') {
+            const limitCheck = this.engine.checkSkillLimit(skillId, player.id);
+            if (!limitCheck.allowed) return false;
+        }
+
+        switch (skillId) {
+            case 'tuxi':
+                return this.engine.getAlivePlayers().filter(p => p.id !== player.id && p.handCards.length > 0).length > 0;
+            case 'luoyi':
+                return player.handCards.length > 0;
+            case 'guanxing':
+                return this.engine.getAlivePlayers().length >= 2;
+            case 'qingnang':
+                return this.engine.getAlivePlayers().some(p => p.hp < p.maxHp);
+            case 'kurou':
+                return player.hp > 1;
+            case 'rende':
+                return player.handCards.length > 0;
+            case 'zhiheng':
+                return player.handCards.length > 0;
+            case 'jieyin':
+                return player.handCards.length >= 2 && this.engine.getAlivePlayers().some(p => p.id !== player.id && p.hp < p.maxHp && p.gender === 'male');
+            case 'niepan':
+                return player.hp <= 0;
+            case 'dingpin':
+                return player.handCards.length > 0 && this.engine.getAlivePlayers().some(p => p.hp < p.maxHp);
+            case 'fencheng':
+                return true;
+            case 'luanwu':
+                return true;
+            case 'tianyi':
+                return player.handCards.length > 0;
+            case 'jijiu':
+                return player.handCards.some(c => c.isRed || c.suit?.color === 'red' || c.color === 'red');
+            case 'leiji':
+                return player.handCards.some(c => c.key === 'sha' || c.key === 'huosha' || c.key === 'leisha');
+            case 'jiushi':
+                return !player.flipped && !(this.engine.jiuUsedPlayers && this.engine.jiuUsedPlayers.get(player.id));
+            default:
+                return true;
+        }
+    }
+
+    /**
      * 聚合某玩家造成伤害时的所有伤害加成
      */
     getDamageBonuses(player, target, ctx) {
@@ -668,6 +816,100 @@ export class SkillRegistry {
      */
     getSkillsByType(player, type) {
         return this.getPlayerSkills(player).filter(s => s.type === type);
+    }
+
+    /**
+     * P3.5 整合：主动技查询
+     *
+     * 出牌阶段弹窗用。返回该玩家可主动发动的技能列表（带技能元数据 + 转换信息）。
+     *
+     * 主动技判定：type=NORMAL(='active') 且 behavior=ACTIVE（玩家选择发动）
+     * 与原 SkillExecutor.getActiveSkills 等价：原条件是 trigger='phaseUse' || type='active'。
+     * 当前类化设计下：trigger 已统一到 triggers[]，type/behavior 才是稳定标识。
+     *
+     * @param {object} player
+     * @returns {Array<{id, name, type, behavior}>}
+     */
+    getActiveSkills(player) {
+        if (!player) return [];
+        const instanceMap = this._playerSkills.get(player.id);
+        if (!instanceMap) return [];
+        const result = [];
+        for (const [skillId, instance] of instanceMap.entries()) {
+            if (instance.type === SKILL_TYPES.NORMAL && instance.behavior === SKILL_BEHAVIORS.ACTIVE) {
+                result.push({
+                    id: skillId,
+                    name: instance.meta.name || skillId,
+                    type: instance.type,
+                    behavior: instance.behavior
+                });
+            }
+        }
+        return result;
+    }
+
+    /**
+     * P3.5 整合：转换技查询
+     *
+     * AI 决策时用。返回该玩家所有卡牌转换技能（convertTo 信息）。
+     *
+     * 优先级：
+     * 1. 类内实现（isConvert=true 的技能） → getConvertTo() / getConvertibleCards() 接口
+     * 2. 元数据级（meta.isConvert=true） → meta.convertTo / meta.convertFilter
+     * 3. 无 isConvert → 不返回
+     *
+     * 返回值统一为 { skillId, convertTo, convertFilter, convertibleCount? }
+     * 兼容原 SkillExecutor.getConvertSkills 的 [{ skillId, convertTo, filter }] 格式。
+     *
+     * @param {object} player
+     * @returns {Array}
+     */
+    getConvertSkills(player) {
+        if (!player) return [];
+        const instanceMap = this._playerSkills.get(player.id);
+        if (!instanceMap) return [];
+        const result = [];
+        for (const [skillId, instance] of instanceMap.entries()) {
+            // 1) 类内实现：isConvert getter / canConvert
+            if (typeof instance.isConvert !== 'undefined' && instance.isConvert) {
+                let convertTo = null;
+                if (typeof instance.getConvertTo === 'function') {
+                    const c = instance.getConvertTo();
+                    if (typeof c === 'string') convertTo = c;
+                    else if (c && c.convertTo) convertTo = c.convertTo;
+                }
+                let convertFilter = null;
+                // 类内 filter 可能在 meta 或实例属性
+                if (instance.meta && instance.meta.convertFilter) {
+                    convertFilter = instance.meta.convertFilter;
+                }
+                let convertibleCount = null;
+                if (typeof instance.getConvertibleCards === 'function') {
+                    try {
+                        convertibleCount = instance.getConvertibleCards(player).length;
+                    } catch (e) {
+                        // 忽略（部分技能 require 玩家手牌状态完整）
+                    }
+                }
+                if (convertTo) {
+                    result.push({
+                        skillId,
+                        convertTo,
+                        filter: convertFilter,
+                        convertibleCount
+                    });
+                }
+            }
+            // 2) 元数据级（仅 isConvert=true 标志，无类方法）
+            else if (instance.meta && instance.meta.isConvert) {
+                result.push({
+                    skillId,
+                    convertTo: instance.meta.convertTo || null,
+                    filter: instance.meta.convertFilter || null
+                });
+            }
+        }
+        return result;
     }
 
     /**

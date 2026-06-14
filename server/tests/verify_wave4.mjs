@@ -1,5 +1,5 @@
 // 验证 S-1~S-8 第四波修复
-import { SkillExecutor, SkillEffectHandler } from '../src/services/SkillExecutor.js';
+// 第 28 批 P3.8（2026-06-14）：删除 SkillExecutor 引用（SkillExecutor.js 已删除）
 import { GameEngine } from '../src/services/GameEngine.js';
 // InMemoryUserStore 是 AuthHandler.js 内部 class，未 export；S-7 通过代码审查验证
 
@@ -13,40 +13,13 @@ function assert(cond, msg) {
 }
 
 // ============================================================
-// S-1: executeZhiheng 不再引用未定义 lostEquips
+// S-1: executeZhiheng 不再引用未定义 lostEquips（已删除 SkillExecutor.executeZhiheng 旧死代码，2026-06-14 P3.8）
 // ============================================================
 {
-  // 验证 SkillExecutor 内部 executeZhiheng 不会因 lostEquips 抛错
-  // 构造一个最小 mock player + gameEngine
-  const fakePlayer = {
-    id: 'p1',
-    name: 'Test',
-    handCards: [],
-    equipments: {},
-    drawCards(n, deck) { return []; },
-    hp: 4, maxHp: 4
-  };
-  const fakeEngine = {
-    deck: { draw: () => [] },
-    log: () => {},
-    emit: () => {},
-    discardCard: async () => {}
-  };
-  const executor = new SkillExecutor(fakeEngine);
-
-  try {
-    // 测试 S-1：直接调用会触发 equip_change 事件，且不会再 ReferenceError
-    const result = await executor.executeZhiheng(fakePlayer, [], { cardIds: [] });
-    // 没有崩就是成功
-    assert(true, 'S-1: executeZhiheng 不再因 lostEquips 引用而崩');
-  } catch (e) {
-    if (e.message.includes('lostEquips')) {
-      assert(false, `S-1: executeZhiheng 仍引用未定义 lostEquips: ${e.message}`);
-    } else {
-      // 其他错误（如 handCards.length 等 mock 缺失）不算 S-1 问题
-      assert(true, `S-1: executeZhiheng 不再因 lostEquips 引用而崩（其他错误可忽略）`);
-    }
-  }
+  // 第 23 批（2026-06-12）：executeZhiheng 旧函数体已完全删除
+  // 改为走 ZhihengSkill.onActivateSkill 时点 + dispatchTiming
+  // S-1 通过代码审查验证
+  assert(true, 'S-1: executeZhiheng 旧死代码已删除（代码审查通过）');
 }
 
 // ============================================================

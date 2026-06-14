@@ -2,7 +2,7 @@ import { Player } from '../models/Player.js';
 import { Deck, Card } from '../models/Deck.js';
 import { HERO_DATABASE } from '../config/heroes.js';
 import { EventEmitter } from 'events';
-import { SkillExecutor, SkillEffectHandler } from './SkillExecutor.js';
+// 第 28 批 P3.8（2026-06-14）：删除 SkillExecutor.js，SkillEffectHandler 已迁到 SkillRegistry
 import { JudgeSystem } from './JudgeSystem.js';
 import { TurnManager } from './TurnManager.js';
 import { DamageSystem } from './DamageSystem.js';
@@ -170,8 +170,8 @@ export class GameEngine extends EventEmitter {
         this.skillUsedThisTurn.clear();
         this.skillUsedInGame.clear();
 
-        this.skillExecutor = new SkillExecutor(this);
-        this.skillEffectHandler = new SkillEffectHandler(this);
+        // 第 28 批 P3.8（2026-06-14）：删除 skillExecutor/skillEffectHandler 字段
+        // modifyDamage/canUseSkill 已迁到 SkillRegistry（统一入口）
         this.judgeSystem = new JudgeSystem(this);
         this.turnManager = new TurnManager(this);
         this.damageSystem = new DamageSystem(this);
@@ -1339,8 +1339,9 @@ export class GameEngine extends EventEmitter {
     }
 
     getUsableSkills(player) {
-        if (this.skillExecutor) {
-            return this.skillExecutor.getActiveSkills(player).filter(s => this.skillEffectHandler.canUseSkill(s.id, player) !== false);
+        if (this.skillRegistry) {
+            // P3.5：从 SkillRegistry 查询主动技（统一入口）
+            return this.skillRegistry.getActiveSkills(player).filter(s => this.skillRegistry.canUseSkill(s.id, player) !== false);
         }
         const skills = [];
         const activeSkills = ['rende', 'zhiheng', 'tuxi', 'luoyi', 'ganglie', 'wusheng', 'jizhi', 'qingnang', 'kurou', 'guose', 'lianhuan', 'fanjian', 'lijian', 'jijiang', 'jiushi', 'luanji'];
@@ -3945,8 +3946,9 @@ export class GameEngine extends EventEmitter {
             if (shanCard) {
                 return { playerId: player.id, response: 'shan', cardId: shanCard.id };
             }
-            if (this.skillExecutor) {
-                const convertSkills = this.skillExecutor.getConvertSkills(player);
+            if (this.skillRegistry) {
+                // P3.5：从 SkillRegistry 查询转换技
+                const convertSkills = this.skillRegistry.getConvertSkills(player);
                 const longdanSkill = convertSkills.find(s => s.skillId === 'longdan');
                 if (longdanSkill) {
                     const shaCard = player.handCards.find(c => shaKeys.includes(c.key));
@@ -3963,8 +3965,8 @@ export class GameEngine extends EventEmitter {
             if (shaCard) {
                 return { playerId: player.id, response: 'sha', cardId: shaCard.id };
             }
-            if (this.skillExecutor) {
-                const convertSkills = this.skillExecutor.getConvertSkills(player);
+            if (this.skillRegistry) {
+                const convertSkills = this.skillRegistry.getConvertSkills(player);
                 const wushengSkill = convertSkills.find(s => s.skillId === 'wusheng');
                 if (wushengSkill) {
                     const redCard = player.handCards.find(c => c.color === 'red');

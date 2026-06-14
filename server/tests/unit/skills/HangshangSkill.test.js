@@ -235,12 +235,3 @@ describe('行殇 (hangshang) - SkillRegistry 集成', () => {
     });
 });
 
-// ==================== 6. 死代码 stub ====================
-describe('行殇 (hangshang) - 死代码 stub', () => {
-    it('SkillExecutor.executeHangshang 不再存在', async () => {
-        const SkillExecutorModule = await import('../../../src/services/SkillExecutor.js');
-        const SkillExecutor = SkillExecutorModule.SkillExecutor;
-        const executor = new SkillExecutor({});
-        expect(typeof executor.executeHangshang).toBe('undefined');
-    });
-});
