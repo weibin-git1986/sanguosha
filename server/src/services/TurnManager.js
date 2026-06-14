@@ -1,10 +1,416 @@
-// 回合管理 — 回合限制、技能计数等辅助方法
-// 复杂的阶段流程（startTurn/executeDrawPhase等）保留在 GameEngine 中
+import { GAME_PHASES } from './GameEngine.js';
+import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
 
 export class TurnManager {
     constructor(engine) {
         this.engine = engine;
+
+        this.phaseRegistry = [
+            { name: 'judge',   method: 'executeJudgePhase',   skippable: true,  timingBefore: 'judgeBefore',   timingAfter: 'judgeAfter',   extraInsertable: true },
+            { name: 'draw',    method: 'executeDrawPhase',    skippable: true,  timingBefore: 'drawPhaseBegin', timingAfter: 'drawPhaseEnd', extraInsertable: true },
+            { name: 'play',    method: 'executePlayPhase',    skippable: true,  timingBefore: 'playPhaseBegin', timingAfter: 'playAfter',   extraInsertable: true },
+            { name: 'discard', method: 'executeDiscardPhase', skippable: true,  timingBefore: 'discardBefore',  timingAfter: 'discardAfter',  extraInsertable: true },
+            { name: 'end',     method: 'executeEndPhase',     skippable: false, timingBefore: 'turnEndBefore', timingAfter: 'turnEndAfter', extraInsertable: false }
+        ];
+
+        this.skipPhasePlayers = new Map();
+        this._phaseInsertions = [];
+        this._extraTurnQueue = [];
+        this._activePhaseList = null;
+
+        this._isExtraTurn = false;
     }
+
+    /**
+     * API 1: registerPhase(phaseDef)
+     * 永久注册一个新阶段（未来扩展用，如"额外出牌阶段"）
+     */
+    registerPhase(phaseDef) {
+        if (!phaseDef.name || !phaseDef.method) {
+            console.warn('[TurnManager] registerPhase: phaseDef needs name and method');
+            return;
+        }
+        const existing = this.phaseRegistry.find(p => p.name === phaseDef.name);
+        if (existing) return;
+        this.phaseRegistry.push({
+            name: phaseDef.name,
+            method: phaseDef.method,
+            skippable: phaseDef.skippable !== false,
+            timingBefore: phaseDef.timingBefore || null,
+            timingAfter: phaseDef.timingAfter || null,
+            extraInsertable: phaseDef.extraInsertable !== false
+        });
+    }
+
+    /**
+     * API 2: markPhaseSkip(playerId, phaseName)
+     * 标记某一回合跳过某个阶段
+     */
+    markPhaseSkip(playerId, phaseName) {
+        if (!this.skipPhasePlayers.has(playerId)) {
+            this.skipPhasePlayers.set(playerId, new Set());
+        }
+        this.skipPhasePlayers.get(playerId).add(phaseName);
+    }
+
+    /**
+     * API 3: insertPhase({ phaseName, scope })
+     * 在当前/持久回合中插入一个完整阶段
+     */
+    insertPhase({ phaseName, scope = 'current_turn' }) {
+        const phaseDef = this.phaseRegistry.find(p => p.name === phaseName);
+        if (!phaseDef) {
+            console.warn(`[TurnManager] insertPhase: phase '${phaseName}' not registered`);
+            return;
+        }
+        this._phaseInsertions.push({ phaseName, scope, consumed: false });
+    }
+
+    /**
+     * API 4: enqueueExtraTurn({ playerId, position, reason })
+     * 排队一个额外完整回合
+     */
+    enqueueExtraTurn({ playerId, position = 'after_current_turn', reason }) {
+        this._extraTurnQueue.push({ playerId, position, reason, consumed: false });
+    }
+
+    /**
+     * 开始一个回合（编排器入口）
+     */
+    async startTurn() {
+        const e = this.engine;
+        if (e.gameState === 'ended') return;
+
+        const currentPlayer = e.getCurrentPlayer();
+        if (currentPlayer.isDead) {
+            e.nextPlayer();
+            return await this.startTurn();
+        }
+
+        if (currentPlayer.flipped) {
+            currentPlayer.flipped = false;
+            e.log(`${e.getPlayerLogName(currentPlayer)} 翻面跳过本回合`, 'system');
+            e.emit('player_flip', { playerId: currentPlayer.id, flipped: false, skipped: true });
+            await e.triggerTiming('afterFlipOrChain', { affectedPlayerId: currentPlayer.id });
+            e.nextPlayer();
+            if (e.gameState === 'ended') return;
+            return await this.startTurn();
+        }
+
+        for (const p of e.players) {
+            e.shaCount.set(p.id, 0);
+            e.shanCount.set(p.id, 0);
+            e.ignoreArmorInDamage.delete(p.id);
+            p.tianyiActive = false;
+            p.tianyiWon = false;
+            p.shaDisabled = false;
+        }
+        this.resetTurnLimits(currentPlayer);
+
+        e.phase = GAME_PHASES.JUDGE;
+        e.log(`${e.getPlayerLogName(currentPlayer)} 的回合开始`, 'system');
+
+        e.emit('turn_start', {
+            playerId: currentPlayer.id,
+            playerName: e.getPlayerLogName(currentPlayer),
+            phase: e.phase,
+            turnCount: e.turnCount,
+            gameState: e.getGameState()
+        });
+        e.emit('phase_change', {
+            playerId: currentPlayer.id,
+            playerName: e.getPlayerLogName(currentPlayer),
+            phase: 'judge',
+            turnCount: e.turnCount
+        });
+
+        await e.triggerTiming('turnStartBefore', { player: currentPlayer });
+        await e.triggerTiming('turnStartOn', { player: currentPlayer });
+        await e.triggerTiming('turnStartAfter', { player: currentPlayer });
+
+        const insertions = this._phaseInsertions.filter(i => !i.consumed);
+        for (const ins of insertions) {
+            ins.consumed = true;
+            const phaseDef = this.phaseRegistry.find(p => p.name === ins.phaseName);
+            if (phaseDef && phaseDef.timingBefore) {
+                await e.triggerTiming(phaseDef.timingBefore, { player: currentPlayer });
+            }
+            if (phaseDef) {
+                await this[phaseDef.method](currentPlayer);
+            }
+            if (phaseDef && phaseDef.timingAfter) {
+                await e.triggerTiming(phaseDef.timingAfter, { player: currentPlayer });
+            }
+            if (e.gameState === 'ended') return;
+        }
+
+        if (!this._activePhaseList) {
+            this._activePhaseList = this.phaseRegistry.filter(p => p.name !== 'end');
+        }
+
+        for (const phase of this._activePhaseList) {
+            if (e.gameState === 'ended') break;
+            if (currentPlayer.isDead) break;
+
+            if (this._isPhaseSkipped(currentPlayer, phase)) {
+                e.log(`${e.getPlayerLogName(currentPlayer)} 跳过${phase.name}阶段`, 'system', { playerId: currentPlayer.id, skipped: phase.name });
+                this._markPhaseSkipped(currentPlayer, phase);
+                continue;
+            }
+
+            if (phase.timingBefore) {
+                await e.triggerTiming(phase.timingBefore, { player: currentPlayer });
+            }
+            if (e.gameState === 'ended') break;
+            if (currentPlayer.isDead) break;
+
+            await this[phase.method](currentPlayer);
+
+            if (phase.timingAfter) {
+                await e.triggerTiming(phase.timingAfter, { player: currentPlayer });
+            }
+        }
+
+        this._processExtraTurnQueue();
+    }
+
+    async endTurn(playerId) {
+        const e = this.engine;
+        if (e.gameState === 'ended') return { success: false, error: '游戏已结束' };
+
+        const currentPlayer = e.getCurrentPlayer();
+        if (currentPlayer.id !== playerId) {
+            return { success: false, error: '不是你的回合' };
+        }
+
+        await e.triggerTiming('playAfter', { player: currentPlayer });
+
+        const handLimit = this.getHandLimit(currentPlayer);
+        const excess = currentPlayer.handCards.length - handLimit;
+        const pendingDiscard = excess > 0 && !currentPlayer.isAI;
+
+        await this.executeDiscardPhase(currentPlayer);
+
+        return { success: true, pendingDiscard };
+    }
+
+    async executeEndPhase(player) {
+        const e = this.engine;
+        if (e.gameState === 'ended') return;
+
+        if (player.isDead) {
+            e.nextPlayer();
+            if (e.gameState === 'ended') return;
+            await this.startTurn();
+            return;
+        }
+
+        e.shaCount.set(player.id, 0);
+        e.shanCount.set(player.id, 0);
+        e.jiuUsedPlayers.delete(player.id);
+        e.ignoreArmorInDamage.clear();
+        player.tianyiActive = false;
+        player.tianyiWon = false;
+        player.shaDisabled = false;
+
+        for (const p of e.players) {
+            p.tianyiActive = false;
+            p.tianyiWon = false;
+            p.shaDisabled = false;
+        }
+
+        e.phase = GAME_PHASES.END;
+        e.log(`${e.getPlayerLogName(player)} 的回合结束`, 'system', { playerId: player.id, phase: GAME_PHASES.END });
+
+        e.emit('phase_change', { playerId: player.id, phase: GAME_PHASES.END, gameState: e.getGameState() });
+
+        await e.triggerTiming('turnEndBefore', { player });
+        await e.triggerTiming('turnEndOn', { player });
+        await e.triggerTiming('turnEndAfter', { player });
+
+        if (e.gameState === 'ended') return;
+
+        e.luoyiPlayers.delete(player.id);
+
+        e.emit('turn_end', {
+            playerId: player.id,
+            turnCount: e.turnCount,
+            gameState: e.getGameState()
+        });
+
+        const entries = this._extraTurnQueue.filter(t => t.position === 'before_next_player' && !t.consumed);
+        for (const entry of entries) {
+            entry.consumed = true;
+            const extraPlayer = e.getPlayer(entry.playerId);
+            if (extraPlayer) {
+                e.log(`${e.getPlayerLogName(extraPlayer)} 执行额外回合`, 'system');
+                this._isExtraTurn = true;
+                await this.startTurn();
+                this._isExtraTurn = false;
+            }
+        }
+
+        e.nextPlayer();
+        if (e.gameState === 'ended') return;
+        await this.startTurn();
+    }
+
+    // ========== 阶段方法 ==========
+
+    async executeJudgePhase(player) {
+        const e = this.engine;
+        if (e.gameState === 'ended') return;
+
+        const judgeList = e.judgeCards.get(player.id) || [];
+        if (judgeList.length === 0) {
+            await this.executeDrawPhase(player);
+            return;
+        }
+
+        const judgeCard = judgeList[0];
+        e.phase = GAME_PHASES.JUDGE;
+
+        await e.triggerTiming('judgeBefore', { player, judgeCard });
+
+        const isCancelled = await e.askForWuxie(null, judgeCard.name, player);
+
+        if (isCancelled) {
+            e.handleWuxieEffect(player, judgeCard);
+        } else {
+            const result = await e.performJudge(player, judgeCard);
+            await e.applyJudgeResult(player, judgeCard, result);
+        }
+
+        judgeList.shift();
+        e.judgeCards.set(player.id, judgeList);
+        player.judgeCards = player.judgeCards.filter(c => (c.id || c.key) !== (judgeCard.id || judgeCard.key));
+
+        await e.triggerTiming('judgeAfter', { player, judgeCard });
+
+        if (player.isDead) {
+            e.checkAndHandlePlayerDeath(player);
+            if (e.gameState === 'ended') return;
+            e.nextPlayer();
+            await this.startTurn();
+            return;
+        }
+
+        const remainingJudge = e.judgeCards.get(player.id) || [];
+        if (remainingJudge.length > 0) {
+            await this.executeJudgePhase(player);
+        } else {
+            await this.executeDrawPhase(player);
+        }
+    }
+
+    async executeDrawPhase(player) {
+        const e = this.engine;
+        if (e.gameState === 'ended') return;
+
+        if (player.isDead) {
+            e.nextPlayer();
+            if (e.gameState === 'ended') return;
+            await this.startTurn();
+            return;
+        }
+
+        if (e.skipDrawPhasePlayers && e.skipDrawPhasePlayers.has(player.id)) {
+            e.skipDrawPhasePlayers.delete(player.id);
+            e.log(`${e.getPlayerLogName(player)} 跳过摸牌阶段`, 'system', { playerId: player.id, skipped: 'draw' });
+            if (e.gameState === 'ended') return;
+            await this.executePlayPhase(player);
+            return;
+        }
+
+        return e.drawPhaseSystem.executeDrawPhase(player);
+    }
+
+    async executePlayPhase(player) {
+        const e = this.engine;
+        if (e.gameState === 'ended') return;
+
+        if (player.isDead) {
+            e.nextPlayer();
+            if (e.gameState === 'ended') return;
+            await this.startTurn();
+            return;
+        }
+
+        if (e.skipPlayPhasePlayers && e.skipPlayPhasePlayers.has(player.id)) {
+            e.skipPlayPhasePlayers.delete(player.id);
+            e.log(`${e.getPlayerLogName(player)} 跳过出牌阶段`, 'system', { playerId: player.id, skipped: 'play' });
+            if (e.gameState === 'ended') return;
+            await this.executeDiscardPhase(player);
+            return;
+        }
+
+        e.phase = GAME_PHASES.PLAY;
+
+        await e.triggerTiming('playPhaseBegin', { player });
+        await e.triggerTiming('playBefore', { player });
+
+        e.emit('phase_change', {
+            playerId: player.id,
+            phase: 'play',
+            gameState: e.getGameState()
+        });
+
+        e.emit('response_required', {
+            playerId: player.id,
+            requestType: 'play_phase',
+            canUseSkills: e.getUsableSkills(player),
+            canUseCards: e.getUsableCards(player),
+            timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
+        });
+    }
+
+    async executeDiscardPhase(player) {
+        const e = this.engine;
+        if (e.gameState === 'ended') return;
+
+        if (player.isDead) {
+            e.nextPlayer();
+            if (e.gameState === 'ended') return;
+            await this.startTurn();
+            return;
+        }
+
+        e.phase = GAME_PHASES.DISCARD;
+
+        e.emit('phase_change', { playerId: player.id, phase: GAME_PHASES.DISCARD, gameState: e.getGameState() });
+
+        const handLimit = this.getHandLimit(player);
+        const excess = player.handCards.length - handLimit;
+
+        if (excess > 0) {
+            if (player.isAI) {
+                await e.aiWait(1200, 600, 600);
+                const toDiscard = this.aiSelectDiscard(player, excess);
+                await e.cardFlowSystem.executeDiscard(player, toDiscard, { reason: 'phase' });
+            } else {
+                e.emit('discard_required', {
+                    playerId: player.id,
+                    handCardCount: player.handCards.length,
+                    handLimit,
+                    discardCount: excess
+                });
+
+                await e.waitForDiscard(player.id, excess);
+
+                const afterExcess = player.handCards.length - handLimit;
+                if (afterExcess > 0) {
+                    const autoDiscard = this.aiSelectDiscard(player, afterExcess);
+                    e.log(`${e.getPlayerLogName(player)} 超时自动弃置了 ${autoDiscard.length} 张牌`, 'system');
+                    await e.cardFlowSystem.executeDiscard(player, autoDiscard, { reason: 'phase_timeout' });
+                }
+            }
+        }
+
+        if (e.gameState === 'ended') return;
+        await this.executeEndPhase(player);
+    }
+
+    // ========== 回合限制（保留 + 加固） ==========
 
     resetTurnLimits(player) {
         const e = this.engine;
@@ -16,7 +422,6 @@ export class TurnManager {
         player.shaDisabled = false;
         player.tianyiWon = false;
         player.tianyiActive = false;
-        // 仁德状态重置：迁出到 markers.rende.cardsGivenThisTurn
         if (player.markers && player.markers.rende) {
             player.markers.rende.cardsGivenThisTurn = 0;
         }
@@ -102,16 +507,53 @@ export class TurnManager {
         let limit = player.hp;
         const e = this.engine;
         e.triggerTimingSync('modifyHandLimit', { player, limit });
-        return limit;
+        return Math.max(0, limit);
     }
 
     aiSelectDiscard(player, count) {
-        if (!player.isAI || player.handCards.length === 0) return [];
+        if (!player.isAI || !player.handCards || player.handCards.length === 0) return [];
         const sorted = [...player.handCards].sort((a, b) => {
-            const rankA = this.engine.judgeSystem.getRankNumber(a.rank);
-            const rankB = this.engine.judgeSystem.getRankNumber(b.rank);
-            return rankA - rankB;
+            const priority = { basic: 0, trick: 1, equip: 2 };
+            return (priority[a.category] || 0) - (priority[b.category] || 0);
         });
-        return sorted.slice(0, count).map(c => c.id);
+        const toDiscard = sorted.slice(0, count);
+        return toDiscard;
+    }
+
+    // ========== 内部辅助 ==========
+
+    _isPhaseSkipped(player, phase) {
+        if (!phase.skippable) return false;
+        const skipSet = this.skipPhasePlayers.get(player.id);
+        if (!skipSet) return false;
+        const name = phase.name;
+        if (skipSet.has(name)) return true;
+        const altNames = [];
+        if (name === 'play') { altNames.push('playPhase', 'play_phase'); }
+        else if (name === 'draw') { altNames.push('drawPhase'); }
+        else if (name === 'discard') { altNames.push('discardPhase'); }
+        else if (name === 'judge') { altNames.push('judgePhase'); }
+        return altNames.some(a => skipSet.has(a));
+    }
+
+    _markPhaseSkipped(player, phase) {
+        const skipSet = this.skipPhasePlayers.get(player.id);
+        if (skipSet) {
+            skipSet.delete(phase.name);
+            if (phase.name === 'play') skipSet.delete('playPhase');
+            if (phase.name === 'draw') skipSet.delete('drawPhase');
+            if (phase.name === 'discard') skipSet.delete('discardPhase');
+            if (phase.name === 'judge') skipSet.delete('judgePhase');
+            if (skipSet.size === 0) {
+                this.skipPhasePlayers.delete(player.id);
+            }
+        }
+    }
+
+    _processExtraTurnQueue() {
+        const entries = this._extraTurnQueue.filter(t => t.position === 'immediate' && !t.consumed);
+        for (const entry of entries) {
+            entry.consumed = true;
+        }
     }
 }

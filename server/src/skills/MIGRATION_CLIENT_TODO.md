@@ -4437,3 +4437,80 @@ dealDamage(target, source, amount, type, fromChain, card) {
 - "死代码直接删" 原则实施
 - "实代码且确实错才改": 4 个测试文件: YijiSkill/HangshangSkill/DuanchangSkill 去除"死代码 stub"段 + comprehensive_test.js 第 10 段删除
 - "服务端统一入口和内部重构": 完成
+
+
+## 第 29 批（2026-06-14）：TurnManager 扩展回合/阶段流程 + 编排器
+
+**用户确认意向**：复用现有 TurnManager.js，不新建文件；5 个阶段 + 3 个回合方法 + 阶段注册表 + 4 个扩展 API
+
+### 29.1 文档审核
+
+[三国杀完整规则.md](file:///e:/WB/CODE/kimi_sanguosha/.trae/documents/三国杀完整规则.md) + [三国杀规则流程细则.md](file:///e:/WB/CODE/kimi_sanguosha/.trae/documents/三国杀规则流程细则.md) 无变更
+纯服务端架构重构，无游戏规则变更
+
+### 29.2 扩展性设计（4 个 API）
+
+| API | 方法 | 用途 |
+|---|---|---|
+| 1. 注册新阶段 | `registerPhase(phaseDef)` | 永久注册（如"额外出牌阶段"） |
+| 2. 跳过阶段 | `markPhaseSkip(playerId, phaseName)` | 标记某回合跳过（替代 skipPlayPhasePlayers） |
+| 3. 插入阶段 | `insertPhase({ phaseName, scope })` | 当前回合动态插入阶段 |
+| 4. 额外回合 | `enqueueExtraTurn({ playerId, position, reason })` | 排队额外完整回合 |
+
+### 29.3 阶段注册表（PHASE_REGISTRY）
+
+| 阶段名 | method | skippable | timingBefore | timingAfter |
+|---|---|---|---|---|
+| judge | executeJudgePhase | true | judgeBefore | judgeAfter |
+| draw | executeDrawPhase | true | drawPhaseBegin | drawPhaseEnd |
+| play | executePlayPhase | true | playPhaseBegin | playAfter |
+| discard | executeDiscardPhase | true | discardBefore | discardAfter |
+| end | executeEndPhase | false | turnEndBefore | turnEndAfter |
+
+### 29.4 编排器（startTurn 核心循环）
+
+- turnStartBefore/On/After 时点
+- phaseInsertions 插入阶段检查（回合开始后，judge 之前）
+- PHASE_REGISTRY 遍历（judge → draw → play → discard → end）
+- 每阶段：timingBefore → [method](player) → timingAfter
+- 阶段结束后：extraTurnQueue 处理
+
+### 29.5 回合/阶段方法迁移
+
+| 方法 | 行数 | 迁移自 | 状态 |
+|---|---|---|---|
+| startTurn | 96 行 | GameEngine:796 | 迁移 |
+| endTurn | 18 行 | GameEngine:4520 | 迁移 |
+| executeEndPhase | 60 行 | GameEngine:4558 | 迁移 |
+| executeJudgePhase | 45 行 | GameEngine:1158 | 迁移 |
+| executeDrawPhase | 26 行 | GameEngine:1291 + skipDraw | 迁移 |
+| executePlayPhase | 45 行 | GameEngine:1297 | 迁移 |
+| executeDiscardPhase | 44 行 | GameEngine:1469 | 迁移 |
+
+### 29.6 GameEngine.js 薄包装
+
+GameEngine 上 13 个方法改为 `return this.turnManager.xxx(...)` 薄包装
+
+### 29.7 测试
+
+**87 files / 1819 tests passed | 1 skipped (1820)** — zero 失败
+E2E 冒烟 2/2 pass (2 个 AI 5 回合 + 3 个 AI 3 回合)
+
+### 29.8 净行数
+
+- TurnManager.js：117 → 560 行（+443）
+- GameEngine.js：~4700 → ~4370 行（-330）
+- YingziSkill.js：1 行修复
+- **净精简**：113 行
+
+### 29.9 客户端待修点
+
+**无新增客户端待修点**（纯服务端内部重构）
+
+### 29.10 用户决策
+
+- 复用 TurnManager.js，不新建 TurnManagerSystem
+- 各阶段不抽独立系统（唯一例外：DrawPhaseSystem 已有完整时点机制保留独立）
+- 弃牌阶段 skippable 改为 true（未来技能支持）
+- 阶段注册表 + 编排器支持当先/额外出牌阶段 等未来扩展
+- 额外回合 API（enqueueExtraTurn）预留

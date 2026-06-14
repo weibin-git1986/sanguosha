@@ -794,63 +794,7 @@ export class GameEngine extends EventEmitter {
     }
 
     async startTurn() {
-        // Guard: game has ended, stop processing turns
-        if (this.gameState === 'ended') return;
-
-        const currentPlayer = this.getCurrentPlayer();
-        if (currentPlayer.isDead) {
-            this.nextPlayer();
-            return await this.startTurn();
-        }
-
-        if (currentPlayer.flipped) {
-            currentPlayer.flipped = false;
-            this.log(`${this.getPlayerLogName(currentPlayer)} 武将牌翻面，跳过本回合`, 'system');
-            this.emit('player_flip', { playerId: currentPlayer.id, flipped: false, skipped: true });
-            await this.triggerTiming('afterFlipOrChain', { affectedPlayerId: currentPlayer.id });
-            this.nextPlayer();
-            if (this.gameState === 'ended') return;
-            return await this.startTurn();
-        }
-
-        for (const p of this.players) {
-            this.shaCount.set(p.id, 0);
-            this.shanCount.set(p.id, 0);
-            this.ignoreArmorInDamage.delete(p.id);
-            p.tianyiActive = false;
-            p.tianyiWon = false;
-            p.shaDisabled = false;
-        }
-        this.resetTurnLimits(currentPlayer);
-
-        this.phase = GAME_PHASES.JUDGE;
-        this.log(`${this.getPlayerLogName(currentPlayer)} 的回合开始`, 'system');
-
-        this.emit('turn_start', {
-            playerId: currentPlayer.id,
-            playerName: this.getPlayerLogName(currentPlayer),
-            phase: this.phase,
-            turnCount: this.turnCount,
-            gameState: this.getGameState()
-        });
-
-        this.emit('phase_change', {
-            playerId: currentPlayer.id,
-            playerName: this.getPlayerLogName(currentPlayer),
-            phase: 'judge',
-            turnCount: this.turnCount
-        });
-
-        // 触发回合开始时点
-        await this.triggerTiming('turnStartBefore', { player: currentPlayer });
-        await this.triggerTiming('turnStartOn', { player: currentPlayer });
-        await this.triggerTiming('turnStartAfter', { player: currentPlayer });
-
-        if (this.judgeCards.has(currentPlayer.id) && this.judgeCards.get(currentPlayer.id).length > 0) {
-            await this.executeJudgePhase(currentPlayer);
-        } else {
-            await this.executeDrawPhase(currentPlayer);
-        }
+        return this.turnManager.startTurn();
     }
 
     resetTurnLimits(player) {
@@ -858,67 +802,19 @@ export class GameEngine extends EventEmitter {
     }
 
     getSkillLimit(skillId) {
-        const SKILL_LIMITS = {
-            'jijiang': { limit: 1, scope: 'turn' },
-            'zhiheng': { limit: 1, scope: 'turn' },
-            'fanjian': { limit: 1, scope: 'turn' },
-            'lijian': { limit: 1, scope: 'turn' },
-            'qingnang': { limit: 1, scope: 'turn' },
-            'jiushi': { limit: 1, scope: 'turn' },
-            'tianyi': { limit: 1, scope: 'turn' },
-            'jieyin': { limit: 1, scope: 'turn' },
-            'mieji': { limit: 1, scope: 'turn' },
-            'niepan': { limit: 1, scope: 'game' },
-            'luanwu': { limit: 1, scope: 'game' },
-            'fencheng': { limit: 1, scope: 'game' }
-        };
-        return SKILL_LIMITS[skillId] || null;
+        return this.turnManager.getSkillLimit(skillId);
     }
 
     getSkillUsedCount(playerId, skillId, scope) {
-        if (scope === 'game') {
-            const gameKey = `${playerId}:${skillId}`;
-            return this.skillUsedInGame.get(gameKey) || 0;
-        }
-        const turnMap = this.skillUsedThisTurn.get(playerId);
-        if (!turnMap) return 0;
-        return turnMap.get(skillId) || 0;
+        return this.turnManager.getSkillUsedCount(playerId, skillId, scope);
     }
 
     recordSkillUsed(playerId, skillId, scope) {
-        if (scope === 'game') {
-            const gameKey = `${playerId}:${skillId}`;
-            this.skillUsedInGame.set(gameKey, (this.skillUsedInGame.get(gameKey) || 0) + 1);
-        } else {
-            if (!this.skillUsedThisTurn.has(playerId)) {
-                this.skillUsedThisTurn.set(playerId, new Map());
-            }
-            const turnMap = this.skillUsedThisTurn.get(playerId);
-            turnMap.set(skillId, (turnMap.get(skillId) || 0) + 1);
-        }
-        
-        // 同时更新 Player 对象上的技能 used 属性，以便 serializeState 能返回正确的值
-        const player = this.getPlayer(playerId);
-        if (player) {
-            const skill = player.skills.find(s => {
-                const id = s.id || s.name;
-                return id === skillId || s.name === skillId;
-            });
-            if (skill && typeof skill === 'object') {
-                skill.used = this.getSkillUsedCount(playerId, skillId, scope);
-            }
-        }
+        return this.turnManager.recordSkillUsed(playerId, skillId, scope);
     }
 
     checkSkillLimit(skillId, playerId) {
-        const limitInfo = this.getSkillLimit(skillId);
-        if (!limitInfo) return { allowed: true };
-        const usedCount = this.getSkillUsedCount(playerId, skillId, limitInfo.scope);
-        if (usedCount >= limitInfo.limit) {
-            const scopeText = limitInfo.scope === 'game' ? '本局' : '本回合';
-            return { allowed: false, reason: `${scopeText}已发动过此技能！` };
-        }
-        return { allowed: true };
+        return this.turnManager.checkSkillLimit(skillId, playerId);
     }
 
     async triggerTiming(timing, context = {}) {
@@ -1156,48 +1052,7 @@ export class GameEngine extends EventEmitter {
     }
 
     async executeJudgePhase(player) {
-        if (this.gameState === 'ended') return;
-
-        const judgeList = this.judgeCards.get(player.id) || [];
-        if (judgeList.length === 0) {
-            await this.executeDrawPhase(player);
-            return;
-        }
-
-        const judgeCard = judgeList[0];
-        this.phase = GAME_PHASES.JUDGE;
-
-        await this.triggerTiming('judgeBefore', { player, judgeCard });
-
-        const isCancelled = await this.askForWuxie(null, judgeCard.name, player);
-
-        if (isCancelled) {
-            this.handleWuxieEffect(player, judgeCard);
-        } else {
-            const result = await this.performJudge(player, judgeCard);
-            await this.applyJudgeResult(player, judgeCard, result);
-        }
-
-        judgeList.shift();
-        this.judgeCards.set(player.id, judgeList);
-        player.judgeCards = player.judgeCards.filter(c => (c.id || c.key) !== (judgeCard.id || judgeCard.key));
-
-        await this.triggerTiming('judgeAfter', { player, judgeCard });
-
-        if (player.isDead) {
-            this.checkAndHandlePlayerDeath(player);
-            if (this.gameState === 'ended') return;
-            this.nextPlayer();
-            await this.startTurn();
-            return;
-        }
-
-        const remainingJudge = this.judgeCards.get(player.id) || [];
-        if (remainingJudge.length > 0) {
-            await this.executeJudgePhase(player);
-        } else {
-            await this.executeDrawPhase(player);
-        }
+        return this.turnManager.executeJudgePhase(player);
     }
 
     async performJudge(player, judgeCard) {
@@ -1289,53 +1144,11 @@ export class GameEngine extends EventEmitter {
     }
 
     async executeDrawPhase(player) {
-        // 摸牌阶段调度委托给 DrawPhaseSystem
-        // DrawPhaseSystem 内部：drawPhaseBegin → beforeDrawPhase → CardFlowSystem.executeDraw → afterDrawPhase → drawPhaseEnd
-        return this.drawPhaseSystem.executeDrawPhase(player);
+        return this.turnManager.executeDrawPhase(player);
     }
 
     async executePlayPhase(player) {
-        if (this.gameState === 'ended') return;
-
-        if (player.isDead) {
-            this.nextPlayer();
-            if (this.gameState === 'ended') return;
-            await this.startTurn();
-            return;
-        }
-
-        if (this.skipPlayPhasePlayers.has(player.id)) {
-            this.skipPlayPhasePlayers.delete(player.id);
-            this.log(`${this.getPlayerLogName(player)} 跳过出牌阶段`, 'system', { playerId: player.id, skipped: 'play' });
-            if (this.gameState === 'ended') return;
-            await this.executeDiscardPhase(player);
-            return;
-        }
-
-        this.phase = GAME_PHASES.PLAY;
-
-        // 第 10+11 批（2026-06-11）：出牌阶段时点（playPhaseBegin = 出牌阶段开始时，camelCase 普通阶段时点）
-        // - 原名 phaseUse 有歧义（与 shared/skills.js trigger='phaseUse' UI 分类字段冲突），重命名
-        // - 触发位置：executePlayPhase 开头（出牌阶段开始时一次性触发）
-        // - 用途：留给"出牌阶段开始时自动触发的技能"（如集智的"出牌阶段内每用一次锦囊摸一张"前序）
-        // - "出牌阶段内玩家主动发动"的技能（天义/定品/双雄/烈刃/乱击/结姻 等）应改挂 onActivateSkill 时点
-        await this.triggerTiming('playPhaseBegin', { player });
-
-        await this.triggerTiming('playBefore', { player });
-
-        this.emit('phase_change', {
-            playerId: player.id,
-            phase: 'play',
-            gameState: this.getGameState()
-        });
-
-        this.emit('response_required', {
-            playerId: player.id,
-            requestType: 'play_phase',
-            canUseSkills: this.getUsableSkills(player),
-            canUseCards: this.getUsableCards(player),
-            timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
-        });
+        return this.turnManager.executePlayPhase(player);
     }
 
     getUsableSkills(player) {
@@ -1467,50 +1280,7 @@ export class GameEngine extends EventEmitter {
     }
 
     async executeDiscardPhase(player) {
-        if (this.gameState === 'ended') return;
-
-        if (player.isDead) {
-            this.nextPlayer();
-            if (this.gameState === 'ended') return;
-            await this.startTurn();
-            return;
-        }
-
-        this.phase = GAME_PHASES.DISCARD;
-
-        this.emit('phase_change', { playerId: player.id, phase: GAME_PHASES.DISCARD, gameState: this.getGameState() });
-
-        const handLimit = this.getHandLimit(player);
-        const excess = player.handCards.length - handLimit;
-
-        if (excess > 0) {
-            if (player.isAI) {
-                await this.aiWait(1200, 600, 600);
-                const toDiscard = this.aiSelectDiscard(player, excess);
-                // 弃牌流程委托给 CardFlowSystem（含 discardBefore/After + 弃牌堆 + afterCardDiscarded + afterHandCardLost）
-                await this.cardFlowSystem.executeDiscard(player, toDiscard, { reason: 'phase' });
-            } else {
-                this.emit('discard_required', {
-                    playerId: player.id,
-                    handCardCount: player.handCards.length,
-                    handLimit,
-                    discardCount: excess
-                });
-
-                await this.waitForDiscard(player.id, excess);
-
-                const afterExcess = player.handCards.length - handLimit;
-                if (afterExcess > 0) {
-                    const autoDiscard = this.aiSelectDiscard(player, afterExcess);
-                    this.log(`${this.getPlayerLogName(player)} 超时自动弃置了 ${autoDiscard.length} 张牌`, 'system');
-                    // 弃牌流程委托给 CardFlowSystem
-                    await this.cardFlowSystem.executeDiscard(player, autoDiscard, { reason: 'phase_timeout' });
-                }
-            }
-        }
-
-        if (this.gameState === 'ended') return;
-        await this.executeEndPhase(player);
+        return this.turnManager.executeDiscardPhase(player);
     }
 
     async useCard(playerId, cardId, targetIds = [], additionalData = {}) {
@@ -4518,22 +4288,7 @@ export class GameEngine extends EventEmitter {
     }
 
     async endTurn(playerId) {
-        if (this.gameState === 'ended') return { success: false, error: '游戏已结束' };
-
-        const currentPlayer = this.getCurrentPlayer();
-        if (currentPlayer.id !== playerId) {
-            return { success: false, error: '不是你的回合' };
-        }
-
-        await this.triggerTiming('playAfter', { player: currentPlayer });
-
-        const handLimit = this.getHandLimit(currentPlayer);
-        const excess = currentPlayer.handCards.length - handLimit;
-        const pendingDiscard = excess > 0 && !currentPlayer.isAI;
-
-        await this.executeDiscardPhase(currentPlayer);
-
-        return { success: true, pendingDiscard };
+        return this.turnManager.endTurn(playerId);
     }
 
     sleep(ms) {
@@ -4541,67 +4296,15 @@ export class GameEngine extends EventEmitter {
     }
 
     getHandLimit(player) {
-        const context = { player, handLimit: player.hp };
-        this.triggerTimingSync('modifyHandLimit', context);
-        return Math.max(0, context.handLimit);
+        return this.turnManager.getHandLimit(player);
     }
 
     aiSelectDiscard(player, count) {
-        const sorted = [...player.handCards].sort((a, b) => {
-            const priority = { basic: 0, trick: 1, equip: 2 };
-            return (priority[a.category] || 0) - (priority[b.category] || 0);
-        });
-        const toDiscard = sorted.slice(0, count);
-        return toDiscard;
+        return this.turnManager.aiSelectDiscard(player, count);
     }
 
     async executeEndPhase(player) {
-        if (this.gameState === 'ended') return;
-
-        if (player.isDead) {
-            this.nextPlayer();
-            if (this.gameState === 'ended') return;
-            await this.startTurn();
-            return;
-        }
-
-        this.shaCount.set(player.id, 0);
-        this.shanCount.set(player.id, 0);
-        this.jiuUsedPlayers.delete(player.id);
-        this.ignoreArmorInDamage.clear();
-        player.tianyiActive = false;
-        player.tianyiWon = false;
-        player.shaDisabled = false;
-
-        for (const p of this.players) {
-            p.tianyiActive = false;
-            p.tianyiWon = false;
-            p.shaDisabled = false;
-        }
-
-        this.phase = GAME_PHASES.END;
-        this.log(`${this.getPlayerLogName(player)} 的回合结束（第${this.turnCount}轮）`, 'system', { playerId: player.id, phase: GAME_PHASES.END, turnCount: this.turnCount });
-        this.emit('phase_change', { playerId: player.id, phase: GAME_PHASES.END, gameState: this.getGameState() });
-
-        await this.triggerTiming('turnEndBefore', { player });
-        await this.triggerTiming('turnEndOn', { player });
-        await this.triggerTiming('turnEndAfter', { player });
-
-
-        // Check if game ended during end-phase timings (e.g., a skill triggered a death)
-        if (this.gameState === 'ended') return;
-
-        this.luoyiPlayers.delete(player.id);
-
-        this.emit('turn_end', {
-            playerId: player.id,
-            turnCount: this.turnCount,
-            gameState: this.getGameState()
-        });
-
-        this.nextPlayer();
-        if (this.gameState === 'ended') return;
-        await this.startTurn();
+        return this.turnManager.executeEndPhase(player);
     }
 
     async activateSkill(skillId, playerId, targetIds = [], additionalData = {}) {
