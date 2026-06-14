@@ -4514,3 +4514,57 @@ E2E 冒烟 2/2 pass (2 个 AI 5 回合 + 3 个 AI 3 回合)
 - 弃牌阶段 skippable 改为 true（未来技能支持）
 - 阶段注册表 + 编排器支持当先/额外出牌阶段 等未来扩展
 - 额外回合 API（enqueueExtraTurn）预留
+
+
+## 第 30 批（2026-06-14）：统一阶段跳过检测 + 额外出牌阶段出口
+
+### 30.1 P30a：统一阶段跳过检测（为巧变准备）
+
+**新增 `_checkPhaseSkip(player, phaseName)`**：
+- 优先级 ①：`markPhaseSkip` 标记（巧变等新技能）
+- 优先级 ②：兼容旧 `skipDrawPhasePlayers` / `skipPlayPhasePlayers` Set（乐不思蜀/兵粮寸断）
+- 4 个阶段方法入口各加 1 行调用
+
+| 阶段 | 跳过检测 | 跳过出口 |
+|---|---|---|
+| judge | ✅ 新增 | → executeDrawPhase |
+| draw | ✅ 替换内联 | → executePlayPhase |
+| play | ✅ 替换内联 | → executeDiscardPhase |
+| discard | ✅ 新增 | → executeEndPhase |
+
+### 30.2 P30b：额外出牌阶段出口机制（为当先准备）
+
+**Promise 拦截模式**：
+- `startTurn` 插入循环中检测 `method === 'executePlayPhase'`
+- 设置 `e._isExtraPlayPhase` + `e._extraPhaseCallback` Promise
+- `endTurn` 入口检测 `_isExtraPlayPhase` → resolve Promise → 回到 startTurn 继续 executeJudgePhase
+
+**边界保护**：
+- 额外阶段被跳过：resolve Promise（不链到弃牌）
+- 额外阶段玩家死亡：resolve Promise + 检测 gameState/死亡 break
+
+### 30.3 测试
+
+**87 files / 1819 tests passed | 1 skipped (1820)** — zero 失败
+E2E 冒烟 2/2 pass
+
+### 30.4 扩展点状态
+
+| 技能 | 阶段插入 | 阶段跳过检测 | 阶段出口 | 状态 |
+|---|---|---|---|---|
+| 当先 | ✅ | N/A | ✅ P30b | 可开发 |
+| 巧变 | N/A | ✅ P30a | N/A | 可开发 |
+
+### 30.5 客户端待修点
+
+**当先前端**：
+- `response_required` 中新增 `isExtraPhase: true` 标记
+- 额外出牌阶段结束后 emit `end_turn`（与普通出牌相同，后端拦截区分）
+
+**巧变前端**：
+- 客户端需要在出牌阶段提供"跳过阶段"选项（UI 扩展点）
+
+### 30.6 净行数
+
+- TurnManager.js：+70 行（P30a: +45, P30b: +25）
+- 删除 3 处内联 skipXxxPhasePlayers 检查 → 统一到 _checkPhaseSkip

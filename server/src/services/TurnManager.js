@@ -129,6 +129,9 @@ export class TurnManager {
 
         // P29a 修复（2026-06-14）：阶段插入在回合开始时点之后、链式入口之前处理
         // 用途：当先（廖化）— 在回合开始后插入额外出牌阶段
+        // P30b（2026-06-14）：额外出牌阶段出口机制
+        //   出牌阶段默认出口 endTurn → executeDiscardPhase → executeEndPhase → nextPlayer
+        //   额外出牌阶段出口 resolve Promise → 回到 startTurn 继续 executeJudgePhase
         const insertions = this._phaseInsertions.filter(i => !i.consumed);
         for (const ins of insertions) {
             ins.consumed = true;
@@ -137,7 +140,25 @@ export class TurnManager {
                 if (phaseDef.timingBefore) {
                     await e.triggerTiming(phaseDef.timingBefore, { player: currentPlayer });
                 }
-                await this[phaseDef.method](currentPlayer);
+
+                if (phaseDef.method === 'executePlayPhase') {
+                    const extraPhaseDone = new Promise((resolve) => {
+                        e._extraPhaseCallback = () => {
+                            e._isExtraPlayPhase = false;
+                            e._extraPhaseCallback = null;
+                            resolve();
+                        };
+                    });
+                    e._isExtraPlayPhase = true;
+                    await this.executePlayPhase(currentPlayer);
+                    if (e._isExtraPlayPhase) {
+                        await extraPhaseDone;
+                    }
+                    if (e.gameState === 'ended' || currentPlayer.isDead) return;
+                } else {
+                    await this[phaseDef.method](currentPlayer);
+                }
+
                 if (phaseDef.timingAfter) {
                     await e.triggerTiming(phaseDef.timingAfter, { player: currentPlayer });
                 }
@@ -156,6 +177,14 @@ export class TurnManager {
     async endTurn(playerId) {
         const e = this.engine;
         if (e.gameState === 'ended') return { success: false, error: '游戏已结束' };
+
+        // P30b（2026-06-14）：额外出牌阶段出口拦截
+        // 不走 executeDiscardPhase → executeEndPhase → nextPlayer
+        // 直接 resolve Promise → startTurn 插入循环继续 → executeJudgePhase
+        if (e._isExtraPlayPhase && e._extraPhaseCallback) {
+            e._extraPhaseCallback();
+            return { success: true };
+        }
 
         const currentPlayer = e.getCurrentPlayer();
         if (currentPlayer.id !== playerId) {
@@ -178,6 +207,10 @@ export class TurnManager {
         if (e.gameState === 'ended') return;
 
         if (player.isDead) {
+            // P30b（2026-06-14）：额外阶段中玩家死亡，resolve Promise 避免悬挂
+            if (e._isExtraPlayPhase && e._extraPhaseCallback) {
+                e._extraPhaseCallback();
+            }
             e.nextPlayer();
             if (e.gameState === 'ended') return;
             await this.startTurn();
@@ -240,6 +273,12 @@ export class TurnManager {
         const e = this.engine;
         if (e.gameState === 'ended') return;
 
+        if (this._checkPhaseSkip(player, 'judge')) {
+            e.log(`${e.getPlayerLogName(player)} 跳过判定阶段`, 'system', { playerId: player.id, skipped: 'judge' });
+            await this.executeDrawPhase(player);
+            return;
+        }
+
         const judgeList = e.judgeCards.get(player.id) || [];
         if (judgeList.length === 0) {
             await this.executeDrawPhase(player);
@@ -293,8 +332,7 @@ export class TurnManager {
             return;
         }
 
-        if (e.skipDrawPhasePlayers && e.skipDrawPhasePlayers.has(player.id)) {
-            e.skipDrawPhasePlayers.delete(player.id);
+        if (this._checkPhaseSkip(player, 'draw')) {
             e.log(`${e.getPlayerLogName(player)} 跳过摸牌阶段`, 'system', { playerId: player.id, skipped: 'draw' });
             if (e.gameState === 'ended') return;
             await this.executePlayPhase(player);
@@ -315,8 +353,13 @@ export class TurnManager {
             return;
         }
 
-        if (e.skipPlayPhasePlayers && e.skipPlayPhasePlayers.has(player.id)) {
-            e.skipPlayPhasePlayers.delete(player.id);
+        if (this._checkPhaseSkip(player, 'play')) {
+            // P30b（2026-06-14）：额外阶段的跳过不走弃牌链，直接 resolve Promise
+            if (e._isExtraPlayPhase && e._extraPhaseCallback) {
+                e.log(`${e.getPlayerLogName(player)} 跳过额外出牌阶段`, 'system', { playerId: player.id, skipped: 'extraPlay' });
+                e._extraPhaseCallback();
+                return;
+            }
             e.log(`${e.getPlayerLogName(player)} 跳过出牌阶段`, 'system', { playerId: player.id, skipped: 'play' });
             if (e.gameState === 'ended') return;
             await this.executeDiscardPhase(player);
@@ -351,6 +394,13 @@ export class TurnManager {
             e.nextPlayer();
             if (e.gameState === 'ended') return;
             await this.startTurn();
+            return;
+        }
+
+        if (this._checkPhaseSkip(player, 'discard')) {
+            e.log(`${e.getPlayerLogName(player)} 跳过弃牌阶段`, 'system', { playerId: player.id, skipped: 'discard' });
+            if (e.gameState === 'ended') return;
+            await this.executeEndPhase(player);
             return;
         }
 
@@ -529,4 +579,38 @@ export class TurnManager {
         }
     }
 
+    /**
+     * P30 统一阶段跳过检测
+     * 优先级：① markPhaseSkip（巧变等新技能用）② 旧 skipDrawPhasePlayers/skipPlayPhasePlayers Set（乐不思蜀/兵粮寸断）
+     * @returns {boolean} true = 跳过
+     */
+    _checkPhaseSkip(player, phaseName) {
+        const skipSet = this.skipPhasePlayers.get(player.id);
+        if (skipSet?.has(phaseName)) {
+            this._markPhaseSkippedStr(player, phaseName);
+            return true;
+        }
+
+        if (phaseName === 'play' && this.engine.skipPlayPhasePlayers?.has(player.id)) {
+            this.engine.skipPlayPhasePlayers.delete(player.id);
+            return true;
+        }
+        if (phaseName === 'draw' && this.engine.skipDrawPhasePlayers?.has(player.id)) {
+            this.engine.skipDrawPhasePlayers.delete(player.id);
+            return true;
+        }
+        return false;
+    }
+
+    _markPhaseSkippedStr(player, phaseName) {
+        const skipSet = this.skipPhasePlayers.get(player.id);
+        if (skipSet) {
+            skipSet.delete(phaseName);
+            if (phaseName === 'play') { skipSet.delete('playPhase'); skipSet.delete('play_phase'); }
+            if (phaseName === 'draw') skipSet.delete('drawPhase');
+            if (phaseName === 'discard') skipSet.delete('discardPhase');
+            if (phaseName === 'judge') skipSet.delete('judgePhase');
+            if (skipSet.size === 0) this.skipPhasePlayers.delete(player.id);
+        }
+    }
 }
