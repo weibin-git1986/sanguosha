@@ -16,7 +16,6 @@ export class TurnManager {
         this.skipPhasePlayers = new Map();
         this._phaseInsertions = [];
         this._extraTurnQueue = [];
-        this._activePhaseList = null;
 
         this._isExtraTurn = false;
     }
@@ -128,50 +127,30 @@ export class TurnManager {
         await e.triggerTiming('turnStartOn', { player: currentPlayer });
         await e.triggerTiming('turnStartAfter', { player: currentPlayer });
 
+        // P29a 修复（2026-06-14）：阶段插入在回合开始时点之后、链式入口之前处理
+        // 用途：当先（廖化）— 在回合开始后插入额外出牌阶段
         const insertions = this._phaseInsertions.filter(i => !i.consumed);
         for (const ins of insertions) {
             ins.consumed = true;
             const phaseDef = this.phaseRegistry.find(p => p.name === ins.phaseName);
-            if (phaseDef && phaseDef.timingBefore) {
-                await e.triggerTiming(phaseDef.timingBefore, { player: currentPlayer });
-            }
             if (phaseDef) {
+                if (phaseDef.timingBefore) {
+                    await e.triggerTiming(phaseDef.timingBefore, { player: currentPlayer });
+                }
                 await this[phaseDef.method](currentPlayer);
-            }
-            if (phaseDef && phaseDef.timingAfter) {
-                await e.triggerTiming(phaseDef.timingAfter, { player: currentPlayer });
+                if (phaseDef.timingAfter) {
+                    await e.triggerTiming(phaseDef.timingAfter, { player: currentPlayer });
+                }
             }
             if (e.gameState === 'ended') return;
         }
 
-        if (!this._activePhaseList) {
-            this._activePhaseList = this.phaseRegistry.filter(p => p.name !== 'end');
-        }
-
-        for (const phase of this._activePhaseList) {
-            if (e.gameState === 'ended') break;
-            if (currentPlayer.isDead) break;
-
-            if (this._isPhaseSkipped(currentPlayer, phase)) {
-                e.log(`${e.getPlayerLogName(currentPlayer)} 跳过${phase.name}阶段`, 'system', { playerId: currentPlayer.id, skipped: phase.name });
-                this._markPhaseSkipped(currentPlayer, phase);
-                continue;
-            }
-
-            if (phase.timingBefore) {
-                await e.triggerTiming(phase.timingBefore, { player: currentPlayer });
-            }
-            if (e.gameState === 'ended') break;
-            if (currentPlayer.isDead) break;
-
-            await this[phase.method](currentPlayer);
-
-            if (phase.timingAfter) {
-                await e.triggerTiming(phase.timingAfter, { player: currentPlayer });
-            }
-        }
-
-        this._processExtraTurnQueue();
+        // P29a 修复：不使用编排器循环。
+        // 现有架构是链式调用：executeJudgePhase 内部调 executeDrawPhase → executePlayPhase → executeDiscardPhase → executeEndPhase → nextPlayer → startTurn
+        // 编排器循环会导致 executeJudgePhase 返回后再次调用 executeDrawPhase（双倍执行）。
+        // 扩展点（跳过/插入/额外回合）保留在各阶段方法内部和 startTurn 入口处。
+        // 链式入口：executeJudgePhase → 判定完成 → executeDrawPhase → executePlayPhase → executeDiscardPhase → executeEndPhase → nextPlayer
+        await this.executeJudgePhase(currentPlayer);
     }
 
     async endTurn(playerId) {
@@ -550,10 +529,4 @@ export class TurnManager {
         }
     }
 
-    _processExtraTurnQueue() {
-        const entries = this._extraTurnQueue.filter(t => t.position === 'immediate' && !t.consumed);
-        for (const entry of entries) {
-            entry.consumed = true;
-        }
-    }
 }

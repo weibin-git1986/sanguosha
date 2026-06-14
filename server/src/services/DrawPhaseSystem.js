@@ -55,7 +55,7 @@ export class DrawPhaseSystem {
         // 边界检查：游戏已结束
         if (e.gameState === 'ended') return;
 
-        // 跳过阶段：玩家已死亡 / 显式跳过
+        // 跳过阶段：玩家已死亡
         if (player.isDead) {
             await e.nextPlayer();
             if (e.gameState === 'ended') return;
@@ -63,7 +63,8 @@ export class DrawPhaseSystem {
             return;
         }
 
-        // 跳过摸牌阶段标记（被某些技能显式设置）
+        // 跳过摸牌阶段标记（被某些技能显式设置，如兵粮寸断）
+        // 标准路径由 TurnManager.executeDrawPhase 先检查，此处为直接调用方（单元测试）提供兜底
         if (e.skipDrawPhasePlayers && e.skipDrawPhasePlayers.has(player.id)) {
             e.skipDrawPhasePlayers.delete(player.id);
             e.log(`${e.getPlayerLogName(player)} 跳过摸牌阶段`, 'system', { playerId: player.id, skipped: 'draw' });
