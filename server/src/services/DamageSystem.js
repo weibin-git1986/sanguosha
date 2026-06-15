@@ -10,10 +10,10 @@ export class DamageSystem {
 
     dealDamage(target, source, amount, type = 'normal', fromChain = false, card = null) {
         // 第 20 批（2026-06-12）：dealDamage 同步版已完全删除
-        // 历史背景：早期同步实现，使用 triggerTimingSync/onDying/handlePlayerDeath 等同步时点
+        // 历史背景：早期同步实现，使用 triggerTimingSync/onDying/processPlayerDeath 等同步时点
         // 删除原因：整个同步处理链（dealDamage sync → propagateChainDamageSync → dealDamage sync）全为死代码
         //   - 外部代码 0 处调用 e.dealDamage() 同步版（全部用 dealDamageAsync — 19+ 处）
-        //   - 同步版调用 handlePlayerDeath（async）有 Promise 同步性问题
+        //   - 同步版调用 processPlayerDeath（async）有 Promise 同步性问题
         //   - 同步版用 triggerTimingSync 而非 triggerTiming，与异步 Skill 化体系不兼容
         // 保留异步版 dealDamageAsync（被外部 19+ 处使用）
         // ⚠️ 不要重新引入此方法，否则会破坏"全异步化"一致性
@@ -190,9 +190,9 @@ export class DamageSystem {
         if (target.hp <= 0) {
             e.triggerTimingSync('onDying', { player: target, source: null });
             target.isDead = true;
-            // handlePlayerDeath 是 async,这里同步调用会立即返回 Promise (truthy)
+            // processPlayerDeath 是 async,这里同步调用会立即返回 Promise (truthy)
             // 修复: 不要用其返回值判断游戏结束(永远 truthy)
-            e.handlePlayerDeath(target, null);
+            e.processPlayerDeath(target, null);
             if (e.gameState === 'ended') return { success: true, remainingHp: target.hp, gameEnded: true };
         }
 
@@ -215,7 +215,7 @@ export class DamageSystem {
 
         if (target.hp <= 0) {
             await e.triggerTiming('onDying', { player: target, source: null });
-            await e.handleDyingAsync(target, null);
+            await e.rescueDyingAsync(target, null);
         }
 
         if (e.gameState === 'ended') return { success: true, remainingHp: target.hp, gameEnded: true };

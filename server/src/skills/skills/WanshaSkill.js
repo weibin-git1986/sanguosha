@@ -18,7 +18,7 @@
  * - 锁定技永远发动（aiShouldActivate 默认返回 true）
  *
  * 旧实现位置（保留作为兜底，本类通过 skillMigration.wansha 开关切换）：
- * - GameEngine.handleDyingAsync (GameEngine.js:2851-2863) wanshaActive 判断
+ * - GameEngine.rescueDyingAsync (GameEngine.js:2851-2863) wanshaActive 判断
  * - SkillExecutor.executeWansha (SkillExecutor.js:2412-2424, 已死代码)
  *
  * 双端不一致（详见 MIGRATION_CLIENT_TODO.md）：

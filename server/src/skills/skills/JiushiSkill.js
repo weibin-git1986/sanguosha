@@ -52,7 +52,7 @@ export class JiushiSkill extends ActiveSkill {
     /**
      * 濒死救援卡时点：酒诗发动逻辑
      *
-     * GameEngine.handleDyingAsync 在濒死时路由调用：
+     * GameEngine.rescueDyingAsync 在濒死时路由调用：
      *   await this.triggerTiming('onDyingAskCard', { player, currentPlayer, dyingTarget, isSelf, isNotPlayerTurn })
      *
      * @param {object} ctx - 激活上下文

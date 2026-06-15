@@ -55,7 +55,7 @@ export class NiepanSkill extends LimitedSkill {
     /**
      * 濒死特殊技能时点：涅盘发动逻辑
      *
-     * GameEngine.handleDyingAsync 在濒死时路由调用：
+     * GameEngine.rescueDyingAsync 在濒死时路由调用：
      *   await this.triggerTiming('onDyingAskSpecialty', { player, currentPlayer, dyingTarget, isSelf, isNotPlayerTurn })
      *
      * @param {object} ctx - 激活上下文

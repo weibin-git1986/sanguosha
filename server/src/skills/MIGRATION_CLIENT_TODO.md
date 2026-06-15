@@ -4818,6 +4818,107 @@ producingSha/Shan 时点 = "出虚拟杀/闪"（不消耗手牌）
 - `executeLebusishu(player, target, card)` — 乐不思蜀（放置到判定区）
 - `executeBingliang(player, target, card)` — 兵粮寸断
 - `executeShandian(player, target, card)` — 闪电
+
+---
+
+## 第 35 批 P35（2026-06-15）：DeathSystem 抽取 — 濒死救援 + 死亡清理 合并
+
+### 35.1 决策背景
+
+**用户决策**（2026-06-15）：
+> "DyingSystem 跟 DeathSystem 这两个抽取出来放在一个类中就可以，都是死亡相关的，别分太多个类了"
+
+→ 濒死救援循环（DyingSystem）+ 死亡后清理（DeathSystem）→ **合并为单一** `DeathSystem`
+
+### 35.2 新增 DeathSystem.js（~510 行）
+
+**公开 API**：
+- `rescueDyingAsync(target, source)` — 濒死救援主入口（与 HealSystem.healAsync 命名一致）
+- `processPlayerDeath(player, killer)` — 死亡清理主入口（与 executeXxx 命名风格一致）
+- `executeNiepanDying(player, target)` — 涅槃辅助（与 TrickSystem.executeXxx 一致）
+
+**时点分发**：
+- `dispatchOnDyingAskCard(context)` — onDyingAskCard 时点（与 SkillRegistry.dispatchTiming 一致）
+- `dispatchOnDyingAskSpecialty(context)` — onDyingAskSpecialty 时点
+- `dispatchOnDeath(context)` — onDeath 时点（行殇/断肠）
+
+**流程图（rescueDyingAsync）**：
+```
+1. 边界检查（游戏未结束）→ checkAndPromptRevealHero(dying_start)
+2. if (target.hp > 0) → 已被救援，return
+3. 救援循环（按玩家顺序）
+   步 a. 完杀守卫 canRescueWithTao
+   步 b. onDyingAskCard 时点（急救/酒诗）
+   步 c. onDyingAskSpecialty 时点（涅槃）
+   步 d. 内层循环（桃/酒/红色非桃）
+4. 救援失败 → processPlayerDeath(target, source)
+```
+
+**流程图（processPlayerDeath）**：
+```
+1. 暗双将自动亮将
+2. 日志（"X 死亡"）
+3. 清理横置/闪电（不触发 beforeUnchain / 法恩）
+4. killer.killCount++
+5. 击败奖励（身份场/2v2/混战）→ drawCardsAsync
+6. 收集所有牌 → 触发 onDeath 时点（行殇/断肠）
+7. 剩余牌弃掉 → emit('player_death')
+8. checkGameEnd → emit('game_end')
+```
+
+### 35.3 命名一致性 P35b（2026-06-15）
+
+**用户反馈**（紧跟 P35 决策）：
+> "你那个 deathsystem 里面的具体处理函数的命名，要跟之前已经提取出来的系统中的那些命名保持一致"
+
+**命名约定调研**：
+| 已抽取系统 | 命名约定 | 例子 |
+|----------|---------|------|
+| HealSystem | 语义化动作 + Async 后缀 | `healAsync` |
+| TrickSystem | execute 前缀 | `executeJuedou`, `executeAOE` |
+| DamageSystem | 语义化动作 + Async 后缀 | `dealDamageAsync` |
+
+**P35a 命名 → P35b 新命名**：
+| P35a 旧名 | P35b 新名 | 理由 |
+|---------|---------|------|
+| `handleDyingAsync` | `rescueDyingAsync` | 语义化动作名（"救援濒死"），与 `healAsync` 一致 |
+| `handlePlayerDeath` | `processPlayerDeath` | 语义化动作名（"处理死亡"），与 `executeXxx` 区分 |
+| `handleOnDyingAskCard` | `dispatchOnDyingAskCard` | dispatch 前缀，与 `SkillRegistry.dispatchTiming` 一致 |
+| `handleOnDyingAskSpecialty` | `dispatchOnDyingAskSpecialty` | 同上 |
+| `handleOnDeath` | `dispatchOnDeath` | 同上 |
+| `executeNiepanDying` | `executeNiepanDying` | 保留（execute 前缀已与 TrickSystem 一致） |
+
+### 35.4 修改文件（7 files +29 -28）
+
+| 文件 | 改动 |
+|------|------|
+| `services/DeathSystem.js` | 5 个方法改语义化命名 + 注释更新 |
+| `services/GameEngine.js` | 5 个薄委托改新名 + registerTimingHandler 引用更新 |
+| `services/DamageSystem.js` | 3 个调用点改新名（handleDyingAsync→rescueDyingAsync, handlePlayerDeath→processPlayerDeath） |
+| `tests/unit/DeathSystem.test.js` | 16 个测试 describe/it 名 + 内部调用改新名 |
+| `services/HealSystem.js` | 1 处注释 "GameEngine.handleDyingAsync" → "GameEngine.rescueDyingAsync" |
+| `skills/skills/NiepanSkill.js` | 1 处注释 |
+| `skills/skills/JiushiSkill.js` | 1 处注释 |
+| `skills/skills/JijiuSkill.js` | 2 处注释 |
+| `skills/skills/WanshaSkill.js` | 1 处注释 |
+| `skills/skills/HangshangSkill.js` | 2 处注释 |
+| `skills/skills/DuanchangSkill.js` | 2 处注释 |
+
+### 35.5 测试
+
+- `tests/unit/DeathSystem.test.js`: 16/16 ✓
+- **基线 88 files / 1835 tests passed** | 1 skipped
+- **E2E 2/2 通过**
+
+### 35.6 客户端待修点
+
+**无新增客户端待修点** — P35b 是纯服务端命名一致性改造，客户端不需要改。
+
+### 35.7 提交
+
+- 待 commit（P35 + P35b 合并提交，命名一致性是 P35 抽取的收尾）
+
+---
 - `_getCardName(cardKey)` — 内部辅助
 
 ### 32.4 P33c：GameEngine 移除锦囊方法（~750 行 → 13 行薄委托）

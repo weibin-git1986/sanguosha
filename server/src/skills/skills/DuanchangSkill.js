@@ -7,7 +7,7 @@
  * 触发时点：onDeath（角色死亡时点）
  *
  * 设计说明（方案 E：技能类化迁移，第 17 批 17.2）：
- * - 完美复刻 GameEngine.handleTimingOnDeath 中断肠内联代码（GameEngine.js:5730-5741, 12 行）
+ * - 完美复刻 GameEngine.dispatchOnDeath 中断肠内联代码（GameEngine.js:5730-5741, 12 行）
  * - **官方规则完全对齐**（2026-06-12 用户硬约束审核）：
  *   - ✅ 锁定技（revealBehavior = 'auto'）
  *   - ✅ 当你死亡时（自己死亡才触发）
@@ -20,7 +20,7 @@
  * 死代码清理（已完成，2026-06-12 第 17 批）：
  * - SkillExecutor.executeDuanchang (SkillExecutor.js:1582-1604) 23 行旧函数体完全删除
  * - SkillExecutor.registerHandler('duanchang') 旧绑定 → 改为 lambda 返回错误 stub
- * - GameEngine.handleTimingOnDeath 中断肠内联代码（GameEngine.js:5730-5741, 12 行）完全删除
+ * - GameEngine.dispatchOnDeath 中断肠内联代码（GameEngine.js:5730-5741, 12 行）完全删除
  * - 改为统一 dispatchTiming('onDeath', context, p) 路由 + skillMigration.duanchang 守卫
  *
  * AI 决策：

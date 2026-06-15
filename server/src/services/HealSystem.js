@@ -35,7 +35,7 @@
 // 调用方（13 处）：
 //   - GameEngine.executeTao               桃
 //   - GameEngine.executeTaoyuan           桃园（保留 AOE 业务，每目标调 healAsync）
-//   - GameEngine.handleDyingAsync L2941   濒死救援（桃/酒/急救）
+//   - GameEngine.rescueDyingAsync    濒死救援（桃/酒/急救）
 //   - QingnangSkill                       青囊
 //   - JijiuSkill                          急救
 //   - JiushiSkill                         酒诗

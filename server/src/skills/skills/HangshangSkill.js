@@ -7,7 +7,7 @@
  * 触发时点：onDeath（角色死亡时点）
  *
  * 设计说明（方案 E：技能类化迁移，第 17 批 17.3）：
- * - 完美复刻 GameEngine.handleTimingOnDeath 中行殇内联代码（GameEngine.js:5684-5728, 45 行）
+ * - 完美复刻 GameEngine.dispatchOnDeath 中行殇内联代码（GameEngine.js:5684-5728, 45 行）
  * - **官方规则完全对齐**（2026-06-12 用户硬约束审核）：
  *   - ✅ "当其他角色死亡时"（其他角色死亡时触发，自己死亡不触发）
  *   - ✅ "可以"语义 → 询问玩家

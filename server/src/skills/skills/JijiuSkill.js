@@ -18,7 +18,7 @@
  *
  * 时点设计：
  * - 用 onActivateSkill（与 wusheng/qixi/guose/longdan 一致）
- * - GameEngine.handleDyingAsync 在濒死时检查 `skillMigration.jijiu` + `hasPlayerSkill('jijiu')` 后
+ * - GameEngine.rescueDyingAsync 在濒死时检查 `skillMigration.jijiu` + `hasPlayerSkill('jijiu')` 后
  *   路由到 SkillRegistry.dispatchTiming('onActivateSkill', ctx, player)
  * - ctx.skillId='jijiu' → JijiuSkill.onActivateSkill 执行
  *
@@ -35,7 +35,7 @@
  *
  * 旧实现位置（已删，本类替换）：
  * - SkillExecutor.executeJijiu (SkillExecutor.js:1475-1494, 协议占位 → 删)
- * - GameEngine.handleDyingAsync (line 2724-2727) 内联急救守卫 → **保留**（项目硬约束：需要保留 GameEngine 内的兼容代码）
+ * - GameEngine.rescueDyingAsync (line 2724-2727) 内联急救守卫 → **保留**（项目硬约束：需要保留 GameEngine 内的兼容代码）
  *
  * 双端不一致（详见 MIGRATION_CLIENT_TODO.md）：
  * - 客户端 trigger='cardConvert' 是给 UI 用的，保留
