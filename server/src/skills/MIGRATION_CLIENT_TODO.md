@@ -4698,6 +4698,77 @@ E2E 冒烟 2/2 pass
 
 ---
 
+## 第 33 批 P32a（2026-06-15）：清理武圣/龙胆过时 TODO + producingSha/Shan 时点注释
+
+### 33.1 背景
+
+用户问"对转化牌技能，转换牌是否调底层卡牌流程"。调查发现：
+
+| 路径 | 实际实现 | 时点 |
+|------|----------|------|
+| 强令类（离间/奇袭/乱击/连环）| 直接调 `e.trickSystem.executeXxx` | useCard 流程 |
+| 武圣/龙胆"主动当杀/当闪"使用 | `onActivateSkill` + emit `card_conversion` | onActivateSkill 时点 |
+| 武圣/龙胆"响应时打出"（响应南蛮/万箭/决斗）| 走步 4 `_askHandSha/Shan` + `convertedBy` 字段 | ShanResponseSystem / ShaResponseSystem 步 4 |
+| 国色（方块当乐不思蜀）| 走"延时锦囊标准流程"（放判定区）| DelayTrickSystem |
+
+**关键发现**："响应时打出"实际**已通过步 4 实现**，但旧 TODO 记录误导。
+
+### 33.2 清理内容（6 files +67 -10）
+
+1. **WushengSkill.js / LongdanSkill.js** 文件头注释
+   - 旧：响应时打出：暂未实现，标记 TODO 后续批次
+   - 新：响应时打出已通过步 4 `_askHandSha/Shan` + `convertedBy` 字段实现
+
+2. **MIGRATION_CLIENT_TODO.md** 武圣 + 龙胆记录
+   - 删除"TODO 后续批次实现"过时标记
+   - 改为"已通过步 4 实现"+ 4 条详细路径（AI / 人类玩家 / 服务端识别）
+
+3. **GameEngine.js** producingSha/Shan 时点（防混淆）
+   - `registerTimingHandler` 行：明确步 3 是"出虚拟杀/闪"（不消耗手牌）
+   - `handleTimingProducingShan/Shan` doc：
+     * 【时点语义】+ 唯一监听器（八卦阵）
+     * 【容易混淆点】— 强调武圣/龙胆不挂这里
+
+4. **ShanResponseSystem.js / ShaResponseSystem.js** 步 3 调用处
+   - `triggerTiming('producingShan'/'producingSha')` 上方加时点语义注释
+   - 强调武圣/龙胆走步 4 convertedBy 字段，不挂这里
+
+### 33.3 关键文档化（防止未来混淆）
+
+```
+producingSha/Shan 时点 = "出虚拟杀/闪"（不消耗手牌）
+  ↳ 步 3 — 给"装备/技能提供虚拟杀/闪"用（八卦阵等）
+  ↳ 当前唯一监听器：八卦阵（BaguaSkill）
+  ↳ 武圣/龙胆等"消耗手牌"转换 **不**挂这里
+
+武圣/龙胆"响应时打出"实现路径：
+  ↳ 走步 4 _askHandSha/Shan（消耗手牌）
+  ↳ AI 路径：getAIResponse 返 convertedBy='wusheng'/'longdan'
+  ↳ 人类玩家路径：GameResponseDialog UI 把红牌/杀/闪加进响应候选
+  ↳ 服务端识别：convertedBy 字段 → emit useAs/effectiveCardName 事件
+```
+
+### 33.4 测试
+
+- WushengSkill.test.js: 19/19 ✓
+- LongdanSkill.test.js: 19/19 ✓
+- ShanResponseSystem.test.js: 9/9 ✓
+- ShaResponseSystem.test.js: 8/8 ✓
+- **总计 55/55 通过**
+
+### 33.5 影响
+
+- **无逻辑改动**
+- **无死代码**（响应路径已走通，只是过时记录）
+- **时点注释保护未来不被误挂监听器**
+
+### 33.6 提交
+
+- commit `c34589c`（第 33 批 P32a）
+- 6 files +67 -10
+
+---
+
 ## 第 32 批 P33（2026-06-15）：TrickSystem 抽取 — 13 种锦囊统一底层入口
 
 ### 32.1 目标
