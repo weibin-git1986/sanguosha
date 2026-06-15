@@ -6,7 +6,7 @@
 //   - 唯一公开接口：rescueDyingAsync / processPlayerDeath（语义化动作名 + Async 后缀）
 //   - 内部时点分发：dispatchOnDyingAskCard / dispatchOnDyingAskSpecialty / dispatchOnDeath
 //     （dispatch 前缀，与 SkillRegistry.dispatchTiming 一致；handle 前缀已废弃）
-//   - 辅助：executeNiepanDying（execute 前缀，与 TrickSystem.executeXxx 一致）
+//   - 辅助：executeNiepanDying — P35c（2026-06-15）已删除（死代码 + 错时点）
 //   - 业务/技能/装备 **不**直接调 processPlayerDeath，**必须**走 rescueDyingAsync
 //   - GameEngine 顶层 rescueDyingAsync / processPlayerDeath 保留 1 行薄委托（向后兼容）
 //
@@ -60,7 +60,7 @@
 //   - 旧实现：GameEngine.rescueDyingAsync（保留薄委托）
 //
 // 旧实现位置：
-//   - GameEngine.js:2067-2353 rescueDyingAsync + executeNiepanDying（277+9 行）
+//   - GameEngine.js:2067-2353 rescueDyingAsync（277 行）— executeNiepanDying P35c 已删除
 //   - GameEngine.js:2557-2743 processPlayerDeath（187 行）
 //   - GameEngine.js:4549-4611 dispatchOnDyingAskCard/Specialty/OnDeath（35 行）
 //   总计 508 行
@@ -241,21 +241,9 @@ export class DeathSystem {
                         }
                         break;
                     }
-
-                    if (stillHasNiepan && !stillHasJiushi) {
-                        const useNiepan = await e.askSkillUse(player, {
-                            responseType: 'niepan',
-                            skillName: '涅槃',
-                            reason: `你濒死，是否发动【涅槃】？（还需${neededPeaches}点体力）`,
-                            extraEmitData: { dyingPlayerId: target.id }
-                        });
-
-                        if (useNiepan) {
-                            await this.executeNiepanDying(player, target);
-                            break;
-                        }
-                        break;
-                    }
+                    // P35c（2026-06-15）：涅盘分支已删除
+                    // 涅盘真实逻辑在 L194 triggerTiming('onDyingAskSpecialty') → NiepanSkill.onDyingAskSpecialty 完整实现
+                    // executeNiepanDying 触发的是 onDeath 时点（错的），NiepanSkill 不监听 → 无效逻辑
                 }
 
                 const hasJijiuOption = hasJijiu && isNotPlayerTurn && stillHasRedCard;
@@ -275,10 +263,10 @@ export class DeathSystem {
                 });
 
                 const resp = await e.waitForResponse(player.id, 'tao', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
-                if (resp.response === 'niepan') {
-                    await this.executeNiepanDying(player, target);
-                    break;
-                } else if (resp.response === 'jiushi' || e._isJiushiVirtualResponse(resp)) {
+                // P35c（2026-06-15）：'niepan' 响应分支已删除
+                // 涅盘真实逻辑在 L194 triggerTiming('onDyingAskSpecialty') → NiepanSkill.onDyingAskSpecialty 完整实现
+                // 玩家在 UI 选涅盘会在 L180-198 步 c 已被 NiepanSkill 内部 askSkillUse 处理
+                if (resp.response === 'jiushi' || e._isJiushiVirtualResponse(resp)) {
                     // 酒诗 处理：兼容旧协议 (response='jiushi') 与新协议 (response='jiu' + virtual/viaSkill/useAs)
                     // 见 shared/network_protocol.js#VIRTUAL_CARDS.jiu
                     e.checkAndRevealForSkill(player, '酒诗');
@@ -366,18 +354,14 @@ export class DeathSystem {
     }
 
     /**
-     * 涅槃辅助（濒死救援循环中调用）
-     * 第 23 批（2026-06-12）：完全走 SkillRegistry（NiepanSkill 已在濒死时点处理）
-     * 旧实现已删除，由 NiepanSkill 在濒死时点统一处理
+     * 涅槃辅助 — P35c（2026-06-15）已删除
+     * 原因：executeNiepanDying 内部触发 onDeath 时点，但 NiepanSkill 监听的是
+     *      onDyingAskSpecialty（[NiepanSkill.js:51](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/NiepanSkill.js#L51)），
+     *      因此这是死代码 — 涅盘实际效果在 L194 triggerTiming 已生效。
+     * 涅盘唯一生效路径：rescueDyingAsync L180-198 步 c → triggerTiming('onDyingAskSpecialty')
+     *                → NiepanSkill.onDyingAskSpecialty（完整实现）
      */
-    async executeNiepanDying(player, target) {
-        const e = this.engine;
-        if (e.skillRegistry?.hasPlayerSkill(player, 'niepan')) {
-            // 触发涅槃逻辑：通过死信号触发 NiepanSkill 监听
-            const ctx = { player, target, reason: 'niepan_dying' };
-            await e.skillRegistry.dispatchTiming('onDeath', ctx, player);
-        }
-    }
+    // async executeNiepanDying(player, target) { ... }  ← 已删除（P35c 2026-06-15）
 
     /**
      * 唯一死亡清理入口（语义化动作名，与 handleXxx 前缀彻底分离）

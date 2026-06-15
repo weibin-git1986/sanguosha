@@ -4835,7 +4835,7 @@ producingSha/Shan 时点 = "出虚拟杀/闪"（不消耗手牌）
 **公开 API**：
 - `rescueDyingAsync(target, source)` — 濒死救援主入口（与 HealSystem.healAsync 命名一致）
 - `processPlayerDeath(player, killer)` — 死亡清理主入口（与 executeXxx 命名风格一致）
-- `executeNiepanDying(player, target)` — 涅槃辅助（与 TrickSystem.executeXxx 一致）
+- ~~`executeNiepanDying(player, target)` — 涅槃辅助~~ — **P35c（2026-06-15）已删除**：死代码 + 触发 onDeath 错时点
 
 **时点分发**：
 - `dispatchOnDyingAskCard(context)` — onDyingAskCard 时点（与 SkillRegistry.dispatchTiming 一致）
@@ -4916,7 +4916,83 @@ producingSha/Shan 时点 = "出虚拟杀/闪"（不消耗手牌）
 
 ### 35.7 提交
 
-- 待 commit（P35 + P35b 合并提交，命名一致性是 P35 抽取的收尾）
+- commit `0d1aacb`（第 35 批 P35a + P35b）
+- 12 files +1225 -532
+
+---
+
+## 第 35 批 P35c（2026-06-15）：清理 executeNiepanDying 死代码 + 2 块无效涅盘逻辑
+
+### 35c.1 背景
+
+用户提问："当前系统中这个 executeNiepanDying 还有用到的吗？不是已经都转移到那个技能类里面了吗？你检查确认一下"
+
+### 35c.2 调查发现（4 处死代码 + 2 块无效逻辑）
+
+**executeNiepanDying 内部实现**（[DeathSystem.js:373-380](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/DeathSystem.js#L373-L380)）：
+```javascript
+async executeNiepanDying(player, target) {
+    if (e.skillRegistry?.hasPlayerSkill(player, 'niepan')) {
+        await e.skillRegistry.dispatchTiming('onDeath', ctx, player);  // ← 错时点！
+    }
+}
+```
+
+**NiepanSkill 真实监听**（[NiepanSkill.js:51](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/NiepanSkill.js#L51)）：
+```javascript
+triggers: ['onDyingAskSpecialty']  // 监听 onDyingAskSpecialty，不监听 onDeath
+```
+
+**关键发现**：
+- `executeNiepanDying` 触发的是 `onDeath`（错时点）
+- `NiepanSkill.onDyingAskSpecialty` 才是涅盘真实实现路径
+- L194 `triggerTiming('onDyingAskSpecialty')` 已经正确路由到 `NiepanSkill`
+
+**2 块更严重的"无效逻辑"**：
+- [DeathSystem.js:245-258](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/DeathSystem.js#L245-L258) — 内层循环 askSkillUse('niepan') + executeNiepanDying
+- [DeathSystem.js:277-280](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/DeathSystem.js#L277-L280) — 玩家响应 'niepan' + executeNiepanDying
+- **实际效果**：玩家在 UI 选涅盘 → 啥也不发生（executeNiepanDying 触发错时点）
+
+### 35c.3 用户决策
+
+> "删死代码 + 2 块无效逻辑(推荐)"
+
+→ 4 处死代码 + 2 块无效逻辑全部删除
+
+### 35c.4 涅盘唯一生效路径
+
+`rescueDyingAsync` L180-198 步 c：
+```javascript
+if (e.skillRegistry?.hasPlayerSkill(target, 'niepan') && hasNiepan && ...) {
+    const niepanCtx = { player: target, currentPlayer, dyingTarget: target, isSelf: true, isNotPlayerTurn };
+    await e.triggerTiming('onDyingAskSpecialty', niepanCtx);  // → NiepanSkill.onDyingAskSpecialty
+    if (target.hp > hpBefore || target.isDead) continue;
+}
+```
+→ 路由到 [NiepanSkill.onDyingAskSpecialty](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/NiepanSkill.js#L64-L207)（完整实现：弃牌+摸3+hp=3+翻面+重置连环）
+
+### 35c.5 修改文件（3 files +10 -25）
+
+| 文件 | 改动 |
+|------|------|
+| `server/src/services/DeathSystem.js` | 删 1 方法定义（L373-380）+ 2 块调用（L245-258 内层涅盘分支 + L277-280 响应 niepan 分支）+ 4 处注释更新 |
+| `server/tests/unit/DeathSystem.test.js` | 删 1 个 describe + 1 个 it（L402-409） |
+| `server/src/skills/MIGRATION_CLIENT_TODO.md` | 2 处 executeNiepanDying 描述标删除 + 追加 P35c 章节 |
+
+### 35c.6 测试
+
+- `tests/unit/DeathSystem.test.js`: 15/15 ✓（原 16 - 1 = 15）
+- `tests/unit/NiepanSkill.test.js`: 仍全过（涅盘真实逻辑未受影响）
+- **基线：88 files / 1834 tests passed** | 1 skipped（-1 from DeathSystem.test.js）
+- **E2E 冒烟 2/2 pass**
+
+### 35c.7 客户端待修点
+
+**无新增客户端待修点** — 涅盘真实逻辑路径未改变，UI 流程不需调整。
+
+### 35c.8 提交
+
+- 待 commit
 
 ---
 - `_getCardName(cardKey)` — 内部辅助

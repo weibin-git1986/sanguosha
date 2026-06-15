@@ -399,20 +399,12 @@ describe('DeathSystem', () => {
         });
     });
 
-    describe('executeNiepanDying 辅助', () => {
-        it('触发 onDeath 时点让 NiepanSkill 处理', async () => {
-            const player = makePlayer({ id: 'p1', skills: ['niepan'] });
-            const target = makePlayer({ id: 't1' });
-            const { gameEngine, skillDispatchLog } = makeEngine({ players: [player, target] });
-            const deathSystem = new DeathSystem(gameEngine);
-
-            await deathSystem.executeNiepanDying(player, target);
-
-            const calls = skillDispatchLog.filter(c => c.timing === 'onDeath');
-            expect(calls.length).toBe(1);
-            expect(calls[0].ctx.reason).toBe('niepan_dying');
-        });
-    });
+    // P35c（2026-06-15）：executeNiepanDying 测试已删除
+    // 原因：executeNiepanDying 触发的是 onDeath 时点（错的），
+    //      但 NiepanSkill 监听的是 onDyingAskSpecialty。
+    // 涅盘真实路径：rescueDyingAsync L194 triggerTiming('onDyingAskSpecialty')
+    //              → NiepanSkill.onDyingAskSpecialty 完整实现
+    // 详见 NiepanSkill.test.js 中的涅盘完整测试覆盖。
 
     describe('完整濒死救援流程（基础版）', () => {
         it('濒死 + AI 有桃 → 被桃救回（hp+1）', async () => {
