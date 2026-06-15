@@ -140,7 +140,7 @@ export class BeigeSkill extends ActiveSkill {
         if (!judgeCard) return;
 
         const suitName = typeof judgeCard.suit === 'object' ? judgeCard.suit.name : judgeCard.suit;
-        const effect = this._applyBeigeEffect(target, source, suitName, e, damage);
+        const effect = await this._applyBeigeEffect(target, source, suitName, e, damage);
         e.log(`${e.getPlayerLogName(self)} 发动【悲歌】，判定为${suitName}，效果：${effect}`, 'skill', {
             playerId: self.id,
             skill: 'beige',
@@ -162,9 +162,10 @@ export class BeigeSkill extends ActiveSkill {
 
     /**
      * 悲歌判定效果（4 种花色）
-     * @returns {string} 效果描述
+     * 第 31 批 P31b（2026-06-15）：改为 async 内部用 await healSystem.healAsync
+     * @returns {Promise<string>} 效果描述
      */
-    _applyBeigeEffect(target, source, suitName, e, damage) {
+    async _applyBeigeEffect(target, source, suitName, e, damage) {
         if (suitName === 'spade') {
             // 黑桃：伤害来源翻面
             if (source && !source.isDead) {
@@ -175,12 +176,14 @@ export class BeigeSkill extends ActiveSkill {
             }
             return 'flip';
         } else if (suitName === 'heart') {
-            // 红桃：其回复 1 点体力
+            // 红桃：其回复 1 点体力（统一调 HealSystem.healAsync）
+            // 第 31 批 P31b（2026-06-15）：不再硬编码 target.hp = Math.min(...)
             if (target.hp < target.maxHp) {
-                const before = target.hp;
-                target.hp = Math.min(target.maxHp, target.hp + 1);
-                e.emit('heal', { playerId: target.id, amount: 1, currentHp: target.hp, timestamp: Date.now() });
-                e.log(`${e.getPlayerLogName(target)} 回复1点体力`, 'heal', { playerId: target.id, hpBefore: before });
+                await e.healSystem.healAsync(target, source, 1, {
+                    reason: 'beige',
+                    skill: 'beige',
+                    skipLog: true  // 保留下方统一 system 日志
+                });
             }
             return 'heal';
         } else if (suitName === 'diamond') {

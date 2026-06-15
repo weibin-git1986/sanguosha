@@ -85,7 +85,32 @@ function makeEngine(opts = {}) {
             }
             return cards;
         }),
-        waitForResponse: vi.fn().mockResolvedValue({})
+        waitForResponse: vi.fn().mockResolvedValue({}),
+        // 第 31 批 P31b（2026-06-15）：HealSystem.healAsync 统一入口
+        // Mock 内部调用 e.emit('heal', ...) 兼容旧测试断言（参照 flipStateSystem/chainStateSystem mock 范式）
+        healSystem: {
+            healAsync: opts.healAsync || vi.fn().mockImplementation(async (target, source, amount, options = {}) => {
+                const effectiveMaxHp = options.isDying
+                    ? ((target.maxHp && target.maxHp > 0) ? target.maxHp : 1)
+                    : target.maxHp;
+                const expectedHp = Math.min(target.hp + amount, effectiveMaxHp);
+                const actualHealed = expectedHp - target.hp;
+                if (actualHealed <= 0) return { success: false, error: '目标已满体力' };
+                target.hp = expectedHp;
+                if (!options.skipLog) {
+                    e.log(`${target.name || target.id} 回复${actualHealed}点体力`, 'heal', { playerId: target.id, amount: actualHealed });
+                }
+                e.emit('heal', {
+                    playerId: target.id,
+                    amount: actualHealed,
+                    currentHp: target.hp,
+                    fromSkill: options.skill,
+                    isDying: options.isDying || false
+                });
+                return { success: true, healed: actualHealed, currentHp: target.hp };
+            })
+        },
+        triggerTiming: vi.fn().mockResolvedValue(undefined)
     };
     e.skillRegistry = new SkillRegistry(e);
     e.skillRegistry.bootstrap((registry) => {

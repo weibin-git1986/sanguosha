@@ -4568,3 +4568,120 @@ E2E 冒烟 2/2 pass
 
 - TurnManager.js：+70 行（P30a: +45, P30b: +25）
 - 删除 3 处内联 skipXxxPhasePlayers 检查 → 统一到 _checkPhaseSkip
+
+---
+
+## 第 31 批（2026-06-15）：HealSystem 抽取 — 13 处回血统一底层入口
+
+### 31.1 目标
+
+参照 P5 摸牌流程 `drawCardsAsync` 思路，将散落 13 处的回血代码（5 处 GameEngine.js + 7 个技能类 + 1 个装备类）统一到底层 `HealSystem.healAsync` 接口：
+
+- **唯一回血入口**：`healSystem.healAsync(target, source, amount, options)`
+- **时点链**：`beforeHeal → modifyHealAmount → 实际回血 → afterHeal`
+- **濒死模式**（`isDying=true`）：跳过 maxHp 截断检查（`maxHp<=0` 视为 1）
+- **桃园 AOE 业务保留**在 `executeTaoyuan`，每目标调底层 `healSystem.healAsync`（**不**进 HealSystem）
+
+### 31.2 P31a：HealSystem.js 新增 + GameEngine.js 5 处迁移
+
+#### 新增 `server/src/services/HealSystem.js`（~180 行）
+
+**核心方法**：
+
+```javascript
+export class HealSystem {
+    constructor(engine) { this.engine = engine; }
+
+    async healAsync(target, source, amount = 1, options = {}) {
+        // 1. 边界检查（目标有效、未死亡、amount > 0）
+        // 2. beforeHeal 时点（可取消/可改 amount）
+        // 3. modifyHealAmount 时点（救援等技能改写 amount）
+        // 4. 实际回血（isDying 时 maxHp<=0 视为 1，普通模式截断到 maxHp）
+        // 5. log + emit('heal') 事件
+        // 6. afterHeal 时点
+    }
+
+    async executeTao(player, target) {
+        return await this.healAsync(target || player, player, 1, { reason: 'tao', cardKey: 'tao' });
+    }
+}
+```
+
+#### GameEngine.js 5 处迁移
+
+| # | 位置 | 旧 | 新 |
+|---|---|---|---|
+| 1 | L1773 `executeTao` | 内部硬编码 `target.hp += 1` + emit | `return this.healSystem.executeTao(player, target);`（1 行委托） |
+| 2 | L2138 `executeTaoyuan` 内循环 | 直接 `target.hp += 1` + emit | `await this.healSystem.healAsync(p, source, 1, { reason: 'taoyuan', cardKey: 'taoyuan' })` |
+| 3 | L2865 旧酒诗路径（AI） | `target.hp += 1` + emit | `await this.healSystem.healAsync(target, player, 1, { reason: 'jiushi_fallback', skill: 'jiushi', isDying: true, isVirtual: true, skipLog: true })` + SkillRegistry 守卫避免双重 |
+| 4 | L2935 旧酒诗路径（玩家） | 同上 | 同上 |
+| 5 | L2972 濒死救援 L2941 | `target.hp += 1` + emit + log | `await this.healSystem.healAsync(target, player, 1, { reason: isJiuCard ? 'dying_jiu' : (isRedCardNotTao ? 'dying_jijiu' : 'dying_tao'), cardKey, isDying: true, isVirtual: true })` |
+
+**关键设计**：
+- **濒死 vs 非濒死**：`isDying=true` 时跳过 maxHp 截断（`maxHp<=0` 视为 1）
+- **L2865/L2935 双重回血守卫**：用 `SkillRegistry.hasPlayerSkill(player, 'jiushi')` 检测类化版是否已生效，若生效跳过兜底回血
+
+### 31.3 P31b：7 个技能类 + 1 个装备类迁移
+
+| 技能 | 文件 | 行号 | 迁移内容 |
+|---|---|---|---|
+| 青囊 | [QingnangSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/QingnangSkill.js) | L131 | `await e.healSystem.healAsync(target, player, 1, { reason: 'qingnang', skill: 'qingnang', skipLog: true })` |
+| 急救 | [JijiuSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/JijiuSkill.js) | L218 | `await e.healSystem.healAsync(dyingTarget, player, 1, { reason: 'jijiu', skill: 'jijiu', isDying: true, isVirtual: true, skipLog: true })` |
+| 酒诗 | [JiushiSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/JiushiSkill.js) | L123 | `await e.healSystem.healAsync(dyingTarget, player, 1, { reason: 'jiushi', skill: 'jiushi', isDying: true, isVirtual: true })` |
+| 结姻 | [JieyinSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/JieyinSkill.js) | L164, L172 | 2 处自回 + 救队友（`{ reason: 'jieyin', skill: 'jieyin', skipLog: true }`） |
+| 仁德 | [RendeSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/RendeSkill.js) | L161 | `await e.healSystem.healAsync(player, player, healAmount, { reason: 'rende', skill: 'rende', skipLog: true })` |
+| 悲歌 | [BeigeSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/BeigeSkill.js) | L182 | 改为 `async _applyBeigeEffect(...)`，调用方 `await this._applyBeigeEffect(...)`；内部红色回 1 走 `healSystem` |
+| 涅槃 | [NiepanSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/NiepanSkill.js) | L161 | `await e.healSystem.healAsync(player, player, targetMaxHp - player.hp, { reason: 'niepan', skill: 'niepan', skipLog: true })` |
+| 白银狮子（装备） | [BaiyinSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/equipment/BaiyinSkill.js) | L58 | `onAfterEquipLost` 改为 `async`，`await e.healSystem.healAsync(player, player, 1, { reason: 'baiyin', skill: 'baiyin', skipLog: true })` |
+
+### 31.4 测试改造（5 个文件 mock 升级）
+
+参照 `flipStateSystem` / `chainStateSystem` mock 范式，将 `healPlayer` mock 替换为完整版 `healSystem.healAsync` mock（mock 内部调用 `e.emit('heal', ...)` 兼容旧测试断言）：
+
+| 测试文件 | 改动 |
+|---|---|
+| [QingnangSkill.test.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/__tests__/QingnangSkill.test.js) | `healPlayer` mock → `healSystem.healAsync` mock |
+| [RendeSkill.test.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/__tests__/RendeSkill.test.js) | 同上 |
+| [JijiuSkill.test.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/__tests__/JijiuSkill.test.js) | 同上 + `isDying` 模式 `maxHp<=0` 视为 1 |
+| [JiushiSkill.test.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/__tests__/JiushiSkill.test.js) | 同上 |
+| [NiepanSkill.test.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/__tests__/NiepanSkill.test.js) | 同上 |
+| [GroupG_GroupH_Skills.test.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/__tests__/GroupG_GroupH_Skills.test.js) | `executeTao 应传 source 字段` 测试 → `executeTao 应委托给 healSystem.executeTao`（隐式透传 source） |
+
+**Mock 核心**：
+
+```javascript
+healSystem: {
+    healAsync: vi.fn().mockImplementation(async (target, source, amount, options = {}) => {
+        const effectiveMaxHp = options.isDying
+            ? ((target.maxHp && target.maxHp > 0) ? target.maxHp : 1)
+            : target.maxHp;
+        const expectedHp = Math.min(target.hp + amount, effectiveMaxHp);
+        const actualHealed = expectedHp - target.hp;
+        if (actualHealed <= 0) return { success: false, error: '目标已满体力' };
+        target.hp = expectedHp;
+        if (!options.skipLog) { e.log(...); }
+        e.emit('heal', { playerId: target.id, amount: actualHealed, currentHp: target.hp, fromSkill: options.skill, isDying: options.isDying || false });
+        return { success: true, healed: actualHealed, currentHp: target.hp };
+    })
+}
+```
+
+### 31.5 修复的语法错误
+
+**BeigeSkill.js Parse failure**：`_applyBeigeEffect` 是同步方法但内部用了 `await e.healSystem.healAsync(...)` → 改为 `async _applyBeigeEffect(...)` + 调用方 `await this._applyBeigeEffect(...)`。
+
+### 31.6 客户端无待修点
+
+桃园 AOE 业务保留在 `executeTaoyuan`，客户端调桃园的业务流程（无懈可击、目标选择、判定）不受影响。HealSystem 只做底层 hp 修改 + emit('heal') + 4 个时点，**不**破坏现有通信协议。
+
+### 31.7 测试基线
+
+**87 files / 1819 tests passed | 1 skipped (1820)** — zero 失败
+E2E 冒烟 2/2 pass
+
+### 31.8 净行数
+
+- HealSystem.js：+178 行（新增）
+- GameEngine.js：-12 行（5 处硬编码回血 → 1 行委托）
+- 7 个技能类 + 1 个装备类：-9 行硬编码 → +9 行 `healSystem.healAsync` 调用
+- 测试 mock：5 个文件升级，约 +60 行（mock 实现）

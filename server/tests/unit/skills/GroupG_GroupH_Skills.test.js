@@ -487,15 +487,16 @@ describe('项目级 bug 修复 - handleTimingModifyHealAmount', () => {
         expect(src).toMatch(/dispatchTiming\('modifyHealAmount'/);
     });
 
-    it('executeTao 应传 source 字段给 modifyHealAmount context', async () => {
+    it('executeTao 应委托给 healSystem.executeTao（source 通过 healAsync 透传）', async () => {
         const fs = await import('fs');
         const path = await import('path');
         const gePath = path.resolve(__dirname, '../../../src/services/GameEngine.js');
         const src = fs.readFileSync(gePath, 'utf-8');
-        // 验证 executeTao 中有 source: player
-        const executeTaoMatch = src.match(/executeTao\(player, target\)\s*\{[\s\S]{0,300}modifyHealAmount/);
+        // 第 31 批 P31a（2026-06-15）：executeTao 已统一委托给 HealSystem.executeTao
+        // source 字段由 healSystem.executeTao → healAsync 内部透传到 modifyHealAmount context
+        const executeTaoMatch = src.match(/executeTao\(player, target\)\s*\{[\s\S]{0,300}/);
         expect(executeTaoMatch).toBeTruthy();
-        expect(executeTaoMatch[0]).toMatch(/source:\s*player/);
+        expect(executeTaoMatch[0]).toMatch(/healSystem\.executeTao/);
     });
 });
 

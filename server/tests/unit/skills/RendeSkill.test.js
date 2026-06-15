@@ -78,10 +78,30 @@ function makeEngine(opts = {}) {
             if (idx > -1) player.handCards.splice(idx, 1);
             target.handCards.push(card);
         }),
-        healPlayer: opts.healPlayer || vi.fn(async (player, amount) => {
-            player.hp = Math.min(player.maxHp, player.hp + amount);
-            return { amount };
-        }),
+        // 第 31 批 P31b（2026-06-15）：HealSystem.healAsync 统一入口
+        // Mock 内部调用 e.emit('heal', ...) 兼容旧测试断言（参照 flipStateSystem/chainStateSystem mock 范式）
+        healSystem: {
+            healAsync: opts.healAsync || vi.fn().mockImplementation(async (target, source, amount, options = {}) => {
+                const effectiveMaxHp = options.isDying
+                    ? ((target.maxHp && target.maxHp > 0) ? target.maxHp : 1)
+                    : target.maxHp;
+                const expectedHp = Math.min(target.hp + amount, effectiveMaxHp);
+                const actualHealed = expectedHp - target.hp;
+                if (actualHealed <= 0) return { success: false, error: '目标已满体力' };
+                target.hp = expectedHp;
+                if (!options.skipLog) {
+                    e.log(`${target.name || target.id} 回复${actualHealed}点体力`, 'heal', { playerId: target.id, amount: actualHealed });
+                }
+                e.emit('heal', {
+                    playerId: target.id,
+                    amount: actualHealed,
+                    currentHp: target.hp,
+                    fromSkill: options.skill,
+                    isDying: options.isDying || false
+                });
+                return { success: true, healed: actualHealed, currentHp: target.hp };
+            })
+        },
         triggerTiming: vi.fn().mockResolvedValue(undefined)
     };
     e.skillRegistry = new SkillRegistry(e);
@@ -160,7 +180,7 @@ describe('RendeSkill - onActivateSkill 时点逻辑', () => {
         await new RendeSkill(RENDE_META, e).onActivateSkill(ctx, player);
         expect(e.giveCardFromHand).toHaveBeenCalledTimes(2);
         expect(player.markers.rende.cardsGivenThisTurn).toBe(2);
-        expect(e.healPlayer).toHaveBeenCalledWith(player, 1, 'rende');
+        expect(e.healSystem.healAsync).toHaveBeenCalledWith(player, player, 1, expect.objectContaining({ reason: 'rende', skill: 'rende' }));
     });
 
     it('累计 ≥ 2 张但 hp 已满 → 不回复', async () => {
@@ -169,7 +189,7 @@ describe('RendeSkill - onActivateSkill 时点逻辑', () => {
         player.maxHp = 4;
         e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new RendeSkill(RENDE_META, e).onActivateSkill(ctx, player);
-        expect(e.healPlayer).not.toHaveBeenCalled();
+        expect(e.healSystem.healAsync).not.toHaveBeenCalled();
     });
 
     it('累计 ≥ 2 张但 prevCount 已 ≥ 2 → 不再回复（已回复过）', async () => {
@@ -180,12 +200,12 @@ describe('RendeSkill - onActivateSkill 时点逻辑', () => {
         e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new RendeSkill(RENDE_META, e).onActivateSkill(ctx, player);
         // 这次达标应该回复
-        expect(e.healPlayer).toHaveBeenCalled();
+        expect(e.healSystem.healAsync).toHaveBeenCalled();
 
         // 第二次：rendeCardsGiven=2 → prevCount=2
-        e.healPlayer.mockClear();
+        e.healSystem.healAsync.mockClear();
         await new RendeSkill(RENDE_META, e).onActivateSkill(ctx, player);
-        expect(e.healPlayer).not.toHaveBeenCalled();
+        expect(e.healSystem.healAsync).not.toHaveBeenCalled();
     });
 
     it('只给 1 张牌 → 不回复（未达 2）', async () => {
@@ -195,7 +215,7 @@ describe('RendeSkill - onActivateSkill 时点逻辑', () => {
         e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new RendeSkill(RENDE_META, e).onActivateSkill(ctx, player);
         expect(e.giveCardFromHand).toHaveBeenCalledTimes(1);
-        expect(e.healPlayer).not.toHaveBeenCalled();
+        expect(e.healSystem.healAsync).not.toHaveBeenCalled();
     });
 
     it('发动时调用暗双将亮将', async () => {
@@ -324,7 +344,7 @@ describe('RendeSkill - 与 SkillRegistry 集成', () => {
         expect(e.askSkillUse).toHaveBeenCalled();
         expect(e.giveCardFromHand).toHaveBeenCalledTimes(2);
         expect(player.markers.rende.cardsGivenThisTurn).toBe(2);
-        expect(e.healPlayer).toHaveBeenCalledWith(player, 1, 'rende');
+        expect(e.healSystem.healAsync).toHaveBeenCalledWith(player, player, 1, expect.objectContaining({ reason: 'rende', skill: 'rende' }));
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '仁德');
     });
 

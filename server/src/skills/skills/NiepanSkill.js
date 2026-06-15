@@ -152,19 +152,17 @@ export class NiepanSkill extends LimitedSkill {
             });
         }
 
-        // 10. 回复体力至 3 点
-        const healAmount = Math.max(0, 3 - player.hp);
-        if (healAmount > 0) {
-            player.hp = Math.min(3, player.maxHp || 3);
-            e.emit('heal', {
-                playerId: player.id,
-                amount: healAmount,
-                currentHp: player.hp,
-                fromSkill: 'niepan'
-            });
-        } else {
-            player.hp = Math.min(3, player.maxHp || 3);
-        }
+        // 10. 回复体力至 3 点（特殊 amount = 恢复至满血）
+        //     第 31 批 P31b（2026-06-15）：统一调 HealSystem.healAsync（amount=3），不再硬编码
+        //     涅槃是"恢复至 3 点"语义（不是 +1 点），amount = maxHp(3) - hp
+        const targetMaxHp = 3;  // 涅槃固定回至 3 点
+        const healAmount = Math.max(0, targetMaxHp - player.hp);
+        // 始终调 healAsync（让 maxHp 修正统一走底层）；amount=0 时底层会跳过
+        await e.healSystem.healAsync(player, player, targetMaxHp - player.hp, {
+            reason: 'niepan',
+            skill: 'niepan',
+            skipLog: true  // 保留下方统一 skill 日志
+        });
 
         // 11. log + emit
         e.log(`${e.getPlayerLogName(player)} 发动【涅槃】，弃置所有牌（手${handCardsToDiscard.length} 装${equipCardsToDiscard.length} 判${judgeCardsToDiscard.length}），回复体力至${player.hp}，摸3张牌`, 'skill', {

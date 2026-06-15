@@ -213,16 +213,15 @@ export class JijiuSkill extends ActiveSkill {
             }
         });
 
-        // 9. 回复濒死目标 1 点体力
-        dyingTarget.hp += 1;
-        e.log(`${e.getPlayerLogName(player)} 使用【桃(急救)】${dyingTarget.id === player.id ? '自救' : `救助${e.getPlayerLogName(dyingTarget)}`}，回复1点体力`, 'heal', {
-            playerId: player.id,
-            targetId: dyingTarget.id,
-            amount: 1,
-            currentHp: dyingTarget.hp,
-            fromSkill: 'jijiu'
+        // 9. 回复濒死目标 1 点体力（统一调 HealSystem.healAsync）
+        //    第 31 批 P31b（2026-06-15）：不再硬编码 dyingTarget.hp += 1 + emit('heal') + log
+        await e.healSystem.healAsync(dyingTarget, player, 1, {
+            reason: 'jijiu',
+            skill: 'jijiu',
+            isDying: true,
+            isVirtual: true,
+            skipLog: true
         });
-        e.emit('heal', { playerId: dyingTarget.id, amount: 1, currentHp: dyingTarget.hp, fromSkill: 'jijiu' });
 
         // 10. 记录技能使用
         const jijiuLimit = e.getSkillLimit('jijiu');

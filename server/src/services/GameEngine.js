@@ -12,6 +12,8 @@ import { ShaUseSystem } from './ShaUseSystem.js';
 import { WuxieSystem } from './WuxieSystem.js';
 import { CardFlowSystem } from './CardFlowSystem.js';
 import { DrawPhaseSystem } from './DrawPhaseSystem.js';
+// 第 31 批 P31a（2026-06-15）：导入回血系统（唯一回血入口 healAsync）
+import { HealSystem } from './HealSystem.js';
 import { FlipStateSystem } from './FlipStateSystem.js';
 import { ChainStateSystem } from './ChainStateSystem.js';
 import { SkillRegistry } from '../skills/SkillRegistry.js';
@@ -181,6 +183,13 @@ export class GameEngine extends EventEmitter {
         this.wuxieSystem = new WuxieSystem(this);
         this.cardFlowSystem = new CardFlowSystem(this);
         this.drawPhaseSystem = new DrawPhaseSystem(this);
+        // 第 31 批 P31a（2026-06-15）：新建回血系统
+        // - 唯一回血入口 healAsync（参照 P5 摸牌流程统一 drawCardsAsync 思路）
+        // - 时点链：beforeHeal → modifyHealAmount → 实际回血 → afterHeal
+        // - 13 处回血代码统一迁移（GameEngine 5 处 + 7 个技能类 + 1 个装备类）
+        // - 桃园作为锦囊 AOE 处理保留在 executeTaoyuan，每目标回血调底层 healSystem
+        // - 酒在濒死时回 1 点（用户确认）走 healSystem；出牌阶段酒仅设 buff
+        this.healSystem = new HealSystem(this);
         // 第 11 批（2026-06-11）：新建翻面状态系统
         // - 解决 v2 报告 56 行 P2 任务"翻面/横置/连环状态事件 — 状态联动缺失"
         // - 为定品（陈群）等使用"翻面"效果的技能提供共用入口
@@ -809,12 +818,27 @@ export class GameEngine extends EventEmitter {
         return this.turnManager.getSkillUsedCount(playerId, skillId, scope);
     }
 
+    /**
+     * 判断本回合是否已使用过某技能（布尔语义，供技能类调用）
+     */
+    hasUsedSkillThisTurn(playerId, skillId, scope) {
+        return this.turnManager.getSkillUsedCount(playerId, skillId, scope) > 0;
+    }
+
     recordSkillUsed(playerId, skillId, scope) {
         return this.turnManager.recordSkillUsed(playerId, skillId, scope);
     }
 
     checkSkillLimit(skillId, playerId) {
         return this.turnManager.checkSkillLimit(skillId, playerId);
+    }
+
+    /**
+     * 标记限定技已使用（供技能类调用）
+     * 语义等同 recordSkillUsed，名字更符合限定技场景
+     */
+    markSkillLimit(skillId, playerId) {
+        return this.turnManager.recordSkillUsed(playerId, skillId);
     }
 
     async triggerTiming(timing, context = {}) {
@@ -1745,21 +1769,14 @@ export class GameEngine extends EventEmitter {
         return await this.shaUseSystem.execute(attacker, target, additionalData, card);
     }
 
+    /**
+     * 桃基础回血（委托给 HealSystem）
+     * 第 31 批 P31a（2026-06-15）：统一走 healSystem.executeTao
+     * - 触发完整时点链：beforeHeal → modifyHealAmount → 实际回血 → afterHeal
+     * - 救援（吴势力对孙权用桃）由 modifyHealAmount 时点自动处理（JiuyuanSkill）
+     */
     executeTao(player, target) {
-        let healAmount = 1;
-
-        // 第 21 批（2026-06-12）：补全 source 字段供救援判断"用桃者"是否吴势力
-        const healContext = { player, target, healAmount, source: player };
-        this.triggerTimingSync('modifyHealAmount', healContext);
-        healAmount = healContext.healAmount;
-
-        if (!target.isDead) {
-            const hpBefore = target.hp;
-            target.hp = Math.min(target.hp + healAmount, target.maxHp);
-            this.log(`${this.getPlayerLogName(target)} 使用【桃】，回复${healAmount}点体力${Utils.formatStateChange(target, { hpBefore })}`, 'heal', { playerId: target.id, amount: healAmount, currentHp: target.hp });
-            return { success: true, healed: healAmount };
-        }
-        return { success: false, error: '无法使用桃' };
+        return this.healSystem.executeTao(player, target);
     }
 
     /**
@@ -2098,26 +2115,32 @@ export class GameEngine extends EventEmitter {
         return { success: true, results };
     }
 
+    /**
+     * 桃园结义 AOE 锦囊效果
+     * 第 31 批 P31a（2026-06-15）：AOE 业务（无懈可击、目标列表）保留在本方法，
+     * 每目标回血统一调底层 HealSystem.healAsync
+     */
     async executeTaoyuan(source) {
         this.log(`【${this.getPlayerLogName(source)}】使用【桃园结义】`, 'card', { cardKey: 'taoyuan' });
-        
+
         const taoyuanTargets = [...this.getCounterClockwiseTargets(source, true)];
         if (!source.isDead) {
             taoyuanTargets.unshift(source);
         }
         for (const p of taoyuanTargets) {
-            if (!p.isDead && p.hp < p.maxHp) {
-                const isWuxieCancelled = await this.askForWuxieForTarget(source, '桃园结义', p);
-                if (isWuxieCancelled) {
-                    this.log(`【桃园结义】对 ${this.getPlayerLogName(p)} 的效果被无懈可击抵消`, 'system');
-                    await this.sleep(800);
-                    continue;
-                }
-                p.hp = Math.min(p.hp + 1, p.maxHp);
-                this.log(`${this.getPlayerLogName(p)} 回复1点体力`, 'heal', { playerId: p.id, amount: 1, currentHp: p.hp, source: 'taoyuan' });
-                this.emit('heal', { playerId: p.id, amount: 1, currentHp: p.hp, gameState: this.getGameState() });
+            if (p.isDead || p.hp >= p.maxHp) continue;
+            const isWuxieCancelled = await this.askForWuxieForTarget(source, '桃园结义', p);
+            if (isWuxieCancelled) {
+                this.log(`【桃园结义】对 ${this.getPlayerLogName(p)} 的效果被无懈可击抵消`, 'system');
                 await this.sleep(800);
+                continue;
             }
+            // 统一调底层 healSystem（不再硬编码 hp += 1 + emit('heal')）
+            await this.healSystem.healAsync(p, source, 1, {
+                reason: 'taoyuan',
+                cardKey: 'taoyuan'
+            });
+            await this.sleep(800);
         }
         return { success: true };
     }
@@ -2839,11 +2862,21 @@ export class GameEngine extends EventEmitter {
                         if (useJiushi) {
                             player.flipped = true;
                             this.jiuUsedPlayers.set(player.id, true);
-                            target.hp += 1;
+                            // 第 31 批 P31b（2026-06-15）：统一调 HealSystem.healAsync
+                            // 注意：JiushiSkill.onDyingAskCard 也会触发；此处为旧路径兜底
+                            // 通过 SkillRegistry.hasPlayerSkill 守卫避免双重回血
+                            if (!this.skillRegistry?.hasPlayerSkill(player, 'jiushi')) {
+                                await this.healSystem.healAsync(target, player, 1, {
+                                    reason: 'jiushi_fallback',
+                                    skill: 'jiushi',
+                                    isDying: true,
+                                    isVirtual: true,
+                                    skipLog: true
+                                });
+                            }
                             this.log(`${this.getPlayerLogName(player)} 发动【酒诗】，将武将牌翻面，视为使用一张【酒】，回复1点体力`, 'skill', { playerId: player.id, skill: 'jiushi', flipped: true });
                             this.emit('skill_activated', { playerId: player.id, skillId: 'jiushi', message: '酒诗：濒死自救' });
                             this.emit('player_flip', { playerId: player.id, flipped: true });
-                            this.emit('heal', { playerId: target.id, amount: 1, currentHp: target.hp });
                             continue;
                         }
                         break;
@@ -2899,11 +2932,20 @@ export class GameEngine extends EventEmitter {
                     }
                     player.flipped = true;
                     this.jiuUsedPlayers.set(player.id, true);
-                    target.hp += 1;
+                    // 第 31 批 P31b（2026-06-15）：统一调 HealSystem.healAsync
+                    // 通过 SkillRegistry 守卫避免与 JiushiSkill.onDyingAskCard 双重回血
+                    if (!this.skillRegistry?.hasPlayerSkill(player, 'jiushi')) {
+                        await this.healSystem.healAsync(target, player, 1, {
+                            reason: 'jiushi_fallback',
+                            skill: 'jiushi',
+                            isDying: true,
+                            isVirtual: true,
+                            skipLog: true
+                        });
+                    }
                     this.log(`${this.getPlayerLogName(player)} 发动【酒诗】，将武将牌翻面，视为使用一张【酒】，回复1点体力`, 'skill', { playerId: player.id, skill: 'jiushi', flipped: true });
                     this.emit('skill_activated', { playerId: player.id, skillId: 'jiushi', message: '酒诗：濒死自救' });
                     this.emit('player_flip', { playerId: player.id, flipped: true });
-                    this.emit('heal', { playerId: target.id, amount: 1, currentHp: target.hp });
                     continue;
                 } else if (resp.response === 'tao' || resp.response === 'use') {
                     const respCard = player.handCards.find(c => c.id === resp.cardId);
@@ -2923,12 +2965,20 @@ export class GameEngine extends EventEmitter {
                         }
 
                         await this.useCardFromHand(player, respCard, { reason: 'use' });
-                        target.hp += 1;
+
+                        // 第 31 批 P31a（2026-06-15）：统一调底层 HealSystem.healAsync
+                        // 桃 / 酒（在濒死时回 1 点）/ 红色非桃（jijiu 视为桃）全部走同一接口
+                        // 不再硬编码 target.hp += 1 + emit('heal') + log
+                        await this.healSystem.healAsync(target, player, 1, {
+                            reason: isJiuCard ? 'dying_jiu' : (isRedCardNotTao ? 'dying_jijiu' : 'dying_tao'),
+                            cardKey: respCard.key,
+                            skill: isRedCardNotTao && hasJijiu && isNotPlayerTurn ? 'jijiu' : undefined,
+                            isDying: true,
+                            isVirtual: isRedCardNotTao && hasJijiu && isNotPlayerTurn
+                        });
 
                         const cardName = isJiuCard ? '酒' : (isRedCardNotTao ? '桃(急救)' : '桃');
-                        this.log(`${this.getPlayerLogName(player)} 使用【${cardName}】${isSelf ? '自救' : `救助${this.getPlayerLogName(target)}`}，回复1点体力`, 'heal', { playerId: player.id, targetId: target.id, amount: 1, currentHp: target.hp });
                         this.emit('player_response', { playerId: player.id, responseType: 'tao', card: respCard.toJSON ? respCard.toJSON() : respCard, targetId: target.id, gameState: this.getGameState() });
-                        this.emit('heal', { playerId: target.id, amount: 1, currentHp: target.hp });
                     } else {
                         break;
                     }

@@ -18,7 +18,6 @@
  * - 复用 SkillExecutor.askSkillUse 通用网络通信
  * - 复用 GameEngine.checkAndRevealForSkill 暗双将亮将
  * - 复用 GameEngine.giveCardFromHand 通用给牌
- * - 复用 GameEngine.healPlayer 通用回复
  *
  * 时点设计：
  * - 用 onActivateSkill（玩家主动发动技能时，与苦肉/奇袭/青囊/制衡/国色共用）
@@ -153,13 +152,19 @@ export class RendeSkill extends ActiveSkill {
         });
 
         // 8. 累计达标：首次 ≥ 2 且 hp < maxHp → 回复1点
+        //    第 31 批 P31b（2026-06-15）：统一调 HealSystem.healAsync，不再硬编码
         let healed = false;
         if (prevCount < 2 && player.markers.rende.cardsGivenThisTurn >= 2 && player.hp < player.maxHp) {
             const healAmount = Math.min(1, player.maxHp - player.hp);
             if (healAmount > 0) {
-                await e.healPlayer(player, healAmount, 'rende');
+                const hpBefore = player.hp;
+                await e.healSystem.healAsync(player, player, healAmount, {
+                    reason: 'rende',
+                    skill: 'rende',
+                    skipLog: true  // 保留下方统一 skill 日志
+                });
                 healed = true;
-                e.log(`${e.getPlayerLogName(player)} 【仁德】给出的牌首次达到两张，回复1点体力`, 'skill');
+                e.log(`${e.getPlayerLogName(player)} 【仁德】给出的牌首次达到两张，回复${healAmount}点体力`, 'skill', { playerId: player.id, hpBefore, amount: healAmount });
             }
         }
 

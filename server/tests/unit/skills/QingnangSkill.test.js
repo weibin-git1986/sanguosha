@@ -70,7 +70,32 @@ function makeEngine(opts = {}) {
         getPlayerLogName: vi.fn((p) => p.name || p.id),
         waitForResponse: vi.fn().mockResolvedValue({}),
         discardCards: opts.discardCards || vi.fn().mockResolvedValue(undefined),
-        healPlayer: opts.healPlayer || vi.fn().mockResolvedValue({ amount: 1 }),
+        // 第 31 批 P31b（2026-06-15）：HealSystem.healAsync 统一入口
+        // Mock 内部调用 e.emit('heal', ...) 兼容旧测试断言（参照 flipStateSystem/chainStateSystem mock 范式）
+        healSystem: {
+            healAsync: opts.healAsync || vi.fn().mockImplementation(async (target, source, amount, options = {}) => {
+                const effectiveMaxHp = options.isDying
+                    ? ((target.maxHp && target.maxHp > 0) ? target.maxHp : 1)
+                    : target.maxHp;
+                const expectedHp = Math.min(target.hp + amount, effectiveMaxHp);
+                const actualHealed = expectedHp - target.hp;
+                if (actualHealed <= 0) return { success: false, error: '目标已满体力' };
+                target.hp = expectedHp;
+                if (!options.skipLog) {
+                    e.log(`${target.name || target.id} 回复${actualHealed}点体力`, 'heal', { playerId: target.id, amount: actualHealed });
+                }
+                e.emit('heal', {
+                    playerId: target.id,
+                    amount: actualHealed,
+                    currentHp: target.hp,
+                    fromSkill: options.skill,
+                    isDying: options.isDying || false
+                });
+                return { success: true, healed: actualHealed, currentHp: target.hp };
+            })
+        },
+        triggerTiming: vi.fn().mockResolvedValue(undefined),
+        triggerTimingSync: vi.fn(),
         // 限一次机制
         skillUsedThisTurn: opts.skillUsedThisTurn || new Map(),
         skillUsedInGame: opts.skillUsedInGame || new Map(),
@@ -168,7 +193,7 @@ describe('QingnangSkill - onActivateSkill 时点逻辑', () => {
         await new QingnangSkill(QINGNANG_META, e).onActivateSkill(ctx, player);
         expect(e.askSkillUse).toHaveBeenCalled();
         expect(e.discardCards).toHaveBeenCalledWith(player, [ctx.sourceCard], 'qingnang');
-        expect(e.healPlayer).toHaveBeenCalledWith(target, 1, 'qingnang');
+        expect(e.healSystem.healAsync).toHaveBeenCalledWith(target, player, 1, expect.objectContaining({ reason: 'qingnang', skill: 'qingnang' }));
         // 第 24 批（2026-06-12）：recordSkillUsed 由 GameEngine.activateSkill 末尾统一兜底
         // 本类内不调，避免与兜底冲突导致 usedCount 翻倍
     });
@@ -177,7 +202,7 @@ describe('QingnangSkill - onActivateSkill 时点逻辑', () => {
         e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new QingnangSkill(QINGNANG_META, e).onActivateSkill(ctx, player);
         expect(e.discardCards).not.toHaveBeenCalled();
-        expect(e.healPlayer).not.toHaveBeenCalled();
+        expect(e.healSystem.healAsync).not.toHaveBeenCalled();
         expect(e.recordSkillUsed).not.toHaveBeenCalled();
     });
 
@@ -197,7 +222,7 @@ describe('QingnangSkill - onActivateSkill 时点逻辑', () => {
         e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new QingnangSkill(QINGNANG_META, e).onActivateSkill(ctx, player);
         expect(e.discardCards).not.toHaveBeenCalled();
-        expect(e.healPlayer).not.toHaveBeenCalled();
+        expect(e.healSystem.healAsync).not.toHaveBeenCalled();
     });
 
     it('没有可回复体力的目标（全部满血）→ 兜底分支 return', async () => {
@@ -227,7 +252,7 @@ describe('QingnangSkill - onActivateSkill 时点逻辑', () => {
 
     it('发动时输出 log + emit skill_activated（带 targetId + healAmount）', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(true);
-        e.healPlayer = vi.fn().mockResolvedValue({ amount: 1 });
+        e.healSystem.healAsync = vi.fn().mockResolvedValue({ success: true, healed: 1 });
         await new QingnangSkill(QINGNANG_META, e).onActivateSkill(ctx, player);
         expect(e.log).toHaveBeenCalled();
         expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({
@@ -354,7 +379,7 @@ describe('QingnangSkill - 与 SkillRegistry 集成', () => {
 
         expect(e.askSkillUse).toHaveBeenCalled();
         expect(e.discardCards).toHaveBeenCalledWith(player, [card], 'qingnang');
-        expect(e.healPlayer).toHaveBeenCalledWith(target, 1, 'qingnang');
+        expect(e.healSystem.healAsync).toHaveBeenCalledWith(target, player, 1, expect.objectContaining({ reason: 'qingnang', skill: 'qingnang' }));
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '青囊');
         // 第 24 批（2026-06-12）：recordSkillUsed 由 GameEngine.activateSkill 末尾统一兜底
         // 端到端测试只验证 skillRegistry.dispatchTiming 内部逻辑，不验证 GameEngine 兜底

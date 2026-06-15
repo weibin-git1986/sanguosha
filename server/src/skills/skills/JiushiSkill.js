@@ -118,16 +118,14 @@ export class JiushiSkill extends ActiveSkill {
         });
         e.emit('jiu_used', { playerId: player.id, fromSkill: 'jiushi' });
 
-        // 8. 回复濒死目标 1 点体力
-        dyingTarget.hp += 1;
-        e.log(`${e.getPlayerLogName(player)} 使用【酒(酒诗)】自救，回复1点体力`, 'heal', {
-            playerId: player.id,
-            targetId: player.id,
-            amount: 1,
-            currentHp: dyingTarget.hp,
-            fromSkill: 'jiushi'
+        // 8. 回复濒死目标 1 点体力（统一调 HealSystem.healAsync）
+        //    第 31 批 P31b（2026-06-15）：不再硬编码 dyingTarget.hp += 1 + emit('heal') + log
+        await e.healSystem.healAsync(dyingTarget, player, 1, {
+            reason: 'jiushi',
+            skill: 'jiushi',
+            isDying: true,
+            isVirtual: true
         });
-        e.emit('heal', { playerId: dyingTarget.id, amount: 1, currentHp: dyingTarget.hp, fromSkill: 'jiushi' });
 
         // 9. 触发 afterFlipOrChain 时点（与旧实现一致）
         await e.triggerTiming('afterFlipOrChain', { affectedPlayerId: player.id });

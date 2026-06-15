@@ -157,20 +157,23 @@ export class JieyinSkill extends ActiveSkill {
             handBefore
         });
 
-        // 10. 双方各回复 1 点体力
+        // 10. 双方各回复 1 点体力（统一调 HealSystem.healAsync）
+        //     第 31 批 P31b（2026-06-15）：不再硬编码 self.hp / target.hp = Math.min(...)
         let healedCount = 0;
         if (self.hp < self.maxHp) {
-            const selfBefore = self.hp;
-            self.hp = Math.min(self.maxHp, self.hp + 1);
-            e.emit('heal', { playerId: self.id, amount: 1, currentHp: self.hp, timestamp: Date.now() });
-            e.log(`${e.getPlayerLogName(self)} 回复1点体力`, 'heal', { playerId: self.id, hpBefore: selfBefore });
+            await e.healSystem.healAsync(self, self, 1, {
+                reason: 'jieyin',
+                skill: 'jieyin',
+                skipLog: true
+            });
             healedCount++;
         }
         if (target.id !== self.id && target.hp < target.maxHp) {
-            const targetBefore = target.hp;
-            target.hp = Math.min(target.maxHp, target.hp + 1);
-            e.emit('heal', { playerId: target.id, amount: 1, currentHp: target.hp, timestamp: Date.now() });
-            e.log(`${e.getPlayerLogName(target)} 回复1点体力`, 'heal', { playerId: target.id, hpBefore: targetBefore });
+            await e.healSystem.healAsync(target, self, 1, {
+                reason: 'jieyin',
+                skill: 'jieyin',
+                skipLog: true
+            });
             healedCount++;
         }
 

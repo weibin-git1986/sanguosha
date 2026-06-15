@@ -126,8 +126,13 @@ export class QingnangSkill extends ActiveSkill {
         // 6. 弃牌
         await e.discardCards(player, [selectedCard], 'qingnang');
 
-        // 7. 目标回复1点体力
-        const healResult = await e.healPlayer(target, 1, 'qingnang');
+        // 7. 目标回复1点体力（统一调 HealSystem.healAsync）
+        //    第 31 批 P31b（2026-06-15）：不再硬编码 target.hp = Math.min(...)
+        await e.healSystem.healAsync(target, player, 1, {
+            reason: 'qingnang',
+            skill: 'qingnang',
+            skipLog: true  // 保留下方统一 skill 日志
+        });
 
         // 8. log + emit
         //    注意：限一次的 recordSkillUsed 由 GameEngine.activateSkill 末尾统一兜底
@@ -141,7 +146,7 @@ export class QingnangSkill extends ActiveSkill {
         e.emit('skill_activated', {
             playerId: player.id,
             skillId: 'qingnang',
-            result: { success: true, targetId: target.id, healAmount: healResult?.amount || 1 }
+            result: { success: true, targetId: target.id, healAmount: 1 }
         });
     }
 

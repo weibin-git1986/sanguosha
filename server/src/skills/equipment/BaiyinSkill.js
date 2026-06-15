@@ -44,17 +44,22 @@ export class BaiyinSkill extends EquipmentSkill {
 
     /**
      * afterEquipLost 时点：丢失白银狮子 + 未满血 → 回复 1 点体力
+     * 第 31 批 P31b（2026-06-15）：改为 async，统一调 HealSystem.healAsync
      * @param {object} ctx - afterEquipLost 上下文 { playerId, slot, lostCard }
      * @param {Player} player - 丢失装备的玩家
      */
-    onAfterEquipLost(ctx, player) {
+    async onAfterEquipLost(ctx, player) {
         if (!player || player.isDead) return;
         const { lostCard } = ctx || {};
         if (!lostCard || lostCard.key !== 'baiyin') return;
         if (player.hp >= player.maxHp) return;
 
         const e = this.engine;
-        player.hp = Math.min(player.hp + 1, player.maxHp);
+        await e.healSystem.healAsync(player, player, 1, {
+            reason: 'baiyin',
+            skill: 'baiyin',
+            skipLog: true  // 保留下方统一日志
+        });
         e.log(`${e.getPlayerLogName(player)} 失去【白银狮子】，回复1点体力`, 'heal', {
             playerId: player.id,
             amount: 1,
