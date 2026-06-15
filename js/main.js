@@ -107,6 +107,11 @@ function initGame() {
         window.debugPanel.init();
     }
 
+    // 初始化移动端触控增强（长按卡牌放大、禁用触屏 hover）
+    if (typeof TouchEnhancer !== 'undefined') {
+        window.touchEnhancer = new TouchEnhancer(window.game);
+    }
+
     initOnlineMode();
 
     // 初始化完成，隐藏加载遮罩

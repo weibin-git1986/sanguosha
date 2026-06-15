@@ -77,7 +77,8 @@ class OnlineGameProxy {
             'response_countdown', 'response_timeout', 'chat',
             'fanjian_suit_selected', 'fanjian_card_reveal',
             'debug_card_added', 'debug_identity_set', 'debug_hero_set',
-            'debug_dual_hero_set', 'debug_primary_hero_set', 'debug_secondary_hero_set'
+            'debug_dual_hero_set', 'debug_primary_hero_set', 'debug_secondary_hero_set',
+            'reauth_result'
         ];
 
         for (const event of coreEvents) {
@@ -95,12 +96,28 @@ class OnlineGameProxy {
             ensuredToken = ensured && ensured.token;
             ensuredUser = ensured && ensured.user;
         } catch (authErr) {
-            console.warn('[OnlineGameProxy] ensureAuth failed, continuing as guest:', authErr);
+            console.warn('[OnlineGameProxy] ensureAuth failed, falling back to localStorage:', authErr?.message || authErr);
         }
 
         this.networkClient = new NetworkClient(serverUrl);
         if (ensuredToken) this.networkClient.token = ensuredToken;
         if (ensuredUser) this.networkClient.user = ensuredUser;
+        if (!this.networkClient.token) {
+            try {
+                const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('sgs_auth') : null;
+                if (raw) {
+                    const obj = JSON.parse(raw);
+                    if (obj?.token) {
+                        this.networkClient.token = obj.token;
+                        this.networkClient.user = obj.user || null;
+                        console.log('[OnlineGameProxy] Restored token from localStorage fallback');
+                    }
+                }
+            } catch (_) {}
+        }
+        if (!this.networkClient.token) {
+            console.error('[OnlineGameProxy] No auth token available — game operations will fail with UNAUTHENTICATED. Refresh the page to retry auto-guest.');
+        }
         this.adapter = new GameNetworkAdapter(this.game);
 
         // 重要：把 networkClient 赋值给 adapter！

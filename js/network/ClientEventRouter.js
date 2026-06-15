@@ -14,6 +14,7 @@ class ClientEventRouter {
         this.queueAction = adapter.queueAction.bind(adapter);
         this.syncPlayersFromState = adapter.syncPlayersFromState.bind(adapter);
         this.unblockActionStream = adapter.unblockActionStream.bind(adapter);
+        this._reauthInProgress = false;
     }
 
     registerAll(networkClient) {
@@ -588,8 +589,94 @@ class ClientEventRouter {
     }
 
     _onGameError(data) {
+        // UNAUTHENTICATED：token 过期，走自动重新认证流程
+        if (data && data.code === 'UNAUTHENTICATED') {
+            if (this._reauthInProgress) {
+                // reauth 正在进行中，静默忽略后续的 UNAUTHENTICATED
+                console.log('[GameNetworkAdapter] UNAUTHENTICATED ignored — reauth already in progress');
+            } else {
+                console.warn('[GameNetworkAdapter] UNAUTHENTICATED — starting automatic reauth');
+                this._handleUnauthenticated();
+            }
+            return; // 不再向下传递，避免干扰用户
+        }
+
+        // 其他游戏错误正常处理
         console.error('[GameNetworkAdapter] Game error:', data);
         this.game.onGameError?.(data);
+    }
+
+    /**
+     * 处理 UNAUTHENTICATED：在现有 socket 上刷新认证（不断开连接）
+     * 流程：clearAuth → reauth (register/login) → 通过 reauth 事件刷新 socket 认证状态 →
+     *       重试因认证失败而被拒绝的操作
+     */
+    async _handleUnauthenticated() {
+        // 防止并发重入
+        if (this._reauthInProgress) {
+            console.log('[GameNetworkAdapter] Reauth already in progress, skipping');
+            return;
+        }
+        this._reauthInProgress = true;
+
+        try {
+            const nc = this.adapter.networkClient;
+            const serverUrl = nc && nc.serverUrl;
+
+            if (!serverUrl) {
+                console.error('[GameNetworkAdapter] Cannot reauth: no serverUrl available');
+                this.game.log('认证已过期，请刷新页面重新进入', 'system');
+                return;
+            }
+
+            this.game.log('认证已过期，正在自动重新认证...', 'system');
+
+            // 1. 清除旧 token 并重新注册一个 guest 用户
+            const newAuth = await NetworkClient.reauth(serverUrl);
+
+            // 2. 更新 NetworkClient 的 token
+            if (nc) {
+                nc.token = newAuth.token;
+                nc.user = newAuth.user || null;
+            }
+
+            // 3. 通过 reauth 事件在现有 socket 上刷新认证（不断开连接，避免触发 AI 接管）
+            const reauthResult = await new Promise((resolve, reject) => {
+                const timeout = setTimeout(() => {
+                    nc.off('reauth_result', onResult);
+                    reject(new Error('reauth event timeout'));
+                }, 10000);
+
+                const onResult = (data) => {
+                    clearTimeout(timeout);
+                    resolve(data);
+                };
+
+                nc.once('reauth_result', onResult);
+                nc.send('reauth', { token: newAuth.token });
+            });
+
+            if (reauthResult && reauthResult.success) {
+                console.log('[GameNetworkAdapter] Reauth successful on existing socket');
+                this.game.log('重新认证成功，请重试操作', 'system');
+
+                // 4. 重试因 UNAUTHENTICATED 而被拒绝的最近一条操作
+                if (nc._lastFailedAction) {
+                    const action = nc._lastFailedAction;
+                    nc._lastFailedAction = null;
+                    console.log(`[GameNetworkAdapter] Retrying failed action: ${action.type}`);
+                    nc.send(action.type, action.data);
+                }
+            } else {
+                console.error('[GameNetworkAdapter] Reauth rejected by server:', reauthResult);
+                this.game.log('重新认证被服务器拒绝，请刷新页面', 'system');
+            }
+        } catch (err) {
+            console.error('[GameNetworkAdapter] Reauth failed:', err);
+            this.game.log('自动重新认证失败，请刷新页面', 'system');
+        } finally {
+            this._reauthInProgress = false;
+        }
     }
 
     _onActionResult(data) {

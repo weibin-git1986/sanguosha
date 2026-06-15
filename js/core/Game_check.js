@@ -5294,8 +5294,8 @@ class Game {
             }
 
             const guidaoSkill = this.skillManager.getPlayerSkill(p, 'guidao');
-            const handBlackCards = p.hand.filter(c => c.isBlack());
-            const equipBlackCards = Object.values(p.equips).filter(e => e && e.isBlack());
+            const handBlackCards = p.hand.filter(c => (typeof c.isBlack === 'function' ? c.isBlack() : c.suit?.color === 'black'));
+            const equipBlackCards = Object.values(p.equips).filter(e => e && (typeof e.isBlack === 'function' ? e.isBlack() : e.suit?.color === 'black'));
             const blackCards = [...handBlackCards, ...equipBlackCards];
             if (guidaoSkill && blackCards.length > 0 && !judgeModified) {
                 if (!p.isAI) {
@@ -5897,7 +5897,7 @@ class Game {
                     }
 
                     if (!foundCard && wushengSkill) {
-                        foundCard = helper.hand.find(c => c.isRed());
+                        foundCard = helper.hand.find(c => (typeof c.isRed === 'function' ? c.isRed() : c.suit?.color === 'red'));
                     }
                     
                     if (foundCard) {
@@ -9621,13 +9621,13 @@ class Game {
         let canConvert = false;
         let convertOption = null;
 
-        if (wushengSkill && card.isRed() && card.key !== 'sha') {
+        if (wushengSkill && (typeof card.isRed === 'function' ? card.isRed() : card.suit?.color === 'red') && card.key !== 'sha') {
             canConvert = true;
             convertOption = 'wusheng';
         } else if (longdanSkill && card.key === 'shan') {
             canConvert = true;
             convertOption = 'longdan';
-        } else if (qixiSkill && card.isBlack() && card.key !== 'guohe') {
+        } else if (qixiSkill && (typeof card.isBlack === 'function' ? card.isBlack() : card.suit?.color === 'black') && card.key !== 'guohe') {
             canConvert = true;
             convertOption = 'qixi';
         } else if (hasZhuque && card.key === 'sha') {
@@ -12016,7 +12016,7 @@ class Game {
         if (response.confirmed && response.card) {
             const jijiuSkill = this.skillManager.getPlayerSkill(savior, 'jijiu');
             const isNotPlayerTurn = this.players[this.currentPlayerIndex] !== savior;
-            const isRedCardButNotTao = response.card.isRed() && response.card.key !== 'tao';
+            const isRedCardButNotTao = (typeof response.card.isRed === 'function' ? response.card.isRed() : response.card.suit?.color === 'red') && response.card.key !== 'tao';
 
             if (jijiuSkill && isNotPlayerTurn && isRedCardButNotTao) {
                 this.log(`${savior.name} 发动【急救】，将【${response.card.getFullName()}】当作【桃】使用`, 'skill');
@@ -12988,7 +12988,7 @@ class Game {
                             }
 
                             if (!foundCard && wushengSkill) {
-                                foundCard = helper.hand.find(c => c.isRed());
+                                foundCard = helper.hand.find(c => (typeof c.isRed === 'function' ? c.isRed() : c.suit?.color === 'red'));
                             }
                             
                             if (foundCard) {
@@ -13146,7 +13146,7 @@ class Game {
                     card = player.findCard('shan');
                 }
                 if (!card && wushengSkill) {
-                    card = player.hand.find(c => c.isRed());
+                    card = player.hand.find(c => (typeof c.isRed === 'function' ? c.isRed() : c.suit?.color === 'red'));
                 }
                 shouldRespond = !!card;
                 break;
@@ -13165,7 +13165,7 @@ class Game {
                     card = player.findCard('jiu');
                 }
                 if (!card && jijiuSkill && isNotPlayerTurn) {
-                    card = player.hand.find(c => c.isRed());
+                    card = player.hand.find(c => (typeof c.isRed === 'function' ? c.isRed() : c.suit?.color === 'red'));
                 }
                 if (!card && hasJiushi) {
                     return { confirmed: false, card: null, jiushi: true };

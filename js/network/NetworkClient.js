@@ -15,6 +15,7 @@ class NetworkClient {
         this.autoReconnect = true;
         this.usingWebSocket = false;
         this.connectionResolve = null;
+        this._lastFailedAction = null; // 缓存因 UNAUTHENTICATED 而失败的操作，用于 reauth 后重试
         this.connectionReject = null;
         this.token = null;
         this.user = null;
@@ -231,6 +232,7 @@ class NetworkClient {
         this.socket.on('player_disconnected', (data) => this.handleMessage('player_disconnected', data));
         this.socket.on('fanjian_suit_selected', (data) => this.handleMessage('fanjian_suit_selected', data));
         this.socket.on('fanjian_card_reveal', (data) => this.handleMessage('fanjian_card_reveal', data));
+        this.socket.on('reauth_result', (data) => this.handleMessage('reauth_result', data));
 
         this.socket.on('heartbeat_ack', (data) => {
             this.latency = Date.now() - this.lastHeartbeat;
@@ -288,6 +290,14 @@ class NetworkClient {
         }, this.reconnectDelay);
     }
 
+    // 需要认证的游戏操作类型列表（与服务端 requireAuth 门控对齐）
+    static get AUTH_REQUIRED_EVENTS() {
+        return ['use_card', 'use_skill', 'respond', 'discard', 'end_turn',
+                'select_option', 'select_target', 'reveal_hero',
+                'debug_add_card', 'debug_set_identity', 'debug_set_hero',
+                'debug_set_dual_hero', 'debug_set_primary_hero', 'debug_set_secondary_hero'];
+    }
+
     send(type, data = {}) {
         const message = {
             type,
@@ -295,11 +305,22 @@ class NetworkClient {
             timestamp: Date.now()
         };
 
+        // 缓存需要认证的操作，以便 UNAUTHENTICATED 后自动重试
+        if (NetworkClient.AUTH_REQUIRED_EVENTS.includes(type)) {
+            this._lastFailedAction = { type, data };
+        }
+
         if (this.connected && this.socket) {
             if (this.usingWebSocket) {
                 this.socket.send(JSON.stringify(message));
             } else {
                 this.socket.emit(type, data);
+            }
+            // 发送成功则清除缓存（如果该类型匹配的话）
+            if (this._lastFailedAction && this._lastFailedAction.type === type) {
+                // 注意：不在这里清除，因为 send 成功只是发出去了，
+                // 服务端仍可能返回 UNAUTHENTICATED。
+                // _lastFailedAction 会在 reauth 重试后或新操作覆盖时清除。
             }
             return true;
         } else {
@@ -577,6 +598,20 @@ class NetworkClient {
 
     static clearAuth() {
         try { if (typeof localStorage !== 'undefined') localStorage.removeItem('sgs_auth'); } catch (_) {}
+    }
+
+    /**
+     * 重新认证：清除旧 token，重新执行 auto-guest 注册/登录。
+     * 用于 token 过期（UNAUTHENTICATED）后的自动恢复。
+     * 成功后返回新 token，调用方应断开旧 socket 并用新 token 重连。
+     */
+    static async reauth(serverUrl) {
+        console.log('[NetworkClient] reauth: clearing stale token and re-registering...');
+        NetworkClient.clearAuth();
+        // ensureAuth 内部会走 register → login 流程
+        const result = await NetworkClient.ensureAuth(serverUrl);
+        console.log('[NetworkClient] reauth: success, new token obtained');
+        return result;
     }
 }
 

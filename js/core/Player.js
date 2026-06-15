@@ -1565,7 +1565,7 @@ class Player {
                 const hasJiu = player.findCard('jiu');
                 const hasJijiu = player.skills.some(s => s.name === '急救');
                 const isNotPlayerTurn = game.players[game.currentPlayerIndex] !== player;
-                const hasRedCard = player.hand.some(c => c.isRed());
+                const hasRedCard = player.hand.some(c => (typeof c.isRed === 'function' ? c.isRed() : c.suit?.color === 'red'));
 
                 const hasJiushi = isSelf && player.skills.some(s => s.name === '酒诗') && !player.flipped;
 
@@ -1580,7 +1580,7 @@ class Player {
                             const stillHasJiu = player.findCard('jiu');
                             const stillCanUseJiu = isSelf && stillHasJiu;
                             const stillHasJiushi = isSelf && player.skills.some(s => s.name === '酒诗') && !player.flipped;
-                            const stillHasRedCard = player.hand.some(c => c.isRed());
+                            const stillHasRedCard = player.hand.some(c => (typeof c.isRed === 'function' ? c.isRed() : c.suit?.color === 'red'));
                             const canSaveAgain = stillHasPeach || stillCanUseJiu || stillHasJiushi || (hasJijiu && isNotPlayerTurn && stillHasRedCard);
                             if (canSaveAgain) {
                                 const useAnother = await game.askForPeach(player, this);
@@ -2404,7 +2404,7 @@ class Player {
                 const hasLongdan = this.skills.some(s => s.name === '龙胆');
                 const hasQixi = this.skills.some(s => s.name === '奇袭');
                 
-                if (hasWusheng && card.isRed() && !['sha', 'huosha', 'leisha', 'bing_sha'].includes(card.key)) {
+                if (hasWusheng && (typeof card.isRed === 'function' ? card.isRed() : card.suit?.color === 'red') && !['sha', 'huosha', 'leisha', 'bing_sha'].includes(card.key)) {
                     const hasSha = this.hand.some(c => ['sha', 'huosha', 'leisha', 'bing_sha'].includes(c.key));
                     if (!hasSha && this.canUseSha()) {
                         let target = this.advancedAI.selectBestTarget(game, { ...card, key: 'sha', data: CARD_DATABASE['sha'] }, evaluation);
@@ -2430,7 +2430,7 @@ class Player {
                             step3Success = true;
                         }
                     }
-                } else if (hasQixi && card.isBlack() && card.key !== 'guohe') {
+                } else if (hasQixi && (typeof card.isBlack === 'function' ? card.isBlack() : card.suit?.color === 'black') && card.key !== 'guohe') {
                     const enemiesWithCards = game.players.filter(p => 
                         !p.isDead && p !== this && (p.hand.length > 0 || (p.equips && (p.equips.weapon || p.equips.armor || p.equips.horsePlus || p.equips.horseMinus)))
                     );
@@ -4457,7 +4457,7 @@ class Player {
         if (this.hand.length === 0) return false;
         
         const blackTricks = this.hand.filter(c => 
-            c.type === CARD_TYPES.TRICK && c.isBlack()
+            c.type === CARD_TYPES.TRICK && (typeof c.isBlack === 'function' ? c.isBlack() : c.suit?.color === 'black')
         );
         
         if (blackTricks.length === 0) return false;
@@ -5323,7 +5323,7 @@ class Player {
                 const judgeCard = await game.judge(this, null, null, '铁骑');
                 await Utils.delay((typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.DEDUP_WINDOW) || 500);
 
-                if (judgeCard.isRed()) {
+                if ((typeof judgeCard.isRed === 'function' ? judgeCard.isRed() : judgeCard.suit?.color === 'red')) {
                     game.log(`【铁骑】判定结果为红色，${target.name} 不能使用【闪】！`, 'skill');
                     tieqiActive = true;
                 } else {
@@ -5394,7 +5394,7 @@ class Player {
         const ignoreArmor = hasQinggang || (this.tianyiActive && this.tianyiWon);
 
         if (!ignoreArmor) {
-            if (target.equips.armor && target.equips.armor.key === 'renwang' && shaCard.isBlack()) {
+            if (target.equips.armor && target.equips.armor.key === 'renwang' && (typeof shaCard.isBlack === 'function' ? shaCard.isBlack() : shaCard.suit?.color === 'black')) {
                 game.log(`${target.name} 的【仁王盾】使黑色【杀】无效`, 'skill');
                 game.showSkillEffect(target, '仁王盾', { equipKey: '仁王盾' });
                 return;
@@ -5421,7 +5421,7 @@ class Player {
 
                 const judgeCard = await game.judge(target, null, null, '八卦阵');
 
-                if (judgeCard.isRed()) {
+                if ((typeof judgeCard.isRed === 'function' ? judgeCard.isRed() : judgeCard.suit?.color === 'red')) {
                     game.log('判定结果为红色，视为打出【闪】！', 'system');
                     await game.deck.discard(judgeCard, { type: 'player', player: target, from: 'judging' }, 'judge');
 
@@ -5762,7 +5762,7 @@ class Player {
                 const judgeCard = await game.judge(target, null, null, `八卦阵(第${i}次)`);
                 
                 let resultMsg = '';
-                if (judgeCard.isRed()) {
+                if ((typeof judgeCard.isRed === 'function' ? judgeCard.isRed() : judgeCard.suit?.color === 'red')) {
                     resultMsg = '红色！视为打出【闪】';
                     game.log(`第${i}次判定结果为红色，视为打出【闪】！`, 'system');
                     await game.deck.discard(judgeCard, { type: 'player', player: target, from: 'judging' }, 'judge');
@@ -6003,7 +6003,7 @@ class Player {
             const hasLongdan = currentResponder.skills.some(s => s.name === '龙胆');
             
             if (hasWusheng) {
-                const wushengCards = currentResponder.hand.filter(c => c.isRed() && !shaKeys.includes(c.key));
+                const wushengCards = currentResponder.hand.filter(c => (typeof c.isRed === 'function' ? c.isRed() : c.suit?.color === 'red') && !shaKeys.includes(c.key));
                 allAvailableCards = [...allAvailableCards, ...wushengCards];
             }
             if (hasLongdan) {
@@ -6028,7 +6028,7 @@ class Player {
                         game.log(`${currentResponder.name} 打出【${selectedCard.getFullName()}】`, 'system');
                         await game.animateCardFly(selectedCard, game.getPlayerElement(currentResponder), null, 800, [], currentResponder);
                         sha1 = selectedCard;
-                    } else if (hasWusheng && selectedCard.isRed()) {
+                    } else if (hasWusheng && (typeof selectedCard.isRed === 'function' ? selectedCard.isRed() : selectedCard.suit?.color === 'red')) {
                         await currentResponder.loseHandAndTrigger(selectedCard, game);
                         await game.deck.discard(selectedCard, { type: 'player', player: currentResponder, from: 'hand' }, 'use');
                         game.log(`${currentResponder.name} 发动【武圣】，用【${selectedCard.getFullName()}】当【杀】打出`, 'skill');
@@ -6047,7 +6047,7 @@ class Player {
                     if (needTwoSha && sha1) {
                         const remainingCards = currentResponder.hand.filter(c =>
                             shaKeys.includes(c.key) ||
-                            (hasWusheng && c.isRed()) ||
+                            (hasWusheng && (typeof c.isRed === 'function' ? c.isRed() : c.suit?.color === 'red')) ||
                             (hasLongdan && c.key === 'shan')
                         );
 
@@ -6068,7 +6068,7 @@ class Player {
                                     game.log(`${currentResponder.name} 打出【${selectedCard2.getFullName()}】`, 'system');
                                     await game.animateCardFly(selectedCard2, game.getPlayerElement(currentResponder), null, 800, [], currentResponder);
                                     sha2 = selectedCard2;
-                                } else if (hasWusheng && selectedCard2.isRed()) {
+                                } else if (hasWusheng && (typeof selectedCard2.isRed === 'function' ? selectedCard2.isRed() : selectedCard2.suit?.color === 'red')) {
                                     await currentResponder.loseHandAndTrigger(selectedCard2, game);
                                     await game.deck.discard(selectedCard2, { type: 'player', player: currentResponder, from: 'hand' }, 'use');
                                     game.log(`${currentResponder.name} 发动【武圣】，用【${selectedCard2.getFullName()}】当【杀】打出`, 'skill');
@@ -6121,7 +6121,7 @@ class Player {
                 } else {
                     let alternativeCards = [];
                     if (hasWusheng) {
-                        alternativeCards = currentResponder.hand.filter(c => c.isRed() && !shaKeys.includes(c.key));
+                        alternativeCards = currentResponder.hand.filter(c => (typeof c.isRed === 'function' ? c.isRed() : c.suit?.color === 'red') && !shaKeys.includes(c.key));
                     }
                     if (alternativeCards.length === 0 && hasLongdan) {
                         alternativeCards = currentResponder.hand.filter(c => c.key === 'shan');
@@ -6133,7 +6133,7 @@ class Player {
                         await currentResponder.loseHandAndTrigger(card, game);
                         await game.deck.discard(card, { type: 'player', player: currentResponder, from: 'hand' }, 'use');
 
-                        if (hasWusheng && card.isRed() && !shaKeys.includes(card.key)) {
+                        if (hasWusheng && (typeof card.isRed === 'function' ? card.isRed() : card.suit?.color === 'red') && !shaKeys.includes(card.key)) {
                             game.log(`${currentResponder.name} 发动【武圣】，用红色牌当【杀】打出`, 'skill');
                             game.showSkillEffect(currentResponder, '武圣');
                         } else if (hasLongdan && card.key === 'shan') {
@@ -6604,7 +6604,7 @@ class Player {
                     usedConversion = true;
                     conversionSkillName = '龙胆';
                     conversionMsg = '用【闪】当【杀】打出';
-                } else if (responseCardKey === 'sha' && hasWusheng && !aoeShaKeys.includes(response.card.key) && response.card.isRed()) {
+                } else if (responseCardKey === 'sha' && hasWusheng && !aoeShaKeys.includes(response.card.key) && (typeof response.card.isRed === 'function' ? response.card.isRed() : response.card.suit?.color === 'red')) {
                     usedConversion = true;
                     conversionSkillName = '武圣';
                     conversionMsg = `用【${response.card.name}】当【杀】打出`;

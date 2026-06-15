@@ -235,9 +235,11 @@ io.use((socket, next) => {
       socket.authenticated = true;
     } else {
       socket.authenticated = false;
+      console.warn(`[Auth] Invalid/expired token for socket ${socket.id} (username: ${decoded ? decoded.username : 'decode failed'})`);
     }
   } else {
     socket.authenticated = false;
+    console.warn(`[Auth] No token provided for socket ${socket.id} — game write operations will be rejected`);
   }
 
   next();
@@ -254,6 +256,7 @@ io.on('connection', (socket) => {
   // S-4 修复：统一鉴权门控。debug_* 与游戏写操作（use_card/use_skill/respond/discard/end_turn/select_target）必须登录。
   const requireAuth = (event = 'auth_error') => {
     if (socket.authenticated) return true;
+    console.warn(`[Auth] Unauthenticated socket ${socket.id} attempted game operation — emitting ${event}`);
     socket.emit(event, { code: 'UNAUTHENTICATED', message: '此操作需要登录' });
     return false;
   };
@@ -292,6 +295,35 @@ io.on('connection', (socket) => {
   socket.on('reveal_hero', (data) => { if (requireAuth('game_error')) handleRevealHero(socket, data); });
 
   socket.on('ai_decision_request', (data) => handleAIDecisionRequest(socket, data));
+
+  // 运行时重新认证：客户端 token 过期后，获取新 token 并通过此事件刷新 socket 认证状态
+  // 无需断开重连，避免游戏中触发 handlePlayerDisconnect → AI 接管
+  socket.on('reauth', (data) => {
+    const newToken = data && data.token;
+    if (!newToken) {
+      socket.emit('reauth_result', { success: false, error: 'No token provided' });
+      return;
+    }
+    const decoded = authHandler.verifyToken(newToken);
+    if (!decoded) {
+      socket.emit('reauth_result', { success: false, error: 'Invalid or expired token' });
+      return;
+    }
+    // 刷新 socket 认证状态
+    socket.userId = decoded.userId;
+    socket.username = decoded.username;
+    socket.authenticated = true;
+    // 更新 authHandler 的索引
+    const oldUserId = authHandler.socketToUser.get(socket.id);
+    if (oldUserId && oldUserId !== decoded.userId) {
+      authHandler.userToSocket.delete(oldUserId);
+    }
+    authHandler.socketToUser.set(socket.id, decoded.userId);
+    authHandler.userToSocket.set(decoded.userId, socket.id);
+    authHandler.authenticatedSockets.add(socket.id);
+    console.log(`[Auth] Socket ${socket.id} reauth success (${decoded.username})`);
+    socket.emit('reauth_result', { success: true, username: decoded.username });
+  });
 
   // S-4 修复：debug_* 强制要求登录（生产环境不能让游客调试）
   socket.on('debug_add_card', (data) => { if (requireAuth('game_error')) handleDebugAddCard(socket, data); });

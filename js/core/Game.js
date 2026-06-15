@@ -242,17 +242,13 @@ class Game {
                     if (player.id === this.localPlayerId) {
                         player.hand = playerState.handCards.map(card => {
                             if (!card) return card;
-                            if (card.suit && typeof card.suit === 'string') {
-                                const suitMap = { spade: SUITS.SPADE, heart: SUITS.HEART, club: SUITS.CLUB, diamond: SUITS.DIAMOND };
-                                card.suit = suitMap[card.suit] || { name: card.suit, color: (card.suit === 'heart' || card.suit === 'diamond') ? 'red' : 'black' };
-                            }
-                            if (!card.data) {
-                                card.data = CARD_DATABASE[card.key] || null;
-                            }
-                            return card;
+                            return Card.ensureMethods(card);
                         });
                     } else {
-                        player.hand = playerState.handCards;
+                        player.hand = playerState.handCards.map(card => {
+                            if (!card) return card;
+                            return Card.ensureMethods(card);
+                        });
                     }
                     player.handCards = player.hand;
                     player.handCardCount = playerState.handCards.length;
@@ -273,32 +269,7 @@ class Game {
                             continue;
                         }
                         if (equipCard && typeof equipCard === 'object') {
-                            let suit = equipCard.suit;
-                            if (suit && typeof suit === 'string') {
-                                const suitObj = Object.values(SUITS).find(s => s.name === suit || s.key === suit);
-                                suit = suitObj || { name: suit, key: suit, color: (suit === 'heart' || suit === 'diamond') ? 'red' : 'black' };
-                            }
-                            const cardObj = {
-                                id: equipCard.id,
-                                key: equipCard.key,
-                                name: equipCard.name || '未知装备',
-                                suit: suit,
-                                rank: equipCard.rank || '',
-                                type: equipCard.type || 'equip',
-                                data: CARD_DATABASE[equipCard.key] || null,
-                                color: equipCard.color || '',
-                                description: equipCard.description || ''
-                            };
-                            cardObj.isRed = function() { return this.suit?.color === 'red'; };
-                            cardObj.isBlack = function() { return this.suit?.color === 'black'; };
-                            cardObj.getFullName = function() {
-                                const suitName = this.suit?.name || '';
-                                const rank = this.rank || '';
-                                const name = this.name || '未知';
-                                if (suitName && rank) { return `（${suitName} ${rank}）【${name}】`; }
-                                return `【${name}】`;
-                            };
-                            equips[slot] = cardObj;
+                            equips[slot] = Card.ensureMethods(equipCard);
                         } else {
                             equips[slot] = equipCard;
                         }
@@ -2067,41 +2038,8 @@ class Game {
             
             if (playerState.handCards) {
                 player.hand = playerState.handCards.map(card => {
-                    if (card && card.id && card.key) {
-                        const cardSuit = card.suit ? { 
-                            name: card.suit.name || card.suit, 
-                            color: (card.suit === 'heart' || card.suit === 'diamond') ? 'red' : 'black' 
-                        } : { name: '', color: '' };
-                        const cardObj = {
-                            id: card.id,
-                            key: card.key,
-                            name: card.name || '未知牌',
-                            suit: cardSuit,
-                            rank: card.rank || '',
-                            type: card.type || 'basic',
-                            data: CARD_DATABASE[card.key] || null,
-                            color: card.color || '',
-                            description: card.description || ''
-                        };
-                        // Add helper methods for card
-                        cardObj.isRed = function() {
-                            return this.suit?.color === 'red';
-                        };
-                        cardObj.isBlack = function() {
-                            return this.suit?.color === 'black';
-                        };
-                        cardObj.getFullName = function() {
-                            const suitName = this.suit?.name || '';
-                            const rank = this.rank || '';
-                            const name = this.name || '未知';
-                            if (suitName && rank) {
-                                return `（${suitName} ${rank}）【${name}】`;
-                            }
-                            return `【${name}】`;
-                        };
-                        return cardObj;
-                    }
-                    return card;
+                    if (!card) return card;
+                    return Card.ensureMethods(card);
                 });
                 player.handCards = player.hand;
                 player.handCardCount = player.hand.length;
@@ -2116,42 +2054,7 @@ class Game {
                 const equips = {};
                 for (const [slot, equipCard] of Object.entries(equipments)) {
                     if (!equipCard) continue;
-                    if (equipCard && equipCard.id && equipCard.key) {
-                        const equipSuit = equipCard.suit ? {
-                            name: equipCard.suit.name || equipCard.suit,
-                            color: (equipCard.suit === 'heart' || equipCard.suit === 'diamond') ? 'red' : 'black'
-                        } : { name: '', color: '' };
-                        const cardObj = {
-                            id: equipCard.id,
-                            key: equipCard.key,
-                            name: equipCard.name || '未知装备',
-                            suit: equipSuit,
-                            rank: equipCard.rank || '',
-                            type: equipCard.type || 'equip',
-                            data: CARD_DATABASE[equipCard.key] || null,
-                            color: equipCard.color || '',
-                            description: equipCard.description || ''
-                        };
-                        // Add helper methods for card
-                        cardObj.isRed = function() {
-                            return this.suit?.color === 'red';
-                        };
-                        cardObj.isBlack = function() {
-                            return this.suit?.color === 'black';
-                        };
-                        cardObj.getFullName = function() {
-                            const suitName = this.suit?.name || '';
-                            const rank = this.rank || '';
-                            const name = this.name || '未知';
-                            if (suitName && rank) {
-                                return `（${suitName} ${rank}）【${name}】`;
-                            }
-                            return `【${name}】`;
-                        };
-                        equips[slot] = cardObj;
-                    } else {
-                        equips[slot] = equipCard;
-                    }
+                    equips[slot] = Card.ensureMethods(equipCard);
                 }
                 player.equips = equips;
             }
@@ -5294,8 +5197,9 @@ class Game {
             }
 
             const guidaoSkill = this.skillManager.getPlayerSkill(p, 'guidao');
-            const handBlackCards = p.hand.filter(c => c.isBlack());
-            const equipBlackCards = Object.values(p.equips).filter(e => e && e.isBlack());
+            // 防御性过滤：确保卡牌对象有 isBlack 方法（防止网络反序列化遗漏）
+            const handBlackCards = p.hand.filter(c => typeof c.isBlack === 'function' ? c.isBlack() : c.suit?.color === 'black');
+            const equipBlackCards = Object.values(p.equips).filter(e => e && (typeof e.isBlack === 'function' ? e.isBlack() : e.suit?.color === 'black'));
             const blackCards = [...handBlackCards, ...equipBlackCards];
             if (guidaoSkill && blackCards.length > 0 && !judgeModified) {
                 if (!p.isAI) {
@@ -5897,7 +5801,7 @@ class Game {
                     }
 
                     if (!foundCard && wushengSkill) {
-                        foundCard = helper.hand.find(c => c.isRed());
+                        foundCard = helper.hand.find(c => typeof c.isRed === 'function' ? c.isRed() : c.suit?.color === 'red');
                     }
                     
                     if (foundCard) {
@@ -9621,13 +9525,13 @@ class Game {
         let canConvert = false;
         let convertOption = null;
 
-        if (wushengSkill && card.isRed() && card.key !== 'sha') {
+        if (wushengSkill && (typeof card.isRed === 'function' ? card.isRed() : card.suit?.color === 'red') && card.key !== 'sha') {
             canConvert = true;
             convertOption = 'wusheng';
         } else if (longdanSkill && card.key === 'shan') {
             canConvert = true;
             convertOption = 'longdan';
-        } else if (qixiSkill && card.isBlack() && card.key !== 'guohe') {
+        } else if (qixiSkill && (typeof card.isBlack === 'function' ? card.isBlack() : card.suit?.color === 'black') && card.key !== 'guohe') {
             canConvert = true;
             convertOption = 'qixi';
         } else if (hasZhuque && card.key === 'sha') {
@@ -12016,7 +11920,7 @@ class Game {
         if (response.confirmed && response.card) {
             const jijiuSkill = this.skillManager.getPlayerSkill(savior, 'jijiu');
             const isNotPlayerTurn = this.players[this.currentPlayerIndex] !== savior;
-            const isRedCardButNotTao = response.card.isRed() && response.card.key !== 'tao';
+            const isRedCardButNotTao = (typeof response.card.isRed === 'function' ? response.card.isRed() : response.card.suit?.color === 'red') && response.card.key !== 'tao';
 
             if (jijiuSkill && isNotPlayerTurn && isRedCardButNotTao) {
                 this.log(`${savior.name} 发动【急救】，将【${response.card.getFullName()}】当作【桃】使用`, 'skill');
@@ -12988,7 +12892,7 @@ class Game {
                             }
 
                             if (!foundCard && wushengSkill) {
-                                foundCard = helper.hand.find(c => c.isRed());
+                                foundCard = helper.hand.find(c => typeof c.isRed === 'function' ? c.isRed() : c.suit?.color === 'red');
                             }
                             
                             if (foundCard) {
@@ -13146,7 +13050,7 @@ class Game {
                     card = player.findCard('shan');
                 }
                 if (!card && wushengSkill) {
-                    card = player.hand.find(c => c.isRed());
+                    card = player.hand.find(c => typeof c.isRed === 'function' ? c.isRed() : c.suit?.color === 'red');
                 }
                 shouldRespond = !!card;
                 break;
@@ -13165,7 +13069,7 @@ class Game {
                     card = player.findCard('jiu');
                 }
                 if (!card && jijiuSkill && isNotPlayerTurn) {
-                    card = player.hand.find(c => c.isRed());
+                    card = player.hand.find(c => typeof c.isRed === 'function' ? c.isRed() : c.suit?.color === 'red');
                 }
                 if (!card && hasJiushi) {
                     return { confirmed: false, card: null, jiushi: true };

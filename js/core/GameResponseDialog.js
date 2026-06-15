@@ -1060,7 +1060,7 @@ class GameResponseDialog {
                     const judgeResultEl = document.getElementById('judge-result');
                     const container = document.getElementById('judge-animation-container');
 
-                    if (judgeCard.isRed()) {
+                    if (typeof judgeCard.isRed === 'function' ? judgeCard.isRed() : judgeCard.suit?.color === 'red') {
                         const resultMsg = '红色！视为打出【闪】';
                         g.log('判定结果为红色，视为打出【闪】！', 'system');
 
@@ -1149,7 +1149,7 @@ class GameResponseDialog {
                 if (longdanSkill) {
                     cards = player.hand.filter(c => shaKeys.includes(c.key) || c.key === 'shan');
                 } else if (wushengSkill) {
-                    cards = player.hand.filter(c => shaKeys.includes(c.key) || c.isRed());
+                    cards = player.hand.filter(c => shaKeys.includes(c.key) || (typeof c.isRed === 'function' ? c.isRed() : c.suit?.color === 'red'));
                 } else {
                     cards = player.hand.filter(c => shaKeys.includes(c.key));
                 }
@@ -1176,9 +1176,9 @@ class GameResponseDialog {
 
                 if (jijiuSkill && isNotPlayerTurn) {
                     if (isSavingSelf) {
-                        cards = player.hand.filter(c => c.key === 'tao' || c.key === 'jiu' || c.isRed());
+                        cards = player.hand.filter(c => c.key === 'tao' || c.key === 'jiu' || (typeof c.isRed === 'function' ? c.isRed() : c.suit?.color === 'red'));
                     } else {
-                        cards = player.hand.filter(c => c.key === 'tao' || c.isRed());
+                        cards = player.hand.filter(c => c.key === 'tao' || (typeof c.isRed === 'function' ? c.isRed() : c.suit?.color === 'red'));
                     }
                     title = isSavingSelf ? '是否使用【桃】或【酒】（可使用红色牌）' : '是否使用【桃】（可使用红色牌）';
                 } else {

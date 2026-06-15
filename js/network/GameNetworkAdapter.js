@@ -204,8 +204,24 @@ class GameNetworkAdapter {
             this.networkClient.token = ensured.token;
             this.networkClient.user = ensured.user || null;
         } catch (authErr) {
-            console.warn('[GameNetworkAdapter] ensureAuth failed, continuing as guest:', authErr);
+            console.warn('[GameNetworkAdapter] ensureAuth failed, falling back to localStorage:', authErr?.message || authErr);
             this.networkClient = new NetworkClient(serverUrl);
+            if (!this.networkClient.token) {
+                try {
+                    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('sgs_auth') : null;
+                    if (raw) {
+                        const obj = JSON.parse(raw);
+                        if (obj?.token) {
+                            this.networkClient.token = obj.token;
+                            this.networkClient.user = obj.user || null;
+                            console.log('[GameNetworkAdapter] Restored token from localStorage fallback');
+                        }
+                    }
+                } catch (_) {}
+            }
+            if (!this.networkClient.token) {
+                console.error('[GameNetworkAdapter] No auth token available — game operations will fail with UNAUTHENTICATED. Refresh the page to retry auto-guest.');
+            }
         }
         this.setupEventHandlers();
 
