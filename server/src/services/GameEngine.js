@@ -4016,11 +4016,21 @@ export class GameEngine extends EventEmitter {
         // 新增：闪响应流程 5 步时点（详见 ShanResponseSystem）
         this.registerTimingHandler('canRespondShan', this.handleTimingCanRespondShan); // 步 1：是否可响应
         this.registerTimingHandler('askingForShan', this.handleTimingAskingForShan);   // 步 2：求闪（护驾）
+        // ⭐ producingShan 时点语义：步 3 — "出虚拟闪"（不消耗手牌）
+        //   唯一监听器：八卦阵（BaguaSkill）— 装备者判定后放虚拟闪
+        //   武圣/龙胆等"消耗手牌"的转换 **不**挂这里（走步 4 _askHandShan + convertedBy 字段）
+        //   容易混淆点：把"出闪方式"误挂这里（武圣/龙胆不是这里）
         this.registerTimingHandler('producingShan', this.handleTimingProducingShan);   // 步 3：出闪（八卦阵）
 
         // 新增：杀响应流程 5 步时点（详见 ShaResponseSystem）
         this.registerTimingHandler('canRespondSha', this.handleTimingCanRespondSha);    // 步 1：是否可响应
         this.registerTimingHandler('askingForSha', this.handleTimingAskingForSha);      // 步 2：求杀（激将）
+        // ⭐ producingSha 时点语义：步 3 — "出虚拟杀"（不消耗手牌）
+        //   当前**无监听器**是**正确**的（P32a 批次 2026-06-15 确认）：
+        //   - 武圣（红牌当杀）/龙胆（闪当杀）等"消耗手牌"的转换不挂这里
+        //   - 它们走步 4 _askHandSha + convertedBy 字段
+        //   - 八卦阵类"出虚拟杀不消耗手牌"未来若有新技能，再挂这里
+        //   容易混淆点：把武圣误挂这里（武圣消耗手牌走步 4）
         this.registerTimingHandler('producingSha', this.handleTimingProducingSha);      // 步 3：出杀（暂无监听器）
     }
 
@@ -4746,12 +4756,29 @@ export class GameEngine extends EventEmitter {
     }
 
     /**
-     * 杀响应时点：出杀（步 3）
-     * 当前暂无监听器（无类似八卦阵的"判定出杀"机制）
+     * ⭐ producingSha 时点处理器（P32a 批次 2026-06-15 加强注释）
+     *
+     * 【时点语义】
+     * - 时点名：producingSha
+     * - 触发场景：玩家需要出杀响应南蛮/决斗时，步 3 — 检查"出虚拟杀"（不消耗手牌）
+     * - 与"手牌出杀"的区别：
+     *   步 3（这里）：出虚拟杀 → 不消耗手牌 → 给"装备/技能提供杀"用（当前无实例）
+     *   步 4（_askHandSha）：消耗手牌出杀 → 武圣"红牌当杀"/龙胆"闪当杀"走这里
+     *     + convertedBy='wusheng'/'longdan'
+     *
+     * 【当前状态 — 暂无监听器是正确的】
+     * - P32a 批次（2026-06-15）确认：当前没有"出虚拟杀不消耗手牌"的技能/装备
+     * - 武圣/龙胆的"响应时打出" **不**挂这里（它们消耗手牌走步 4）
+     * - 未来若有"装备/技能提供虚拟杀"再挂这里
+     *
+     * 【容易混淆点 — 请勿挂这里】
+     * - 武圣（红牌当杀）/龙胆（闪当杀）等"消耗手牌"的转换 **不要**挂这里
+     * - 这是反模式：把"消耗手牌的转换"误挂 producingSha 会导致手牌不消耗
+     *
      * 此方法保留为扩展点
      */
     async handleTimingProducingSha(context) {
-        // 当前无监听器实现
+        // 当前无监听器实现（P32a 确认是正确状态，不是遗漏）
     }
 
     async discardEquip(player, card, reason = 'discard') {

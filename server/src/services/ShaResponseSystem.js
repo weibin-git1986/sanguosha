@@ -108,6 +108,12 @@ export class ShaResponseSystem {
             }
 
             // ===== 步骤 3：出杀（技能判定）=====
+            // ⭐ producingSha 时点（P32a 批次 2026-06-15 加强注释）：
+            //   - 时点语义：检查"出虚拟杀"（不消耗手牌），给装备/技能提供杀用
+            //   - 当前**无监听器**是**正确**的（暂无"出虚拟杀不消耗手牌"的技能/装备）
+            //   - 容易混淆点：武圣"红牌当杀"/龙胆"闪当杀"是**消耗手牌**的转换
+            //     → 它们走步 4 _askHandSha + convertedBy='wusheng'/'longdan' 字段
+            //     → **不要**误挂这里（误挂会导致手牌不消耗）
             const produceCtx = {
                 ...context,
                 responded: false,

@@ -11,7 +11,12 @@
  * - **asCard 虚拟卡**（用户决定 2026-06-10，[v2.md:230](file:///e:/WB/CODE/kimi_sanguosha/.trae/documents/三国杀技能规则对齐审核报告_v2.md#L230)）
  * - 4 个标准协议接口：isConvert / canConvert / getConvertibleCards / getConvertTo
  * - 主动当杀/当闪使用：onActivateSkill 时点（与 Qixi/Guose/Wusheng 一致）
- * - **响应时打出**（如响应杀当闪、响应决斗当杀）：暂未实现，标记 TODO 后续批次
+ * - 响应时打出（杀当闪响应杀、闪当杀响应决斗）：由 ShanResponseSystem._askHandShan
+ *   与 ShaResponseSystem._askHandSha 步 4 手牌出杀/出闪流程支持，AI 走 getAIResponse
+ *   返 convertedBy='longdan'，人类玩家走 GameResponseDialog.js UI 把杀/闪加进响应候选。
+ *   **不需要**在 producingSha/producingShan 时点挂监听器（步 3 是给"出虚拟杀/闪不消耗
+ *   手牌"用的，龙胆是消耗手牌的转换，走步 4）
+ *   详情见 P32a 批次（2026-06-15）— 旧 TODO 标记已清理
  *
  * 时点设计：
  * - 用 onActivateSkill（玩家主动发动，已存在 skillMigration 守卫）

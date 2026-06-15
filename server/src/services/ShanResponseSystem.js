@@ -117,6 +117,11 @@ export class ShanResponseSystem {
             }
 
             // ===== 步骤 3：出闪（技能判定）=====
+            // ⭐ producingShan 时点（P32a 批次 2026-06-15 加强注释）：
+            //   - 时点语义：检查"出虚拟闪"（不消耗手牌），给装备/技能提供闪用
+            //   - 唯一监听器：八卦阵（BaguaSkill）— 装备者判定后放虚拟闪
+            //   - 容易混淆点：龙胆"杀当闪"是**消耗手牌**的转换，**不**走这里
+            //     → 龙胆走步 4 _askHandShan + convertedBy='longdan' 字段
             const produceCtx = {
                 ...context,
                 responded: false,

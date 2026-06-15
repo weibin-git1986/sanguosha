@@ -829,7 +829,10 @@
   - `getConvertTo()` → 'sha'
 - **全支持"使用或打出"**（用户决定 2026-06-10）：
   - 主动当杀使用：onActivateSkill 路径（本类实现）
-  - 响应时打出（如响应南蛮入侵）：**TODO 后续批次实现**，当前走旧 `getAIResponse` 协议占位
+  - 响应时打出（如响应南蛮入侵）：**已通过步 4 手牌出杀流程实现**（P32a 批次 2026-06-15 清理过时 TODO）
+    - AI 路径：[GameEngine.js:3125-3133](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/GameEngine.js#L3125-L3133) `getAIResponse('sha')` 返 `convertedBy: 'wusheng'`
+    - 人类玩家路径：[GameResponseDialog.js:526-534](file:///e:/WB/CODE/kimi_sanguosha/js/core/GameResponseDialog.js#L526-L534) UI 把红牌加进响应候选
+    - 服务端识别：[ShaResponseSystem.js:220-238](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/ShaResponseSystem.js#L220-L238) `_askHandSha` 识别 convertedBy 字段
 - 特殊 emit：`skill_activated` + `card_conversion`
 - 暗双将亮将
 - 测试：[WushengSkill.test.js](file:///e:/WB/CODE/kimi_sanguosha/server/tests/unit/skills/WushengSkill.test.js) 19 cases 全绿
@@ -840,10 +843,11 @@
 
 **官方规则对齐**（[三国杀完整规则.md:198](file:///e:/WB/CODE/kimi_sanguosha/.trae/documents/三国杀完整规则.md#L198)）：
 - 官方原文："你可以将红色牌当【杀】使用或打出"
-- 实现 ✓ 完全对齐（红色当杀 + 使用/打出 + asCard 虚拟卡）
+- 实现 ✓ 完全对齐（红色当杀 + 使用/打出 + asCard 虚拟卡 + 响应时打出已走步 4）
 
-**TODO**：
-- 响应时打出（如响应南蛮入侵/决斗时用红色当杀）：需 hook useCard 响应流程，后续批次
+**P32a 清理说明**（2026-06-15）：
+- ~~响应时打出（如响应南蛮入侵/决斗时用红色当杀）：需 hook useCard 响应流程，后续批次~~ → **已通过步 4 `_askHandSha` 实现**（详细见上方 4 条说明）
+- `producingSha` 时点当前"暂无监听器"是**正确**的（步 3 是给"出虚拟杀不消耗手牌"用的），武圣转换消耗手牌走步 4
 
 ### 记录 4.5：龙胆迁移（卡牌转换协议 + 杀闪互转 + asCard 虚拟卡）
 
@@ -867,7 +871,13 @@
   - `getConvertTo(card)` → 动态（杀→闪，闪→杀）
 - **全支持"使用或打出"**（用户决定 2026-06-10）：
   - 主动当杀/当闪使用：onActivateSkill 路径
-  - 响应时打出（杀当闪响应杀、闪当杀响应决斗）：**TODO 后续批次实现**
+  - 响应时打出（杀当闪响应杀、闪当杀响应决斗）：**已通过步 4 手牌出杀/出闪流程实现**（P32a 批次 2026-06-15 清理过时 TODO）
+    - AI 路径：[GameEngine.js:3106-3116](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/GameEngine.js#L3106-L3116) `getAIResponse('shan')` 返 `convertedBy: 'longdan'`
+    - AI 路径：[GameEngine.js:3134-3140](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/GameEngine.js#L3134-L3140) `getAIResponse('sha')` 返 `convertedBy: 'longdan'`
+    - 人类玩家路径：[GameResponseDialog.js:511-521](file:///e:/WB/CODE/kimi_sanguosha/js/core/GameResponseDialog.js#L511-L521) UI 把杀加进闪响应候选
+    - 人类玩家路径：[GameResponseDialog.js:535-542](file:///e:/WB/CODE/kimi_sanguosha/js/core/GameResponseDialog.js#L535-L542) UI 把闪加进杀响应候选
+    - 服务端识别：[ShanResponseSystem.js:233-254](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/ShanResponseSystem.js#L233-L254) `_askHandShan` 识别 convertedBy 字段
+    - 服务端识别：[ShaResponseSystem.js:220-238](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/ShaResponseSystem.js#L220-L238) `_askHandSha` 识别 convertedBy 字段
 - 特殊 emit：`skill_activated` + `card_conversion`
 - 暗双将亮将
 - 测试：[LongdanSkill.test.js](file:///e:/WB/CODE/kimi_sanguosha/server/tests/unit/skills/LongdanSkill.test.js) 19 cases 全绿
