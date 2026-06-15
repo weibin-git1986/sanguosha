@@ -214,7 +214,7 @@ export class LuanjiSkill extends ActiveSkill {
         };
 
         // 7. 复用 e.executeAOE 走全员出闪
-        const aoeResult = await e.executeAOE(player, [], 'wanjian', virtualCard);
+        const aoeResult = await e.trickSystem.executeAOE(player, [], 'wanjian', virtualCard);
 
         // 8. emit
         e.emit('skill_activated', {

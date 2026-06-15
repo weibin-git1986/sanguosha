@@ -71,6 +71,11 @@ function makeEngine(opts = {}) {
         emit: vi.fn(),
         checkAndRevealForSkill: vi.fn(),
         getPlayerLogName: vi.fn((p) => p.name || p.id),
+        // 第 32 批 P33d（2026-06-15）：executeGuohe 改走 trickSystem
+        trickSystem: {
+            executeGuohe: opts.executeGuohe || vi.fn().mockResolvedValue({ success: true, discarded: [] })
+        },
+        // 保留旧引用（向下兼容）
         executeGuohe: opts.executeGuohe || vi.fn().mockResolvedValue({ success: true, discarded: [] }),
         waitForResponse: vi.fn().mockResolvedValue({})
     };
@@ -232,13 +237,13 @@ describe('QixiSkill - onActivateSkill 时点逻辑', () => {
         e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new QixiSkill(QIXI_META, e).onActivateSkill(ctx, player);
         expect(e.askSkillUse).toHaveBeenCalled();
-        expect(e.executeGuohe).toHaveBeenCalledWith(player, target, ctx.sourceCard);
+        expect(e.trickSystem.executeGuohe).toHaveBeenCalledWith(player, target, ctx.sourceCard);
     });
 
     it('玩家取消发动 → 不调用 executeGuohe', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new QixiSkill(QIXI_META, e).onActivateSkill(ctx, player);
-        expect(e.executeGuohe).not.toHaveBeenCalled();
+        expect(e.trickSystem.executeGuohe).not.toHaveBeenCalled();
     });
 
     it('发动时调用暗双将亮将', async () => {
@@ -273,7 +278,7 @@ describe('QixiSkill - onActivateSkill 时点逻辑', () => {
         ctx.sourceCard = null;
         e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new QixiSkill(QIXI_META, e).onActivateSkill(ctx, player);
-        expect(e.executeGuohe).not.toHaveBeenCalled();
+        expect(e.trickSystem.executeGuohe).not.toHaveBeenCalled();
     });
 });
 
@@ -350,7 +355,7 @@ describe('QixiSkill - 与 SkillRegistry 集成', () => {
         await e.skillRegistry.dispatchTiming('onActivateSkill', ctx, player);
 
         expect(e.askSkillUse).toHaveBeenCalled();
-        expect(e.executeGuohe).toHaveBeenCalledWith(player, target, spadeCard);
+        expect(e.trickSystem.executeGuohe).toHaveBeenCalledWith(player, target, spadeCard);
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '奇袭');
     });
 

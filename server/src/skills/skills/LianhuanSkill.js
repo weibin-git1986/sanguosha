@@ -255,7 +255,7 @@ export class LianhuanSkill extends ActiveSkill {
             sourceCard: virtualCard.originalCard
         });
 
-        const tiesuoResult = await e.executeTiesuo(player, targets, virtualCard);
+        const tiesuoResult = await e.trickSystem.executeTiesuo(player, targets, virtualCard);
 
         // 5. emit
         e.emit('skill_activated', {

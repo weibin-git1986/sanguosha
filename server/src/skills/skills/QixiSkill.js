@@ -146,7 +146,7 @@ export class QixiSkill extends ActiveSkill {
             sourceCard: selectedCard.toJSON ? selectedCard.toJSON() : { id: selectedCard.id, name: selectedCard.name }
         });
 
-        const result = await e.executeGuohe(player, target, selectedCard);
+        const result = await e.trickSystem.executeGuohe(player, target, selectedCard);
 
         // 7. emit skill_activated
         e.emit('skill_activated', {

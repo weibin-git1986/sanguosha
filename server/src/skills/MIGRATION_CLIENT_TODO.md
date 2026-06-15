@@ -4685,3 +4685,111 @@ E2E 冒烟 2/2 pass
 - GameEngine.js：-12 行（5 处硬编码回血 → 1 行委托）
 - 7 个技能类 + 1 个装备类：-9 行硬编码 → +9 行 `healSystem.healAsync` 调用
 - 测试 mock：5 个文件升级，约 +60 行（mock 实现）
+
+---
+
+## 第 32 批 P33（2026-06-15）：TrickSystem 抽取 — 13 种锦囊统一底层入口
+
+### 32.1 目标
+
+参照 P31 HealSystem 抽取思路，将散落 13 种锦囊的 `executeXxx` 方法（~750 行）从 GameEngine 抽取到 `TrickSystem` 顶层路由 + 3 个子系统：
+
+- **架构选型**：方案 B — 拆为 4 子类（顶层路由 + 立刻型 + AOE + 延时）
+- **唯一路由入口**：`trickSystem.executeCardEffect(cardKey, ...)` + GameEngine 顶层薄委托
+- **子系统**：
+  - `ImmediateTrickSystem` — 无中生有/过河拆桥/顺手牵羊/决斗/火攻/铁索连环/五谷/借刀
+  - `AOETrickSystem` — 南蛮入侵/万箭齐发/桃园结义
+  - `DelayTrickSystem` — 乐不思蜀/兵粮寸断/闪电
+
+### 32.2 P33a：CardQueryService 抽取（~55 行）
+
+新建 `server/src/services/CardQueryService.js`（含 2 个方法 + 薄委托）：
+- `getTargetCards(target)` — 目标手牌+装备+判定的全部可弃/可拿卡牌
+- `removeCardFromTarget(target, cardInfo)` — 从目标移除一张卡（手牌/装备/判定区）
+
+`GameEngine.getTargetCards` / `GameEngine.removeCardFromTarget` 改为 1 行委托。
+
+### 32.3 P33b：TrickSystem 4 子系统新增
+
+#### P33b1: `TrickSystem.js`（~120 行）
+- 顶层路由 `executeCardEffect(cardKey, ...args)`：switch 分发到 3 个子系统
+- 13 个顶层薄委托方法（保持旧签名兼容）：executeWuzhong/Guohe/Shunshou/Juedou/Huogong/Tiesuo/Wugu/Jiedao/AOE/Taoyuan/Lebusishu/Bingliang/Shandian
+- `executeAOE` 顶层保留 4 参签名 `(player, targets, type, card)` 兼容旧调用方
+
+#### P33b2: `ImmediateTrickSystem.js`（~430 行）
+8 种立刻型锦囊 + 2 借刀辅助：
+- `executeWuzhong(player)` — 摸 2 张
+- `executeGuohe(player, target, card)` — 选 1 张弃
+- `executeShunshou(player, target, card)` — 选 1 张拿
+- `executeJuedou(initiator, target, card)` — 拼杀循环（无双查询走 skillRegistry）
+- `executeHuogong(player, target, card)` — 展示同花色+扣血
+- `executeTiesuo(player, targets, card)` — 横置/重置（走 chainStateSystem.toggleChainAsync）
+- `executeWugu()` — 亮 N 张抢
+- `executeJiedao(player, targetA, targetB, card)` — 借杀/夺武器
+- `_promptAndPlayJiedaoSha` — 借刀让 targetA 出杀
+- `_transferJiedaoWeapon` — 借刀夺武器
+
+#### P33b3: `AOETrickSystem.js`（~90 行）
+- `executeAOE(player, card, options)` — AOE 通用流程（万箭/南蛮），内部过滤"除 source 外所有存活角色"
+- `executeTaoyuan(player)` — 桃园 AOE 业务（无懈+目标列表），每目标回血走 healSystem
+
+#### P33b4: `DelayTrickSystem.js`（~70 行）
+- `executeLebusishu(player, target, card)` — 乐不思蜀（放置到判定区）
+- `executeBingliang(player, target, card)` — 兵粮寸断
+- `executeShandian(player, target, card)` — 闪电
+- `_getCardName(cardKey)` — 内部辅助
+
+### 32.4 P33c：GameEngine 移除锦囊方法（~750 行 → 13 行薄委托）
+
+GameEngine.js 内的 13 个 `executeXxx` 锦囊方法 + 2 个借刀辅助 + `executeCardEffect` 锦囊路由全部改为薄委托：
+- 13 个 `executeXxx` → 1 行 `return this.trickSystem.executeXxx(...)`
+- `executeCardEffect` 内 13 种 cardKey 路由 → `await this.trickSystem.executeCardEffect(cardKey, ...)`
+- GameEngine 构造函数注册 `this.trickSystem = new TrickSystem(this);`
+- GameEngine.js 净减少 **~700 行**（从 6455 → ~5755 行）
+
+### 32.5 P33d：4 个技能类调用点更新
+
+| 技能 | 文件 | 行 | 旧 | 新 |
+|---|---|---|---|---|
+| 奇袭 | [QixiSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/QixiSkill.js) | L149 | `e.executeGuohe(player, target, selectedCard)` | `e.trickSystem.executeGuohe(...)` |
+| 乱击 | [LuanjiSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/LuanjiSkill.js) | L217 | `e.executeAOE(player, [], 'wanjian', virtualCard)` | `e.trickSystem.executeAOE(...)` |
+| 离间 | [LijianSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/LijianSkill.js) | L180 | `e.executeJuedou(target1, target2, juedouCard)` | `e.trickSystem.executeJuedou(...)` |
+| 连环 | [LianhuanSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/LianhuanSkill.js) | L258 | `e.executeTiesuo(player, targets, virtualCard)` | `e.trickSystem.executeTiesuo(...)` |
+
+### 32.6 P33e：测试 mock 改造（4 个文件）
+
+#### 关键设计：双引用同一 vi.fn 实例
+- `e.trickSystem.executeXxx` 和 `e.executeXxx` 指向**同一** vi.fn 实例
+- 保证 `e.trickSystem.executeXxx.mock.calls` 和 `e.executeXxx.mock.calls` 共享
+- 旧测试断言（用 `e.executeXxx.mock.calls[0]`）继续可用
+
+| 测试文件 | 改动 |
+|---|---|
+| [LijianSkill.test.js](file:///e:/WB/CODE/kimi_sanguosha/server/tests/unit/skills/LijianSkill.test.js) | `_executeJuedouMock` 单实例双引用 + 9 处断言改 `e.trickSystem.executeJuedou` |
+| [QixiSkill.test.js](file:///e:/WB/CODE/kimi_sanguosha/server/tests/unit/skills/QixiSkill.test.js) | 双引用 + 3 处断言改 `e.trickSystem.executeGuohe` |
+| [Phase14Skills.test.js](file:///e:/WB/CODE/kimi_sanguosha/server/tests/unit/skills/Phase14Skills.test.js) | 双引用 + 1 处断言改 `e.trickSystem.executeAOE` |
+| [LianhuanSkill.test.js](file:///e:/WB/CODE/kimi_sanguosha/server/tests/unit/skills/LianhuanSkill.test.js) | `_executeTiesuoMock` 单实例双引用 + 6 处断言改 `e.trickSystem.executeTiesuo` |
+
+### 32.7 客户端无待修点
+
+- 锦囊执行**全部**由服务端驱动（客户端通过 emit 接收事件展示 UI）
+- executeTiesuo 等价函数客户端已有（LianhuanHandler）
+- 桃园 AOE 业务保留在 AOETrickSystem（参照 P31 设计）
+- 通信字段不变（`card_removed` / `card_stolen` / `wugu_reveal` / `wugu_selected` / `equip_change` / `card_transfer`）
+
+### 32.8 测试基线
+
+**87 files / 1819 tests passed | 1 skipped (1820)** — zero 失败
+E2E 冒烟 2/2 pass
+
+### 32.9 净行数
+
+- 新增 5 个服务文件：~755 行
+  - CardQueryService.js: ~50 行
+  - TrickSystem.js: ~120 行
+  - ImmediateTrickSystem.js: ~430 行
+  - AOETrickSystem.js: ~90 行
+  - DelayTrickSystem.js: ~70 行
+- GameEngine.js：-700 行（13 个 executeXxx 锦囊方法 + 2 借刀辅助 → 13 行薄委托）
+- 4 个技能类：路径改动 4 处（`e.executeXxx` → `e.trickSystem.executeXxx`）
+- 4 个测试文件：mock 改造 + 20 处断言改 trickSystem

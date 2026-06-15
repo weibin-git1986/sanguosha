@@ -64,6 +64,9 @@ function makePlayer(id, opts = {}) {
 }
 
 function makeEngine(opts = {}) {
+    // 第 32 批 P33d（2026-06-15）：executeJuedou 改走 trickSystem
+    // 两个引用指向同一 vi.fn 实例（保证 mock.calls 共享）
+    const _executeJuedouMock = opts.executeJuedou || vi.fn(async (t1, t2, card) => ({ success: true, initiator: t1.id, target: t2.id, card }));
     const e = {
         players: opts.players || [],
         skillMigration: opts.skillMigration || { lijian: false },
@@ -83,7 +86,13 @@ function makeEngine(opts = {}) {
             const idx = player.handCards.indexOf(card);
             if (idx > -1) player.handCards.splice(idx, 1);
         }),
-        executeJuedou: opts.executeJuedou || vi.fn(async (t1, t2, card) => ({ success: true, initiator: t1.id, target: t2.id, card })),
+        // 第 32 批 P33d（2026-06-15）：executeJuedou 改走 trickSystem
+        // 两个引用指向同一 vi.fn 实例（_executeJuedouMock，保证 mock.calls 共享）
+        trickSystem: {
+            executeJuedou: _executeJuedouMock
+        },
+        // 保留旧引用（向下兼容）
+        executeJuedou: _executeJuedouMock,
         triggerTiming: vi.fn().mockResolvedValue(undefined),
         // 限一次机制
         skillUsedThisTurn: opts.skillUsedThisTurn || new Map(),
@@ -174,7 +183,7 @@ describe('LijianSkill - onActivateSkill 时点逻辑', () => {
         await new LijianSkill(LIJIAN_META, e).onActivateSkill(ctx, player);
         expect(e.askSkillUse).not.toHaveBeenCalled();
         expect(e.discardCard).not.toHaveBeenCalled();
-        expect(e.executeJuedou).not.toHaveBeenCalled();
+        expect(e.trickSystem.executeJuedou).not.toHaveBeenCalled();
     });
 
     it('没有手牌 → log 后 return', async () => {
@@ -188,7 +197,7 @@ describe('LijianSkill - onActivateSkill 时点逻辑', () => {
         await new LijianSkill(LIJIAN_META, e).onActivateSkill(ctx, player);
         expect(e.requestPlayerChoice).not.toHaveBeenCalled();
         expect(e.discardCard).not.toHaveBeenCalled();
-        expect(e.executeJuedou).not.toHaveBeenCalled();
+        expect(e.trickSystem.executeJuedou).not.toHaveBeenCalled();
         // 2026-06-10 与放逐对齐：取消时显式 log
         expect(e.log).toHaveBeenCalledWith(
             expect.stringContaining('取消了【离间】'),
@@ -206,7 +215,7 @@ describe('LijianSkill - onActivateSkill 时点逻辑', () => {
         ctx.targets = [target1, female];
         await new LijianSkill(LIJIAN_META, e).onActivateSkill(ctx, player);
         expect(e.discardCard).not.toHaveBeenCalled();
-        expect(e.executeJuedou).not.toHaveBeenCalled();
+        expect(e.trickSystem.executeJuedou).not.toHaveBeenCalled();
     });
 
     it('**目标已死亡**：ctx.targets 含死亡 → return', async () => {
@@ -214,7 +223,7 @@ describe('LijianSkill - onActivateSkill 时点逻辑', () => {
         ctx.targets = [target1, dead];
         await new LijianSkill(LIJIAN_META, e).onActivateSkill(ctx, player);
         expect(e.discardCard).not.toHaveBeenCalled();
-        expect(e.executeJuedou).not.toHaveBeenCalled();
+        expect(e.trickSystem.executeJuedou).not.toHaveBeenCalled();
     });
 
     it('**男性 < 2**：e.players 男性不足 → return', async () => {
@@ -222,7 +231,7 @@ describe('LijianSkill - onActivateSkill 时点逻辑', () => {
         ctx.targets = null;
         await new LijianSkill(LIJIAN_META, e).onActivateSkill(ctx, player);
         expect(e.discardCard).not.toHaveBeenCalled();
-        expect(e.executeJuedou).not.toHaveBeenCalled();
+        expect(e.trickSystem.executeJuedou).not.toHaveBeenCalled();
     });
 
     it('**选牌**：ctx.additionalData.cardId 已指定 → 跳过 requestCard', async () => {
@@ -262,7 +271,7 @@ describe('LijianSkill - onActivateSkill 时点逻辑', () => {
         ctx.additionalData = { cardId: 'c1' };
         ctx.targets = [target1, target2];
         await new LijianSkill(LIJIAN_META, e).onActivateSkill(ctx, player);
-        expect(e.executeJuedou).toHaveBeenCalledTimes(1);
+        expect(e.trickSystem.executeJuedou).toHaveBeenCalledTimes(1);
         const [t1, t2, juedouCard] = e.executeJuedou.mock.calls[0];
         expect(t1).toBe(target1);
         expect(t2).toBe(target2);
@@ -279,7 +288,7 @@ describe('LijianSkill - onActivateSkill 时点逻辑', () => {
         expect(e.waitForResponse).toHaveBeenCalledWith(
             player.id, 'lijian_selectTargets', expect.any(Number)
         );
-        expect(e.executeJuedou).toHaveBeenCalledWith(target1, target2, expect.objectContaining({ key: 'juedou' }));
+        expect(e.trickSystem.executeJuedou).toHaveBeenCalledWith(target1, target2, expect.objectContaining({ key: 'juedou' }));
         expect(e.discardCard).toHaveBeenCalledWith(player, c1, { reason: 'lijian' });
     });
 
@@ -290,7 +299,7 @@ describe('LijianSkill - onActivateSkill 时点逻辑', () => {
         ctx.additionalData = { cardId: 'c1' };
         ctx.targets = null;
         await new LijianSkill(LIJIAN_META, e).onActivateSkill(ctx, player);
-        expect(e.executeJuedou).toHaveBeenCalled();
+        expect(e.trickSystem.executeJuedou).toHaveBeenCalled();
     });
 
     it('发动时调用暗双将亮将', async () => {
@@ -438,7 +447,7 @@ describe('LijianSkill - 与 SkillRegistry 集成', () => {
 
         expect(e.askSkillUse).toHaveBeenCalled();
         expect(e.discardCard).toHaveBeenCalledWith(player, card, { reason: 'lijian' });
-        expect(e.executeJuedou).toHaveBeenCalledWith(t1, t2, expect.objectContaining({ key: 'juedou' }));
+        expect(e.trickSystem.executeJuedou).toHaveBeenCalledWith(t1, t2, expect.objectContaining({ key: 'juedou' }));
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '离间');
     });
 

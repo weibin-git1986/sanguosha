@@ -14,6 +14,10 @@ import { CardFlowSystem } from './CardFlowSystem.js';
 import { DrawPhaseSystem } from './DrawPhaseSystem.js';
 // 第 31 批 P31a（2026-06-15）：导入回血系统（唯一回血入口 healAsync）
 import { HealSystem } from './HealSystem.js';
+// 第 32 批 P33a（2026-06-15）：导入卡牌查询服务（getTargetCards/removeCardFromTarget）
+import { CardQueryService } from './CardQueryService.js';
+// 第 32 批 P33b（2026-06-15）：导入锦囊系统（4 文件结构：TrickSystem + 3 子系统）
+import { TrickSystem } from './TrickSystem.js';
 import { FlipStateSystem } from './FlipStateSystem.js';
 import { ChainStateSystem } from './ChainStateSystem.js';
 import { SkillRegistry } from '../skills/SkillRegistry.js';
@@ -203,6 +207,15 @@ export class GameEngine extends EventEmitter {
         // - 触发源：executeTiesuo（铁索连环）、NiepanSkill（涅盘重置）、DamageSystem（传导重置）
         // - **不**经本系统：玩家死亡清理横置（按用户规则：死亡不触发"解除横置"时点）
         this.chainStateSystem = new ChainStateSystem(this);
+        // 第 32 批 P33a（2026-06-15）：卡牌查询服务（getTargetCards/removeCardFromTarget）
+        // - 跨系统复用的卡牌查询/操作工具
+        // - 供 TrickSystem（过河拆桥/顺手牵羊）、未来 CardQuery 统一入口使用
+        this.cardQueryService = new CardQueryService(this);
+        // 第 32 批 P33b（2026-06-15）：锦囊系统（顶层路由 + 3 子系统）
+        // - 13 种锦囊（无中生有/过河拆桥/顺手牵羊/决斗/火攻/铁索连环/五谷/借刀/南蛮/万箭/桃园/乐不思蜀/兵粮寸断/闪电）
+        // - 子系统：ImmediateTrickSystem / AOETrickSystem / DelayTrickSystem
+        // - GameEngine.executeXxx 改为薄委托，逻辑全在子系统
+        this.trickSystem = new TrickSystem(this);
 
         // ==================== 方案 E：技能类化 ====================
         // SkillRegistry 是新技能类体系的入口
@@ -1635,36 +1648,45 @@ export class GameEngine extends EventEmitter {
                 return this.executeTao(player, targets[0] || player);
             case 'jiu':
                 return this.executeJiu(player);
+            // 第 32 批 P33b（2026-06-15）：锦囊路由改用 trickSystem 顶层路由
+            // - 顶层执行（executeCardEffect）调 trickSystem.executeCardEffect 统一分发
+            // - 子系统：ImmediateTrickSystem / AOETrickSystem / DelayTrickSystem
+            // - 13 种锦囊（无中生有/过河拆桥/顺手牵羊/决斗/火攻/铁索连环/五谷/借刀/南蛮/万箭/桃园/乐不思蜀/兵粮寸断/闪电）
             case 'wuzhong':
-                return await this.executeWuzhong(player);
             case 'guohe':
-                return await this.executeGuohe(player, targets[0], card);
             case 'shunshou':
-                return await this.executeShunshou(player, targets[0], card);
             case 'juedou':
-                return await this.executeJuedou(player, targets[0], card);
             case 'nanman':
-                return await this.executeAOE(player, targets, 'nanman', card);
             case 'wanjian':
-                return await this.executeAOE(player, targets, 'wanjian', card);
             case 'taoyuan':
-                return await this.executeTaoyuan(player);
+            case 'lebusishu':
+            case 'bingliang':
+            case 'shandian':
+            case 'huogong':
+            case 'tiesuo':
+            case 'jiedao':
+            case 'wugu': {
+                // 桃园/无中生有/五谷：不传 targets
+                if (cardKey === 'taoyuan' || cardKey === 'wuzhong' || cardKey === 'wugu') {
+                    return await this.trickSystem.executeCardEffect(cardKey, player);
+                }
+                // AOE：传 targets 给 AOETrickSystem（虽然内部已自动过滤）
+                if (cardKey === 'nanman' || cardKey === 'wanjian') {
+                    return await this.trickSystem.executeCardEffect(cardKey, player, targets, card);
+                }
+                // 延时：传 target[0]
+                if (cardKey === 'lebusishu' || cardKey === 'bingliang' || cardKey === 'shandian') {
+                    return await this.trickSystem.executeCardEffect(cardKey, player, targets[0], card);
+                }
+                // 借刀：传 target[0], target[1]?
+                if (cardKey === 'jiedao') {
+                    return await this.trickSystem.executeCardEffect(cardKey, player, targets[0], targets.length > 1 ? targets[1] : null, card);
+                }
+                // 其他立刻型（无中生有/过河拆桥/顺手牵羊/决斗/火攻/铁索连环）：传 target[0]
+                return await this.trickSystem.executeCardEffect(cardKey, player, targets[0], card);
+            }
             case 'wuxie':
                 return { success: true };
-            case 'lebusishu':
-                return await this.executeLebusishu(player, targets[0], card);
-            case 'bingliang':
-                return await this.executeBingliang(player, targets[0], card);
-            case 'shandian':
-                return this.executeShandian(player, card);
-            case 'huogong':
-                return await this.executeHuogong(player, targets[0], card);
-            case 'tiesuo':
-                return await this.executeTiesuo(player, targets, card);
-            case 'jiedao':
-                return await this.executeJiedao(player, targets[0], targets.length > 1 ? targets[1] : null, card);
-            case 'wugu':
-                return await this.executeWugu();
             default:
                 return { success: true };
         }
@@ -1846,376 +1868,54 @@ export class GameEngine extends EventEmitter {
     }
 
     async executeWuzhong(player) {
-        const result = await this.drawCardsAsync(player, 2, {
-            phase: 'card',
-            reason: 'wuzhong'
-        });
-        const cards = result.cards;
-        this.log(`${this.getPlayerLogName(player)} 使用【无中生有】，摸${cards.length}张牌`, 'card', { playerId: player.id, cardKey: 'wuzhong', drawCount: cards.length });
-        return { success: true, cards: cards.map(c => c.toJSON ? c.toJSON() : c) };
+        return this.trickSystem.executeWuzhong(player);
     }
 
     async executeGuohe(player, target, card) {
-        if (!target) return { success: false, error: '需要目标' };
-
-        const beforeTargetCtx = { source: player, target, cardKey: 'guohe', card, cancelled: false };
-        await this.triggerTiming('beforeTargeted', beforeTargetCtx);
-        if (beforeTargetCtx.cancelled) {
-            return { success: false, error: beforeTargetCtx.cancelReason || '目标不可被指定' };
-        }
-
-        const available = this.getTargetCards(target);
-        if (available.length === 0) return { success: true };
-
-        const guoheResp = await this.requestResponse(player, {
-            responseType: 'guohe_select',
-            reason: `请选择要弃置 ${target.name} 的哪张牌`,
-            extraEmitData: {
-                targetId: target.id,
-                availableCards: available.map(c => ({
-                    cardId: c.cardId,
-                    card: c.card.toJSON ? c.card.toJSON() : c.card,
-                    zone: c.zone,
-                    slot: c.slot
-                }))
-            },
-            aiDecide: async () => {
-                await this.aiWait(800, 400, 400);
-                return { card: available[Math.floor(Math.random() * available.length)] };
-            }
-        });
-
-        if (guoheResp.cardId) {
-            const cardInfo = available.find(c => c.cardId === guoheResp.cardId);
-            if (cardInfo) {
-                await this.removeCardFromTarget(target, cardInfo);
-                this.log(`${this.getPlayerLogName(player)} 对 ${this.getPlayerLogName(target)} 使用【过河拆桥】弃置了${cardInfo.zone === 'hand' ? '手牌' : cardInfo.zone === 'equip' ? '装备' : '判定牌'}${Utils.formatCard(cardInfo.card)}`, 'card');
-                this.emit('card_removed', { targetId: target.id, cardId: cardInfo.cardId, card: cardInfo.card.toJSON ? cardInfo.card.toJSON() : cardInfo.card, zone: cardInfo.zone, gameState: this.getGameState() });
-                return { success: true, discarded: cardInfo.card.toJSON ? cardInfo.card.toJSON() : cardInfo.card };
-            }
-        }
-        return { success: true };
+        return this.trickSystem.executeGuohe(player, target, card);
     }
 
     async executeShunshou(player, target, card) {
-        if (!target) return { success: false, error: '需要目标' };
-
-        const beforeTargetCtx = { source: player, target, cardKey: 'shunshou', card, cancelled: false };
-        await this.triggerTiming('beforeTargeted', beforeTargetCtx);
-        if (beforeTargetCtx.cancelled) {
-            return { success: false, error: beforeTargetCtx.cancelReason || '目标不可被指定' };
-        }
-
-        const available = this.getTargetCards(target);
-        if (available.length === 0) return { success: true };
-
-        const shunshouResp = await this.requestResponse(player, {
-            responseType: 'shunshou_select',
-            reason: `请选择要获得 ${target.name} 的哪张牌`,
-            extraEmitData: {
-                targetId: target.id,
-                availableCards: available.map(c => ({
-                    cardId: c.cardId,
-                    card: c.card.toJSON ? c.card.toJSON() : c.card,
-                    zone: c.zone,
-                    slot: c.slot
-                }))
-            },
-            aiDecide: async () => {
-                await this.aiWait(800, 400, 400);
-                return { card: available[Math.floor(Math.random() * available.length)] };
-            }
-        });
-
-        if (shunshouResp.cardId) {
-            const cardInfo = available.find(c => c.cardId === shunshouResp.cardId);
-            if (cardInfo) {
-                await this.takeCardFromPlayer(target, cardInfo.card, player, { reason: 'shunshou' });
-                this.log(`${this.getPlayerLogName(player)} 对 ${this.getPlayerLogName(target)} 使用【顺手牵羊】获得了${cardInfo.zone === 'hand' ? '手牌' : cardInfo.zone === 'equip' ? '装备' : '判定牌'}${Utils.formatCard(cardInfo.card)}`, 'card');
-                this.emit('card_stolen', { sourceId: player.id, targetId: target.id, cardId: cardInfo.cardId, zone: cardInfo.zone, gameState: this.getGameState() });
-                return { success: true, gained: cardInfo.card.toJSON ? cardInfo.card.toJSON() : cardInfo.card };
-            }
-        }
-        return { success: true };
+        return this.trickSystem.executeShunshou(player, target, card);
     }
 
+    // 第 32 批 P33a（2026-06-15）：getTargetCards 委托 CardQueryService
     getTargetCards(target) {
-        const cards = [];
-        for (const c of target.handCards) {
-            cards.push({ card: c, cardId: c.id, zone: 'hand' });
-        }
-        for (const [slot, equip] of Object.entries(target.equipments)) {
-            if (equip) cards.push({ card: equip, cardId: equip.id, zone: 'equip', slot });
-        }
-        const judgeList = this.judgeCards.get(target.id) || [];
-        for (const jc of judgeList) {
-            cards.push({ card: jc, cardId: jc.id || jc.key, zone: 'judge' });
-        }
-        return cards;
+        return this.cardQueryService.getTargetCards(target);
     }
 
+    // 第 32 批 P33a（2026-06-15）：removeCardFromTarget 委托 CardQueryService
     async removeCardFromTarget(target, cardInfo) {
-        if (!cardInfo.card) {
-            if (cardInfo.zone === 'hand') {
-                target.handCards = target.handCards.filter(c => c.id !== cardInfo.cardId);
-            } else if (cardInfo.zone === 'equip') {
-                target.equipments[cardInfo.slot] = null;
-            } else if (cardInfo.zone === 'judge') {
-                const judgeList = this.judgeCards.get(target.id) || [];
-                this.judgeCards.set(target.id, judgeList.filter(c => (c.id || c.key) !== cardInfo.cardId));
-                target.judgeCards = target.judgeCards.filter(c => (c.id || c.key) !== cardInfo.cardId);
-            }
-            return;
-        }
-
-        if (cardInfo.zone === 'hand') {
-            const previousCount = target.handCards.length;
-            target.handCards = target.handCards.filter(c => c.id !== cardInfo.cardId);
-            await this.discardCards([cardInfo.card], target);
-            if (target.handCards.length === 0 && previousCount > 0) {
-                await this.triggerTiming('afterHandCardLost', { playerId: target.id, lostCount: 1 });
-            }
-        } else if (cardInfo.zone === 'equip') {
-            const slot = cardInfo.slot || Object.keys(target.equipments).find(key => target.equipments[key] && target.equipments[key].id === cardInfo.card.id);
-            if (slot) {
-                const oldEquip = target.equipments[slot];
-                target.equipments[slot] = null;
-                await this.discardCards([cardInfo.card], target);
-                this.emit('equip_change', { playerId: target.id, slot, card: null, timestamp: Date.now() });
-                await this.triggerTiming('afterEquipLost', { playerId: target.id, slot, lostCard: cardInfo.card });
-                // P1+P2 合并（2026-06-13）：zhangba 装备被卸下时移除 skill 实例
-                this._detachEquipmentSkill(target, oldEquip || cardInfo.card);
-            }
-        } else if (cardInfo.zone === 'judge') {
-            const judgeList = this.judgeCards.get(target.id) || [];
-            this.judgeCards.set(target.id, judgeList.filter(c => (c.id || c.key) !== cardInfo.cardId));
-            target.judgeCards = target.judgeCards.filter(c => (c.id || c.key) !== cardInfo.cardId);
-            await this.discardCards([cardInfo.card], target);
-        }
+        return await this.cardQueryService.removeCardFromTarget(target, cardInfo);
     }
 
     async executeJuedou(initiator, target, card) {
-        if (!target) return { success: false, error: '需要目标' };
-
-        const beforeTargetCtx = { source: initiator, target, cardKey: 'juedou', card, cancelled: false };
-        await this.triggerTiming('beforeTargeted', beforeTargetCtx);
-        if (beforeTargetCtx.cancelled) {
-            return { success: false, error: beforeTargetCtx.cancelReason || '目标不可被指定' };
-        }
-
-        this.log(`${this.getPlayerLogName(initiator)} 对 ${this.getPlayerLogName(target)} 使用【决斗】`, 'card', { playerId: initiator.id, targetId: target.id, cardKey: 'juedou' });
-
-        let attacker = target;
-        let defender = initiator;
-
-        while (true) {
-            if (this.gameState === 'ended') return { success: true, gameEnded: true };
-
-            // 第 24 批（2026-06-12）：无双改造
-            // 改调统一查询接口 e.skillRegistry.getRequiredShaCountForJuedou(attacker, defender, card)
-            // 替代原来的 triggerTimingSync('modifyJuedouShaNeeded')（0 个技能监听，无双永远不触发）
-            // 见 MIGRATION_CLIENT_TODO.md:2225 P2 任务
-            const needShaCount = this.skillRegistry?.getRequiredShaCountForJuedou(attacker, defender, card) || 1;
-            const wushuangActive = needShaCount > 1;
-            const extraReason = wushuangActive ? '（无双效果：需打出两张杀）' : '';
-
-            // 统一杀响应流程：canRespondSha → askingForSha（激将）→ producingSha → 手牌出杀 → afterShaPlayed
-            const shaResult = await this.executeShaResponse(attacker, defender, card, {
-                shaNeeded: needShaCount,
-                extraReason
-            });
-
-            if (!shaResult.dodged) {
-                this.log(`${this.getPlayerLogName(attacker)} 未打出足够的【杀】（需要${needShaCount}张，打出${shaResult.playedCount || 0}张），决斗失败`, 'damage', { playerId: attacker.id, responseTo: 'juedou', failed: true });
-                await this.dealDamageAsync(attacker, defender, 1, 'normal', false, card);
-                return { success: true, loser: attacker.id };
-            }
-
-            [attacker, defender] = [defender, attacker];
-        }
+        return this.trickSystem.executeJuedou(initiator, target, card);
     }
 
     async executeAOE(source, targets, type, card) {
-        const responseType = type === 'nanman' ? 'sha' : 'shan';
-        const responseName = type === 'nanman' ? '杀' : '闪';
-        const cardName = type === 'nanman' ? '南蛮入侵' : '万箭齐发';
-
-        const results = [];
-        const aoeTargets = this.getCounterClockwiseTargets(source, false);
-        for (const target of aoeTargets) {
-            if (this.gameState === 'ended') break;
-
-            const beforeTargetCtx = { source, target, cardKey: type, card, cancelled: false };
-            await this.triggerTiming('beforeTargeted', beforeTargetCtx);
-            // P1 完成版（2026-06-13）：藤甲（AOE 路径）改为 dispatchTiming
-            // TengjiaSkill.onBeforeTargeted 处理 cardKey='nanman'/'wanjian' 路径
-            await this.skillRegistry?.dispatchTiming('beforeTargeted', beforeTargetCtx, target);
-            if (beforeTargetCtx.cancelled) {
-                results.push({ targetId: target.id, responded: false, dodged: true, reason: beforeTargetCtx.cancelReason || '目标不可被指定' });
-                continue;
-            }
-
-            // 检查是否无法响应
-            if (this.isCannotRespond(target.id, 'aoe') || this.isCannotRespond(target.id, 'all')) {
-                this.log(`${this.getPlayerLogName(target)} 无法响应【${cardName}】，受到伤害`, 'damage', { playerId: target.id, responseTo: type, failed: true });
-                await this.dealDamageAsync(target, source, 1, 'normal', false, card);
-                results.push({ targetId: target.id, responded: false, damaged: true, reason: 'cannotRespond' });
-                continue;
-            }
-
-            const isWuxieCancelled = await this.askForWuxieForTarget(source, cardName, target);
-            if (isWuxieCancelled) {
-                this.log(`【${cardName}】对 ${this.getPlayerLogName(target)} 的效果被无懈可击抵消`, 'system');
-                results.push({ targetId: target.id, responded: false, dodged: true, reason: 'wuxie' });
-                await this.sleep(800);
-                continue;
-            }
-
-            // 万箭齐发时调用统一闪响应流程；八卦阵由 producingShan 时点监听器处理（杀/AOE 都生效）
-            if (type === 'wanjian') {
-                const shanResult = await this.executeShanResponse(target, source, card, {
-                    isAoe: 'wanjian',
-                    shanNeeded: 1
-                });
-                if (shanResult.dodged) {
-                    this.log(`${this.getPlayerLogName(target)} 成功响应【万箭齐发】`, 'card', { playerId: target.id, cardKey: 'shan', responseTo: 'wanjian' });
-                    results.push({ targetId: target.id, responded: true });
-                } else {
-                    this.log(`${this.getPlayerLogName(target)} 未打出【闪】，受到【万箭齐发】伤害`, 'damage', { playerId: target.id, responseTo: 'wanjian', failed: true });
-                    await this.dealDamageAsync(target, source, 1, 'normal', false, card);
-                    results.push({ targetId: target.id, responded: false, damaged: true });
-                }
-                if (!target.isAI) await this.sleep(800);
-                else await this.aiWait(1000, 500, 600);
-                continue;
-            }
-
-            // 南蛮入侵：调用统一杀响应流程
-            if (type === 'nanman') {
-                const shaResult = await this.executeShaResponse(target, source, card, {
-                    isAoe: 'nanman',
-                    shaNeeded: 1
-                });
-                if (shaResult.dodged) {
-                    this.log(`${this.getPlayerLogName(target)} 成功响应【南蛮入侵】`, 'card', { playerId: target.id, cardKey: 'sha', responseTo: 'nanman' });
-                    results.push({ targetId: target.id, responded: true });
-                } else {
-                    this.log(`${this.getPlayerLogName(target)} 未打出【杀】，受到【南蛮入侵】伤害`, 'damage', { playerId: target.id, responseTo: 'nanman', failed: true });
-                    await this.dealDamageAsync(target, source, 1, 'normal', false, card);
-                    results.push({ targetId: target.id, responded: false, damaged: true });
-                }
-                if (!target.isAI) await this.sleep(800);
-                else await this.aiWait(1000, 500, 600);
-                continue;
-            }
-
-            // 保留旧版出杀响应逻辑（理论上不会走到这里）
-        }
-
-        return { success: true, results };
+        // 顶层薄委托到 AOETrickSystem（保留旧 4 参签名）
+        // targets 参数在新实现中由 AOETrickSystem 自动过滤（除 source 外所有存活角色）
+        const options = type === 'nanman'
+            ? { requireSha: true, damageType: 'normal', cardKey: 'nanman' }
+            : { requireShan: true, damageType: 'normal', cardKey: 'wanjian' };
+        return this.trickSystem.executeAOE(source, card, options);
     }
 
-    /**
-     * 桃园结义 AOE 锦囊效果
-     * 第 31 批 P31a（2026-06-15）：AOE 业务（无懈可击、目标列表）保留在本方法，
-     * 每目标回血统一调底层 HealSystem.healAsync
-     */
     async executeTaoyuan(source) {
-        this.log(`【${this.getPlayerLogName(source)}】使用【桃园结义】`, 'card', { cardKey: 'taoyuan' });
-
-        const taoyuanTargets = [...this.getCounterClockwiseTargets(source, true)];
-        if (!source.isDead) {
-            taoyuanTargets.unshift(source);
-        }
-        for (const p of taoyuanTargets) {
-            if (p.isDead || p.hp >= p.maxHp) continue;
-            const isWuxieCancelled = await this.askForWuxieForTarget(source, '桃园结义', p);
-            if (isWuxieCancelled) {
-                this.log(`【桃园结义】对 ${this.getPlayerLogName(p)} 的效果被无懈可击抵消`, 'system');
-                await this.sleep(800);
-                continue;
-            }
-            // 统一调底层 healSystem（不再硬编码 hp += 1 + emit('heal')）
-            await this.healSystem.healAsync(p, source, 1, {
-                reason: 'taoyuan',
-                cardKey: 'taoyuan'
-            });
-            await this.sleep(800);
-        }
-        return { success: true };
+        return this.trickSystem.executeTaoyuan(source);
     }
 
     async executeLebusishu(player, target, card) {
-        if (!target) return { success: false, error: '需要目标' };
-
-        const beforeTargetCtx = { source: player, target, cardKey: 'lebusishu', card, cancelled: false };
-        await this.triggerTiming('beforeTargeted', beforeTargetCtx);
-        if (beforeTargetCtx.cancelled) {
-            return { success: false, error: beforeTargetCtx.cancelReason || '目标不可被指定' };
-        }
-
-        if (!this.judgeCards.has(target.id)) {
-            this.judgeCards.set(target.id, []);
-        }
-
-        const judgeList = this.judgeCards.get(target.id);
-        if (judgeList.some(c => c.key === 'lebusishu')) {
-            return { success: false, error: '目标判定区已有乐不思蜀' };
-        }
-
-        const judgeCard = card || { key: 'lebusishu', name: '乐不思蜀', id: 'lebusishu_' + Date.now() };
-        judgeList.push(judgeCard);
-        if (!target.judgeCards.some(c => c.key === 'lebusishu')) {
-            target.judgeCards.push(judgeCard);
-        }
-
-        return { success: true };
+        return this.trickSystem.executeLebusishu(player, target, card);
     }
 
     async executeBingliang(player, target, card) {
-        if (!target) return { success: false, error: '需要目标' };
-
-        const beforeTargetCtx = { source: player, target, cardKey: 'bingliang', card, cancelled: false };
-        await this.triggerTiming('beforeTargeted', beforeTargetCtx);
-        if (beforeTargetCtx.cancelled) {
-            return { success: false, error: beforeTargetCtx.cancelReason || '目标不可被指定' };
-        }
-
-        if (!this.judgeCards.has(target.id)) {
-            this.judgeCards.set(target.id, []);
-        }
-
-        const judgeList = this.judgeCards.get(target.id);
-        if (judgeList.some(c => c.key === 'bingliang')) {
-            return { success: false, error: '目标判定区已有兵粮寸断' };
-        }
-
-        const judgeCard = card || { key: 'bingliang', name: '兵粮寸断', id: 'bingliang_' + Date.now() };
-        judgeList.push(judgeCard);
-        if (!target.judgeCards.some(c => c.key === 'bingliang')) {
-            target.judgeCards.push(judgeCard);
-        }
-
-        return { success: true };
+        return this.trickSystem.executeBingliang(player, target, card);
     }
 
     executeShandian(player, card) {
-        if (this.judgeCards.has(player.id)) {
-            const judgeList = this.judgeCards.get(player.id);
-            if (judgeList.some(c => c.key === 'shandian')) {
-                return { success: false, error: '你判定区已有闪电' };
-            }
-        } else {
-            this.judgeCards.set(player.id, []);
-        }
-
-        const judgeCard = card || { key: 'shandian', name: '闪电', id: 'shandian_' + Date.now() };
-        this.judgeCards.get(player.id).push(judgeCard);
-        if (!player.judgeCards.some(c => c.key === 'shandian')) {
-            player.judgeCards.push(judgeCard);
-        }
-
-        return { success: true };
+        return this.trickSystem.executeShandian(player, card);
     }
 
     async revealCardsAsync(options = {}) {
@@ -2297,382 +1997,19 @@ export class GameEngine extends EventEmitter {
     }
 
     async executeHuogong(player, target, card) {
-        if (!target) return { success: false, error: '需要目标' };
-
-        const beforeTargetCtx = { source: player, target, cardKey: 'huogong', card, cancelled: false };
-        await this.triggerTiming('beforeTargeted', beforeTargetCtx);
-        if (beforeTargetCtx.cancelled) {
-            return { success: false, error: beforeTargetCtx.cancelReason || '目标不可被指定' };
-        }
-
-        this.log(`${this.getPlayerLogName(player)} 对 ${this.getPlayerLogName(target)} 使用【火攻】`, 'card', { playerId: player.id, targetId: target.id, cardKey: 'huogong' });
-
-        if (target.handCards.length === 0) {
-            this.log(`${this.getPlayerLogName(target)} 没有手牌，火攻无效`, 'system');
-            return { success: true, effective: false };
-        }
-
-        const revealResult = await this.revealCardsAsync({
-            player: target,
-            source: player,
-            context: 'huogong',
-            responseType: 'huogong_show',
-            reason: '火攻：请展示一张手牌'
-        });
-
-        if (!revealResult.success || revealResult.cards.length === 0) {
-            this.log(`${this.getPlayerLogName(target)} 没有手牌展示，火攻无效`, 'system');
-            return { success: true, effective: false };
-        }
-
-        const shownCard = revealResult.cards[0];
-        const shownSuit = typeof shownCard.suit === 'object' ? shownCard.suit.name : shownCard.suit;
-        const suitIcon = SUIT_NAMES[shownSuit] || shownSuit;
-        const suitNameCN = SUIT_NAMES_CN[shownSuit] || shownSuit;
-        const shownCardData = shownCard.toJSON ? shownCard.toJSON() : shownCard;
-
-        let matchCard = null;
-
-        const huogongResp = await this.requestResponse(player, {
-            responseType: 'huogong_match',
-            reason: `火攻：${target.name}展示了${suitIcon}花色，是否弃置一张${suitNameCN}花色手牌？`,
-            extraEmitData: {
-                sourcePlayerId: target.id,
-                shownCard: shownCardData
-            },
-            aiDecide: async () => {
-                await this.aiWait(1000, 500, 500);
-                const found = player.handCards.find(c => {
-                    const cardSuit = typeof c.suit === 'object' ? c.suit.name : c.suit;
-                    return cardSuit === shownSuit;
-                });
-                return found ? { card: found } : null;
-            }
-        });
-
-        if (huogongResp.cardId) {
-            const selectedCard = player.handCards.find(c => c.id === huogongResp.cardId);
-            if (selectedCard) {
-                const selectedSuit = typeof selectedCard.suit === 'object' ? selectedCard.suit.name : selectedCard.suit;
-                if (selectedSuit === shownSuit) {
-                    matchCard = selectedCard;
-                }
-            }
-        }
-
-        if (matchCard) {
-            await this.discardCard(player, matchCard, { reason: 'huogong' });
-            this.log(`${this.getPlayerLogName(player)} 弃置了${suitNameCN}花色手牌，火攻生效`, 'card');
-            await this.dealDamageAsync(target, player, 1, 'fire', false, card);
-            return { success: true, effective: true };
-        } else {
-            this.log(`${this.getPlayerLogName(player)} 未弃置${suitNameCN}花色手牌，火攻无效`, 'card');
-            return { success: true, effective: false };
-        }
+        return this.trickSystem.executeHuogong(player, target, card);
     }
 
     async executeTiesuo(player, targets, card) {
-        const validTargets = (targets || []).filter(t => !t.isDead);
-        if (validTargets.length === 0) return { success: false, error: '需要目标' };
-
-        const filteredTargets = [];
-        for (const t of validTargets) {
-            const beforeTargetCtx = { source: player, target: t, cardKey: 'tiesuo', card, cancelled: false };
-            await this.triggerTiming('beforeTargeted', beforeTargetCtx);
-            if (!beforeTargetCtx.cancelled) {
-                filteredTargets.push(t);
-            }
-        }
-        if (filteredTargets.length === 0) return { success: false, error: '目标不可被指定' };
-
-        const targetNames = filteredTargets.map(t => t.name).join('、');
-        for (const target of filteredTargets) {
-            const isWuxieCancelled = await this.askForWuxieForTarget(player, '铁索连环', target);
-            if (isWuxieCancelled) {
-                this.log(`【铁索连环】对 ${this.getPlayerLogName(target)} 的效果被无懈可击抵消`, 'system');
-                await this.sleep(800);
-                continue;
-            }
-            // 第 19 批（2026-06-12）：铁索连环 toggle 横置改用 ChainStateSystem
-            // 旧实现：直接 `target.chained = !target.chained` + emit('chain_change')
-            //   + 仅 chained=true 时触发 afterFlipOrChain（与官方规则不符）
-            // 新实现：toggleChainAsync — 自动触发 beforeChain / afterChain / beforeUnchain / afterUnchain 时点
-            //   + emit('player_chain' + 旧事件向后兼容) + log 统一
-            await this.chainStateSystem.toggleChainAsync(target, {
-                reason: 'tiesuo',
-                source: player,
-                skill: 'tiesuo'
-            });
-        }
-
-        this.log(`${this.getPlayerLogName(player)} 使用【铁索连环】，目标：${targetNames}`, 'card', { playerId: player.id, targetIds: validTargets.map(t => t.id), cardKey: 'tiesuo' });
-        return { success: true };
+        return this.trickSystem.executeTiesuo(player, targets, card);
     }
 
     async executeWugu() {
-        const alivePlayers = this.players.filter(p => !p.isDead);
-        const count = alivePlayers.length;
-        const wuguCards = [];
-
-        for (let i = 0; i < count; i++) {
-            const card = this.deck.draw();
-            if (card) wuguCards.push(card);
-        }
-
-        this.log(`使用【五谷丰登】，亮出 ${wuguCards.length} 张牌`, 'card', { cardKey: 'wugu', playerCount: count });
-
-        const revealedCards = [...wuguCards];
-        const selectedCards = [];
-        const cardOwners = {};
-
-        const currentPlayer = this.getCurrentPlayer();
-        const selectingOrder = [currentPlayer, ...this.getCounterClockwiseTargets(currentPlayer, false)];
-
-        this.emit('wugu_reveal', { cards: wuguCards.map(c => c.toJSON ? c.toJSON() : c), selectingOrder: selectingOrder.map(p => p.id), gameState: this.getGameState() });
-
-        for (const player of selectingOrder) {
-            if (player.isDead || revealedCards.length === 0) continue;
-
-            this.emit('wugu_selecting', { playerId: player.id, cardOwners: Object.fromEntries(Object.entries(cardOwners)), gameState: this.getGameState() });
-
-            const isWuxieCancelled = await this.askForWuxieForTarget(currentPlayer, '五谷丰登', player);
-            if (isWuxieCancelled) {
-                this.log(`【五谷丰登】对 ${this.getPlayerLogName(player)} 的效果被无懈可击抵消`, 'system');
-                await this.sleep(800);
-                continue;
-            }
-
-            let selectedCard = null;
-
-            const cardValues = {
-                'sha': 3, 'shan': 2, 'juedou': 3, 'nanman': 3, 'wanjian': 3,
-                'wugu': 2, 'taoyuan': 2, 'guohe': 2, 'shunshou': 3, 'wuxie': 4,
-                'lebusishu': 2, 'bingliang': 2, 'shandian': 1, 'huogong': 2, 'jiedao': 2
-            };
-            const pickBestCard = () => {
-                let bestCard = revealedCards[0];
-                let bestValue = 0;
-                for (const card of revealedCards) {
-                    const value = cardValues[card.key] || 1;
-                    if (value > bestValue) {
-                        bestValue = value;
-                        bestCard = card;
-                    }
-                }
-                return bestCard;
-            };
-
-            const wuguResp = await this.requestResponse(player, {
-                responseType: 'wugu_select',
-                reason: '五谷丰登：请选择一张牌',
-                extraEmitData: {
-                    revealedCards: revealedCards.map(c => c.toJSON ? c.toJSON() : c),
-                    cardOwners: cardOwners,
-                    selectedCards: selectedCards.map(c => c.id)
-                },
-                aiDecide: async () => {
-                    await this.aiWait(1500, 800, 800);
-                    return { card: pickBestCard() };
-                }
-            });
-
-            let autoAssigned = false;
-            if (wuguResp.cardId) {
-                selectedCard = revealedCards.find(c => c.id === wuguResp.cardId);
-            }
-            if (!selectedCard) {
-                selectedCard = revealedCards[0];
-                autoAssigned = true;
-            }
-
-            if (selectedCard) {
-                const cardIndex = revealedCards.indexOf(selectedCard);
-                if (cardIndex !== -1) {
-                    revealedCards.splice(cardIndex, 1);
-                }
-
-                selectedCards.push(selectedCard);
-                cardOwners[selectedCard.id] = player.id;
-
-                // 第 5 批 Step 3（2026-06-10）卡牌转移系统：走 gainCardsToHandAsync 统一入口
-                await this.gainCardsToHandAsync(player, [selectedCard], {
-                    reason: autoAssigned ? 'wugu_auto' : 'wugu',
-                    source: 'judge'
-                });
-                this.log(`${this.getPlayerLogName(player)} ${autoAssigned ? '超时未选择，自动获得' : '从五谷丰登中选择了'}【${selectedCard.name}】`, 'card', { playerId: player.id, cardKey: selectedCard.key, cardName: selectedCard.name, source: autoAssigned ? 'wugu_auto' : 'wugu' });
-                this.emit('wugu_selected', {
-                    playerId: player.id,
-                    cardId: selectedCard.id,
-                    card: selectedCard.toJSON ? selectedCard.toJSON() : selectedCard,
-                    remainingCards: revealedCards.map(c => c.toJSON ? c.toJSON() : c),
-                    cardOwners,
-                    autoAssigned,
-                    gameState: this.getGameState()
-                });
-                this.emit('card_transfer', {
-                    fromId: null,
-                    toId: player.id,
-                    cards: [selectedCard.toJSON ? selectedCard.toJSON() : selectedCard],
-                    reason: autoAssigned ? 'wugu_auto' : 'wugu',
-                    timestamp: Date.now()
-                });
-            }
-        }
-
-        if (revealedCards.length > 0) {
-            await this.discardCards(revealedCards, null);
-            this.log(`【五谷丰登】剩余 ${revealedCards.length} 张牌进入弃牌堆`, 'system');
-        }
-
-        this.emit('wugu_complete', { cardOwners, discardedCount: revealedCards.length, gameState: this.getGameState() });
-
-        return { success: true, cards: wuguCards.map(c => c.toJSON ? c.toJSON() : c), cardOwners };
+        return this.trickSystem.executeWugu();
     }
 
     async executeJiedao(player, targetA, targetB, card) {
-        if (!targetA) return { success: false, error: '需要目标' };
-        if (!targetA.equipments.weapon) return { success: false, error: '目标没有武器' };
-
-        const beforeTargetCtx = { source: player, target: targetA, cardKey: 'jiedao', card, cancelled: false };
-        await this.triggerTiming('beforeTargeted', beforeTargetCtx);
-        if (beforeTargetCtx.cancelled) {
-            return { success: false, error: beforeTargetCtx.cancelReason || '目标不可被指定' };
-        }
-
-        if (!targetB) {
-            const attackRange = this.getAttackRange(targetA);
-            const validTargets = this.players.filter(p => !p.isDead && p.id !== targetA.id && this.isInAttackRange(targetA, p));
-            if (validTargets.length === 0) {
-                return { success: false, error: '目标攻击范围内没有其他角色' };
-            }
-            if (player.isAI) {
-                const nonTeammates = validTargets.filter(p => !this.isTeammate(player, p));
-                targetB = nonTeammates.length > 0 
-                    ? nonTeammates.reduce((a, b) => a.hp < b.hp ? a : b)
-                    : validTargets[0];
-            } else {
-                this.emit('response_required', {
-                    playerId: player.id,
-                    responseType: 'jiedao_target_b',
-                    reason: `请选择 ${targetA.name} 攻击范围内的目标`,
-                    targetAId: targetA.id,
-                    validTargetIds: validTargets.map(p => p.id),
-                    timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
-                });
-                const resp = await this.waitForResponse(player.id, 'jiedao_target_b', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
-                if (resp.targetId) {
-                    targetB = this.players.find(p => p.id === resp.targetId);
-                }
-                if (!targetB) {
-                    return { success: false, error: '未选择攻击目标' };
-                }
-            }
-        }
-
-        this.log(`${this.getPlayerLogName(player)} 对 ${this.getPlayerLogName(targetA)} 使用【借刀杀人】，指定 ${this.getPlayerLogName(targetB)} 为攻击目标`, 'card', { playerId: player.id, targetId: targetA.id, cardKey: 'jiedao' });
-
-        // 统一路径：让 targetA 出杀（AI 自动选/人类弹窗）
-        // targetA 出的杀是"使用杀流程"（executeSha），不是"响应杀流程"（executeShaResponse）
-        // 之后 targetB 需走完整的 executeShanResponse 闪响应流程
-        const jiedaoResult = await this._promptAndPlayJiedaoSha(targetA, player, targetB);
-        if (jiedaoResult.used) {
-            return { success: true, usedWeapon: true, usedSha: jiedaoResult.card };
-        }
-
-        // targetA 未出杀 → 武器归 player
-        return this._transferJiedaoWeapon(targetA, player);
-    }
-
-    /**
-     * 借刀：让 targetA 对 targetB 使用【杀】
-     * AI 自动选第一张杀；人类弹窗 emit('response_required', 'sha')
-     * @returns {Object} { used: boolean, card?, convertedBy? }
-     */
-    async _promptAndPlayJiedaoSha(targetA, player, targetB) {
-        const e = this;
-        const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
-
-        let shaCard = null;
-        let convertedBy = null;
-
-        if (targetA.isAI) {
-            // AI：找到第一张杀（不查转换——借刀借的是真杀，不走技能转换）
-            shaCard = targetA.handCards.find(c => shaKeys.includes(c.key));
-        } else {
-            // 人类：弹窗让 targetA 选牌或放弃
-            e.emit('response_required', {
-                playerId: targetA.id,
-                responseType: 'sha',
-                reason: `【${player.name}】借刀杀人，请对 ${targetB.name} 使用【杀】或放弃（武器归对方）`,
-                sourcePlayerId: player.id,
-                targetPlayerId: targetB.id,
-                timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
-            });
-            const response = await e.waitForResponse(targetA.id, 'sha', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
-            if ((response.response === 'play' || response.response === 'sha') && response.cardId) {
-                shaCard = targetA.handCards.find(c => c.id === response.cardId);
-            }
-        }
-
-        if (!shaCard) {
-            return { used: false };
-        }
-
-        // 消耗 shaCard（从手牌移除 + 进弃牌堆）
-        await e.useCardFromHand(targetA, shaCard, { reason: 'use' });
-        e.emit('card_played', {
-            playerId: targetA.id,
-            cardId: shaCard.id,
-            card: shaCard.toJSON ? shaCard.toJSON() : shaCard,
-            targets: [targetB.id],
-            useAs: convertedBy ? 'sha' : undefined,
-            convertedBy: convertedBy || undefined,
-            effectiveCardName: convertedBy ? '杀' : undefined,
-            actionType: ACTION_TYPES.USE,
-            gameState: e.getGameState()
-        });
-        e.log(`${e.getPlayerLogName(targetA)} 对 ${e.getPlayerLogName(targetB)} 使用【杀】（借刀杀人）`, 'card');
-
-        // 调用 executeSha 走完整的"使用杀流程"：杀使用时点 + 闪响应（targetB 走 executeShanResponse）+ 杀抵消后时点 + 伤害
-        // skipShaCount=true 避免受 attacker.shaCount 限制（借刀是强制的）
-        // skipJiuConsume=true 避免消耗 attacker 酒buff（酒buff是 attacker 自己的，借刀不消耗）
-        await e.executeSha(targetA, targetB, {
-            skipShaCount: true,
-            skipJiuConsume: true,
-            card: shaCard,
-            viaJiedao: true
-        }, shaCard);
-
-        return { used: true, card: shaCard, convertedBy };
-    }
-
-    /**
-     * 借刀：targetA 未出杀 → 武器归 player
-     * @returns {Object} { success: true, usedWeapon: false, gainedWeapon }
-     */
-    async _transferJiedaoWeapon(targetA, player) {
-        const weapon = targetA.equipments.weapon;
-        if (!weapon) {
-            return { success: true, usedWeapon: false };
-        }
-        targetA.equipments.weapon = null;
-        // 第 5 批 Step 3（2026-06-10）卡牌转移系统：走 gainCardsToHandAsync 统一入口
-        await this.gainCardsToHandAsync(player, [weapon], {
-            reason: 'jiedao',
-            source: 'equip',
-            fromPlayer: targetA
-        });
-        await this.triggerTiming('afterEquipLost', { playerId: targetA.id, slot: 'weapon', lostCard: weapon });
-        this.log(`${this.getPlayerLogName(targetA)} 未出杀，武器归 ${this.getPlayerLogName(player)}`, 'card');
-        this.emit('equip_change', { playerId: targetA.id, slot: 'weapon', card: null, oldEquip: weapon.toJSON ? weapon.toJSON() : weapon });
-        this.emit('card_transfer', {
-            fromId: targetA.id,
-            toId: player.id,
-            cards: [weapon.toJSON ? weapon.toJSON() : weapon],
-            reason: 'jiedao',
-            timestamp: Date.now()
-        });
-        return { success: true, usedWeapon: false, gainedWeapon: weapon.toJSON ? weapon.toJSON() : weapon };
+        return this.trickSystem.executeJiedao(player, targetA, targetB, card);
     }
 
     dealDamage(target, source, amount, type = 'normal', fromChain = false, card = null) {

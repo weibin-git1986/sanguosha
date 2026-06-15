@@ -77,7 +77,12 @@ function makeEngine(opts = {}) {
         loseCardsFromHandAsync: vi.fn().mockResolvedValue({ success: true }),
         gainCardsToHandAsync: vi.fn().mockResolvedValue({ success: true }),
         discardCard: vi.fn().mockResolvedValue({ success: true }),
-        executeAOE: vi.fn().mockResolvedValue({ success: true }),
+        // 第 32 批 P33d（2026-06-15）：executeAOE 改走 trickSystem
+        trickSystem: {
+            executeAOE: opts.executeAOE || vi.fn().mockResolvedValue({ success: true })
+        },
+        // 保留旧引用（向下兼容）
+        executeAOE: opts.executeAOE || vi.fn().mockResolvedValue({ success: true }),
         executeSha: vi.fn().mockResolvedValue({ success: true }),
         loseHpAsync: vi.fn().mockResolvedValue({ success: true }),
         calculateDistance: vi.fn().mockReturnValue(1),
@@ -726,7 +731,7 @@ describe('第 14 批 - SkillRegistry 集成', () => {
         const ctx = { skillId: 'luanji', additionalData: { cardIds: [player.handCards[0].id, player.handCards[1].id] } };
         await e.skillRegistry.dispatchTiming('onActivateSkill', ctx, player);
         // executeAOE 已被调用
-        expect(e.executeAOE).toHaveBeenCalled();
+        expect(e.trickSystem.executeAOE).toHaveBeenCalled();
     });
 });
 

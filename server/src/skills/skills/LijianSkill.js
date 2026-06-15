@@ -177,7 +177,7 @@ export class LijianSkill extends ActiveSkill {
             rank: 0,
             id: `lijian_juedou_${Date.now()}`
         };
-        const juedouResult = await e.executeJuedou(target1, target2, juedouCard);
+        const juedouResult = await e.trickSystem.executeJuedou(target1, target2, juedouCard);
 
         // 9. emit skill_activated
         //     注意：限一次的 recordSkillUsed 由 GameEngine.activateSkill 末尾统一兜底

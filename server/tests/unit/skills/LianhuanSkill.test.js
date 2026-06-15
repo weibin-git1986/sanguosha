@@ -61,6 +61,9 @@ function makePlayer(id, opts = {}) {
 }
 
 function makeEngine(opts = {}) {
+    // 第 32 批 P33d（2026-06-15）：executeTiesuo 改走 trickSystem
+    // 两个引用指向同一 vi.fn 实例（保证 mock.calls 共享）
+    const _executeTiesuoMock = opts.executeTiesuo || vi.fn().mockResolvedValue({ success: true, chained: [], unchained: [] });
     const e = {
         players: opts.players || [],
         skillMigration: opts.skillMigration || { lianhuan: false },
@@ -77,7 +80,13 @@ function makeEngine(opts = {}) {
         getCurrentPlayer: vi.fn(() => e.players[0]),
         getSkillLimit: vi.fn(() => null),
         recordSkillUsed: vi.fn(),
-        executeTiesuo: opts.executeTiesuo || vi.fn().mockResolvedValue({ success: true, chained: [], unchained: [] }),
+        // 第 32 批 P33d（2026-06-15）：executeTiesuo 改走 trickSystem
+        // 两个引用指向同一 vi.fn 实例（_executeTiesuoMock，保证 mock.calls 共享）
+        trickSystem: {
+            executeTiesuo: _executeTiesuoMock
+        },
+        // 保留旧引用（向下兼容）
+        executeTiesuo: _executeTiesuoMock,
         recastCardAsync: opts.recastCardAsync || vi.fn().mockResolvedValue({ success: true, drawnCard: makeCard() }),
         loseCardsFromHandAsync: opts.loseCardsFromHandAsync || vi.fn().mockImplementation(async (player, cards) => {
             for (const c of cards) {
@@ -180,7 +189,7 @@ describe('LianhuanSkill - onActivateSkill 时点逻辑', () => {
         const skill = new LianhuanSkill(LIANHUAN_META, e);
         const player = makePlayer('p1', { handCards: [makeCard({ suit: 'club' })] });
         await skill.onActivateSkill({ skillId: 'guose', player }, player);
-        expect(e.executeTiesuo).not.toHaveBeenCalled();
+        expect(e.trickSystem.executeTiesuo).not.toHaveBeenCalled();
         expect(e.recastCardAsync).not.toHaveBeenCalled();
     });
 
@@ -190,7 +199,7 @@ describe('LianhuanSkill - onActivateSkill 时点逻辑', () => {
         const player = makePlayer('p1', { handCards: [makeCard({ suit: 'heart' })] });
         await skill.onActivateSkill({ skillId: 'lianhuan', player }, player);
         expect(e.log).toHaveBeenCalledWith(expect.stringContaining('没有梅花牌'), 'skill');
-        expect(e.executeTiesuo).not.toHaveBeenCalled();
+        expect(e.trickSystem.executeTiesuo).not.toHaveBeenCalled();
     });
 
     it('玩家拒绝发动 → 不执行铁索连环', async () => {
@@ -199,7 +208,7 @@ describe('LianhuanSkill - onActivateSkill 时点逻辑', () => {
         const skill = new LianhuanSkill(LIANHUAN_META, e);
         const player = makePlayer('p1', { handCards: [makeCard({ suit: 'club' })] });
         await skill.onActivateSkill({ skillId: 'lianhuan', player, targets: [makePlayer('p2')] }, player);
-        expect(e.executeTiesuo).not.toHaveBeenCalled();
+        expect(e.trickSystem.executeTiesuo).not.toHaveBeenCalled();
     });
 
     it('使用分支 → 选 1-2 个目标 + 暗双将亮将 + log + emit', async () => {
@@ -225,7 +234,7 @@ describe('LianhuanSkill - onActivateSkill 时点逻辑', () => {
 
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '连环');
         expect(e.loseCardsFromHandAsync).toHaveBeenCalled();
-        expect(e.executeTiesuo).toHaveBeenCalledWith(player, expect.any(Array), expect.objectContaining({ key: 'tiesuo' }));
+        expect(e.trickSystem.executeTiesuo).toHaveBeenCalledWith(player, expect.any(Array), expect.objectContaining({ key: 'tiesuo' }));
         expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({ skillId: 'lianhuan' }));
     });
 
@@ -368,7 +377,7 @@ describe('LianhuanSkill - AI 决策', () => {
         }, player);
 
         // 目标应包含自己
-        expect(e.executeTiesuo).toHaveBeenCalled();
+        expect(e.trickSystem.executeTiesuo).toHaveBeenCalled();
         const callArgs = e.executeTiesuo.mock.calls[0];
         expect(callArgs[1]).toContain(player);  // targets 包含自己
     });
@@ -410,6 +419,6 @@ describe('LianhuanSkill - 端到端：dispatchTiming("onActivateSkill")', () => 
             targets: [p2]
         }, player);
 
-        expect(e.executeTiesuo).toHaveBeenCalled();
+        expect(e.trickSystem.executeTiesuo).toHaveBeenCalled();
     });
 });
