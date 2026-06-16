@@ -5468,3 +5468,53 @@ E2E 冒烟 2/2 pass
 - GameEngine.js：-700 行（13 个 executeXxx 锦囊方法 + 2 借刀辅助 → 13 行薄委托）
 - 4 个技能类：路径改动 4 处（`e.executeXxx` → `e.trickSystem.executeXxx`）
 - 4 个测试文件：mock 改造 + 20 处断言改 trickSystem
+
+
+---
+
+### 第 40 批 P40 — 客户端制衡（孙权主动技）无弹窗 bug（2026-06-16）
+
+| 字段 | 值 |
+|---|---|
+| 触发场景 | 身份场 + 单武将模式（孙权），用户用调试模式将初始关羽切换为孙权 |
+| 症状 | 点击【制衡】按钮 → 服务端 emit `response_required` 携带 `responseType: 'zhiheng'` → 客户端**没有任何弹框**直接自动 pass |
+| 服务端日志 | `[GameEngine] handleResponse: response=pass, cardId=null, responseType=pass, extraData= null`（未显示任何对话框） |
+| 根因 | `showOnlineResponseDialog:656` 的 `isYesNoType` 白名单**漏了 `'zhiheng'`** |
+| 修复 | 把 `'zhiheng'` 加入 `isYesNoType` 列表（共 31 项） |
+| 关联 commit | 待提交 |
+
+**根因详解**：
+
+单武将模式下 `localPlayer.isDualHeroMode = false`、`skill.hidden = false`，所以 `_handleSkillResponseWithRevealCheck` 内 `isHiddenHeroSkill` 整条判定链全 false，落到 `showOnlineResponseDialog(buildSkillDialogOptions())` 兜底。
+
+兜底流程对 `responseType: 'zhiheng'` 的处理：
+1. 走 `default: cards = localPlayer.handCards.slice()` 拿到所有手牌
+2. 判定 `isYesNoType = false`（白名单缺 zhiheng）
+3. 触发 `:669` 自动 pass 条件 `cards.length === 0 && !isYesNoType && !hasJiushiOption && !hasNiepanOption && !hasJijiuOption && !isCardSelectType` —— 若用户此时**手牌为空**（或客户端 `localPlayer.handCards` 同步缺失），直接 `sendResponse('pass', null)`，全程不显示任何 UI
+4. 即便手牌非空，也错弹"卡选择对话框"（应弹"是否发动"yes/no 框），用户体验断裂
+
+**修复后流程**：
+- `isYesNoType` 命中 → 绕过 `:669` 自动 pass
+- 走 `:792-845` 的 `showYesNoDialog`，title='制衡'，message='是否发动【制衡】？弃置任意张牌，摸等量牌'
+- 点"是" → `sendResponse('use', null)`（responseType 来自 `_currentResponseType` = 'zhiheng'）→ 服务端 `askSkillUse` 命中 `resp.response === 'use'` → ZhihengSkill 继续推进到 `zhiheng_selectCards`
+- 点"否" → `sendResponse('pass', null)` → 正常取消
+
+**覆盖场景**：
+- 单武将模式（孙权）：isHiddenHeroSkill = false，命中 isYesNoType ✓
+- 明主双将模式（dualHeroSubMode='mingzhu'）：isHiddenHeroSkill = false，命中 isYesNoType ✓
+- 暗双将模式（dualHeroSubMode='an'）：isHiddenHeroSkill = true，命中 overlay 分支（与 isYesNoType 改动无关，保持原行为）✓
+- 客户端手牌为空场景：原本自动 pass → 修复后正常弹"是否发动"框（用户能选择不发动）✓
+
+**修改清单（1 file +1 -1）**：
+- [js/core/GameResponseDialog.js:656](file:///e:/WB/CODE/kimi_sanguosha/js/core/GameResponseDialog.js#L656)：`isYesNoType` 数组追加 `'zhiheng'`
+
+**测试基线**：95 files / 1846 tests passed | 1 skipped（与 P37+P38+P39 基线一致）
+**E2E 冒烟**：2/2 pass
+**防错建议**（未来 P41+ 候选）：
+- 任何新增"askSkillUse 第一步确认"的主动技都需同步加入 `isYesNoType` 列表（制衡原本就应在内，是漏网之鱼）
+- 可考虑在 `showOnlineResponseDialog` 入口加一个 `assert(isYesNoType || cards.length > 0 || hasXxxOption)` 防御性校验，在开发模式下 console.warn，避免同类静默 bug
+
+**教训**：
+- 客户端"主动技第一步 yes/no 确认"应该**主动归类**为 isYesNoType，而不是依赖具体 case 漏在兜底分支
+- `showOnlineResponseDialog` 兜底分支的"自动 pass"逻辑对所有不在白名单的 responseType 都有静默风险，新增 skill 时必须同时检查 isYesNoType/isCardSelectType 白名单
+
