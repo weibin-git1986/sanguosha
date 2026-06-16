@@ -61,10 +61,21 @@ export class TengjiaSkill extends EquipmentSkill {
      * @param {object} ctx - beforeShaResolve 上下文
      *   关键字段：card (含 key), damageElement ('normal' | 'fire' | 'thunder'), ignoreArmor, cancelled
      * @param {Player} player - 藤甲装备者（成为杀目标的玩家）
+     *
+     * 防错（P37 修复 — 2026-06-16）：
+     * - ShaUseSystem.handleTimingBeforeShaResolve 会**双 dispatch**（attacker + target），
+     *   仅靠 isEquipped(player) 过滤会出现"attacker 装备藤甲 → 杀被自己取消"的错误
+     * - 防御：藤甲是"防具"，仅 target 视角生效
+     *   → 如果 player === ctx.attacker（不是被杀的人），直接 return
      */
     onBeforeShaResolve(ctx, player) {
         if (!ctx || !player) return;
         if (ctx.cancelled) return;
+
+        // 防御性判断（P37）：藤甲仅对 target 生效
+        // beforeShaResolve 时点会 dispatch 给 attacker 和 target 双方
+        // attacker 装备的藤甲不应该影响"自己使用的杀"对别人的效果
+        if (player !== ctx.target) return;
 
         // 藤甲不防【火杀】【雷杀】
         if (ctx.damageElement && ctx.damageElement !== 'normal') return;

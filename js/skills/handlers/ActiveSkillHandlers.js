@@ -61,58 +61,11 @@ class RendeHandler extends ActiveSkillHandler {
     }
 }
 
-class ZhihengHandler extends ActiveSkillHandler {
-    constructor(skillMeta, player, game) {
-        super(skillMeta, player, game);
-    }
-
-    async canUseSkill(context = {}) {
-        return this.player.hand.length > 0;
-    }
-
-    async doExecute(context = {}) {
-        const { cardToDiscard } = context;
-        let discardCount = 0;
-
-        if (cardToDiscard && cardToDiscard.length > 0) {
-            for (const card of cardToDiscard) {
-                await this.player.discardCardFromHand(card, this.game, { reason: 'zhiheng' });
-                discardCount++;
-            }
-        } else {
-            const handSize = this.player.hand.length;
-            while (this.player.hand.length > 0) {
-                const card = this.player.hand[0];
-                await this.player.discardCardFromHand(card, this.game, { reason: 'zhiheng' });
-            }
-            discardCount = handSize;
-        }
-
-        const drawnCards = [];
-        for (let i = 0; i < discardCount; i++) {
-            const card = this.game.deck.pop();
-            if (card) {
-                drawnCards.push(card);
-                this.player.gainCards(card);
-            }
-        }
-
-        if (drawnCards.length > 0 && this.game.showSkillEffect) {
-            this.game.showSkillEffect(this.player, '制衡');
-        }
-
-        return {
-            triggered: true,
-            drawn: drawnCards,
-            count: drawnCards.length
-        };
-    }
-
-    static getHandlerClass(skillId) {
-        if (skillId === 'zhiheng') return ZhihengHandler;
-        return null;
-    }
-}
+// DELETED: ZhihengHandler 死代码已删除（2026-06-17 P38）
+//   - 主流程走 Game.activateZhiheng → Game.executeZhiheng（联机走服务端 ZhihengSkill.onActivateSkill）
+//   - SkillRegistry.getHandlerClass / createSkillHandler 整个 js 目录零调用
+//   - SkillHandlerMigration.test.js 无 ZhihengHandler 测试
+//   - 联机模式 Bug 改在 NetworkGameMixin.onResponseRequired 加 zhiheng_selectCards 分支
 
 class FanjianHandler extends ActiveSkillHandler {
     constructor(skillMeta, player, game) {
@@ -423,7 +376,6 @@ class LuanwuHandler extends ActiveSkillHandler {
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
         RendeHandler,
-        ZhihengHandler,
         FanjianHandler,
         TuxiHandler,
         JieyinHandler,
@@ -435,7 +387,6 @@ if (typeof module !== 'undefined' && module.exports) {
 
 if (typeof window !== 'undefined') {
     window.RendeHandler = RendeHandler;
-    window.ZhihengHandler = ZhihengHandler;
     window.FanjianHandler = FanjianHandler;
     window.TuxiHandler = TuxiHandler;
     window.JieyinHandler = JieyinHandler;

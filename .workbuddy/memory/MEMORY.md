@@ -38,3 +38,11 @@
 - **isDead设置规则**：客户端 isDead 只应由两个来源设置：(1) player_death 事件 (handleRemotePlayerDeath) (2) syncPlayersFromState 从服务端同步。handleRemoteDamage 不应设置 isDead
 - **服务端防护**：useCard 和 activateSkill 已添加 player.isDead / currentPlayer.isDead 检查
 - **客户端防护**：onPhaseChange 摸牌时检查 isDead，onResponseRequired play_phase 时检查 isDead 并自动 pass
+
+## 联机模式认证机制 (2026-06-14)
+- **认证流程**：auto-guest（自动注册guest_用户）→ JWT token 24h 过期 → localStorage 存储
+- **UNAUTHENTICATED 恢复机制**：ClientEventRouter._onGameError 拦截 → _handleUnauthenticated 自动 reauth
+- **reauth 事件**：服务端 index.js 新增 `reauth` socket 事件，允许在现有 socket 上刷新认证（不断开连接，避免 AI 接管）
+- **操作重试**：NetworkClient._lastFailedAction 缓存最近一次需认证的操作，reauth 成功后自动重发
+- **AUTH_REQUIRED_EVENTS**：use_card, use_skill, respond, discard, end_turn, select_option, select_target, reveal_hero + 6 个 debug_ 事件
+- **防重入**：_reauthInProgress 标志防止并发 reauth

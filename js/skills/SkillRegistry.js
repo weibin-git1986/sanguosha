@@ -205,7 +205,6 @@ class SkillRegistry {
             { skillId: 'leiji', classRef: LeijiHandler },
             { skillId: 'huangtian', classRef: HuangtianHandler },
             { skillId: 'rende', classRef: RendeHandler },
-            { skillId: 'zhiheng', classRef: ZhihengHandler },
             { skillId: 'fanjian', classRef: FanjianHandler },
             { skillId: 'tuxi', classRef: TuxiHandler },
             { skillId: 'jieyin', classRef: JieyinHandler },

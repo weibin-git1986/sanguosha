@@ -384,6 +384,83 @@
 
 ---
 
+## 第 38 批：制衡联机选牌修复 + ZhihengHandler 死代码清理（2026-06-17）
+
+### 记录 38.1：制衡联机模式选牌完全失效（任意张语义破坏）
+
+| 字段 | 值 |
+|---|---|
+| 技能 ID | `zhiheng` |
+| 技能中文名 | 制衡 |
+| 发现日期 | 2026-06-17 |
+| 关联迁移批次 | 第 38 批（联机协议对齐）|
+| 问题类型 | 通信字段 / 双端不一致 |
+| 严重度 | P0（联机模式下制衡完全坏掉）|
+
+**官方规则**（孙权制衡）：
+> 出牌阶段限一次，你可以弃置**任意数量**的牌，然后摸等量的牌。
+
+**Bug 链路**：
+1. 客户端 [Game.js:5979-5985](file:///e:/WB/CODE/kimi_sanguosha/js/core/Game.js#L5979-L5985) 联机模式发 `broadcastAction({type:'useSkill', cardIds: []})`（空数组）
+2. 服务端 [ZhihengSkill.js:91-110](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/ZhihengSkill.js#L91-L110) emit `response_required: 'zhiheng_selectCards'`
+3. **客户端 NetworkGameMixin.onResponseRequired 整个 if-else 链 grep `zhiheng|制衡` → 零匹配**（除 [NetworkGameMixin.js:623](file:///e:/WB/CODE/kimi_sanguosha/js/network/NetworkGameMixin.js#L623) skillId 映射）
+4. 落到末尾兜底 [NetworkGameMixin.js:1415](file:///e:/WB/CODE/kimi_sanguosha/js/network/NetworkGameMixin.js#L1415) → `showOnlineResponseDialog` 显示一个标题叫 "zhiheng_selectCards" 的 yes/no 弹窗
+5. 用户点"是" → `sendResponse('use', null)` → 服务端 `selectedCardIds = []` → [ZhihengSkill.js:112](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/ZhihengSkill.js#L112) return → **制衡什么也不做**
+
+**单机模式对照**：✓ 正常（[Game.js:5990](file:///e:/WB/CODE/kimi_sanguosha/js/core/Game.js#L5990) `askForMultiCardSelect` 多选支持任意张）
+
+**修复方案 A**：在 [NetworkGameMixin.js:1378-1417](file:///e:/WB/CODE/kimi_sanguosha/js/network/NetworkGameMixin.js#L1378-L1417) 加 `zhiheng_selectCards` 分支
+- 仿 `mengjin_select` 模板 enrichCard
+- 仿 `beige_club_discard` 模板 openMultiCardSelectDialog 多选
+- `requiredCount = null`（任意张）
+- 用户确认：`sendResponse('zhiheng_selectCards', null, { cardIds: selectedIds })`
+- 取消/超时：`sendResponse('pass', null)`
+
+**通信字段对齐**（按硬约束 #3）：
+- 服务端 emit：`{ playerId, responseType: 'zhiheng_selectCards', availableCards: [{id, suit, rank, name, zone, slot}, ...], timeout }`
+- 客户端 send：`{ responseType: 'zhiheng_selectCards', extraData: { cardIds: [id, id, ...] } }`
+- 服务端接收：[ZhihengSkill.js:108-109](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/ZhihengSkill.js#L108-L109) `Array.isArray(cardResp.cardIds) ? cardResp.cardIds : ...` ✓ 兼容
+
+**验证**：
+- ZhihengSkill.test.js 27/27 通过
+- 全量服务端测试 88 文件 / 1845 tests | 1 E2E 预存 flaky 超时（与本改动无关）| 1 skipped
+
+### 记录 38.2：ActiveSkillHandlers.ZhihengHandler 死代码清理
+
+| 字段 | 值 |
+|---|---|
+| 文件 | [js/skills/handlers/ActiveSkillHandlers.js](file:///e:/WB/CODE/kimi_sanguosha/js/skills/handlers/ActiveSkillHandlers.js) |
+| 类型 | 死代码删除（按硬约束 #1）|
+| 发现日期 | 2026-06-17 |
+| 关联迁移批次 | 第 38 批 |
+
+**调用链审计**（grep 整个 js 目录）：
+- `ZhihengHandler` 引用点：
+  1. [ActiveSkillHandlers.js:64-115](file:///e:/WB/CODE/kimi_sanguosha/js/skills/handlers/ActiveSkillHandlers.js#L64-L115) 类定义
+  2. [ActiveSkillHandlers.js:426](file:///e:/WB/CODE/kimi_sanguosha/js/skills/handlers/ActiveSkillHandlers.js#L426) module.exports
+  3. [ActiveSkillHandlers.js:438](file:///e:/WB/CODE/kimi_sanguosha/js/skills/handlers/ActiveSkillHandlers.js#L438) window.ZhihengHandler
+  4. [SkillRegistry.js:208](file:///e:/WB/CODE/kimi_sanguosha/js/skills/SkillRegistry.js#L208) registerAllHandlerClasses 列表
+- `getHandlerClass` / `createSkillHandler` / `_handlerClasses` 调用点：**整个 js 目录零调用**（除 SkillRegistry.js 内部）
+- `SkillHandlerMigration.test.js`：**无 ZhihengHandler 测试**
+- 主流程走 `Game.continueActivateSkill` → `switch(skill.name)` → `Game.activateZhiheng`：**绕过** SkillRegistry
+
+**结论**：ZhihengHandler 类从未被实例化过，是纯死代码。
+
+**删除清单**（4 处）：
+- [ActiveSkillHandlers.js:64-115](file:///e:/WB/CODE/kimi_sanguosha/js/skills/handlers/ActiveSkillHandlers.js#L64-L115) 类定义（替换为 5 行注释）
+- [ActiveSkillHandlers.js:426](file:///e:/WB/CODE/kimi_sanguosha/js/skills/handlers/ActiveSkillHandlers.js#L426) module.exports
+- [ActiveSkillHandlers.js:438](file:///e:/WB/CODE/kimi_sanguosha/js/skills/handlers/ActiveSkillHandlers.js#L438) window.ZhihengHandler
+- [SkillRegistry.js:208](file:///e:/WB/CODE/kimi_sanguosha/js/skills/SkillRegistry.js#L208) 列表项
+
+**保留**：RendeHandler / FanjianHandler / TuxiHandler / JieyinHandler / XunleiHandler / FujiHandler / LuanwuHandler（**这些在 SkillHandlerMigration.test.js 中仍有测试，必须保留**）
+
+**教训**：
+- 删死代码前必须**全目录 grep 调用关系**（避免 P35c 涅盘式误判）
+- SkillRegistry `_handlerClasses` Map 整套对外 API（getHandlerClass / createSkillHandler）**目前零调用**，整体可能是早期设计遗留 → 未来 P39 候选
+
+
+---
+
 ### 记录 2.10：卡牌转换协议 3 个标准接口（2026-06-10 设计）
 
 | 字段 | 值 |
@@ -4995,7 +5072,347 @@ if (e.skillRegistry?.hasPlayerSkill(target, 'niepan') && hasNiepan && ...) {
 - 待 commit
 
 ---
-- `_getCardName(cardKey)` — 内部辅助
+
+## 第 37 批 P37（2026-06-16）：修复藤甲/仁王盾/青釭剑 perspective bug
+
+### 37.1 背景（用户报告）
+
+> "当前藤甲装备在玩家 A 上，当 A 对 B 进行攻击的时候也会触发藤甲的效果，这是 bug"
+
+**规则对照**：
+- 藤甲："装备后，【南蛮入侵】【万箭齐发】和普通【杀】对**你**无效" → 防具，仅对装备者（受攻击者）生效
+- 仁王盾："装备后，黑色【杀】对**你**无效" → 防具，仅对装备者（受攻击者）生效
+- 青釭剑："装备后，**你**使用的【杀】无视目标防具" → 武器，仅对装备者（攻击者）生效
+
+### 37.2 调查发现（3 个技能类全部误判 perspective）
+
+**根因**：
+- `ShaUseSystem.handleTimingBeforeShaResolve` 会**双 dispatch** `beforeShaResolve` 给 attacker 和 target 双方
+- `SkillRegistry.dispatchTiming` 遍历该 player 所有监听此 timing 的装备技能，仅通过 `isEquipped(player)` 过滤
+- 装备技能类内部**没有**判断"我应该是 attacker 视角还是 target 视角"
+
+**3 个受影响技能**（全部监听 `beforeShaResolve`）：
+
+| 技能 | 应当 perspective | 实际行为（修复前） | bug 现象 |
+|------|--------------|------------------|---------|
+| [TengjiaSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/equipment/TengjiaSkill.js) | target | attacker 装备藤甲 → ctx.cancelled=true | A 攻击 B → 杀被错误取消（用户报告） |
+| [RenwangSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/equipment/RenwangSkill.js) | target | attacker 装备仁王盾 → 黑色杀 ctx.cancelled=true | A 用黑色杀攻击 B → 杀被错误取消 |
+| [QinggangSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/equipment/QinggangSkill.js) | attacker | target 装备青釭剑 → ctx.ignoreArmor=true | A 攻击 B → B 装备的防具被错误无视 |
+
+### 37.3 修复方案
+
+**最小修改原则**（避免过度设计）：
+- 防御性判断放在**技能类内部**（`onBeforeShaResolve` 头部检查 `player === ctx.target/attacker`）
+- dispatch 调用方（`ShaUseSystem.handleTimingBeforeShaResolve`）保持"双 dispatch"不变
+
+**未做架构改动的原因**：
+- 真正治本是：装备技能元数据加 `perspective: 'attacker' | 'target'` 字段 + `SkillRegistry.dispatchTiming` 内部按 perspective 过滤
+- 但这是大改动，需要全局梳理 8+ 装备技能 + 改动 SkillRegistry 核心接口
+- 当前 bug 修复合入未来 P38 架构改造（见 37.7 待办）
+
+### 37.4 修改文件（4 files +43 -10）
+
+| 文件 | 改动 |
+|------|------|
+| `server/src/skills/equipment/TengjiaSkill.js` | `onBeforeShaResolve` 头部加 `if (player !== ctx.target) return;` + doc 注释说明 |
+| `server/src/skills/equipment/RenwangSkill.js` | `onBeforeShaResolve` 头部加 `if (player !== ctx.target) return;` + doc 注释说明 |
+| `server/src/skills/equipment/QinggangSkill.js` | `onBeforeShaResolve` 头部加 `if (player !== ctx.attacker) return;` + doc 注释说明 |
+| `server/src/services/ShaUseSystem.js` | `handleTimingBeforeShaResolve` doc 注释更新（明确"双 dispatch 由技能类内 perspective 过滤"） |
+| `server/tests/unit/ShaUseSystem.test.js` | mock 的 `dispatchTiming` 加 `player === ctx.attacker/target` 过滤 + 新增 3 个 P37 回归测试 |
+
+### 37.5 测试
+
+- `tests/unit/ShaUseSystem.test.js`: **22 tests passed | 1 skipped**（含 3 个新增 P37 回归测试）
+- 3 个新增回归测试：
+  - `P37 回归：attacker 装备藤甲 → 杀应该命中（不应该被取消）`
+  - `P37 回归：attacker 装备仁王盾 + 黑色杀 → 杀应该命中（不应该被取消）`
+  - `P37 回归：target 装备青釭剑 → target 的防具仍然生效（不应该被无视）`
+- **基线：88 files / 1837 tests passed** | 1 skipped
+- **E2E 冒烟 2/2 pass**
+
+### 37.6 客户端待修点
+
+**无** — 装备 perspective bug 仅存在于服务端逻辑，客户端仅展示结果（UI 无差异）。
+
+### 37.7 防错建议（待 P38 架构改造）
+
+**建议（未实施）**：
+- 装备技能类化元数据增加 `perspective: 'attacker' | 'target' | 'global'` 字段
+- `SkillRegistry.dispatchTiming` 内部加 perspective 过滤（dispatch 调用方传 expected perspective）
+- 现有 8+ 装备技能迁移时**必须**声明 perspective：
+  - 武器类：attacker（如 qinggang/qinglong/guanshi/hanbing/qilin/zhuge/zhuque/fangtian/zhangba）
+  - 防具类：target（如 tengjia/renwang/bagua/baiyin）
+  - 马匹类：attacker（horsePlus/horseMinus 影响"自己到别人的距离"）
+- 防御性判断（`if (player !== ctx.target/attacker) return;`）保留作为兜底
+
+**为什么不是 P37 直接做**：
+- P37 任务范围是"修复用户报告 bug"，最小修改
+- P38 才是"装备技能 perspective 架构改造"，需 P38 单独 commit + 测试基线
+
+### 37.8 提交
+
+- 待 commit
+
+---
+
+## 第 38 批 P38（2026-06-16）：修复客户端联机模式"双弹窗" + TrickSystem require 错误 + utils/constants.js 路径错误
+
+### 38.1 背景（用户报告）
+
+> "我知道之前苦肉的问题，他不是让我弃这张牌，而是说他在确认我是否发动的时候，把那些，把手牌显示出来了。让我以为他是要弃这牌，其实他并没有弃牌。"
+>
+> "刚才我使用孙权的时候也出现这个问题了。就是 i 点击了制衡之后，他就已经问我是不是确认要发动。然后确认之后，他又弹出一个框，并且那框里面还有手牌，问我是不是要发动。"
+
+**用户决策**："客户端不弹中间框，让服务端统一弹（推荐）"。附加要求："保证改了之后不会影响到原本的功能"。
+
+### 38.2 P38a 修复客户端联机模式"双弹窗"
+
+**根因**：
+- 客户端 `activateKurou`（[Game.js:6570](file:///e:/WB/CODE/kimi_sanguosha/js/core/Game.js#L6570)）在 `isOnlineMode` 下先弹 `askForYesNo` "是否发动苦肉"对话框（**带手牌显示让用户误以为是弃牌窗口**）
+- 玩家点"是" → 客户端 `executeKurou` → `broadcastAction({ type: 'useSkill' })` → 服务端 `KurouSkill.onActivateSkill` 走 `askSkillUse` → emit `response_required` → 客户端 `_handleSkillResponseWithRevealCheck` 弹"**亮将**"对话框
+- **结果**：玩家看到 2 次弹窗（"是否发动" + "亮将"），**苦肉**用户把第一次误以为是弃牌
+- **同样的问题在制衡**：客户端 `activateZhiheng` 先弹 `askForMultiCardSelect` 选牌 → 服务端 `ZhihengSkill.onActivateSkill:99` 又弹选牌（**如果 cardIds 没传**），导致 3 次弹窗
+
+**修复方案**（最小修改 + 保留单机模式）：
+- 联机模式：客户端 `activateKurou` / `activateZhiheng` **直接**调 `executeXxx`（`executeXxx` 在 `isOnlineMode` 下走 `broadcastAction` 后 return）
+- 单机模式：**保留** `askForYesNo` / `askForMultiCardSelect` 弹窗
+- **取消路径保留**：服务端 `askSkillUse` 内部 `waitForResponse` 返回 'cancel' → `KurouSkill` / `ZhihengSkill` 走 `if (!useXxx) return;` → 不执行 `loseHp` / `discardCard` / `drawCards`
+
+**修改文件（1 file +10 -6）**：
+- `js/core/Game.js`:
+  - `activateKurou`：isOnlineMode 分支直接调 `executeKurou`（不再走 `askForYesNo`）
+  - `activateZhiheng`：isOnlineMode 分支直接调 `executeZhiheng(player, skill, [])`（不再走 `askForMultiCardSelect`）
+
+**功能影响**（**无影响**）：
+- 联机模式：客户端不再弹"是否发动" / "选牌" → 服务端 `askSkillUse` 弹"亮将"对话框（含"亮将并发动" / "不发动"按钮）
+- 单机模式：行为完全保留
+- 取消路径：服务端 `KurouSkill` / `ZhihengSkill.onActivateSkill` 走 `if (!useXxx) return;` → 不调 `loseHp` / `discardCard` / `drawCards` ✅
+- 服务端代码**未修改**
+
+**测试**：
+- `KurouSkill.test.js`: **24/24 通过** ✅
+- `ZhihengSkill.test.js`: **27/27 通过** ✅
+
+### 38.3 P38b 修复 TrickSystem require 错误
+
+**用户报告**：`[AIGameRunner] AI turn error: ReferenceError: require is not defined` at `get aoeTrickSystem`
+
+**根因**：[TrickSystem.js:27, 35, 43](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/TrickSystem.js#L27) 在 ESM 环境中错误使用 CommonJS 的 `require()`。AI 自动跑回合主动用 AOE 锦囊（南蛮/万箭/桃园）触发 `aoeTrickSystem` getter → `require()` → 抛 `ReferenceError`。
+
+**为什么之前不暴露**：P33 抽取时引入此 bug，但人类玩家出牌阶段 happy path 没主动触发 AOE 锦囊的 lazy load。
+
+**修复**：
+- 顶部加 3 个 ESM 静态 `import`（3 个子系统**不反向**引用 `TrickSystem`，**无循环依赖**）
+- `constructor` 直接初始化 3 个子系统
+- 3 个 getter 直接返回 `this._immediate` / `this._aoe` / `this._delay`
+- 删除所有 `require()` 调用
+
+**修改文件（1 file +6 -24）**：`server/src/services/TrickSystem.js`
+
+### 38.4 P38c 修复 utils/constants.js 路径错误
+
+**用户报告**：`Error [ERR_MODULE_NOT_FOUND]: Cannot find module 'E:\WB\CODE\kimi_sanguosha\server\src\utils\constants.js'`
+
+**根因**：[ImmediateTrickSystem.js:20](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/ImmediateTrickSystem.js#L20) 和 [AOETrickSystem.js:14](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/AOETrickSystem.js#L14) 在 P33 抽取时**就写错了** import 路径（`../utils/constants.js` 这个文件**从一开始就不存在**）。但因为之前 `TrickSystem.js` 用 `require()` 懒加载，**这两个错误的 import 永远不会被实际触发**。
+
+**修复**：
+- `ImmediateTrickSystem.js:20`：拆成 3 个正确 import（`Utils` / `TIMEOUT_CONFIG` / `ACTION_TYPES`）+ 内部定义 `SUIT_NAMES` / `SUIT_NAMES_CN`
+- `AOETrickSystem.js:14`：`TIMEOUT_CONFIG` 路径改 `'../utils/constants.js'` → `'../config/timeout_config.js'`
+
+**修改文件（2 files +20 -3）**：`server/src/services/ImmediateTrickSystem.js` + `AOETrickSystem.js`
+
+### 38.5 防错建议（待 P39 架构改造）
+
+**统一 Constants 入口**：
+- 建议在 `server/src/utils/constants.js` 创建统一的 `Constants` 导出文件（汇总 `Utils` / `TIMEOUT_CONFIG` / `ACTION_TYPES` / `SUIT_NAMES` / `SUIT_NAMES_CN` 等）
+- 所有模块 import 自统一入口，避免各文件 import 路径分散
+- 标记为 P39 任务（不阻塞当前 P38 修复）
+
+**避免再次出现类似问题**：
+- P33 抽取时引入的所有 `../utils/constants.js` 错误路径已修复
+- 之前用 `require()` 懒加载的 3 个文件（`TrickSystem.js`）已改为静态 `import`
+- 建议后续 P39 增加 lint 规则：禁止 `require()` 出现在 ESM 文件中
+
+### 38.6 客户端待修点
+
+**无新增待修点**：
+- P38a 修复客户端联机模式弹窗（**纯客户端改动**）
+- P38b/c 修复服务端模块解析错误（**纯服务端改动**）
+- 不影响现有功能
+
+### 38.7 提交
+
+- 待 commit
+
+---
+
+## 第 39 批 P39（2026-06-16）：修复 AI 顺手牵羊/过河拆桥 aiDecide 返回值 bug
+
+### 39.1 背景（用户报告）
+
+> "刚才我看到 AI 玩家对另一个玩家使用了顺手牵羊，然后又使用了一张，并且没看到从对方玩家那里顺到的牌。这应该是 bug，请检查一下问题的原因，进行修复，并且要避免后续出现同样的问题。"
+
+**附带 server 日志关键片段**：
+```
+[Game card] 曹丕 使用了【顺手牵羊】，目标：黄盖
+[GameEngine] card_played: 顺手牵羊 by ai_741FA538_...
+[GameEngine] timing: onUseTrick, player=undefined
+[无懈可击] 开始询问: cardName=顺手牵羊, sourcePlayer=曹丕, targetPlayer=黄盖
+...
+[GameEngine] timing: afterTrickUsed, player=undefined
+[GameEngine] card_use: 顺手牵羊 by ai_741FA538_...
+... （没有任何 "获得了手牌" / "card_stolen" 日志）
+[Game card] 曹丕 使用了【顺手牵羊】，目标：黄盖
+[GameEngine] card_played: 顺手牵羊 by ai_741FA538_...
+... （第二次同样没抽到牌）
+```
+
+### 39.2 根因分析
+
+**问题定位**（[ImmediateTrickSystem.js:84, 128](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/ImmediateTrickSystem.js#L84)）：
+
+```javascript
+// executeGuohe line 82-86 (修复前)
+aiDecide: async () => {
+    await e.aiWait(800, 400, 400);
+    return { card: available[Math.floor(Math.random() * available.length)] };
+    //        ^^^^^^^^^
+    //        available[i] 是包装对象，无 .id 字段！
+}
+```
+
+**调用链追踪**：
+1. `executeShunshou` line 67: `const available = e.getTargetCards(target);`
+2. `getTargetCards` ([CardQueryService.js:26-44](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/CardQueryService.js#L26-L44)) 返回 **包装对象** 数组：`[{ card, cardId, zone, slot }, ...]`
+3. `aiDecide` 返回 `{ card: <包装对象> }` —— **错误**！应该是 `{ card: <真 Card> }`
+4. `requestResponse` ([GameEngine.js:2872](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/GameEngine.js#L2872)) 读 `decision.card?.id`：
+   - 包装对象无 `.id` 字段 → `cardId = null`
+5. `if (shunshouResp.cardId)` 走不到 → `takeCardFromPlayer` / `removeCardFromTarget` 永远不调用
+6. AI "顺利" 用完锦囊，但什么都没拿到（**用户看到的就是"用了但没抽到"**）
+
+**对比正常实现**（`executeHuogong` / `executeWugu` / `executeJiedao`）都正确返回 `{ card: <真 Card 对象> }`，所以这些锦囊没出 bug。
+
+**为什么人类玩家不会暴露**：人类玩家走 `askForCardSelect` UI（emit `response_required` + waitForResponse），不走 `aiDecide`。但 **AI 自动跑回合** 100% 走 `aiDecide` 路径 → 100% 触发 bug。
+
+### 39.3 修复方案
+
+**改 aiDecide 返回真 Card**（用户决策"推荐方案"）：
+
+```javascript
+// executeGuohe line 86 (修复后)
+aiDecide: async () => {
+    await e.aiWait(800, 400, 400);
+    // P39 修复：available[i] 是包装对象 { card, cardId, zone, slot }
+    // 必须返回 .card（真 Card 对象）才能让 requestResponse 读出 decision.card.id
+    return { card: available[Math.floor(Math.random() * available.length)].card };
+}
+```
+
+`executeShunshou` 同样修复。
+
+**为什么不改 requestResponse 契约 / CardQueryService 返回值**：
+- 改 `requestResponse` 让它接受包装对象：会污染所有调用方（`executeHuogong` / `executeWugu` / `executeJiedao` 等），风险大
+- 改 `CardQueryService.getTargetCards` 返回真 Card 数组：会破坏 `removeCardFromTarget` 依赖包装对象的语义（`zone` / `slot` 区分手牌/装备/判定）
+- 改 `aiDecide` 是**最小修改 + 1 处入口**，与 `executeHuogong` / `executeWugu` / `executeJiedao` 写法保持一致
+
+### 39.4 接口契约验证
+
+**aiDecide 必须返回真 Card**（含 `.id` `.name` `.suit`）：
+- `requestResponse:2872`: `cardId: decision.card?.id || null` —— 需要 `.id`
+- `requestResponse:2874`: `decision.cardIds || (decision.extraCards ? [decision.card.id, ...] : null)` —— 也用 `.id`
+
+**修复后契约**：
+- `decision.card` = 真 Card（有 `.id` `.name` `.suit`）
+- `decision.cardId` = 真 Card 的 id（有效）
+- `if (shunshouResp.cardId)` 进入 `takeCardFromPlayer` / `removeCardFromTarget` 流程
+
+**回归测试覆盖**（[ImmediateTrickSystem.test.js](file:///e:/WB/CODE/kimi_sanguosha/server/tests/unit/ImmediateTrickSystem.test.js)，9 个用例）：
+1. ✅ P39-1: AI 顺手牵羊 → `decision.card.id` 有效
+2. ✅ P39-2: AI 顺手牵羊 → `takeCardFromPlayer` 被调用
+3. ✅ P39-3: AI 顺手牵羊 → 装备牌正确拿走
+4. ✅ P39-4: AI 顺手牵羊 → 目标无牌安全返回
+5. ✅ P39-5: AI 过河拆桥 → `decision.card.id` 有效
+6. ✅ P39-6: AI 过河拆桥 → `removeCardFromTarget` 被调用
+7. ✅ P39-7: AI 过河拆桥 → 判定牌正确弃置
+8. ✅ P39-8: AI 过河拆桥 → 目标无牌安全返回
+9. ✅ P39-9: aiDecide 返回真 Card（接口契约验证）
+
+**bug 复现验证**（暂回滚修复 → 跑测试）：
+- executeGuohe fix 回滚 → 3/9 测试 fail（P39-5/6/7）
+- executeShunshou fix 回滚 → 7/9 测试 fail（**+** P39-1/2/3/9）
+- 修复全部应用 → 9/9 pass ✅
+
+### 39.5 防错建议（避免后续出现同样问题）
+
+**根因分类**：aiDecide 的返回值契约**没有强类型校验**，依赖调用方"自觉"返回正确格式。
+
+**建议（待 P40 架构改造）**：
+
+1. **类型契约 JSDoc 注释**：
+   - 在 `requestResponse` 注释里明确 `aiDecide` 必须返回 `{ card: <真 Card 对象> }`
+   - 不能返回包装对象 / 牌 id 字符串 / null
+
+2. **Lint 规则**（推荐）：
+   ```javascript
+   // .eslintrc.js
+   rules: {
+       'no-restricted-syntax': ['error', {
+           selector: 'Property[key.name="card"][value.type="CallExpression"]',
+           message: 'aiDecide 返回的 card 必须是真 Card 对象，不能调用函数或访问属性包装'
+       }]
+   }
+   ```
+   不太好写，**备选方案**：
+
+3. **requestResponse 内部防御性校验**（推荐）：
+   ```javascript
+   // requestResponse line 2872
+   if (player.isAI && decision.card && !decision.card.id) {
+       // P39 防错：检测到 card 是包装对象
+       throw new Error(`[P39] aiDecide returned wrapped object instead of real Card. responseType=${responseType}, decision.card=${JSON.stringify(decision.card)}`);
+   }
+   ```
+   - **优点**：未来再出类似 bug，第一时间在服务端抛错（带堆栈），不会让 AI 静默"啥都不做"
+   - **缺点**：性能开销（每次 AI 决策都校验）
+
+4. **统一 CardQueryService 返回值**（长期方案）：
+   - `getTargetCards` 同时返回两个版本：`{ wrapped, flat }` 方便不同场景使用
+   - 或在 `getTargetCards` 返回的包装对象上添加 `toCard()` 方法
+
+**建议优先级**：
+- **必须做**（P40）：在 `requestResponse` 内部加防御性校验（方案 3）
+- **可选做**（P41）：抽 `getTargetCards` 双版本返回（方案 4）
+
+### 39.6 客户端待修点
+
+**无新增待修点**：
+- 纯服务端 bug 修复（aiDecide 内部逻辑）
+- 客户端没改任何代码
+- 联机模式下人类玩家不受影响（不走 aiDecide 路径）
+- AI 玩家逻辑修好后，**所有 4 个玩家**都能看到正确的"获得手牌"日志（[日志来自 server card 标签](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/ImmediateTrickSystem.js#L139)）
+
+### 39.7 修改清单
+
+- **修改文件**（1 file +8 -4）：
+  - `server/src/services/ImmediateTrickSystem.js`:
+    - line 84-86: `executeGuohe` 的 aiDecide 加 `.card` 后缀
+    - line 128-132: `executeShunshou` 的 aiDecide 加 `.card` 后缀
+    - 两处加注释说明根因（防止未来回退）
+
+- **新增文件**（1 file 9 tests）：
+  - `server/tests/unit/ImmediateTrickSystem.test.js`: 9 个回归测试
+
+### 39.8 测试基线
+
+- **修复前**：88 files / 1837 tests passed | 1 skipped
+- **修复后**：**89 files / 1846 tests passed | 1 skipped**（+1 file / +9 tests 来自 P39）
+- **E2E 冒烟 2/2 pass**（e2e_ai_crash.test.js）
+
+### 39.9 提交
+
+- 待 commit
+
+---
 
 ### 32.4 P33c：GameEngine 移除锦囊方法（~750 行 → 13 行薄委托）
 

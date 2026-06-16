@@ -17,7 +17,24 @@
 //   - 保持方法签名（player, target?, card?）不变
 //   - 跨系统调用走 GameEngine 顶层代理方法（executeSha/dealDamageAsync/discardCard/...）
 
-import { Utils, TIMEOUT_CONFIG, ACTION_TYPES, SUIT_NAMES, SUIT_NAMES_CN } from '../utils/constants.js';
+import { Utils } from '../utils/Utils.js';
+import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
+import { ACTION_TYPES } from './GameEngine.js';
+
+// 火攻展示花色用（与 GameEngine.js 内部 SUIT_NAMES/SUIT_NAMES_CN 保持一致）
+const SUIT_NAMES = {
+    heart: '♥',
+    spade: '♠',
+    club: '♣',
+    diamond: '♦'
+};
+
+const SUIT_NAMES_CN = {
+    heart: '红桃',
+    spade: '黑桃',
+    club: '梅花',
+    diamond: '方块'
+};
 
 export class ImmediateTrickSystem {
     constructor(engine) {
@@ -64,7 +81,9 @@ export class ImmediateTrickSystem {
             },
             aiDecide: async () => {
                 await e.aiWait(800, 400, 400);
-                return { card: available[Math.floor(Math.random() * available.length)] };
+                // P39 修复：available[i] 是 CardQueryService.getTargetCards 返回的包装对象 { card, cardId, zone, slot }
+                // 必须返回 .card（真 Card 对象）才能让 requestResponse 读出 decision.card.id
+                return { card: available[Math.floor(Math.random() * available.length)].card };
             }
         });
 
@@ -108,7 +127,9 @@ export class ImmediateTrickSystem {
             },
             aiDecide: async () => {
                 await e.aiWait(800, 400, 400);
-                return { card: available[Math.floor(Math.random() * available.length)] };
+                // P39 修复：available[i] 是 CardQueryService.getTargetCards 返回的包装对象 { card, cardId, zone, slot }
+                // 必须返回 .card（真 Card 对象）才能让 requestResponse 读出 decision.card.id
+                return { card: available[Math.floor(Math.random() * available.length)].card };
             }
         });
 

@@ -11,7 +11,7 @@
 //   - 跨系统调用走 GameEngine 顶层代理方法
 //   - AOE 系统保留作为独立子系统，便于规则扩展（重做南蛮等）
 
-import { TIMEOUT_CONFIG } from '../utils/constants.js';
+import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
 
 export class AOETrickSystem {
     constructor(engine) {

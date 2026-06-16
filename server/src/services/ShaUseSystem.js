@@ -208,9 +208,12 @@ export class ShaUseSystem {
      * P25 批次 1（2026-06-13）：
      *   - 青釭剑：QinggangSkill.onBeforeShaResolve（attacker 视角，ctx.ignoreArmor = true）
      *   - 仁王盾：RenwangSkill.onBeforeShaResolve（target 视角，黑色杀 → ctx.cancelled = true）
-     *   - 藤甲：TengjiaSkill.onBeforeTargeted（target 视角，普通杀 → ctx.cancelled = true）
-     *     - 藤甲走的是 beforeTargeted 时点，在杀流程更早的"被目标前"位置触发
-     *     - 此处不再处理（避免重复触发）
+     *   - 藤甲：TengjiaSkill.onBeforeShaResolve（target 视角，普通杀 → ctx.cancelled = true）
+     * P37 防错（2026-06-16）：
+     *   - 修复"attacker 装备藤甲/仁王盾 → 错误取消杀"bug
+     *   - 修复"target 装备青釭剑 → 错误无视防具"bug
+     *   - 防御性判断放在 3 个技能类内部（onBeforeShaResolve 头部检查 player === ctx.target/attacker）
+     *   - 这里仍保持"双 dispatch"（attacker + target）→ 由各技能类内部按 perspective 过滤
      * 注意：
      *  - 铁骑不在此时点处理，铁骑改写的是"目标能否响应闪"，应在闪响应流程的 canRespondShan 时点处理
      *  - 八卦阵不在此时点处理，统一在 ShanResponseSystem 的 producingShan 时点处理
@@ -220,10 +223,10 @@ export class ShaUseSystem {
         const { attacker, target } = context;
         if (!attacker || attacker.isDead) return;
 
-        // P25 批次 1：装备技能（青釭剑/仁王盾）由 SkillRegistry dispatch
-        // - attacker 视角：青釭剑（attacker 装备）
-        // - target 视角：仁王盾（target 装备）
-        // 藤甲不走此时点（已迁移到 beforeTargeted）
+        // P25 批次 1：装备技能（青釭剑/仁王盾/藤甲）由 SkillRegistry dispatch
+        // P37 防错：dispatch 给 attacker 和 target 双方，由各技能类内部按 perspective 过滤
+        //   - 武器类（青釭剑）→ 在 onBeforeShaResolve 中检查 player === ctx.attacker
+        //   - 防具类（仁王盾/藤甲）→ 在 onBeforeShaResolve 中检查 player === ctx.target
         if (e.skillRegistry) {
             await e.skillRegistry.dispatchTiming('beforeShaResolve', context, attacker);
             if (target && !target.isDead && target !== attacker) {

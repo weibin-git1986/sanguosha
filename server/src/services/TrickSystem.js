@@ -12,37 +12,29 @@
 //   - 跨系统调用：immediateTrickSystem.executeWuzhong 等
 //   - GameEngine.trickSystem 引用顶层
 
+import { ImmediateTrickSystem } from './ImmediateTrickSystem.js';
+import { AOETrickSystem } from './AOETrickSystem.js';
+import { DelayTrickSystem } from './DelayTrickSystem.js';
+
 export class TrickSystem {
     constructor(engine) {
         this.engine = engine;
-        // 延迟加载避免循环依赖
-        this._immediate = null;
-        this._aoe = null;
-        this._delay = null;
+        // 直接初始化：3 个子系统均不反向引用 TrickSystem（通过 this.engine 访问）
+        // 因此无需 lazy load / dynamic require
+        this._immediate = new ImmediateTrickSystem(engine);
+        this._aoe = new AOETrickSystem(engine);
+        this._delay = new DelayTrickSystem(engine);
     }
 
     get immediateTrickSystem() {
-        if (!this._immediate) {
-            // 动态 import 会引发异步问题，改用同步 require 模式
-            const { ImmediateTrickSystem } = require('./ImmediateTrickSystem.js');
-            this._immediate = new ImmediateTrickSystem(this.engine);
-        }
         return this._immediate;
     }
 
     get aoeTrickSystem() {
-        if (!this._aoe) {
-            const { AOETrickSystem } = require('./AOETrickSystem.js');
-            this._aoe = new AOETrickSystem(this.engine);
-        }
         return this._aoe;
     }
 
     get delayTrickSystem() {
-        if (!this._delay) {
-            const { DelayTrickSystem } = require('./DelayTrickSystem.js');
-            this._delay = new DelayTrickSystem(this.engine);
-        }
         return this._delay;
     }
 

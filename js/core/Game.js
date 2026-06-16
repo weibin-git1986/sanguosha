@@ -5968,16 +5968,24 @@ class Game {
 
         const handCards = player.hand;
         const equipCards = Object.values(player.equips).filter(e => e !== null);
-        
+
         if (handCards.length === 0 && equipCards.length === 0) {
             this.showTip('你没有牌可以制衡！');
             return;
         }
-        
+
         this.activeSkill = { skill, player, type: 'zhiheng' };
-        
+
+        if (this.isOnlineMode) {
+            // 联机模式：直接走 executeZhiheng（内部 broadcastAction）
+            // 服务端 askSkillUse 弹"亮将并发动"，然后 ZhihengSkill 走选牌对话框
+            // （取消由"亮将"对话框的"不发动"按钮处理）
+            await this.executeZhiheng(player, skill, []);
+            return;
+        }
+
         this.showTip('请选择要制衡的牌（点击确定完成选择）');
-        
+
         const allCards = [...handCards, ...equipCards];
         const result = await this.askForMultiCardSelect(
             '制衡',
@@ -5985,7 +5993,7 @@ class Game {
             allCards,
             null
         );
-        
+
         if (result.confirmed && result.cards.length > 0) {
             await this.executeZhiheng(player, skill, result.cards);
         } else {
@@ -6575,6 +6583,14 @@ class Game {
 
         this.activeSkill = { skill, player, type: 'kurou' };
 
+        if (this.isOnlineMode) {
+            // 联机模式：直接走 executeKurou（内部 broadcastAction）
+            // 服务端 askSkillUse 会弹"亮将并发动"对话框（取消由该对话框的"不发动"按钮处理）
+            await this.executeKurou(player, skill);
+            return;
+        }
+
+        // 单机模式：本地弹"是否发动"对话框
         const result = await this.askForYesNo(
             '苦肉',
             `是否发动【苦肉】，失去1点体力并摸两张牌？`

@@ -58,10 +58,21 @@ export class QinggangSkill extends EquipmentSkill {
      * beforeShaResolve 时点：装备青釭剑 → 攻击者的【杀】无视目标防具
      * @param {object} ctx - beforeShaResolve 上下文 { attacker, target, card, ignoreArmor, ... }
      * @param {Player} player - 攻击者（青釭剑装备者）
+     *
+     * 防错（P37 修复 — 2026-06-16）：
+     * - ShaUseSystem.handleTimingBeforeShaResolve 会**双 dispatch**（attacker + target），
+     *   仅靠 isEquipped(player) 过滤会出现"target 装备青釭剑 → 别人的杀也能无视自己防具"的错误
+     * - 防御：青釭剑是"武器"，仅 attacker 视角生效
+     *   → 如果 player === ctx.target（不是出杀的人），直接 return
      */
     onBeforeShaResolve(ctx, player) {
         if (!ctx || !player) return;
         if (ctx.cancelled) return;
+
+        // 防御性判断（P37）：青釭剑仅对 attacker 生效
+        // beforeShaResolve 时点会 dispatch 给 attacker 和 target 双方
+        // target 装备的青釭剑不应该影响"别人的杀"对其的伤害
+        if (player !== ctx.attacker) return;
 
         const e = this.engine;
         ctx.ignoreArmor = true;

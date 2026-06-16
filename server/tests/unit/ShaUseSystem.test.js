@@ -150,20 +150,23 @@ function makeEngine({
             dispatchTiming: async (timing, ctx, player) => {
                 if (!player || !player.equipments) return;
                 if (timing === 'beforeShaResolve') {
+                    // P25 批次 1：模拟装备技能 dispatch
+                    // P37 防错（2026-06-16）：mock 需与真实代码保持一致，加 perspective 过滤
+                    //   - 武器类（青釭剑）→ 仅 attacker 视角
+                    //   - 防具类（仁王盾/藤甲）→ 仅 target 视角
                     // 模拟 QinggangSkill：attacker 装备青釭剑 → ctx.ignoreArmor = true
-                    if (player.equipments.weapon && player.equipments.weapon.key === 'qinggang') {
+                    if (player === ctx.attacker && player.equipments.weapon && player.equipments.weapon.key === 'qinggang') {
                         ctx.ignoreArmor = true;
                     }
                     // 模拟 RenwangSkill：target 装备仁王盾 + 黑色杀 → cancelled
-                    if (player.equipments.armor && player.equipments.armor.key === 'renwang' && !ctx.ignoreArmor) {
+                    if (player === ctx.target && player.equipments.armor && player.equipments.armor.key === 'renwang' && !ctx.ignoreArmor) {
                         if (ctx.cardColor === 'black') {
                             ctx.cancelled = true;
                             ctx.cancelReason = 'renwang';
                         }
                     }
-                    // P25 修复：TengjiaSkill.onBeforeShaResolve（杀路径）→
-                    //   target 装备藤甲 + 普通杀 → cancelled（走 dodged 路径）
-                    if (player.equipments.armor && player.equipments.armor.key === 'tengjia' && !ctx.ignoreArmor) {
+                    // 模拟 TengjiaSkill：target 装备藤甲 + 普通杀 → cancelled
+                    if (player === ctx.target && player.equipments.armor && player.equipments.armor.key === 'tengjia' && !ctx.ignoreArmor) {
                         // 仅防普通杀（火杀/雷杀穿透）
                         const isNormalSha = !ctx.card || ctx.card.key === 'sha';
                         if (isNormalSha && (ctx.damageElement === undefined || ctx.damageElement === 'normal')) {
@@ -575,6 +578,75 @@ describe('ShaUseSystem', () => {
         });
 
         it.skip('铁骑（已迁移到 ShanResponseSystem canRespondShan 时点 — 见 GameEngine.handleTimingCanRespondShan）', () => {});
+
+        // ====== P37 回归测试（2026-06-16）：装备 perspective 过滤 ======
+        // 修复前 bug：attacker 装备藤甲/仁王盾/青釭剑 会导致杀被错误取消/防具被错误无视
+        // 修复：3 个技能类 onBeforeShaResolve 头部加防御性判断
+        //   - 武器类（青釭剑）→ 仅 attacker 视角生效
+        //   - 防具类（仁王盾/藤甲）→ 仅 target 视角生效
+
+        it('P37 回归：attacker 装备藤甲 → 杀应该命中（不应该被取消）', async () => {
+            const attacker = makePlayer({
+                id: 'a1', name: 'A',
+                equipments: { armor: { key: 'tengjia', name: '藤甲' } }  // attacker 装备藤甲
+            });
+            const target = makePlayer({ id: 't1', name: 'T' });  // target 不装备
+            const { gameEngine, damageCalls } = makeEngine({ players: [attacker, target] });
+            const shaUseSystem = new ShaUseSystem(gameEngine);
+            gameEngine.registerTimingHandler('beforeShaResolve', (ctx) => shaUseSystem.handleTimingBeforeShaResolve(ctx));
+            gameEngine.registerTimingHandler('afterShaDodged', (ctx) => shaUseSystem.handleTimingAfterShaDodged(ctx));
+            gameEngine.registerTimingHandler('beforeShaHit', (ctx) => shaUseSystem.handleTimingBeforeShaHit(ctx));
+            gameEngine.registerTimingHandler('afterShaHit', (ctx) => shaUseSystem.handleTimingAfterShaHit(ctx));
+
+            const result = await shaUseSystem.execute(attacker, target, { cardColor: 'red' }, makeCard({ key: 'sha' }));
+            // P37 修复后：attacker 装备藤甲不应影响攻击效果
+            expect(result.dodged).toBeFalsy();
+            expect(result.dodged).not.toBe(true);
+            expect(damageCalls).toHaveLength(1);  // 命中伤害
+        });
+
+        it('P37 回归：attacker 装备仁王盾 + 黑色杀 → 杀应该命中（不应该被取消）', async () => {
+            const attacker = makePlayer({
+                id: 'a1', name: 'A',
+                equipments: { armor: { key: 'renwang', name: '仁王盾' } }  // attacker 装备仁王盾
+            });
+            const target = makePlayer({ id: 't1', name: 'T' });  // target 不装备
+            const { gameEngine, damageCalls } = makeEngine({ players: [attacker, target] });
+            const shaUseSystem = new ShaUseSystem(gameEngine);
+            gameEngine.registerTimingHandler('beforeShaResolve', (ctx) => shaUseSystem.handleTimingBeforeShaResolve(ctx));
+            gameEngine.registerTimingHandler('afterShaDodged', (ctx) => shaUseSystem.handleTimingAfterShaDodged(ctx));
+            gameEngine.registerTimingHandler('beforeShaHit', (ctx) => shaUseSystem.handleTimingBeforeShaHit(ctx));
+            gameEngine.registerTimingHandler('afterShaHit', (ctx) => shaUseSystem.handleTimingAfterShaHit(ctx));
+
+            const result = await shaUseSystem.execute(attacker, target, { cardColor: 'black' }, makeCard({ key: 'sha' }));
+            // P37 修复后：attacker 装备仁王盾不应影响自己使用的黑色杀
+            expect(result.dodged).toBeFalsy();
+            expect(damageCalls).toHaveLength(1);  // 命中伤害
+        });
+
+        it('P37 回归：target 装备青釭剑 → target 的防具仍然生效（不应该被无视）', async () => {
+            const attacker = makePlayer({ id: 'a1', name: 'A' });  // attacker 不装备青釭剑
+            const target = makePlayer({
+                id: 't1', name: 'T',
+                equipments: {
+                    weapon: { key: 'qinggang', name: '青釭剑' },  // target 装备青釭剑（错误场景）
+                    armor: { key: 'tengjia', name: '藤甲' }      // target 同时装备藤甲
+                }
+            });
+            const { gameEngine, damageCalls } = makeEngine({ players: [attacker, target] });
+            const shaUseSystem = new ShaUseSystem(gameEngine);
+            gameEngine.registerTimingHandler('beforeShaResolve', (ctx) => shaUseSystem.handleTimingBeforeShaResolve(ctx));
+            gameEngine.registerTimingHandler('afterShaDodged', (ctx) => shaUseSystem.handleTimingAfterShaDodged(ctx));
+            gameEngine.registerTimingHandler('beforeShaHit', (ctx) => shaUseSystem.handleTimingBeforeShaHit(ctx));
+            gameEngine.registerTimingHandler('afterShaHit', (ctx) => shaUseSystem.handleTimingAfterShaHit(ctx));
+
+            const result = await shaUseSystem.execute(attacker, target, { cardColor: 'red' }, makeCard({ key: 'sha' }));
+            // P37 修复后：target 装备的青釭剑不应影响 attacker 的杀
+            // 藤甲应该正常生效（target 装备藤甲）
+            expect(result.dodged).toBe(true);
+            expect(result.reason).toBe('tengjia');
+            expect(damageCalls).toHaveLength(0);  // 藤甲防住
+        });
     });
 
     describe('闪避后时点（贯石斧/青龙偃月刀/猛进）', () => {

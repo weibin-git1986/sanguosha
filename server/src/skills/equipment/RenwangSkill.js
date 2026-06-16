@@ -65,10 +65,21 @@ export class RenwangSkill extends EquipmentSkill {
      * @param {object} ctx - beforeShaResolve 上下文
      *   关键字段：cardColor ('red' | 'black'), ignoreArmor (青釭剑标记), cancelled, cancelReason
      * @param {Player} player - 装备仁王盾的玩家（成为杀目标的玩家）
+     *
+     * 防错（P37 修复 — 2026-06-16）：
+     * - ShaUseSystem.handleTimingBeforeShaResolve 会**双 dispatch**（attacker + target），
+     *   仅靠 isEquipped(player) 过滤会出现"attacker 装备仁王盾 → 黑色杀被自己取消"的错误
+     * - 防御：仁王盾是"防具"，仅 target 视角生效
+     *   → 如果 player === ctx.attacker（不是被杀的人），直接 return
      */
     onBeforeShaResolve(ctx, player) {
         if (!ctx || !player) return;
         if (ctx.cancelled) return;
+
+        // 防御性判断（P37）：仁王盾仅对 target 生效
+        // beforeShaResolve 时点会 dispatch 给 attacker 和 target 双方
+        // attacker 装备的仁王盾不应该影响"自己使用的黑色杀"对别人的效果
+        if (player !== ctx.target) return;
 
         // 青釭剑已无视防具 → 跳过
         if (ctx.ignoreArmor) return;

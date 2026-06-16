@@ -1375,6 +1375,46 @@ class NetworkGameMixin {
                         }
                     }
                 );
+            } else if (responseType === 'zhiheng_selectCards') {
+                // 制衡：选任意张要弃的牌（手牌+装备），任意张（无 requiredCount）
+                // 服务端 emit 字段：availableCards [{id, suit, rank, name, zone, slot}, ...]
+                const { availableCards } = data;
+                const enrichedCards = (availableCards || []).map(ac => {
+                    const card = GameNetworkAdapter.enrichCard(ac);
+                    if (card && ac.zone) card._zone = ac.zone;
+                    if (card && ac.slot) card._slot = ac.slot;
+                    return card;
+                }).filter(c => c);
+                if (enrichedCards.length === 0) {
+                    if (this.game.networkAdapter) {
+                        this.game.networkAdapter.sendResponse('pass', null);
+                    }
+                    return;
+                }
+                if (this.game.onlineUI) {
+                    this.game.onlineUI.startResponseTimer(responseTimeout);
+                }
+                this.game.openMultiCardSelectDialog(
+                    '制衡',
+                    reason || '请选择要弃置的任意张牌（手牌/装备）',
+                    enrichedCards,
+                    null,
+                    (result) => {
+                        if (this.game.onlineUI) {
+                            this.game.onlineUI.stopResponseTimer();
+                        }
+                        if (result.confirmed && result.cards && result.cards.length > 0) {
+                            const selectedIds = result.cards.map(c => c.id);
+                            if (this.game.networkAdapter) {
+                                this.game.networkAdapter.sendResponse('zhiheng_selectCards', null, { cardIds: selectedIds });
+                            }
+                        } else {
+                            if (this.game.networkAdapter) {
+                                this.game.networkAdapter.sendResponse('pass', null);
+                            }
+                        }
+                    }
+                );
             } else if (responseType === 'guanxing_arrange') {
                 // 确保guanxingData已设置，如果没有则从当前数据中获取
                 console.log('[NetworkGameMixin] onResponseRequired: guanxing_arrange, data:', data);
