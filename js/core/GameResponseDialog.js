@@ -660,7 +660,35 @@ class GameResponseDialog {
         const sourcePlayer = g.players.find(p => p && p.id === sourcePlayerId);
         const sourceName = sourcePlayer ? sourcePlayer.name : '对方';
 
-        const isYesNoType = ['ganglie', 'ganglie_choice', 'cixiong', 'zhuque_convert', 'fankui', 'jianxiong', 'tieji', 'tuxi', 'luoyi', 'leiji', 'yiji', 'fangzhu_ask', 'jizhi', 'tiandu', 'guanxing', 'biyue', 'lianying', 'xiaoji', 'jingce', 'hangshang', 'mengjin', 'luoying', 'faen', 'songwei', 'qianxi', 'yingzi', 'jiushi', 'jijiu', 'niepan', 'bagua', 'zhiheng', 'tianyi', 'wusheng', 'longdan', 'guose', 'kurou', 'rende', 'qixi', 'lianhuan', 'lijian', 'jieyin', 'qingnang', 'luanji', 'luanwu', 'beige', 'fencheng', 'guicai', 'guidao', 'fanjian', 'juece', 'mieji'].includes(responseType);
+        // P42 改造：isYesNoType 改为数据驱动，优先从 SKILL_DATABASE 判断
+        // 规则：主动技（type='active'）+ 不需要选目标（needTarget !== true）= yesNo 弹窗
+        // 黑名单：子选择型（xxx_select/xxx_target/xxx_choice）+ 转换型 + 装备/锦囊类
+        // 注：lianhuan 和 beige 已从黑名单移除（2026-06-18 P42c）— 服务端用 responseType 询问 yesNo
+        const YESNO_BLACKLIST = new Set(['bagua', 'cixiong', 'zhuque_convert', 'ganglie_choice', 'fangzhu_ask',
+            'lianhuan_selectCard', 'lianhuan_selectAction', 'lianhuan_selectTargets',
+            'tianyi_target', 'jieyin_target', 'juece_target', 'leiji_target', 'lijian_selectTargets',
+            'tuxi_target', 'rende_selectTarget', 'rende_selectCards', 'zhiheng_selectCards',
+            'fanjian_selectTarget', 'qingnang_selectTarget', 'qingnang_selectCard', 'guose_selectCard',
+            'guose_selectTarget', 'qixi_selectCard', 'qixi_selectTarget', 'luanji_selectFirstCard',
+            'luanji_selectSecondCard', 'mieji_selectCard', 'mieji_selectTarget', 'mieji_target_discard',
+            'hujia_shan', 'jijiang_sha', 'jiedao_target_b', 'pindian_select', 'qilin_choose',
+            'qinglong_continue', 'guanshi_activate', 'mengjin_card', 'mengjin_select',
+            'hanbing_choice', 'huogong_show', 'huogong_match', 'wugu_select',
+            'guohe_select', 'shunshou_select', 'jijiu_selectCard', 'sha', 'shan', 'tao', 'wuxie',
+            'beige_club_discard', 'fankui_select']);
+        const isYesNoByDb = (() => {
+            if (YESNO_BLACKLIST.has(responseType)) return false;
+            if (typeof window === 'undefined' || !window.SharedSkills) return false;
+            const db = window.SharedSkills.SKILL_DATABASE || {};
+            const meta = db[responseType];
+            if (!meta) return false;
+            return meta.type === 'active' && !meta.needTarget;
+        })();
+
+        // 50 字符串兜底白名单（防御性保留，向后兼容）
+        const isYesNoByFallback = ['ganglie', 'ganglie_choice', 'cixiong', 'zhuque_convert', 'fankui', 'jianxiong', 'tieji', 'tuxi', 'luoyi', 'leiji', 'yiji', 'fangzhu_ask', 'jizhi', 'tiandu', 'guanxing', 'biyue', 'lianying', 'xiaoji', 'jingce', 'hangshang', 'mengjin', 'luoying', 'faen', 'songwei', 'qianxi', 'yingzi', 'jiushi', 'jijiu', 'niepan', 'bagua', 'zhiheng', 'tianyi', 'wusheng', 'longdan', 'guose', 'kurou', 'rende', 'qixi', 'lianhuan', 'lijian', 'jieyin', 'qingnang', 'luanji', 'luanwu', 'beige', 'fencheng', 'guicai', 'guidao', 'fanjian', 'juece', 'mieji'].includes(responseType);
+
+        const isYesNoType = isYesNoByDb || isYesNoByFallback;
 
         const jiushiSkillForAutoPass = responseType === 'tao' ? localPlayer.skills?.find(s => (s.id || s.name) === 'jiushi' || s.name === '酒诗') : null;
         const niepanSkillForAutoPass = responseType === 'tao' ? localPlayer.skills?.find(s => (s.id || s.name) === 'niepan' || s.name === '涅槃') : null;

@@ -8301,6 +8301,17 @@ class Game {
     }
     
     getSkillId(skillName) {
+        // P42 改造：nameToId 改为从 SKILL_DATABASE 自动生成（保留硬编码兜底）
+        // 优先从 window.SharedSkills.SKILL_DATABASE 查（数据驱动）
+        if (typeof window !== 'undefined' && window.SharedSkills && window.SharedSkills.SKILL_DATABASE) {
+            const db = window.SharedSkills.SKILL_DATABASE;
+            // 1) 精确匹配 id
+            if (db[skillName]) return skillName;
+            // 2) 匹配中文名
+            const found = Object.values(db).find(s => s.name === skillName);
+            if (found) return found.id;
+        }
+        // 兜底：硬编码 nameToId（60+ 字符串，向后兼容）
         const nameToId = {
             '仁德': 'rende', '激将': 'jijiang', '武圣': 'wusheng', '咆哮': 'paoxiao',
             '龙胆': 'longdan', '奸雄': 'jianxiong', '护驾': 'hujia', '反馈': 'fankui',
