@@ -5628,3 +5628,135 @@ const target = await e.requestPlayerChoice(player, {
 - 新增 `requestPlayerChoice` / `askAndPick` 步骤时必须**同时**在 `NetworkGameMixin.onResponseRequired` 加 client handler（本次排查发现 18+ 漏网）
 - 建议 P42 一次性补全 18+ 个 `*_select*` / `*_target_*` / `*_card` 的 client handler，避免逐个弹 bug 报告
 
+---
+
+## 第 41 批 P41 客户端/服务端 bug 修复合集（2026-06-17，commit 68219ee）
+
+> **触发**：用户反馈"苦肉、制衡等一些技能出现了 bug"
+> **用户决策**（2026-06-17）：方案 A 架构改造（推荐）+ 跑全量 vitest（推荐）+ P41（10 文件 commit）+ P42（架构改造一个 commit）+ 先跑测试
+
+### 41.1 客户端 GameResponseDialog.js — isYesNoType 白名单 30→50 扩容
+
+**触发场景**：联机模式下服务端 askSkillUse 主动技（如制衡、苦肉）发送 `responseType`，客户端 isYesNoType 找不到 → 走 default case → 弹选卡弹窗而非 yesNo 弹窗。
+
+**Bug 根因**：原 isYesNoType 硬编码 30 字符串白名单，遗漏了 `jijiu` / `tianyi_target` / `jieyin_target` 等。
+
+**修改清单（GameResponseDialog.js:640-690）**：
+- 30 字符串白名单 → 50 字符串（`['ganglie', 'ganglie_choice', 'cixiong', 'zhuque_convert', 'fankui', 'jianxiong', 'tieji', 'tuxi', 'luoyi', 'leiji', 'yiji', 'fangzhu_ask', 'jizhi', 'tiandu', 'guanxing', 'biyue', 'lianying', 'xiaoji', 'jingce', 'hangshang', 'mengjin', 'luoying', 'faen', 'songwei', 'qianxi', 'yingzi', 'jiushi', 'jijiu', 'niepan', 'bagua', 'zhiheng', 'tianyi', 'wusheng', 'longdan', 'guose', 'kurou', 'rende', 'qixi', 'lianhuan', 'lijian', 'jieyin', 'qingnang', 'luanji', 'luanwu', 'beige', 'fencheng', 'guicai', 'guidao', 'fanjian', 'juece', 'mieji']`）
+- 新增 21 个条目（jijiu, jianxiong, leiji, yiji, lianhuan, lianying, xiaoji, jingce, hangshang, faen, songwei, qianxi, yingzi, jiushi, niepan, tianyi, wusheng, longdan, guose, kurou, rende, ...）
+- 新增 title 防御性检查：`dialogTitle = title || '需要响应'`（防止 string 类型错位）
+
+### 41.2 客户端 NetworkGameMixin.js — 新增 tianyi_target / jieyin_target cases
+
+**修改位置**：[NetworkGameMixin.js:1042+](file:///e:/WB/CODE/kimi_sanguosha/js/network/NetworkGameMixin.js#L1042)
+
+**新增 2 个 case**：
+- `tianyi_target` — 天义目标选择（select 1-2 个）
+- `jieyin_target` — 结姻目标选择（select 1 个男性已受伤角色）
+
+**统一逻辑**：复用既有 `selectTargetsInteractive` 模式
+
+### 41.3 服务端 GameEngine.js — tiesuo 多目标修复
+
+**Bug**：[LianhuanSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/LianhuanSkill.js) 调用 `e.useTiesuo(player, [targets])`，GameEngine 旧实现只取第一个 target。
+
+**修复**：传递整个 targets 数组给 tieSuo 底层调用。
+
+### 41.4 服务端 GameEngine.js — requestPlayerChoice 2 参数签名修复
+
+**Bug**：`requestPlayerChoice(player, 'xxx', { ... })` 第 3 参数被错误解析（emitData/aiChoice 字段名错位）。
+
+**修复**：统一 2 参数签名 `requestPlayerChoice(player, choiceType, options)`，`options` 内含 `emitData` + `aiChoice` 字段。
+
+### 41.5 服务端 takeCardFromPlayer/takeCardFromTarget 重构
+
+**触发**：fankui、shunshou 等技能取牌逻辑分散。
+
+**重构**：统一为 `takeCardFromXxx(player, target, cardInfo)` 接口，逻辑集中到 TrickSystem 内部。
+
+### 41.6 命名一致性 — handleDyingAsync → rescueDyingAsync
+
+**触发**：第 35 批 P35a 抽取 DeathSystem 时，用户决策"命名要跟 HealSystem/TrickSystem/DamageSystem 保持一致"（语义化动词 + Async 后缀 / execute 前缀）。
+
+**修改**：
+- `handleDyingAsync` → `rescueDyingAsync`（语义化 + Async）
+- `handlePlayerDeath` → `processPlayerDeath`（语义化）
+- `handleOnXxx` → `dispatchOnXxx`（与 `SkillRegistry.dispatchTiming` 一致）
+
+### 41.7 测试基线
+
+- 89 files / 1846 tests passed | 1 skipped — zero 失败
+- E2E 冒烟 2/2 pass
+
+### 41.8 客户端待修点
+
+**P41 未解决**：50 字符串白名单仍是硬编码，新增技能时需手工添加（防错建议见 P42）。
+
+---
+
+## 第 42 批 P42 架构改造：isYesNoType + nameToId 数据驱动（2026-06-18，commit 42c276d）
+
+> **用户决策**（2026-06-17）：P41（10 文件 commit 修 bug）→ P42（架构改造一个 commit）→ 必须先跑全量测试
+> **核心目标**：消除 P41 遗留的 50 字符串白名单和 60+ 字符串 nameToId 硬编码，从 SKILL_DATABASE 自动派生。
+
+### 42.1 新增 shared/skill_response_helpers.js（67 行）
+
+**双端共享 helper**：
+- `isYesNoSkillResponseType(responseType, db)` — 主动技（type='active'）+ 不需要选目标（needTarget !== true）+ 不在黑名单 → true
+- `getSkillIdByName(skillName, db)` — 从 DB 查 skillId（id 精确匹配 → 中文名匹配）
+- `YESNO_BLACKLIST` — 子选择型 + 装备/锦囊类 + 基础卡牌
+
+**导出方式**：
+- Browser: `window.SkillResponseHelpers`
+- Node: `module.exports`
+
+### 42.2 客户端改造
+
+| 文件 | 改造 |
+|---|---|
+| [js/core/GameResponseDialog.js](file:///e:/WB/CODE/kimi_sanguosha/js/core/GameResponseDialog.js) | `isYesNoType = isYesNoByDb \|\| isYesNoByFallback`（优先数据驱动，50 字符串 fallback 保留） |
+| [js/core/Game.js](file:///e:/WB/CODE/kimi_sanguosha/js/core/Game.js) | `getSkillId` 优先从 `window.SharedSkills.SKILL_DATABASE` 查，60+ 字符串 fallback 保留 |
+| [index.html](file:///e:/WB/CODE/kimi_sanguosha/index.html) | 引入 `shared/skill_response_helpers.js`（必须在 `shared/skills.js` 之后） |
+
+### 42.3 P42c 修复 — 黑名单与 SKILL_DATABASE 冲突
+
+**Bug**：测试 `skill_response_helpers.test.js` 失败，发现 `'lianhuan'` 和 `'beige'` 在黑名单中，但 SKILL_DATABASE 中它们都是 active+needTarget=false（应当是 yesNo）。
+
+**根因**：服务端 [LianhuanSkill.js:107](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/LianhuanSkill.js#L107) 和 [BeigeSkill.js:89](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/BeigeSkill.js#L89) 都用 `responseType: 'lianhuan'` / `responseType: 'beige'` 询问 yesNo，客户端 isYesNoType 走白名单兜底漏掉 → default case 错弹选卡弹窗。
+
+**修复**：从 `YESNO_BLACKLIST` 移除 `'lianhuan'` 和 `'beige'`，让数据驱动判断生效。子选择型（`lianhuan_selectCard/Action/Targets` + `beige_club_discard`）仍在黑名单。
+
+### 42.4 新增单元测试（51 个用例）
+
+**文件**：[server/tests/unit/shared/skill_response_helpers.test.js](file:///e:/WB/CODE/kimi_sanguosha/server/tests/unit/shared/skill_response_helpers.test.js)
+
+**测试覆盖**：
+- `YESNO_BLACKLIST` 结构（4 组：子选择型 / 装备锦囊 / 基础卡牌 / 响应时打出）
+- `isYesNoSkillResponseType` 4 类场景（yesNo / 非 yesNo / 黑名单 / 不存在）
+- `getSkillIdByName` 4 类场景（id 匹配 / 中文名匹配 / 找不到 / 空 DB）
+- 集成场景（中文名 → id → yesNo 判断链路）
+
+### 42.5 测试基线
+
+- 89 → **90** files / 1846 → **1897** tests passed | 1 skipped（+51 from new test file）
+- E2E 冒烟 2/2 pass（AI 自动跑 5 回合 / 3 回合不崩溃）
+- 净精简：index.html +1, Game.js +11, GameResponseDialog.js +30 -1, helper 新建 67 行
+- 测试 +1 文件 / +51 个测试
+
+### 42.6 客户端无新待修点
+
+- 联机模式 yesNo 弹窗 / nameToId 查找都走数据驱动
+- 服务端 `askSkillUse` 的 responseType 仍按原值发出（`lianhuan` / `beige` 等不变）
+- 双端通信字段无变更
+
+### 42.7 防错建议（已落实）
+
+- ✅ 新增技能时只需在 `shared/skills.js` SKILL_DATABASE 配 `type='active'` + `needTarget`，客户端 `isYesNoType` 自动识别
+- ✅ 新增技能时无需在 `nameToId` 手工加映射，`getSkillId` 自动从 DB 查
+- 🔲 兜底白名单/黑名单仅为防御性保留，理想情况未来可以从代码中彻底删除（待 P43+ 重构）
+
+### 42.8 关联
+
+- P41（68219ee）：10 个客户端/服务端 bug 修复（isYesNoType 30→50 扩容等）
+- P40（04b008f）：制衡无弹窗 bug 修复
+
