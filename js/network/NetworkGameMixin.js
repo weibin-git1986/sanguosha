@@ -1042,6 +1042,51 @@ class NetworkGameMixin {
             if (responseType === 'tuxi_target') {
                 const { availableTargets, maxTargets } = data;
                 this._handleTuxiTargetResponse(reason, availableTargets, maxTargets, responseTimeout);
+            } else if (responseType === 'tianyi_target') {
+                // 天义：选 1 名拼点目标
+                const { candidates, availableTargets, maxTargets = 1 } = data;
+                const targetList = candidates || availableTargets || [];
+                this._showPlayerPanelTargetSelect({
+                    availableTargets: targetList,
+                    maxTargets,
+                    title: '天义',
+                    tipMessage: reason || '请选择拼点目标',
+                    confirmLabel: '确认',
+                    cancelLabel: '取消',
+                    timeout: responseTimeout,
+                    onConfirm: (selectedTargetIds) => {
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('tianyi_target', null, { targetIds: selectedTargetIds });
+                        }
+                    },
+                    onCancel: () => {
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('pass', null);
+                        }
+                    }
+                });
+            } else if (responseType === 'jieyin_target') {
+                // 结姻：选 1 名已受伤男性角色（含自己）
+                const { availableTargets, maxTargets = 1 } = data;
+                this._showPlayerPanelTargetSelect({
+                    availableTargets: availableTargets || [],
+                    maxTargets,
+                    title: '结姻',
+                    tipMessage: reason || '请选择一名已受伤的男性角色',
+                    confirmLabel: '确认',
+                    cancelLabel: '取消',
+                    timeout: responseTimeout,
+                    onConfirm: (selectedTargetIds) => {
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('jieyin_target', null, { targetId: selectedTargetIds[0] });
+                        }
+                    },
+                    onCancel: () => {
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('pass', null);
+                        }
+                    }
+                });
             } else if (responseType === 'liuli') {
                 const { availableTargets } = data;
                 this._handleLiuliResponse(reason, availableTargets, sourcePlayerId, responseTimeout);

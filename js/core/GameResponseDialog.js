@@ -164,7 +164,14 @@ class GameResponseDialog {
             }
 
             const titleEl = dialog.querySelector('.response-title');
-            if (titleEl) titleEl.textContent = title;
+            if (titleEl) {
+                // P41 防御性检查：title 必须是 string，否则 DOM 渲染为 [object Object]
+                if (typeof title !== 'string' || !title.trim()) {
+                    console.warn('[GameResponseDialog] showResponseDialog: title is not a valid string, got:', title, 'responseType:', options?.responseType);
+                    title = '需要响应';
+                }
+                titleEl.textContent = title;
+            }
             if (messageEl) messageEl.innerHTML = this._formatResponseMessage(message);
 
             // 显示/隐藏上下文面板（源 → 目标 + 关联卡牌），用于无懈可击等场景
@@ -653,7 +660,7 @@ class GameResponseDialog {
         const sourcePlayer = g.players.find(p => p && p.id === sourcePlayerId);
         const sourceName = sourcePlayer ? sourcePlayer.name : '对方';
 
-        const isYesNoType = ['ganglie', 'ganglie_choice', 'cixiong', 'zhuque_convert', 'fankui', 'jianxiong', 'tieji', 'tuxi', 'luoyi', 'leiji', 'yiji', 'fangzhu_ask', 'jizhi', 'tiandu', 'guanxing', 'biyue', 'lianying', 'xiaoji', 'jingce', 'hangshang', 'mengjin', 'luoying', 'faen', 'songwei', 'qianxi', 'yingzi', 'jiushi', 'niepan', 'bagua', 'zhiheng'].includes(responseType);
+        const isYesNoType = ['ganglie', 'ganglie_choice', 'cixiong', 'zhuque_convert', 'fankui', 'jianxiong', 'tieji', 'tuxi', 'luoyi', 'leiji', 'yiji', 'fangzhu_ask', 'jizhi', 'tiandu', 'guanxing', 'biyue', 'lianying', 'xiaoji', 'jingce', 'hangshang', 'mengjin', 'luoying', 'faen', 'songwei', 'qianxi', 'yingzi', 'jiushi', 'jijiu', 'niepan', 'bagua', 'zhiheng', 'tianyi', 'wusheng', 'longdan', 'guose', 'kurou', 'rende', 'qixi', 'lianhuan', 'lijian', 'jieyin', 'qingnang', 'luanji', 'luanwu', 'beige', 'fencheng', 'guicai', 'guidao', 'fanjian', 'juece', 'mieji'].includes(responseType);
 
         const jiushiSkillForAutoPass = responseType === 'tao' ? localPlayer.skills?.find(s => (s.id || s.name) === 'jiushi' || s.name === '酒诗') : null;
         const niepanSkillForAutoPass = responseType === 'tao' ? localPlayer.skills?.find(s => (s.id || s.name) === 'niepan' || s.name === '涅槃') : null;

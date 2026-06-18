@@ -91,7 +91,7 @@ export class DamageSystem {
 
         if (target.hp <= 0) {
             await e.triggerTiming('onDying', { player: target, source });
-            await e.handleDyingAsync(target, source);
+            await e.rescueDyingAsync(target, source);
         }
 
         if (e.gameState === 'ended') return { success: true, remainingHp: target.hp, gameEnded: true };

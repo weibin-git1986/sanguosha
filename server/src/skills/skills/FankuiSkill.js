@@ -143,9 +143,9 @@ export class FankuiSkill extends ActiveSkill {
 
         // 6. 获得该牌（手牌走 takeCardFromHand，装备走 takeCardFromEquip）
         if (cardType === 'equip' && equipSlot) {
-            await e.gameEngine.takeCardFromEquip(source, equipSlot, self, { reason: 'fankui' });
+            await e.takeCardFromEquip(source, equipSlot, self, { reason: 'fankui' });
         } else {
-            await e.gameEngine.takeCardFromHand(source, card, self, { reason: 'fankui' });
+            await e.takeCardFromHand(source, card, self, { reason: 'fankui' });
         }
 
         e.emit('card_stolen', {

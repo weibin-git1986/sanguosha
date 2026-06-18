@@ -83,20 +83,25 @@ export class TianyiSkill extends ActiveSkill {
         if (!useTianyi) return;
 
         // 6. 选择目标（pick 1 from otherPlayers）
-        const target = await e.requestPlayerChoice(player, {
-            responseType: 'tianyi_target',
-            reason: '请选择拼点目标',
-            candidates: otherPlayers,
-            parseResponse: (resp) => {
-                if (resp.targetId) {
-                    const t = otherPlayers.find(p => p.id === resp.targetId);
-                    if (t) return { target: t };
-                }
-                return { fallback: true };
-            },
+        const target = await e.requestPlayerChoice(player, 'tianyi_target', {
             aiChoice: () => {
                 // AI 策略：选手牌数接近的玩家（拼点更可能赢）+ 血量低的优先
                 return { target: otherPlayers[0] };
+            },
+            emitData: {
+                reason: '请选择拼点目标',
+                candidates: otherPlayers
+            },
+            parseResponse: (resp) => {
+                // 客户端通过 _showPlayerPanelTargetSelect 发送 { targetIds: [...] }
+                const ids = resp.targetIds && resp.targetIds.length > 0
+                    ? resp.targetIds
+                    : (resp.targetId ? [resp.targetId] : []);
+                if (ids.length > 0) {
+                    const t = otherPlayers.find(p => p.id === ids[0]);
+                    if (t) return { target: t };
+                }
+                return { fallback: true };
             }
         });
         if (!target?.target) return;

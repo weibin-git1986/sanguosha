@@ -100,7 +100,7 @@ export class LeijiSkill extends ActiveSkill {
                 pickFrom: 'target',
                 aiPick: () => {
                     // AI 策略：优先选敌人
-                    const enemies = leijiTargets.filter(p => !e.gameEngine.isTeammate(self.id, p.id));
+                    const enemies = leijiTargets.filter(p => !e.isTeammate(self.id, p.id));
                     const pool = enemies.length > 0 ? enemies : leijiTargets;
                     return { used: true, targetId: pool[Math.floor(Math.random() * pool.length)].id };
                 }
@@ -128,7 +128,7 @@ export class LeijiSkill extends ActiveSkill {
 
         // 6. 判定
         const leijiJudgeCard = { name: '雷击', key: 'leiji', toJSON() { return { name: '雷击', key: 'leiji' }; } };
-        const judgeCard = await e.gameEngine.performJudge(self, leijiJudgeCard);
+        const judgeCard = await e.performJudge(self, leijiJudgeCard);
         if (!judgeCard) {
             e.log('牌堆为空，【雷击】判定失败', 'system');
             return;
@@ -142,7 +142,7 @@ export class LeijiSkill extends ActiveSkill {
 
         // 7. 修复 P0 BUG：官方规则为"若为黑桃"（任意点数），不限制 2-9
         if (suitName === 'spade') {
-            await e.gameEngine.dealDamageAsync(leijiTarget, self, 2, 'thunder');
+            await e.dealDamageAsync(leijiTarget, self, 2, 'thunder');
             e.log(`判定结果为黑桃，${e.getPlayerLogName(leijiTarget)} 受到 2 点雷电伤害！`, 'skill', {
                 playerId: leijiTarget.id,
                 damage: 2,

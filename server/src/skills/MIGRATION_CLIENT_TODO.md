@@ -5518,3 +5518,113 @@ E2E 冒烟 2/2 pass
 - 客户端"主动技第一步 yes/no 确认"应该**主动归类**为 isYesNoType，而不是依赖具体 case 漏在兜底分支
 - `showOnlineResponseDialog` 兜底分支的"自动 pass"逻辑对所有不在白名单的 responseType 都有静默风险，新增 skill 时必须同时检查 isYesNoType/isCardSelectType 白名单
 
+---
+
+### 第 41 批 P41 — 客户端天义（太史慈主动技）弹两次框 + [object Object] 标题 bug（2026-06-16）
+
+| 字段 | 值 |
+|---|---|
+| 触发场景 | 身份场，太史慈出牌阶段发动【天义】（出牌阶段限一次，与一名其他角色拼点） |
+| 症状 1 | 弹两次框：第一次"是否发动【天义】"yes/no 框（正常）→ 玩家选"是" → 第二次错弹"是否响应？"通用响应框，标题显示 `[object Object]`，附带 5 张手牌 |
+| 症状 2 | 第二次框客户端只有手牌选择，玩家无法选择拼点目标，实质等于强制 pass |
+| 根因（双重 bug） | (1) [TianyiSkill.js:86](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/TianyiSkill.js#L86) `requestPlayerChoice` 签名错误：第二参数传了 `options` 对象而非 `responseType` 字符串；(2) 客户端 `NetworkGameMixin.onResponseRequired` 没有 `tianyi_target` 的 handler，落入兜底分支 |
+
+**根因详解**：
+
+`requestPlayerChoice(player, responseType, options)` 签名的第二参数是 `responseType` 字符串（[GameEngine.js:3060](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/GameEngine.js#L3060)）。原 TianyiSkill.js 代码误传：
+```js
+// 修复前（错）：第二参数是 options 对象
+const target = await e.requestPlayerChoice(player, {
+    responseType: 'tianyi_target',
+    reason: '请选择拼点目标',
+    candidates: otherPlayers,
+    parseResponse: ...,
+    aiChoice: ...
+});
+```
+服务端按签名接收 `responseType = <整个 options 对象>`，`emit('response_required', { responseType: <object>, ... })`。
+
+客户端 `onResponseRequired` 收到后：
+1. `data.responseType = <object>`（不是字符串）
+2. 兜底分支（[NetworkGameMixin.js:1451](file:///e:/WB/CODE/kimi_sanguosha/js/network/NetworkGameMixin.js#L1451)）`SKILL_DATABASE[<object>]` = null
+3. 走 `:1454-1460` 兜底：`title: responseType` = `<object>` → DOM 渲染 `[object Object]`
+4. `message: reason || '是否响应？'` = reason 是 undefined（emitData 被包进 options 对象，没在 emit 顶层）→ 显示 '是否响应？'
+5. `default: cards = localPlayer.handCards.slice()` → 5 张手牌
+
+完美对应用户截图（标题 `[object Object]` + 消息 "是否响应？" + 5 张手牌）。
+
+**修复（5 处）**：
+
+1. **[TianyiSkill.js:86](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/TianyiSkill.js#L86)** — 修签名错误：
+   ```js
+   // 修复后（对）：第二参数是字符串，第三参数是 options
+   const target = await e.requestPlayerChoice(player, 'tianyi_target', {
+       aiChoice: ...,
+       emitData: { reason: '请选择拼点目标', candidates: otherPlayers },
+       parseResponse: (resp) => {
+           // 客户端通过 _showPlayerPanelTargetSelect 发送 { targetIds: [...] }
+           const ids = resp.targetIds && resp.targetIds.length > 0
+               ? resp.targetIds
+               : (resp.targetId ? [resp.targetId] : []);
+           if (ids.length > 0) {
+               const t = otherPlayers.find(p => p.id === ids[0]);
+               if (t) return { target: t };
+           }
+           return { fallback: true };
+       }
+   });
+   ```
+   附带修：`parseResponse` 优先读 `resp.targetIds` 数组（客户端 `_showPlayerPanelTargetSelect` 发的是数组），fallback 到 `resp.targetId` 单值。
+
+2. **[js/network/NetworkGameMixin.js:1045-1089](file:///e:/WB/CODE/kimi_sanguosha/js/network/NetworkGameMixin.js#L1045-L1089)** — 新增 `tianyi_target` + `jieyin_target` 客户端 handler（调用 `_showPlayerPanelTargetSelect`，发 `{ targetIds }` 数组）。修复后玩家点发动天义后弹"天义"目标选择界面，可正常选拼点目标。
+
+3. **[js/core/GameResponseDialog.js:656](file:///e:/WB/CODE/kimi_sanguosha/js/core/GameResponseDialog.js#L656)** — `isYesNoType` 白名单补全（统一修复 P40 同类 bug）：
+   - **新增**：`'jijiu'`（急救，之前漏，askSkillUse 询问）— 用户问的"彻底排查"范围
+   - **移除**：误加的 `'jieyin_card'`（它是 jieyin 第三步选 2 张手牌弃置，不是 yes/no 类型）
+   - **保留**：`'tianyi', 'wusheng', 'longdan', 'guose', 'kurou', 'rende', 'qixi', 'lianhuan', 'lijian', 'jieyin', 'qingnang', 'luanji', 'luanwu', 'beige', 'fencheng', 'guicai', 'guidao', 'fanjian', 'juece', 'mieji'`（P40 + 21 项主动技）
+
+4. **[js/core/GameResponseDialog.js:166-174](file:///e:/WB/CODE/kimi_sanguosha/js/core/GameResponseDialog.js#L166-L174)** — 防御性 title 类型检查：
+   ```js
+   if (typeof title !== 'string' || !title.trim()) {
+       console.warn('[GameResponseDialog] showResponseDialog: title is not a valid string, got:', title, 'responseType:', options?.responseType);
+       title = '需要响应';
+   }
+   titleEl.textContent = title;
+   ```
+   防未来服务端 emit 错 type 时再次渲染 `[object Object]`。
+
+**修改清单（4 files +130 -27）**：
+- [server/src/skills/skills/TianyiSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/TianyiSkill.js) — 签名错误 + parseResponse
+- [js/network/NetworkGameMixin.js](file:///e:/WB/CODE/kimi_sanguosha/js/network/NetworkGameMixin.js) — tianyi_target + jieyin_target handler
+- [js/core/GameResponseDialog.js](file:///e:/WB/CODE/kimi_sanguosha/js/core/GameResponseDialog.js) — isYesNoType 修正 + title 防御性检查
+
+**测试基线**：89 files / 1846 tests passed | 1 skipped（与 P37+P38+P39+P40 基线一致）
+**E2E 冒烟**：2/2 pass
+
+**同源 bug 排查（用户要求"彻底检查"，候选未修清单）**：
+
+| responseType | 服务端调用 | 客户端 handler | 状态 | 影响 |
+|---|---|---|---|---|
+| `qixi_selectCard` / `qixi_selectTarget` | QixiSkill.js:112,127 | ❌ 无 | 走兜底 | 七步选牌/选目标弹 [object Object] 框 |
+| `qingnang_selectCard` / `qingnang_selectTarget` | QingnangSkill.js:87,108 | ❌ 无 | 走兜底 | 青囊两步选牌/选目标弹错框 |
+| `guose_selectTarget` / `guose_selectCard` | GuoseSkill.js:131,152 | ❌ 无 | 走兜底 | 国色两步选目标/选方块弹错框 |
+| `rende_selectTarget` / `rende_selectCards` | RendeSkill.js:89,110 | ❌ 无 | 走兜底 | 让两步选目标/选牌弹错框 |
+| `luanji_selectFirstCard` / `luanji_selectSecondCard` | LuanjiSkill.js:261,283 | ❌ 无 | 走兜底 | 乱击两步选牌弹错框 |
+| `lianhuan_selectCard` / `lianhuan_selectAction` / `lianhuan_selectTargets` | LianhuanSkill.js:118,145,213 | ❌ 无 | 走兜底 | 连环三步弹错框 |
+| `lijian_selectTargets` | LijianSkill.js:122 | ❌ 无 | 走兜底 | 离间选两名男性角色弹错框 |
+| `mieji_selectCard` / `mieji_selectTarget` / `mieji_target_discard` | MiejiSkill.js:210,233,257 | ❌ 无 | 走兜底 | 灭继三步弹错框 |
+| `mengjin_card` | MengjinSkill.js:96 | ❌ 无 | 走兜底 | 猛进弃牌弹错框 |
+| `jieyin_target` | JieyinSkill.js:89 | ✅ 已修 | _showPlayerPanelTargetSelect | — |
+| `jieyin_card` | JieyinSkill.js:128 | ❌ 无 | 走兜底 | 结姻第三步选 2 张手牌弹错框 |
+| `tianyi_target` | TianyiSkill.js:86 | ✅ 已修 | _showPlayerPanelTargetSelect | — |
+| `leiji_target` / `juece_target` / `yiji_distribute` | LeijiSkill.js:96 等 | ✅ 有 | _showLeijiTargetResponse 等 | — |
+
+**共 20+ 个 `requestPlayerChoice` 步骤无客户端 handler**，每个都会弹 `[object Object]` 错框。本次只修了与天义直接相关的 `tianyi_target`（用户报的）+ `jieyin_target`（顺手修同模式），其他 18+ 个仍存在同源 bug，**建议下一批统一处理**（每个都要新增 client handler + 调 _showPlayerPanelTargetSelect 或 openCardSelectDialog）。
+
+**教训**：
+- 服务端助手 `requestPlayerChoice` / `askAndPick` 第二参数签名错是高风险 bug：错误的类型（object 传字符串位）不会在测试中暴露（mock 接受任何类型），但会污染 client 通信
+- 客户端 `showOnlineResponseDialog` 的 `title` / `message` 必须做 string 类型防御（已加 P41 防御性检查）
+- 新增 askSkillUse 第一步主动技时必须**同时**检查 client isYesNoType 白名单（已补 jijiu + 21 项）
+- 新增 `requestPlayerChoice` / `askAndPick` 步骤时必须**同时**在 `NetworkGameMixin.onResponseRequired` 加 client handler（本次排查发现 18+ 漏网）
+- 建议 P42 一次性补全 18+ 个 `*_select*` / `*_target_*` / `*_card` 的 client handler，避免逐个弹 bug 报告
+

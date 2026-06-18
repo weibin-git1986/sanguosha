@@ -1691,7 +1691,11 @@ export class GameEngine extends EventEmitter {
                 if (cardKey === 'jiedao') {
                     return await this.trickSystem.executeCardEffect(cardKey, player, targets[0], targets.length > 1 ? targets[1] : null, card);
                 }
-                // 其他立刻型（无中生有/过河拆桥/顺手牵羊/决斗/火攻/铁索连环）：传 target[0]
+                // 铁索连环（多目标 1-2 个）：传整个 targets 数组
+                if (cardKey === 'tiesuo') {
+                    return await this.trickSystem.executeCardEffect(cardKey, player, targets, card);
+                }
+                // 其他立刻型（无中生有/过河拆桥/顺手牵羊/决斗/火攻）：传 target[0]
                 return await this.trickSystem.executeCardEffect(cardKey, player, targets[0], card);
             }
             case 'wuxie':

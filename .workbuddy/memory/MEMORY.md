@@ -46,3 +46,10 @@
 - **操作重试**：NetworkClient._lastFailedAction 缓存最近一次需认证的操作，reauth 成功后自动重发
 - **AUTH_REQUIRED_EVENTS**：use_card, use_skill, respond, discard, end_turn, select_option, select_target, reveal_hero + 6 个 debug_ 事件
 - **防重入**：_reauthInProgress 标志防止并发 reauth
+
+## Subagent 机制 (2026-06-17)
+- 自定义 subagent 定义在 `.workbuddy/agents/<name>.md`，frontmatter 必含 name/description/model/tools/color
+- `model: inherit` 继承父 agent 模型；改成具体模型 ID 即用该模型
+- **注册时机**：新建/修改 agent 文件后，**当前会话无法直接通过 `Agent` 工具 `subagent_type` 调用**（报 `Task agent xxx is not available`），需新会话才会注册到 subagent_type 列表
+- **变通验证**：把 agent 定义文件内容作为角色指令传给 `general-purpose` agent，可验证指令本身的可执行性
+- 已创建 `code-reviewer` agent（只读工具 Read/Grep/Glob/Bash，专攻 AI 生成代码缺陷），验证通过

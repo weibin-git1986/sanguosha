@@ -98,7 +98,7 @@ export class GanglieSkill extends ActiveSkill {
 
         // 4. 判定
         const ganglieJudgeCard = { name: '刚烈', key: 'ganglie', toJSON() { return { name: '刚烈', key: '刚烈' }; } };
-        const judgeCard = await e.gameEngine.performJudge(self, ganglieJudgeCard);
+        const judgeCard = await e.performJudge(self, ganglieJudgeCard);
         if (!judgeCard) {
             e.log('牌堆为空，【刚烈】判定失败', 'system');
             return;
@@ -161,13 +161,13 @@ export class GanglieSkill extends ActiveSkill {
             // 修复 P0 BUG：原实现强制补弃，改为只弃选中的；不够 2 张时回退到受伤害
             if (cardsToDiscard.length < 2) {
                 e.log(`【刚烈】${e.getPlayerLogName(source)} 未选够 2 张手牌，回退为受 1 点伤害`, 'system');
-                await e.gameEngine.dealDamageAsync(source, self, 1, 'normal');
+                await e.dealDamageAsync(source, self, 1, 'normal');
                 e.log(`【刚烈】判定非红桃，${e.getPlayerLogName(source)} 受到 1 点伤害`, 'skill', { playerId: source.id, damage: 1 });
                 return;
             }
 
             const handBefore = source.handCards.length;
-            for (const c of cardsToDiscard) await e.gameEngine.discardCard(source, c, { reason: 'ganglie' });
+            for (const c of cardsToDiscard) await e.discardCard(source, c, { reason: 'ganglie' });
             e.log(`【刚烈】判定非红桃，${e.getPlayerLogName(source)} 弃置了 ${cardsToDiscard.length} 张牌`, 'skill', {
                 playerId: source.id,
                 handBefore,
@@ -175,7 +175,7 @@ export class GanglieSkill extends ActiveSkill {
             });
         } else {
             // 6b. 受 1 点伤害
-            await e.gameEngine.dealDamageAsync(source, self, 1, 'normal');
+            await e.dealDamageAsync(source, self, 1, 'normal');
             e.log(`【刚烈】判定非红桃，${e.getPlayerLogName(source)} 受到 1 点伤害`, 'skill', { playerId: source.id, damage: 1 });
         }
     }
