@@ -225,17 +225,24 @@ describe('LianhuanSkill - onActivateSkill 时点逻辑', () => {
         const p3 = makePlayer('p3', { chained: true });
         e.players = [player, p2, p3];
 
-        await skill.onActivateSkill({
+        const ctx = {
             skillId: 'lianhuan',
             player,
             sourceCard: player.handCards[0],
             additionalData: { actionType: 'use' }
-        }, player);
+        };
+        await skill.onActivateSkill(ctx, player);
 
-        expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '连环');
+        // P47：checkAndRevealForSkill 已由 activateSkill 入口统一处理，skill 类内不再调用
+        expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
         expect(e.loseCardsFromHandAsync).toHaveBeenCalled();
         expect(e.trickSystem.executeTiesuo).toHaveBeenCalledWith(player, expect.any(Array), expect.objectContaining({ key: 'tiesuo' }));
-        expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({ skillId: 'lianhuan' }));
+        // P45 修复：技能通过 ctx.result 返回结果，由 GameEngine.activateSkill 统一 emit skill_activated
+        expect(ctx.result).toEqual(expect.objectContaining({
+            success: true,
+            actionType: 'use',
+            targetIds: expect.arrayContaining(['p2', 'p3'])
+        }));
     });
 
     it('重铸分支 → 调 recastCardAsync + log + emit', async () => {
@@ -247,10 +254,15 @@ describe('LianhuanSkill - onActivateSkill 时点逻辑', () => {
         const player = makePlayer('p1', { handCards: [makeCard({ suit: 'club', id: 'c1' })] });
         e.players = [player];
 
-        await skill.onActivateSkill({ skillId: 'lianhuan', player }, player);
+        const ctx = { skillId: 'lianhuan', player };
+        await skill.onActivateSkill(ctx, player);
 
         expect(e.recastCardAsync).toHaveBeenCalled();
-        expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({ skillId: 'lianhuan', result: expect.objectContaining({ actionType: 'recast' }) }));
+        // P45 修复：技能通过 ctx.result 返回结果，由 GameEngine.activateSkill 统一 emit skill_activated
+        expect(ctx.result).toEqual(expect.objectContaining({
+            success: true,
+            actionType: 'recast'
+        }));
     });
 });
 

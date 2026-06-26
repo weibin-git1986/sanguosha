@@ -104,6 +104,11 @@ export class TurnManager {
             p.tianyiWon = false;
             p.shaDisabled = false;
         }
+        // 清理上一轮残留的 pendingResponses，防止过期响应导致本轮 waitForResponse 立即返回
+        if (e.pendingResponses && e.pendingResponses.length > 0) {
+            console.warn(`[startTurn] 清理 ${e.pendingResponses.length} 条残留 pendingResponse:`, e.pendingResponses.map(r => ({ playerId: r.playerId, responseType: r.responseType, response: r.response })));
+            e.pendingResponses = [];
+        }
         this.resetTurnLimits(currentPlayer);
 
         e.phase = GAME_PHASES.JUDGE;

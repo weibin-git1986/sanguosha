@@ -5760,3 +5760,750 @@ const target = await e.requestPlayerChoice(player, {
 - P41（68219ee）：10 个客户端/服务端 bug 修复（isYesNoType 30→50 扩容等）
 - P40（04b008f）：制衡无弹窗 bug 修复
 
+---
+
+## P43 — yesNo 弹窗 responseType 丢失系统性修复（2026-06-18）
+
+### 43.1 现象
+
+用户报告：周瑜"英姿"技能在回合开始时询问是否发动，点击"确定"后服务器并未处理，只摸了 2 张牌（应当摸 3 张）。日志显示客户端发送 `{response:'use', responseType:'use'}`，服务器注册的回调 key 是 `playerId:yingzi`，无法匹配 → 30 秒超时 → OnlineGameProxy 自动 pass → 技能失效。
+
+用户明确指出：**这是总体性问题，不是单个技能的问题**。
+
+### 43.2 根因
+
+**`GameNetworkAdapter` 类缺少 `setCurrentResponseType` / `clearCurrentResponseType` 方法**，导致整个 yesNo 弹窗响应链路断裂：
+
+1. 服务器 `askSkillUse` emit `response_required` with `responseType:'yingzi'`
+2. 客户端 [NetworkGameMixin.js:984](file:///e:/WB/CODE/kimi_sanguosha/js/network/NetworkGameMixin.js#L984) 调用 `this.game.networkAdapter.setCurrentResponseType('yingzi')` — **静默失败**（方法不存在，被 `if (g.networkAdapter && g.networkAdapter.setCurrentResponseType)` 守卫跳过）
+3. [GameResponseDialog.js:422](file:///e:/WB/CODE/kimi_sanguosha/js/core/GameResponseDialog.js#L422) 同样调用 `setCurrentResponseType` — **静默失败**
+4. `NetworkClient._currentResponseType` 始终为 null
+5. 用户点击"是"，[GameResponseDialog.js:766](file:///e:/WB/CODE/kimi_sanguosha/js/core/GameResponseDialog.js#L766) 调用 `g.networkAdapter.sendResponse('use', null)` — 没传 responseType
+6. [NetworkClient.js:379-383](file:///e:/WB/CODE/kimi_sanguosha/js/network/NetworkClient.js#L379-L383) 检查 `extraData.responseType`（无）→ 检查 `this._currentResponseType`（null）→ 回退到 `response='use'`
+7. 发送 `{response:'use', cardId:null, responseType:'use'}` 到服务器
+8. 服务器 `handleResponse` 查找 `playerId:use` 回调 — 不匹配
+9. 30 秒后 [OnlineGameProxy.js:337](file:///e:/WB/CODE/kimi_sanguosha/js/network/OnlineGameProxy.js#L337) 超时，`_autoRespond` 发送 `'pass'`，技能不生效
+
+**影响范围**：所有使用 yesNo 弹窗的主动技（英姿/苦肉/制衡/奸雄/结姻/天义/仁德/奇袭/国色/青囊/连环/离间/乱击/反间/八卦阵/寒冰剑/贯石斧等），以及所有 `sendResponse('use', null)` / `sendResponse('pass', null)` 调用点（GameResponseDialog.js 25 处 + NetworkGameMixin.js 59 处）。
+
+### 43.3 修复
+
+**修复 1（核心）**：[GameNetworkAdapter.js](file:///e:/WB/CODE/kimi_sanguosha/js/network/GameNetworkAdapter.js#L1081-L1096) 添加缺失的 `setCurrentResponseType` / `clearCurrentResponseType` 方法，委托给 `this.networkClient`：
+
+```javascript
+setCurrentResponseType(type) {
+    if (this.networkClient) {
+        this.networkClient.setCurrentResponseType(type);
+    }
+}
+
+clearCurrentResponseType() {
+    if (this.networkClient) {
+        this.networkClient.clearCurrentResponseType();
+    }
+}
+```
+
+**修复 2（防御性）**：[OnlineGameProxy.js:360-366](file:///e:/WB/CODE/kimi_sanguosha/js/network/OnlineGameProxy.js#L360-L366) `_autoRespond` 接收了 `responseType` 参数但没传给 `sendResponse`，显式传上：
+
+```javascript
+_autoRespond(playerId, responseType) {
+    console.log(`[OnlineGameProxy] Auto-responding 'pass' for ${responseType}`);
+    if (this.adapter) {
+        this.adapter.sendResponse('pass', null, { responseType });
+    }
+}
+```
+
+### 43.4 修复后链路验证
+
+1. 服务器 emit `response_required` with `responseType:'yingzi'`
+2. `NetworkGameMixin.onResponseRequired` → `networkAdapter.setCurrentResponseType('yingzi')` → `networkClient.setCurrentResponseType('yingzi')` → `_currentResponseType = 'yingzi'` ✓
+3. 用户点击"是" → `sendResponse('use', null)` → `NetworkClient.sendResponse` 检查 `extraData.responseType`（无）→ 检查 `_currentResponseType`（'yingzi'）→ `type = 'yingzi'` ✓
+4. 发送 `{response:'use', cardId:null, responseType:'yingzi'}` ✓
+5. 服务器 `handleResponse` 查找 `playerId:yingzi` 回调 — **匹配成功** ✓
+6. 技能正确处理 ✓
+
+### 43.5 测试基线
+
+- 90 files / 1897 tests passed | 1 skipped（无变化，纯客户端修改）
+- E2E 冒烟 2/2 pass
+
+### 43.6 客户端无新待修点
+
+- 纯客户端 bug 修复，服务端无改动
+- 双端通信字段无变更（`responseType` 字段一直存在，只是客户端没正确填充）
+- 所有 yesNo 弹窗主动技一次性修复
+
+### 43.7 防错建议
+
+- ✅ `GameNetworkAdapter` 作为 `NetworkClient` 的薄包装层，应保持方法对齐（未来可考虑用 Proxy 自动转发）
+- 🔲 `NetworkClient._currentResponseType` 目前不会在 `sendResponse` 后自动清空，依赖下一次 `onResponseRequired` 覆盖。若未来出现"未经 onResponseRequired 直接 sendResponse"的场景，需考虑在 `sendResponse` 末尾清空
+
+---
+
+## P44 — 制衡多选卡图 404 + 不执行动作系统性修复（2026-06-18）
+
+### 44.1 现象
+
+用户报告：制衡弹窗的卡图显示空白（实际是 `GET http://localhost:3000/images/cards/.jpg 404`），且选完卡点确定后没有真正执行弃牌+摸牌。日志显示客户端发 `{response:'zhiheng_selectCards', cardIds:[4张]}`，服务器先收到这条响应，紧接着出现 `孙权 发动【zhiheng】` 和 `skill_activated`，但**没有**看到 `cards_discarded` 事件或 `card_draw` 事件。
+
+### 44.2 两个独立 bug
+
+**Bug A（卡图 404）**：[ZhihengSkill.js:103-105](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/ZhihengSkill.js#L103-L105) 手动映射 availableCards 时**丢掉了 `key` 字段**：
+
+```javascript
+availableCards: allCards.map(c => ({
+    id: c.id, suit: c.suit, rank: c.rank, name: c.name, zone: c.zone, slot: c.slot
+    // 缺 key! → 客户端 CardRenderer._getCardImagePath(undefined) → images/cards/.jpg 404
+})),
+```
+
+客户端 `GameNetworkAdapter.enrichCard` 内部 `CARD_DATABASE[card.key]` 查不到 → `card.data` 为空 → `CardRenderer._getCardImagePath(undefined)` 返回 `images/cards/.jpg` → 404。
+
+**Bug B（制衡不执行）**：[ZhihengSkill.js:109](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/ZhihengSkill.js#L109) 从 `cardResp.cardIds` 读取多选 ID，但 `handleResponse` **没有**把 `extraData.cardIds` 提升到 resultData 顶层（只提升了 `convertedBy/useAs/heroSlot/targetId/targetIds`），所以 `cardResp.cardIds` 永远 `undefined` → `selectedCardIds = []` → L112 `if (selectedCardIds.length === 0) return;` 早退 → discardCard 和 drawCardsAsync 都不执行。
+
+服务端日志中"孙权 发动【zhiheng】"和 `skill_activated` 是 [GameEngine.activateSkill:3308-3320](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/GameEngine.js#L3308-L3320) **末尾无条件触发**的（`this.log` + `this.emit`），与 ZhihengSkill.onActivateSkill 内部是否成功无关。这是本次调查的关键认识。
+
+**验证依据**：日志**没有** `cards_discarded` 事件（discardCard → discardCardFromHand → loseCardsFromHandAsync 内部 destination='discard' 默认会 emit），反向证明 `discarded.length === 0` 早退路径被命中。
+
+### 44.3 修复
+
+**修复 1（核心）**：[GameEngine.js:2513](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/GameEngine.js#L2513) handleResponse 在 resultData 顶层加 `cardIds: extraData?.cardIds || null`，与现有 `convertedBy/useAs/heroSlot/targetId/targetIds` 风格一致：
+
+```javascript
+const resultData = { playerId, response, cardId, responseType, convertedBy: ..., useAs: ..., heroSlot: ..., targetId: ..., targetIds: ..., cardIds: extraData?.cardIds || null, extraData };
+```
+
+**修复 2（核心）**：[ZhihengSkill.js:103](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/ZhihengSkill.js#L103) availableCards 改用 `c.toJSON() || { ...c }` 统一接口：
+
+```javascript
+availableCards: allCards.map(c => c.toJSON ? c.toJSON() : { ...c }),
+```
+
+`Card.toJSON()` 包含 `key/name/type/suit/rank/...` 全部字段，统一渲染函数 `enrichCard` + `renderCardFront` 自动识别。
+
+**额外收益**：修复 1 同时修复 RendeSkill.js:116（同模式 bug，cardResp.cardIds 读取），无需单独修改。
+
+### 44.4 修复后链路验证
+
+1. 服务器 emit `response_required` with `availableCards: [c.toJSON(), ...]`（含 `key` 字段）
+2. 客户端 `enrichCard(ac)` → `CARD_DATABASE[ac.key]` 命中 → `card.data` 完整 → `_getCardImagePath(ac.key)` 返回正确图片路径 ✓
+3. 用户选 4 张卡点确定 → `sendResponse('zhiheng_selectCards', null, { cardIds: [4] })`
+4. 服务器 `handleResponse` 把 `extraData.cardIds` 提升到 resultData 顶层 `cardIds: [4]`
+5. `waitForResponse` resolve → `cardResp.cardIds = [4]` → `selectedCardIds = [4]` ✓
+6. 进入 discardCard 循环 → emit `cards_discarded` 事件
+7. `drawCardsAsync` 摸 4 张牌 → emit `card_draw` 事件
+8. e.log + e.emit('skill_activated') ✓
+
+### 44.5 测试基线
+
+- 90 files / 1897 tests passed | 1 skipped（无变化）
+- E2E 冒烟 2/2 pass
+
+### 44.6 客户端无新待修点
+
+- 纯服务端 bug 修复，客户端无改动
+- 通信协议无变更（`cardIds` 字段一直存在，只是 handleResponse 之前没提升到 resultData 顶层）
+
+### 44.7 防错建议（待 P45+ 决策）
+
+调查发现**同样的 availableCards 缺 key 模式还存在于 7+ 个技能类**：
+
+| 文件 | 行号 | 模式 |
+|------|------|------|
+| [JijiuSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/JijiuSkill.js#L163) | 163 | 手动映射缺 key |
+| [LianhuanSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/LianhuanSkill.js#L120) | 120 | 手动映射缺 key |
+| [LuanjiSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/LuanjiSkill.js#L263-L285) | 263, 285 | 手动映射缺 key |
+| [QixiSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/QixiSkill.js#L114) | 114 | 手动映射缺 key |
+| [RendeSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/RendeSkill.js#L112) | 112 | 手动映射缺 key |
+| [QingnangSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/QingnangSkill.js#L89) | 89 | 手动映射缺 key |
+| [MiejiSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/MiejiSkill.js#L212-L260) | 212, 260 | 手动映射缺 key |
+| [GuoseSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/GuoseSkill.js#L154-L156) | 154 | 手动映射缺 key |
+
+✅ **推荐**：P45 批量改为 `c.toJSON() || c` 统一接口，与 [GanglieSkill.js:146](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/GanglieSkill.js#L146) 和 [FankuiSkill.js:108](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/FankuiSkill.js#L108) 已有写法对齐。
+
+🔲 **替代方案**：在 GameEngine 增加 helper `e.serializeCard(c)` 统一封装，便于未来扩展（如隐藏私有字段、添加时间戳等）。
+
+### 44.8 关联
+
+- P43（68219ee）：yesNo 弹窗 responseType 丢失系统性修复
+- P42（42c276d + e9fbbaf）：isYesNoType / nameToId 数据驱动改造
+- P40（04b008f）：制衡无弹窗 bug 修复
+
+---
+
+## P45 — activateSkill 取消语义修复 + skill.used 乐观更新回滚（2026-06-18）
+
+### 45.1 现象
+
+用户报告：制衡点击之后没有反应，连"是否发动"的确认框都没有弹出。界面上制衡按钮已显示"使用过"，但实际并未执行弃牌+摸牌。
+
+**关键日志特征**：
+- 服务端有 `[Game skill] 黄盖 发动【zhiheng】` + `skill_activated: skillId=zhiheng`
+- 服务端**没有** `[GameEngine] response_required: type=zhiheng`（说明 ZhihengSkill 在 askSkillUse 之前就 return 了）
+- 客户端收到 `skill_activated`（按钮显示已使用）但**没有**收到 `response_required`（无弹窗）
+- 客户端有 `Response timeout for kurou` + `Auto-responding 'pass' for kurou`（之前残留的 kurou 计时器超时）
+
+### 45.2 根因
+
+**`GameEngine.activateSkill`（L3244-3323）硬编码 `result = { success: true }`，不检查 `ctx.cancelled`**：
+
+```javascript
+async activateSkill(skillId, playerId, targetIds = [], additionalData = {}) {
+    // ... 各种检查 ...
+    const activateCtx = { player, skillId, targets, additionalData, source: this._lastDamageSource };
+    await this.triggerTiming('onActivateSkill', activateCtx);
+    // handleTimingOnActivateSkill 内部已路由到 skillRegistry.dispatchTiming
+    let result = { success: true, message: `技能 ${skillId} 由新类执行` };  // ← 硬编码 success!
+
+    if (result && result.success !== false) {
+        const limitInfo = this.getSkillLimit(skillId);
+        if (limitInfo) {
+            this.recordSkillUsed(playerId, skillId, limitInfo.scope);  // ← 无条件记录！
+        }
+    }
+
+    this.emit('skill_activated', { playerId, skillId, targets: targetIds, result });  // ← 无条件 emit！
+
+    return result;
+}
+```
+
+即使 `ZhihengSkill.onActivateSkill` 因任何原因提前 return（limit check 命中、玩家取消、超时、未选牌），`activateSkill` 仍然：
+1. **无条件调用 `recordSkillUsed`** → 标记技能本回合已用
+2. **无条件 emit `skill_activated`** → 客户端 `handleRemoteUseSkill` 递增 `skill.used`
+
+**触发链**：
+1. 第一次点击制衡 → `activateSkill` → `ZhihengSkill` 询问 → 玩家取消/超时 → `ZhihengSkill` return → `activateSkill` 仍 recordSkillUsed + emit skill_activated → 技能被标记已用
+2. 第二次点击制衡 → `checkSkillLimit` 拒绝（已记录）→ `game_error: SKILL_LIMIT` → 但客户端 `executeZhiheng` 已乐观递增 `skill.used` → 按钮显示已使用
+
+**次要问题**：`handleResponse` L2536-2556 的兜底匹配逻辑会匹配玩家的任意唯一 pending callback，即使 responseType 完全不同（例如 `pass` for `kurou` 误匹配 `zhiheng` 的 waitForResponse 回调）。
+
+### 45.3 修复
+
+#### 修复 1（服务端核心）：`activateSkill` 检查 `ctx.cancelled`
+
+[GameEngine.js L3297-3334](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/GameEngine.js#L3297-L3334)：
+
+```javascript
+await this.triggerTiming('onActivateSkill', activateCtx);
+// P45 修复：技能可通过设置 activateCtx.cancelled = true 取消发动
+if (activateCtx.cancelled) {
+    this.log(`${this.getPlayerLogName(player)} 取消发动【${skillId}】`, 'skill', {
+        playerId, skillId, reason: activateCtx.cancelReason || 'cancelled'
+    });
+    return { success: false, error: activateCtx.cancelReason || 'cancelled' };
+}
+
+// 技能可选择性通过 activateCtx.result 传回执行结果
+let result = activateCtx.result || { success: true, message: `技能 ${skillId} 由新类执行` };
+
+if (result && result.success !== false) {
+    const limitInfo = this.getSkillLimit(skillId);
+    if (limitInfo) {
+        this.recordSkillUsed(playerId, skillId, limitInfo.scope);
+    }
+}
+// ... log + emit skill_activated ...
+```
+
+#### 修复 2（服务端）：`ZhihengSkill.onActivateSkill` 设置 `ctx.cancelled`
+
+[ZhihengSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/ZhihengSkill.js) 所有提前 return 路径加 `ctx.cancelled = true; ctx.cancelReason = '...'`：
+
+| 路径 | cancelReason |
+|------|-------------|
+| L68-72 limit check 命中 | `already_used_this_turn` |
+| L75-80 没有牌可弃 | `no_cards_to_discard` |
+| L88 玩家取消 askSkillUse | `player_declined` |
+| L110 未选牌 | `no_cards_selected` |
+| L134 discarded.length === 0 | `no_cards_discarded` |
+
+同时将末尾的 `e.emit('skill_activated', {...})` 替换为 `ctx.result = { success: true, ... }`，避免重复 emit（由 `activateSkill` 统一 emit）。
+
+#### 修复 3（服务端）：其他 askSkillUse 技能类同步修复
+
+以下技能类的 `onActivateSkill` 方法也添加了 `ctx.cancelled = true` 早返回标记，并将直接 `e.emit('skill_activated')` 替换为 `ctx.result`：
+
+| 技能类 | 修复内容 |
+|--------|---------|
+| LuanwuSkill | 限定技，cancelled: already_used/no_other_players/player_declined |
+| KurouSkill | 主动技，cancelled: player_declined |
+| HuangtianSkill | 主公技，cancelled: 多种原因 + player_declined/no_lord/no_gift_card |
+| GuoseSkill | 卡牌转换技，cancelled: no_diamond_cards/player_declined/no_target/no_target_selected/no_card_selected |
+| FenchengSkill | 限定技，cancelled: already_used/no_other_players/player_declined |
+| FanjianSkill | 限一次主动技，cancelled: already_used_this_turn/no_hand_cards/player_declined/no_target/no_target_selected/no_card_to_give |
+| DingpinSkill | cancelled: no_other_players/player_declined/no_discardable/no_injured_targets/no_target/already_used_on_target/no_discard_card |
+| ZhangbaSkill | 装备技，cancelled: not_enough_cards/no_target/target_dead/out_of_range/sha_limit_reached/card_not_in_hand |
+| TianyiSkill | 拼点技，移除拼点前直接 emit，3 个返回路径补充 ctx.result |
+| LianhuanSkill | _handleRecast/_handleUse 直接 emit 替换为 ctx.result |
+| JijiuSkill | onDyingAskCard 时点（不经 activateSkill），保留直接 emit，仅添加 cancelled 标志 |
+
+**已确认无需修改的技能**（已正确使用 ctx.cancelled + ctx.result）：LongdanSkill、LijianSkill、LuanjiSkill、QixiSkill、RendeSkill、JieyinSkill、QingnangSkill、WushengSkill、MiejiSkill。
+
+#### 修复 4（客户端）：`executeZhiheng` 移除冗余 skill.used 递增 + `onActionResult` 回滚
+
+[Game.js L6018-6040](file:///e:/WB/CODE/kimi_sanguosha/js/core/Game.js#L6018-L6040) `executeZhiheng` 联机模式分支移除冗余的 `skill.used = (skill.used || 0) + 1`（`broadcastAction` 内部已对 `skill.limit` 技能递增并设置 `_lastUsedSkill`）：
+
+```javascript
+if (this.isOnlineMode) {
+    // ...
+    // P45 修复：移除冗余的 skill.used 递增
+    // broadcastAction 内部已对 skill.limit 的技能递增 skill.used 并设置 _lastUsedSkill
+    this.broadcastAction({ type: 'useSkill', skillId, skillName, targetIds: [], cardIds, additionalData: {} });
+    // ...
+}
+```
+
+[Game.js L1823-1853](file:///e:/WB/CODE/kimi_sanguosha/js/core/Game.js#L1823-L1853) `onActionResult` 添加 skill.used 回滚逻辑：
+
+```javascript
+onActionResult(data) {
+    if (data.success) return;
+    // ... existing rollback logic ...
+
+    // P45 修复：技能发动失败时回滚 skill.used 乐观更新
+    if (this._lastUsedSkill && this.currentPlayer) {
+        const skill = this.currentPlayer.skills.find(s => s.name === this._lastUsedSkill);
+        if (skill && skill.used > 0) {
+            skill.used--;
+        }
+        this._lastUsedSkill = null;
+    }
+
+    this._isProcessing = false;
+    this.updateUI();
+}
+```
+
+### 45.4 修复后链路验证
+
+**正常发动**：
+1. 客户端点击制衡 → `executeZhiheng` → `broadcastAction` 递增 `skill.used` + 设置 `_lastUsedSkill`
+2. 服务端 `activateSkill` → `ZhihengSkill.onActivateSkill` → `askSkillUse` → `response_required` → 客户端弹窗
+3. 玩家选"是" + 选牌 → `ZhihengSkill` 执行弃牌+摸牌 → 设置 `ctx.result`
+4. `activateSkill` 检查 `ctx.cancelled`（false）→ `recordSkillUsed` + `emit skill_activated`
+5. 客户端 `handleRemoteUseSkill` 清空 `_lastUsedSkill`（技能成功）✓
+
+**玩家取消**：
+1. 客户端点击制衡 → `executeZhiheng` → `broadcastAction` 递增 `skill.used` + 设置 `_lastUsedSkill`
+2. 服务端 `activateSkill` → `ZhihengSkill.onActivateSkill` → `askSkillUse` → `response_required` → 客户端弹窗
+3. 玩家选"否" → `ZhihengSkill` 设置 `ctx.cancelled = true` + return
+4. `activateSkill` 检查 `ctx.cancelled`（true）→ **跳过** `recordSkillUsed` + `emit skill_activated` → 返回 `{ success: false, error: 'player_declined' }`
+5. `handleUseSkill` 发送 `action_result { success: false }`
+6. 客户端 `onActionResult` 回滚 `skill.used` + 清空 `_lastUsedSkill` → 按钮恢复可用 ✓
+
+### 45.5 测试基线
+
+- **90 files / 1897 tests passed | 1 skipped** — zero 失败
+- E2E 冒烟 2/2 pass
+- 更新 12 个测试文件断言（从检查 `e.emit('skill_activated')` 改为检查 `ctx.result`）
+
+### 45.6 客户端待修点
+
+**已修复**：
+- `executeZhiheng` 联机模式冗余 skill.used 递增（双倍计数 bug）
+- `onActionResult` 缺少 skill.used 回滚逻辑
+
+**待观察**：
+- 其他 `execute*` 方法（executeKurou/executeQingnang/executeQixi 等）也有同样的冗余 skill.used 递增模式，未来可批量修复
+- `handleResponse` L2536-2556 的兜底匹配逻辑仍可能误匹配不同 responseType 的回调，未来可考虑收紧
+
+### 45.7 防错建议
+
+- ✅ `activateSkill` 现在正确检查 `ctx.cancelled`，技能类通过设置此标记取消发动
+- ✅ 技能类应使用 `ctx.result` 传回执行结果，而非直接 `e.emit('skill_activated')`（避免重复 emit）
+- 🔲 新增 askSkillUse 主动技时，**必须**在所有提前 return 路径设置 `ctx.cancelled = true` + `ctx.cancelReason`
+- 🔲 新增 `execute*` 客户端方法时，联机模式分支**不应**手动递增 `skill.used`（由 `broadcastAction` 统一处理）
+- 🔲 `onActionResult` 收到 `success: false` 时会回滚 `_lastUsedSkill` 对应的 `skill.used`，确保乐观更新不会"卡住"按钮
+
+### 45.8 关联
+
+- P44（制衡多选卡图 404 + 不执行动作）：handleResponse 提升 cardIds + ZhihengSkill 用 toJSON
+- P43（yesNo 弹窗 responseType 丢失）：GameNetworkAdapter 添加 setCurrentResponseType 方法
+- P42（isYesNoType 数据驱动）：从 SKILL_DATABASE 自动派生 yesNo 判断
+
+## P46 — 主动技联机模式流程统一修复（P38 早退模式）（2026-06-25）
+
+### 46.1 现象
+
+用户报告：孙尚香发动"结姻"，选择受伤的黄盖，弃置两张牌后，服务端显示"取消结姻"。客户端无报错，但游戏记录显示玩家取消。多个主动技（制衡、结姻、定品、天义、青囊、国色、离间、反间、乱击、灭计、乱武、焚城、黄天）都有类似问题。
+
+**用户关键反馈**：
+1. "结姻发动之后是不应该被取消的；如果取消的话，那么丢弃的卡牌应该回滚。根本来说，如果触发了技能发动动画之后，正常流程就不应该被取消。"
+2. "我点击的是使用结姻，并没有取消技能的发动，但是服务器端和客户端的游戏记录里都显示是我取消了。"
+3. "之前在单机模式时，主动技能的发动都是在客户端进行验证判断，服务器端只是默认接收。后来我改变了流程，让服务器端进行验证，并在服务器端确认是否发动。在更改流程之后，就出现了很多问题。"
+
+### 46.2 根因
+
+**流程迁移引入的系统性 bug**：
+
+旧流程（单机时代）：客户端 `activate*` 方法先弹本地 UI 对话框（选目标/选牌），收集完所有参数后广播 `useSkill` 携带完整 `targetIds`/`cardIds`/`additionalData`。服务端 `activateSkill` 默认接收并执行。
+
+新流程（联机时代）：服务端 `activateSkill` → `triggerTiming('onActivateSkill')` → 技能类 `onActivateSkill` 内部通过 `askSkillUse`/`askAndPick`/`requestPlayerChoice` 重新询问玩家。
+
+**问题**：客户端 `activate*` 方法**没有同步迁移**——仍然先弹本地 UI 对话框，收集完参数后才广播。导致：
+
+1. **双重弹窗**：客户端弹一遍本地对话框 → 广播 → 服务端技能类又发 `response_required` 让客户端再弹一遍。
+2. **参数被忽略**：客户端发送的 `targetIds`/`cardIds`/`additionalData`，部分技能类用可选链读取（如 `ctx.targets?.[0]`），部分完全忽略（如 JieyinSkill 不读 ctx.targets）。
+3. **取消语义错乱**：客户端本地选完目标+选完牌后广播，服务端技能类又发 `response_required` 询问"是否发动"。此时客户端可能已关闭对话框、或 `OnlineGameProxy._autoRespond` 30 秒超时自动 pass，服务端收到空响应 → `askSkillUse` 返回 false → `ctx.cancelled = true` → 服务端 log "取消发动"。
+4. **状态不一致**：客户端已 `skill.used++` 并显示动画，服务端却返回 `success: false`，导致按钮卡住或状态不同步。
+
+### 46.3 修复方案
+
+**方案 A（统一 P38 模式）**：所有 `activate*` 方法在联机模式**基本守卫之后、本地 UI 对话之前**早退，直接 `broadcastAction` 广播空数据，服务端技能类全权负责选目标/选牌。
+
+**修复模式（以 activateJieyin 为例）**：
+
+```javascript
+async activateJieyin(player, skill) {
+    if (skill.used >= (skill.limit || Infinity)) { this.showTip('...'); return; }
+    if (player.hand.length < 2) { this.showTip('...'); return; }
+    // P46 修复：联机模式早退，服务端全权负责选目标/选牌
+    if (this.isOnlineMode) {
+        this.activeSkill = { skill, player, type: 'jieyin' };
+        await this.executeJieyin(player, skill, null, []);
+        return;
+    }
+    // 单机模式：本地 UI 选目标/选牌（保持不变）
+    // ...
+}
+```
+
+**execute* 方法修复模式**：
+
+```javascript
+async executeJieyin(player, skill, target, discardCards) {
+    if (this.isOnlineMode) {
+        const skillId = this.getSkillId(skill.name) || skill.id || skill.name;
+        // P46 修复：移除冗余 skill.used 递增（broadcastAction 内部已处理）
+        this.broadcastAction({
+            type: 'useSkill',
+            skillId: skillId,
+            skillName: skill.name,
+            targetIds: target ? [target.id] : [],     // null 守卫
+            cardIds: Array.isArray(discardCards) ? discardCards.map(c => c.id) : [],
+            additionalData: {}
+        });
+        this.clearSkillState();
+        this.updateUI();
+        return;
+    }
+    // 单机模式
+    this.log(`${player.name} 发动【结姻】`, 'skill');
+    this.showSkillEffect(player, '结姻', { targets: [target] });
+    skill.used++;
+    // ... 弃牌 + 回血 ...
+}
+```
+
+### 46.4 修复清单
+
+#### Group 1（9 个带独立 execute* 的方法）
+
+| 方法 | 修复内容 |
+|------|---------|
+| `activateJieyin` + `executeJieyin` | 加早退、showSkillEffect 移入分支、删 skill.used++、null 守卫 |
+| `activateDingpin` + `executeDingpin` | 加早退、showSkillEffect 移入分支、null 守卫 |
+| `activateTianyi` + `executeTianyi` | 加早退、log+showSkillEffect 移入分支、删 skill.used++、null 守卫 |
+| `activateQingnang` + `executeQingnang` | 加早退、log+showSkillEffect 移入分支、删 skill.used++、null 守卫 |
+| `activateGuose` + `executeGuose` | 加早退、log+showSkillEffect 移入分支、删 skill.used++、null 守卫 |
+| `activateRende` + `executeRende` | 加早退、null 守卫 |
+| `activateFanjian` + `executeFanjianStep3` | 加早退、UI 代码用 null 守卫包裹、删 skill.used++ |
+| `activateLijian` + `executeLijian` | 加早退、log+showSkillEffect 移入分支、删 skill.used++、null 守卫 |
+| `activateLuanji` + `executeLuanji` | 加早退、log 移入分支、空数组守卫 |
+
+#### Group 2（4 个内联联机逻辑的方法）
+
+| 方法 | 修复内容 |
+|------|---------|
+| `activateHuangtian` | 加早退（zhangjiaoPlayer 已由守卫确定）、删除内联联机分支 |
+| `activateMieji` | 加早退、删 skill.used++、删除内联联机分支 |
+| `activateLuanwu` | 加早退、删 skill.used++、删除内联联机分支 |
+| `activateFencheng` | 加早退、删 skill.used++、删除内联联机分支 |
+
+**总计 13 个方法**（位于 [Game.js](file:///e:/WB/CODE/kimi_sanguosha/js/core/Game.js)）。
+
+### 46.5 服务端验证
+
+已确认所有第 1/2 档技能类在 `ctx.additionalData` 为空、`ctx.targets` 为空数组时能正确走完询问流程：
+
+| 技能类 | ctx 依赖 | 空数据 fallback |
+|--------|---------|----------------|
+| JieyinSkill | 不读 ctx.targets/additionalData | ✅ 完全自询问 |
+| DingpinSkill | 不读 ctx.targets/additionalData | ✅ 完全自询问 |
+| TianyiSkill | 不读 ctx.targets/additionalData | ✅ 完全自询问 |
+| HuangtianSkill | 不读 ctx.targets/additionalData | ✅ 完全自询问 |
+| QingnangSkill | `ctx.targets?.[0]`（可选） | ✅ undefined 时走 `response_required` |
+| GuoseSkill | `ctx.targets?.[0]` + `ctx.additionalData?.cardId`（可选） | ✅ undefined 时走 `response_required` |
+| FanjianSkill | `ctx.targets?.[0]` + `ctx.additionalData?.suit/cardId`（可选） | ✅ undefined 时走 `response_required` |
+| LijianSkill | `ctx.targets`（可选）+ `ctx.additionalData?.cardId`（可选） | ✅ undefined 时走 `response_required` |
+| MiejiSkill | `ctx.targets?.[0]` + `ctx.additionalData?.cardId`（可选） | ✅ undefined 时走 `response_required` |
+
+**结论**：服务端技能类设计上就支持"客户端发空数据，服务端全权询问"的模式，P46 早退方案与现有服务端架构完全兼容。
+
+### 46.6 修复后链路验证
+
+**结姻正常发动**（以 P46 修复后）：
+1. 客户端点击结姻 → `activateJieyin` 守卫检查通过 → `isOnlineMode` 早退 → `executeJieyin(player, skill, null, [])`
+2. `executeJieyin` 联机分支：`broadcastAction({ type: 'useSkill', skillId: 'jieyin', targetIds: [], cardIds: [], additionalData: {} })`
+3. 服务端 `activateSkill('jieyin', playerId, [], {})` → `triggerTiming('onActivateSkill')` → `JieyinSkill.onActivateSkill`
+4. `JieyinSkill`：limit 检查 → 守卫 → `askSkillUse` → `response_required` → 客户端弹"是否发动结姻"
+5. 玩家选"是" → `askAndPick` 选目标 → `response_required` → 客户端弹目标选择
+6. 玩家选目标 → `requestPlayerChoice` 选牌 → `response_required` → 客户端弹卡牌选择
+7. 玩家选 2 张牌 → `JieyinSkill` 弃牌 + 回血 → `ctx.result = { success: true, ... }`
+8. `activateSkill` 检查 `ctx.cancelled`（false）→ `recordSkillUsed` + `emit skill_activated`
+9. 客户端 `handleRemoteUseSkill` 显示动画 ✓
+
+**结姻玩家取消**（在 askSkillUse 步骤选"否"）：
+1-4. 同上
+5. 玩家选"否" → `JieyinSkill` 设置 `ctx.cancelled = true; ctx.cancelReason = 'player_declined'` → return
+6. `activateSkill` 检查 `ctx.cancelled`（true）→ **跳过** `recordSkillUsed` + `emit skill_activated` → 返回 `{ success: false }`
+7. `handleUseSkill` 发送 `action_result { success: false }`
+8. 客户端 `onActionResult` 回滚 `skill.used` + 清空 `_lastUsedSkill` → 按钮恢复可用 ✓
+9. **无卡牌被弃**（因为 `JieyinSkill` 在弃牌步骤之前就 return 了）✓
+
+### 46.7 待修点：activateJijiang 架构错配
+
+**问题**：[Game.js activateJijiang L5740](file:///e:/WB/CODE/kimi_sanguosha/js/core/Game.js#L5740) 在联机模式仍走旧路径——客户端先 `showSkillTargets` 选目标，再广播 `useSkill`。但服务端 [JijiangSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/JijiangSkill.js) 是 **trigger 类型**（`triggers: ['askingForSha']`），**不订阅 `onActivateSkill` 时点**。
+
+**后果**：
+1. 客户端广播 `useSkill('jijiang', ...)` → 服务端 `activateSkill('jijiang', ...)` → `triggerTiming('onActivateSkill')` → **无人订阅** → `activateCtx.result` 默认 `{ success: true }` → `recordSkillUsed` + `emit skill_activated`
+2. 服务端"假装执行了"——没有任何实际效果（没有询问其他蜀势力角色出杀）
+3. 客户端收到 `skill_activated`，但目标未被杀，蜀势力角色未被询问
+
+**根本原因**：激将本质是"需要杀时的替代技"（askingForSha 时点），不是"出牌阶段主动技"（onActivateSkill 时点）。客户端不应有独立的"激活激将"按钮让玩家直接点击。
+
+**建议修复（需单独评估，不在 P46 范围内）**：
+- **方案 A（短期）**：`activateJijiang` 联机模式显示提示"激将将在您尝试出杀时自动触发"，不广播 `useSkill`
+- **方案 B（长期，正确架构）**：
+  1. 把激将按钮从主动技面板移除
+  2. 玩家点击"杀"按钮但没杀牌时，触发 `askingForSha` 时点
+  3. 服务端 `JijiangSkill.onAskingForSha` 自动询问其他蜀势力角色
+  4. 客户端收到 `response_required('jijiang_sha')` 时显示对话框
+
+### 46.8 测试基线
+
+- **90 files / 1897 tests passed | 1 skipped** — zero 失败
+- 子代理批量修复 13 个方法后全量测试通过
+
+### 46.9 防错建议
+
+- ✅ 所有 `activate*` 方法在联机模式**基本守卫之后、本地 UI 对话之前**早退
+- ✅ `execute*` 方法联机分支使用 null/空数组守卫：`target ? [target.id] : []`、`Array.isArray(discardCards) ? discardCards.map(c => c.id) : []`
+- ✅ `execute*` 方法联机分支**不应**手动递增 `skill.used`（由 `broadcastAction` 统一处理）
+- ✅ `showSkillEffect`/`log` 等 UI 副作用移入各自分支，联机分支不带 `targets` 参数（target 为 null）
+- 🔲 新增主动技时，**必须**在 `activate*` 方法加 `if (this.isOnlineMode)` 早退
+- 🔲 新增主动技时，`execute*` 方法联机分支只负责 `broadcastAction`，不负责 UI 副作用
+- 🔲 trigger 类型技能（如激将、护驾）不应通过 `activate*` 入口发动，应走对应时点
+
+### 46.10 关联
+
+- P45（activateSkill 取消语义修复）：`ctx.cancelled` 检查 + `skill.used` 回滚——P46 在此基础上进一步统一客户端入口
+- P44（制衡多选卡图 404 + 不执行动作）：`executeZhiheng` 是 P46 模式的雏形（P38）
+- P38（联机模式早退）：`executeZhiheng` 首次引入联机模式早退模式，P46 将其推广到所有主动技
+
+## P47 — 主动技流程重构：客户端收集参数 + 服务端有参数直接用（2026-06-26）
+
+### 47.1 现象
+
+P46 的"统一 P38 早退模式"在实际测试中仍有问题。用户反馈"还是有很多问题"，要求改用新方案：
+- 客户端像单机一样收集参数（选目标/选牌）
+- 服务端有参数直接用，无参数才让客户端收集
+- 修改亮将函数适应新流程
+
+### 47.2 方案
+
+**方案 B（客户端收集参数 + 服务端有参数直接用）**：
+
+1. **客户端**：`activate*` 方法移除 P46 早退，联机模式走和单机一样的参数收集流程（选目标/选牌），收集完毕后 `broadcastAction` 广播携带完整参数 + `additionalData: { confirmed: true }`
+2. **服务端技能类**：`onActivateSkill` 检查 `ctx.additionalData?.confirmed`：
+   - 为 true → 跳过 `askSkillUse`，直接使用 `ctx.targets` / `ctx.additionalData.cardIds` 执行
+   - 为 undefined → 走原询问流程（AI 玩家兼容）
+3. **亮将**：`checkAndRevealForSkill` 从技能类内部提前到 `activateSkill` 入口（`triggerTiming` 之前）
+
+### 47.3 修改清单
+
+#### 1. 客户端（[Game.js](file:///e:/WB/CODE/kimi_sanguosha/js/core/Game.js)）
+
+**13 个 activate* 方法**：移除 P46 早退块（`if (this.isOnlineMode) { ... return; }`），让联机模式走单机参数收集流程。
+
+**execute* 方法联机分支**：`additionalData: {}` → `additionalData: { confirmed: true }`。
+
+**4 个内联方法**（Huangtian/Mieji/Luanwu/Fencheng）：移除早退块，在单机流程的 `skillManager.executeXxx(...)` 调用之前插入联机广播。
+
+| 方法 | 联机广播参数 |
+|------|-------------|
+| activateJieyin | targetIds:[target.id], cardIds:[c1,c2], confirmed:true |
+| activateDingpin | targetIds:[target.id], cardIds:[card], confirmed:true |
+| activateTianyi | targetIds:[target.id], confirmed:true |
+| activateQingnang | targetIds:[target.id], cardIds:[card], confirmed:true |
+| activateGuose | targetIds:[target.id], cardIds:[card], confirmed:true |
+| activateRende | targetIds:[target.id], cardIds:[...cards], confirmed:true |
+| activateFanjian | targetIds:[target.id], cardIds:[card], confirmed:true, suit:花色 |
+| activateLijian | targetIds:[t1,t2], cardIds:[card], confirmed:true |
+| activateLuanji | cardIds:[c1,c2], confirmed:true |
+| activateHuangtian | targetIds:[zhangjiao.id], cardIds:[card], confirmed:true |
+| activateMieji | targetIds:[target.id], cardIds:[card], confirmed:true |
+| activateLuanwu | confirmed:true |
+| activateFencheng | confirmed:true |
+
+#### 2. 服务端 activateSkill（[GameEngine.js L3297-3299](file:///e:/WB/CODE/kimi_sanguosha/server/src/services/GameEngine.js#L3297-L3299)）
+
+亮将提前到 `triggerTiming` 之前：
+```javascript
+// P47 修复：亮将提前到 activateSkill 入口（技能类执行前）
+this.checkAndRevealForSkill(player, skillId);
+await this.triggerTiming('onActivateSkill', activateCtx);
+```
+
+#### 3. 服务端 9 个技能类
+
+每个技能类的 `onActivateSkill` 修改：
+
+**通用模式 — 跳过 askSkillUse**：
+```javascript
+let useSkill = true;
+if (!ctx.additionalData?.confirmed) {
+    useSkill = await e.askSkillUse(self, { ... });
+}
+if (!useSkill) {
+    ctx.cancelled = true;
+    ctx.cancelReason = 'player_declined';
+    return;
+}
+```
+
+**通用模式 — 有参数直接用**：
+```javascript
+// 选目标
+let target = ctx.targets?.[0];
+if (!target) { /* 走询问流程 */ }
+
+// 选卡牌
+const cardIds = ctx.additionalData?.cardIds || (ctx.additionalData?.cardId ? [ctx.additionalData.cardId] : []);
+let selectedCard = cardIds.length > 0 ? player.handCards.find(c => c.id === cardIds[0]) : null;
+if (!selectedCard) { /* 走询问流程 */ }
+```
+
+**移除内部 checkAndRevealForSkill**：7 个技能类（Jieyin/Tianyi/Qingnang/Guose/Fanjian/Lijian/Mieji）移除内部的 `e.checkAndRevealForSkill(...)` 调用，已由 activateSkill 入口统一处理。
+
+| 技能类 | 修改内容 |
+|--------|---------|
+| JieyinSkill | askSkillUse 加 confirmed 跳过；选目标读 ctx.targets[0]；选牌读 ctx.additionalData.cardIds；移除亮将 |
+| DingpinSkill | askSkillUse 加 confirmed 跳过；选目标读 ctx.targets[0]；选弃牌读 ctx.additionalData.cardIds |
+| TianyiSkill | askSkillUse 加 confirmed 跳过；选拼点目标读 ctx.targets[0]；移除亮将 |
+| HuangtianSkill | askSkillUse 加 confirmed 跳过；选牌读 ctx.additionalData.cardIds |
+| QingnangSkill | askSkillUse 加 confirmed 跳过；选牌读 ctx.additionalData.cardIds；移除亮将 |
+| GuoseSkill | askSkillUse 加 confirmed 跳过（选目标/选源牌已有 ctx 读取）；移除亮将 |
+| FanjianSkill | askSkillUse 加 confirmed 跳过（选目标/选花色/选牌已有 ctx 读取）；移除亮将 |
+| LijianSkill | askSkillUse 加 confirmed 跳过（选目标/选弃牌已有 ctx 读取）；移除亮将 |
+| MiejiSkill | askSkillUse 加 confirmed 跳过（选黑色锦囊/选目标已有 ctx 读取）；移除亮将 |
+
+#### 4. 测试文件更新
+
+4 个测试文件（FanjianSkill/GuoseSkill/LijianSkill/QingnangSkill）中关于 `checkAndRevealForSkill` 的断言改为 `.not.toHaveBeenCalled()`（因为亮将已移到 activateSkill 入口）。
+
+### 47.4 修复后链路验证
+
+**结姻正常发动**（P47 修复后）：
+1. 客户端点击结姻 → `activateJieyin` 守卫检查通过 → **走单机流程**：`askForTargetSelect` 选目标 → `jieyinSelectTarget` 选 2 张牌 → `executeJieyin(player, skill, target, [c1, c2])`
+2. `executeJieyin` 联机分支：`broadcastAction({ type:'useSkill', skillId:'jieyin', targetIds:[target.id], cardIds:[c1.id,c2.id], additionalData:{confirmed:true} })`
+3. 服务端 `activateSkill('jieyin', playerId, [target.id], { cardIds:[c1.id,c2.id], confirmed:true })`
+4. `activateSkill` 入口：`checkAndRevealForSkill(player, 'jieyin')` 亮将
+5. `triggerTiming('onActivateSkill')` → `JieyinSkill.onActivateSkill`
+6. `JieyinSkill`：limit 检查 → 守卫 → **检查 confirmed=true，跳过 askSkillUse** → **读 ctx.targets[0] 获取目标，跳过 askAndPick** → **读 ctx.additionalData.cardIds 获取卡牌，跳过 requestPlayerChoice** → 弃牌 + 回血 → `ctx.result`
+7. `activateSkill` 检查 `ctx.cancelled`（false）→ `recordSkillUsed` + `emit skill_activated`
+8. 客户端收到 `skill_activated` 显示动画 ✓
+
+**关键改进**：无双重弹窗、无取消语义错乱、亮将在服务端入口统一执行。
+
+### 47.5 测试基线
+
+- **90 files / 1897 tests passed | 1 skipped** — zero 失败
+- 4 个测试文件断言更新（checkAndRevealForSkill 移除）
+
+### 47.6 对比 P46
+
+| 维度 | P46（早退模式） | P47（客户端收集参数） |
+|------|----------------|---------------------|
+| 客户端 activate* | 联机模式早退，跳过本地 UI | 联机模式走单机 UI 收集参数 |
+| 客户端广播 | 空数据（targetIds:[], cardIds:[]） | 完整参数 + confirmed:true |
+| 服务端 askSkillUse | 无条件弹（导致双重弹窗） | confirmed=true 跳过 |
+| 服务端选目标/选牌 | 无条件弹（导致双重弹窗） | ctx 有值直接用 |
+| 亮将 | 技能类内部（时序依赖 askSkillUse） | activateSkill 入口（提前统一） |
+| 用户体验 | 弹窗多、取消语义错乱 | 与单机一致 |
+
+### 47.7 防错建议
+
+- ✅ 客户端 `activate*` 方法联机模式走单机参数收集流程
+- ✅ 客户端广播时带 `additionalData: { confirmed: true }`
+- ✅ 服务端技能类检查 `ctx.additionalData?.confirmed` 跳过 askSkillUse
+- ✅ 服务端技能类优先使用 `ctx.targets` / `ctx.additionalData.cardIds`
+- ✅ 亮将在 `activateSkill` 入口统一执行，技能类内部不再调用 `checkAndRevealForSkill`
+- 🔲 新增主动技时，客户端 `activate*` 不需要加 `if (this.isOnlineMode)` 早退
+- 🔲 新增主动技时，`execute*` 联机分支广播带 `confirmed: true` + 完整参数
+- 🔲 新增主动技时，服务端技能类 `onActivateSkill` 必须检查 `ctx.additionalData?.confirmed` 并支持参数直用
+
+### 47.8 关联
+
+- P46（早退模式）：P47 回滚了 P46 的早退方案，改用客户端收集参数
+- P45（取消语义修复）：`ctx.cancelled` 检查 + `skill.used` 回滚——P47 保留此机制
+- P44（制衡多选卡图 404 + 不执行动作）：handleUseSkill 把 cardIds 合并进 additionalData 的链路
+
+### 47.9 补充修复（2026-06-26）：10 个 P47 遗漏技能类 + 结姻回血 Bug
+
+**背景**：P47 主修改只覆盖了 9 个技能类（Jieyin/Dingpin/Tianyi/Huangtian/Qingnang/Guose/Fanjian/Lijian/Mieji），但实际还有 10 个走 `onActivateSkill` 入口的主动技类遗漏了 confirmed 跳过和 checkAndRevealForSkill 移除，导致联机模式下同样存在双重弹窗/超时取消问题。
+
+#### A. 10 个遗漏技能类补充修复
+
+每个技能类执行两项修改：① `askSkillUse` 加 `confirmed` 跳过；② 删除内部 `checkAndRevealForSkill`（JijiuSkill 除外，因其走 `onDyingAskCard` 时点，不经 `activateSkill` 入口）。
+
+| 技能类 | confirmed 跳过 | 移除 checkAndRevealForSkill | 说明 |
+|--------|---------------|---------------------------|------|
+| KurouSkill（苦肉） | ✅ | ✅ | |
+| LuanwuSkill（乱武） | ✅ | ✅ | |
+| FenchengSkill（焚城） | ✅ | ✅ | |
+| LianhuanSkill（连环） | ✅ | ✅ | |
+| JijiuSkill（急救） | ✅ | ⚠️ 保留 | 走 onDyingAskCard 时点，不经 activateSkill 入口 |
+| RendeSkill（仁德） | ✅ | ✅ | |
+| LuanjiSkill（乱击） | ✅ | ✅ | |
+| QixiSkill（奇袭） | ✅ | ✅ | |
+| WushengSkill（武圣） | ✅ | ✅ | |
+| LongdanSkill（龙胆） | ✅ | ✅ | |
+
+#### B. 结姻回血 Bug 修复（[JieyinSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/JieyinSkill.js)）
+
+**现象**：联机模式发动结姻，选择受伤男性角色后对方未恢复血量。
+
+**根因**：当 `confirmed=true` 但 `ctx.targets` 为空（target.id 不匹配导致 `getPlayer` 返回 null）时，JieyinSkill 走 `askAndPick` 询问流程，而客户端已 `clearSkillState` 不再等待询问，导致超时取消技能。
+
+**修复**：添加 early-cancel 守卫——当 `confirmed=true` 但 `ctx.targets` 为空或 `cardIds` 不足时，直接 `ctx.cancelled = true` 返回，不走询问流程。同时添加调试日志（卡牌 ID 匹配/回血前后状态）辅助定位。
+
+#### C. 测试断言更新（9 个测试文件，15 处）
+
+将 `expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(...)` 改为 `expect(e.checkAndRevealForSkill).not.toHaveBeenCalled()`：
+
+| 测试文件 | 修改处数 |
+|---------|---------|
+| KurouSkill.test.js | 2 |
+| LianhuanSkill.test.js | 1 |
+| FenchengSkill.test.js | 1 |
+| RendeSkill.test.js | 2 |
+| QixiSkill.test.js | 2 |
+| LongdanSkill.test.js | 2 |
+| Phase14Skills.test.js（乱击） | 1 |
+| ZhihengSkill.test.js | 2 |
+| WushengSkill.test.js | 2 |
+
+#### D. 最终测试基线
+
+- **90 files / 1897 tests passed | 1 skipped** — zero 失败
+- 触发技类（走非 activateSkill 路径的技能如闭月/反馈/奸雄/雷击/观星/鬼才/鬼道/落英/连营/集智/精策/酒诗/裸衣/涅槃/法恩/放逐/行殇/绝策/天妒/颂威/悲歌/刚烈/猛进/潜袭/铁骑/突袭/枭姬/遗计）保留内部 `checkAndRevealForSkill` 调用，测试断言保持 `toHaveBeenCalled` 不变（正确）
+
+#### E. 待验证
+
+- 结姻回血 Bug 修复需实际联机测试确认（服务端逻辑正确，添加了调试日志辅助观察）
+- 确认修复有效后，移除 [JieyinSkill.js](file:///e:/WB/CODE/kimi_sanguosha/server/src/skills/skills/JieyinSkill.js) 和 [ClientEventRouter.js](file:///e:/WB/CODE/kimi_sanguosha/js/network/ClientEventRouter.js) 中的调试日志
+

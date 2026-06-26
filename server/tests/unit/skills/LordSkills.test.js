@@ -238,7 +238,8 @@ describe('黄天 (huangtian) - 发动流程', () => {
         expect(giveCardFromHand).toHaveBeenCalledWith(qunPlayer, qunPlayer.handCards[0], zhangjiao, { reason: 'huangtian' });
         expect(qunPlayer.markers.huangtian.used).toBe(true);
         expect(e.log).toHaveBeenCalled();
-        expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({ skillId: 'huangtian' }));
+        // P45 修复：不再直接 emit skill_activated，改为设置 ctx.result
+        expect(ctx.result).toEqual(expect.objectContaining({ success: true, targets: [zhangjiao.id] }));
     });
 
     it('手牌有 2 张闪（+1 张其他）→ askSkillUse → requestPlayerChoice', async () => {

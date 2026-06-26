@@ -1835,6 +1835,19 @@ class Game {
             }
             this._pendingOptimisticUpdate = null;
         }
+
+        // P45 修复：技能发动失败时回滚 skill.used 乐观更新
+        // broadcastAction 对 skill.limit 技能递增 skill.used 并设置 _lastUsedSkill
+        // 服务端 activateSkill 返回 { success: false } 时（如玩家取消、超时、未选牌），
+        // 通过 action_result 通知客户端，此处回滚乐观更新
+        if (this._lastUsedSkill && this.currentPlayer) {
+            const skill = this.currentPlayer.skills.find(s => s.name === this._lastUsedSkill);
+            if (skill && skill.used > 0) {
+                skill.used--;
+            }
+            this._lastUsedSkill = null;
+        }
+
         this._isProcessing = false;
         this.updateUI();
     }
@@ -5563,26 +5576,27 @@ class Game {
     }
 
     async executeGuose(player, skill, card, target) {
-        this.log(`${player.name} 发动【国色】，将【${card.getFullName()}】当作【乐不思蜀】对 ${target.name} 使用`, 'skill');
-        this.showSkillEffect(player, '国色', { targets: [target] });
-
         if (this.isOnlineMode) {
+            // 联机模式：card/target 由服务端 askSkillUse 流程获取，此处可能为 null
+            this.log(`${player.name} 发动【国色】`, 'skill');
+            this.showSkillEffect(player, '国色');
             const skillId = this.getSkillId(skill.name) || skill.id || skill.name;
+            // P38 修复：移除 skill.used 递增，broadcastAction 内部已对 skill.limit 技能递增并设置 _lastUsedSkill
             this.broadcastAction({
                 type: 'useSkill',
                 skillId: skillId,
                 skillName: skill.name,
-                targetIds: [target.id],
-                cardIds: [card.id],
-                additionalData: {
-                    cardId: card.id
-                }
+                targetIds: target ? [target.id] : [],
+                cardIds: card ? [card.id] : [],
+                additionalData: { confirmed: true }
             });
             this.clearSkillState();
-            skill.used = (skill.used || 0) + 1;
             this.updateUI();
             return;
         }
+
+        this.log(`${player.name} 发动【国色】，将【${card.getFullName()}】当作【乐不思蜀】对 ${target.name} 使用`, 'skill');
+        this.showSkillEffect(player, '国色', { targets: [target] });
 
         const isEquipCard = Object.values(player.equips).includes(card);
         if (isEquipCard) {
@@ -5626,7 +5640,7 @@ class Game {
         
         this.activeSkill = { skill, player, type: 'rende' };
         this.skillStep = 1;
-        
+
         this.showTip('请选择要交给手牌的目标角色');
         
         const validTargets = this.players.filter(p => p !== player && !p.isDead);
@@ -5673,21 +5687,19 @@ class Game {
 
         if (this.isOnlineMode) {
             const skillId = this.getSkillId(skill.name) || skill.id || skill.name;
-            const cardId = card.id;
-            const targetId = target.id;
-            
-            this.log(`${player.name} 发动【仁德】，交给 ${target.name} 【${card.getFullName()}】`, 'skill');
-            this.showSkillEffect(player, '仁德', { targets: [target] });
-            
-            this.broadcastAction({ 
-                type: 'useSkill', 
-                skillId: skillId, 
-                skillName: skill.name, 
-                targetIds: [targetId],
-                cardIds: [cardId],
-                additionalData: {}
+            // P38 修复：target/card 由服务端 askSkillUse 流程获取，此处可能为 null
+            this.log(`${player.name} 发动【仁德】`, 'skill');
+            this.showSkillEffect(player, '仁德');
+
+            this.broadcastAction({
+                type: 'useSkill',
+                skillId: skillId,
+                skillName: skill.name,
+                targetIds: target ? [target.id] : [],
+                cardIds: card ? [card.id] : [],
+                additionalData: { confirmed: true }
             });
-            
+
             this.clearSkillState();
             this.updateUI();
             return;
@@ -5877,20 +5889,21 @@ class Game {
             this.showTip('你没有【闪】或【闪电】可以交给张角！');
             return;
         }
-        
+
+        this.activeSkill = { skill, player, type: 'huangtian' };
+
         const result = await this.askForCardSelect(
             '黄天',
             '请选择一张【闪】或【闪电】交给张角',
             shanOrShandian
         );
-        
+
         if (result.confirmed && result.card) {
             const card = result.card;
 
             this.showSkillEffect(player, '黄天', { targets: [zhangjiaoPlayer] });
 
             if (this.isOnlineMode) {
-                this.log(`${player.name} 发动【黄天】，将【${card.getFullName()}】交给 ${zhangjiaoPlayer.name}`, 'skill');
                 const skillId = this.getSkillId(skill.name) || skill.id || skill.name;
                 this.broadcastAction({
                     type: 'useSkill',
@@ -5898,9 +5911,7 @@ class Game {
                     skillName: skill.name,
                     targetIds: [zhangjiaoPlayer.id],
                     cardIds: [card.id],
-                    additionalData: {
-                        cardId: card.id
-                    }
+                    additionalData: { confirmed: true }
                 });
                 this.clearSkillState();
                 this.updateUI();
@@ -5912,7 +5923,7 @@ class Game {
             await player.giveCardFromHand(card, this, zhangjiaoPlayer, { reason: 'huangtian' });
             this.log(`${player.name} 发动【黄天】，将【${card.getFullName()}】交给 ${zhangjiaoPlayer.name}${Utils.formatStateChange(player, { handBefore: playerHandBefore })}${Utils.formatStateChange(zhangjiaoPlayer, { handBefore: targetHandBefore })}`, 'skill');
         }
-        
+
         this.clearSkillState();
     }
 
@@ -5976,14 +5987,6 @@ class Game {
 
         this.activeSkill = { skill, player, type: 'zhiheng' };
 
-        if (this.isOnlineMode) {
-            // 联机模式：直接走 executeZhiheng（内部 broadcastAction）
-            // 服务端 askSkillUse 弹"亮将并发动"，然后 ZhihengSkill 走选牌对话框
-            // （取消由"亮将"对话框的"不发动"按钮处理）
-            await this.executeZhiheng(player, skill, []);
-            return;
-        }
-
         this.showTip('请选择要制衡的牌（点击确定完成选择）');
 
         const allCards = [...handCards, ...equipCards];
@@ -6018,20 +6021,22 @@ class Game {
         if (this.isOnlineMode) {
             const skillId = this.getSkillId(skill.name) || skill.id || skill.name;
             const cardIds = cards.map(c => c.id);
-            
+
             this.log(`${player.name} 发动【制衡】，弃置 ${count} 张牌`, 'skill');
             this.showSkillEffect(player, '制衡');
-            skill.used = (skill.used || 0) + 1;
-            
-            this.broadcastAction({ 
-                type: 'useSkill', 
-                skillId: skillId, 
-                skillName: skill.name, 
+            // P45 修复：移除冗余的 skill.used 递增
+            // broadcastAction 内部已对 skill.limit 的技能递增 skill.used 并设置 _lastUsedSkill
+            // 此处再递增会导致双倍计数，且失败时 onActionResult 只能回滚一次
+
+            this.broadcastAction({
+                type: 'useSkill',
+                skillId: skillId,
+                skillName: skill.name,
                 targetIds: [],
                 cardIds: cardIds,
-                additionalData: {}
+                additionalData: { confirmed: true }
             });
-            
+
             this.clearSkillState();
             this.updateUI();
             return;
@@ -6072,7 +6077,7 @@ class Game {
         
         this.activeSkill = { skill, player, type: 'fanjian' };
         this.skillStep = 1;
-        
+
         this.showTip('请选择反间的目标角色');
         
         const validTargets = this.players.filter(p => p !== player && !p.isDead);
@@ -6160,75 +6165,74 @@ class Game {
         if (this.isOnlineMode) {
             const skillId = this.getSkillId(skill.name) || skill.id || skill.name;
             this.log(`${player.name} 发动【反间】`, 'skill');
-            this.showSkillEffect(player, '反间', { targets: [target] });
+            this.showSkillEffect(player, '反间');
+            // P38 修复：target/guessedSuit/selectedCard 由服务端 askSkillUse 流程获取，此处可能为 null
+            // 当 target 为 null（联机早退路径）时，跳过本地花色横幅/揭示对话框等 UI，由服务端收集后回传结果
+            if (target && guessedSuit && selectedCard) {
+                const suitKeyToChinese = {
+                    'heart': '红桃', 'diamond': '方块', 'spade': '黑桃', 'club': '梅花'
+                };
+                const suitKeyToSymbol = {
+                    'heart': '♥', 'diamond': '♦', 'spade': '♠', 'club': '♣'
+                };
+                const suitKeyToColor = {
+                    'heart': '#e74c3c', 'diamond': '#e74c3c', 'spade': '#2c3e50', 'club': '#2c3e50'
+                };
+                const suitKey = chineseToSuitKey[guessedSuit] || guessedSuit;
+                const suitLabel = suitKeyToChinese[suitKey] || guessedSuit;
+                const suitSymbol = suitKeyToSymbol[suitKey] || '';
+                const suitColor = suitKeyToColor[suitKey] || '#2c3e50';
 
-            const suitKeyToChinese = {
-                'heart': '红桃', 'diamond': '方块', 'spade': '黑桃', 'club': '梅花'
-            };
-            const suitKeyToSymbol = {
-                'heart': '♥', 'diamond': '♦', 'spade': '♠', 'club': '♣'
-            };
-            const suitKeyToColor = {
-                'heart': '#e74c3c', 'diamond': '#e74c3c', 'spade': '#2c3e50', 'club': '#2c3e50'
-            };
-            const suitKey = chineseToSuitKey[guessedSuit] || guessedSuit;
-            const suitLabel = suitKeyToChinese[suitKey] || guessedSuit;
-            const suitSymbol = suitKeyToSymbol[suitKey] || '';
-            const suitColor = suitKeyToColor[suitKey] || '#2c3e50';
+                this.log(`${target.name} 选择了花色：${suitLabel}`, 'system');
 
-            this.log(`${target.name} 选择了花色：${suitLabel}`, 'system');
+                const suitBanner = document.createElement('div');
+                suitBanner.className = 'fanjian-suit-banner';
+                suitBanner.innerHTML = `
+                    <div class="fanjian-suit-content">
+                        <div class="fanjian-suit-symbol" style="color: ${suitColor};">${suitSymbol}</div>
+                        <div class="fanjian-suit-label">${suitLabel}</div>
+                        <div class="fanjian-suit-info">${target.name} 猜测的花色</div>
+                    </div>
+                `;
+                document.body.appendChild(suitBanner);
+                requestAnimationFrame(() => suitBanner.classList.add('visible'));
 
-            const suitBanner = document.createElement('div');
-            suitBanner.className = 'fanjian-suit-banner';
-            suitBanner.innerHTML = `
-                <div class="fanjian-suit-content">
-                    <div class="fanjian-suit-symbol" style="color: ${suitColor};">${suitSymbol}</div>
-                    <div class="fanjian-suit-label">${suitLabel}</div>
-                    <div class="fanjian-suit-info">${target.name} 猜测的花色</div>
-                </div>
-            `;
-            document.body.appendChild(suitBanner);
-            requestAnimationFrame(() => suitBanner.classList.add('visible'));
-
-            await new Promise(resolve => {
-                setTimeout(() => {
-                    suitBanner.classList.remove('visible');
+                await new Promise(resolve => {
                     setTimeout(() => {
-                        if (suitBanner.parentNode) suitBanner.parentNode.removeChild(suitBanner);
-                        resolve();
-                    }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.DEDUP_WINDOW) || 500);
-                }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.PASSIVE_SKILL_DURATION) || 1500);
-            });
+                        suitBanner.classList.remove('visible');
+                        setTimeout(() => {
+                            if (suitBanner.parentNode) suitBanner.parentNode.removeChild(suitBanner);
+                            resolve();
+                        }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.DEDUP_WINDOW) || 500);
+                    }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.PASSIVE_SKILL_DURATION) || 1500);
+                });
 
-            this.log(`${player.name} 展示了手牌：【${selectedCard.getFullName ? selectedCard.getFullName() : selectedCard.name}】`, 'system');
+                this.log(`${player.name} 展示了手牌：【${selectedCard.getFullName ? selectedCard.getFullName() : selectedCard.name}】`, 'system');
 
-            await this.showRevealCardDialog({
-                player,
-                cards: [selectedCard],
-                title: '反间 - 揭示手牌',
-                context: 'fanjian',
-                hint: `猜测花色：${suitLabel}`,
-                autoCloseMs: (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.ACTIVE_SKILL_DURATION) || 2000
-            });
+                await this.showRevealCardDialog({
+                    player,
+                    cards: [selectedCard],
+                    title: '反间 - 揭示手牌',
+                    context: 'fanjian',
+                    hint: `猜测花色：${suitLabel}`,
+                    autoCloseMs: (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.ACTIVE_SKILL_DURATION) || 2000
+                });
 
-            const actualSuitKey = typeof selectedCard.suit === 'object' ? selectedCard.suit.name : selectedCard.suit;
-            if (actualSuitKey !== suitKey) {
-                this.log(`${target.name} 猜错花色，受到1点伤害`, 'system');
-            } else {
-                this.log(`${target.name} 猜对花色，免受伤害`, 'system');
+                const actualSuitKey = typeof selectedCard.suit === 'object' ? selectedCard.suit.name : selectedCard.suit;
+                if (actualSuitKey !== suitKey) {
+                    this.log(`${target.name} 猜错花色，受到1点伤害`, 'system');
+                } else {
+                    this.log(`${target.name} 猜对花色，免受伤害`, 'system');
+                }
             }
-
-            skill.used = (skill.used || 0) + 1;
+            // P38 修复：移除 skill.used 递增，broadcastAction 内部已对 skill.limit 技能递增并设置 _lastUsedSkill
             this.broadcastAction({
                 type: 'useSkill',
                 skillId: skillId,
                 skillName: skill.name,
-                targetIds: [target.id],
-                cardIds: [selectedCard.id],
-                additionalData: {
-                    suit: chineseToSuitKey[guessedSuit] || guessedSuit,
-                    cardId: selectedCard.id
-                }
+                targetIds: target ? [target.id] : [],
+                cardIds: selectedCard ? [selectedCard.id] : [],
+                additionalData: { confirmed: true }
             });
             this.clearSkillState();
             this.updateUI();
@@ -6298,7 +6302,7 @@ class Game {
         
         this.activeSkill = { skill, player, type: 'lijian', males };
         this.skillStep = 1;
-        
+
         this.showTip('请选择第一名男性角色（决斗发起者）');
         this.showSkillTargets(males, (target1) => {
             this.lijianSelectTarget1(player, skill, target1, males);
@@ -6336,26 +6340,26 @@ class Game {
     }
     
     async executeLijian(player, skill, target1, target2, discardCard) {
-        this.showSkillEffect(player, '离间', { targets: [target1, target2] });
-
         if (this.isOnlineMode) {
-            this.log(`${player.name} 发动【离间】，弃置【${discardCard.getFullName()}】`, 'skill');
+            // 联机模式：target1/target2/discardCard 由服务端 askSkillUse 流程获取，此处可能为 null
+            this.log(`${player.name} 发动【离间】`, 'skill');
+            this.showSkillEffect(player, '离间');
             const skillId = this.getSkillId(skill.name) || skill.id || skill.name;
+            // P38 修复：移除 skill.used 递增，broadcastAction 内部已对 skill.limit 技能递增并设置 _lastUsedSkill
             this.broadcastAction({
                 type: 'useSkill',
                 skillId: skillId,
                 skillName: skill.name,
-                targetIds: [target1.id, target2.id],
-                cardIds: [discardCard.id],
-                additionalData: {
-                    cardId: discardCard.id
-                }
+                targetIds: target1 && target2 ? [target1.id, target2.id] : [],
+                cardIds: discardCard ? [discardCard.id] : [],
+                additionalData: { confirmed: true }
             });
-            skill.used++;
             this.clearSkillState();
             this.updateUI();
             return;
         }
+
+        this.showSkillEffect(player, '离间', { targets: [target1, target2] });
 
         skill.used++;
 
@@ -6402,23 +6406,26 @@ class Game {
     }
 
     async executeLuanji(player, skill, cards) {
-        this.log(`${player.name} 发动【乱击】，将两张【${cards[0].getFullName()}】和【${cards[1].getFullName()}】当作【万箭齐发】使用`, 'skill');
-        this.showSkillEffect(player, '乱击');
-
         if (this.isOnlineMode) {
+            // 联机模式：cards 由服务端 askSkillUse 流程获取，此处可能为 []
+            this.log(`${player.name} 发动【乱击】`, 'skill');
+            this.showSkillEffect(player, '乱击');
             const skillId = this.getSkillId(skill.name) || skill.id || skill.name;
             this.broadcastAction({
                 type: 'useSkill',
                 skillId: skillId,
                 skillName: skill.name,
                 targetIds: [],
-                cardIds: cards.map(c => c.id),
-                additionalData: {}
+                cardIds: Array.isArray(cards) ? cards.map(c => c.id) : [],
+                additionalData: { confirmed: true }
             });
             this.clearSkillState();
             this.updateUI();
             return;
         }
+
+        this.log(`${player.name} 发动【乱击】，将两张【${cards[0].getFullName()}】和【${cards[1].getFullName()}】当作【万箭齐发】使用`, 'skill');
+        this.showSkillEffect(player, '乱击');
 
         skill.used++;
 
@@ -6541,26 +6548,26 @@ class Game {
     }
 
     async executeQingnang(player, skill, target, discardCard) {
-        this.showSkillEffect(player, '青囊', { targets: [target] });
-
         if (this.isOnlineMode) {
-            this.log(`${player.name} 发动【青囊】，弃置【${discardCard.getFullName()}】`, 'skill');
+            // 联机模式：target/discardCard 由服务端 askSkillUse 流程获取，此处可能为 null
+            this.log(`${player.name} 发动【青囊】`, 'skill');
+            this.showSkillEffect(player, '青囊');
             const skillId = this.getSkillId(skill.name) || skill.id || skill.name;
-            skill.used = (skill.used || 0) + 1;
+            // P38 修复：移除 skill.used 递增，broadcastAction 内部已对 skill.limit 技能递增并设置 _lastUsedSkill
             this.broadcastAction({
                 type: 'useSkill',
                 skillId: skillId,
                 skillName: skill.name,
-                targetIds: [target.id],
-                cardIds: [discardCard.id],
-                additionalData: {
-                    cardId: discardCard.id
-                }
+                targetIds: target ? [target.id] : [],
+                cardIds: discardCard ? [discardCard.id] : [],
+                additionalData: { confirmed: true }
             });
             this.clearSkillState();
             this.updateUI();
             return;
         }
+
+        this.showSkillEffect(player, '青囊', { targets: [target] });
 
         skill.used++;
 
@@ -6669,24 +6676,27 @@ class Game {
     }
 
     async executeTianyi(player, target, skill) {
-        this.log(`${player.name} 对 ${target.name} 发动【天义】`, 'skill');
-        this.showSkillEffect(player, '天义', { targets: [target] });
-
         if (this.isOnlineMode) {
+            // 联机模式：target 由服务端 askSkillUse 流程获取，此处可能为 null
+            this.log(`${player.name} 发动【天义】`, 'skill');
+            this.showSkillEffect(player, '天义');
             const skillId = this.getSkillId(skill.name) || skill.id || skill.name;
-            skill.used = (skill.used || 0) + 1;
+            // P38 修复：移除 skill.used 递增，broadcastAction 内部已对 skill.limit 技能递增并设置 _lastUsedSkill
             this.broadcastAction({
                 type: 'useSkill',
                 skillId: skillId,
                 skillName: skill.name,
-                targetIds: [target.id],
+                targetIds: target ? [target.id] : [],
                 cardIds: [],
-                additionalData: {}
+                additionalData: { confirmed: true }
             });
             this.clearSkillState();
             this.updateUI();
             return;
         }
+
+        this.log(`${player.name} 对 ${target.name} 发动【天义】`, 'skill');
+        this.showSkillEffect(player, '天义', { targets: [target] });
 
         skill.used++;
 
@@ -6792,26 +6802,27 @@ class Game {
     }
 
     async executeJieyin(player, skill, target, discardCards) {
-        this.log(`${player.name} 发动【结姻】`, 'skill');
-        this.showSkillEffect(player, '结姻', { targets: [target] });
-
         if (this.isOnlineMode) {
+            // 联机模式：target/discardCards 由服务端 askSkillUse 流程获取，此处可能为 null/[]
+            this.log(`${player.name} 发动【结姻】`, 'skill');
+            this.showSkillEffect(player, '结姻');
             const skillId = this.getSkillId(skill.name) || skill.id || skill.name;
-            skill.used = (skill.used || 0) + 1;
+            // P38 修复：移除 skill.used 递增，broadcastAction 内部已对 skill.limit 技能递增并设置 _lastUsedSkill
             this.broadcastAction({
                 type: 'useSkill',
                 skillId: skillId,
                 skillName: skill.name,
-                targetIds: [target.id],
-                cardIds: discardCards.map(c => c.id),
-                additionalData: {
-                    cardIds: discardCards.map(c => c.id)
-                }
+                targetIds: target ? [target.id] : [],
+                cardIds: Array.isArray(discardCards) ? discardCards.map(c => c.id) : [],
+                additionalData: { confirmed: true }
             });
             this.clearSkillState();
             this.updateUI();
             return;
         }
+
+        this.log(`${player.name} 发动【结姻】`, 'skill');
+        this.showSkillEffect(player, '结姻', { targets: [target] });
 
         skill.used++;
 
@@ -6853,7 +6864,7 @@ class Game {
         }
         
         this.activeSkill = { skill, player, type: 'dingpin', availableCards: result.availableCards, validTargets: result.validTargets };
-        
+
         const target = await this.askForTargetSelect(
             result.validTargets,
             '请选择一名已受伤的角色发动【定品】'
@@ -6886,25 +6897,27 @@ class Game {
     }
 
     async executeDingpin(player, skill, target, card) {
-        this.log(`${player.name} 发动【定品】`, 'skill');
-        this.showSkillEffect(player, '定品', { targets: [target] });
-
         if (this.isOnlineMode) {
+            // 联机模式：target/card 由服务端 askSkillUse 流程获取，此处可能为 null
+            this.log(`${player.name} 发动【定品】`, 'skill');
+            this.showSkillEffect(player, '定品');
             const skillId = this.getSkillId(skill.name) || skill.id || skill.name;
+            // P38 修复：skill.used 由 broadcastAction 内部对 skill.limit 技能递增，此处无需重复
             this.broadcastAction({
                 type: 'useSkill',
                 skillId: skillId,
                 skillName: skill.name,
-                targetIds: [target.id],
-                cardIds: [card.id],
-                additionalData: {
-                    cardId: card.id
-                }
+                targetIds: target ? [target.id] : [],
+                cardIds: card ? [card.id] : [],
+                additionalData: { confirmed: true }
             });
             this.clearSkillState();
             this.updateUI();
             return;
         }
+
+        this.log(`${player.name} 发动【定品】`, 'skill');
+        this.showSkillEffect(player, '定品', { targets: [target] });
 
         skill.used++;
         
@@ -6968,23 +6981,25 @@ class Game {
             this.showTip('没有其他角色可以发动【乱武】');
             return;
         }
-        
+
+        this.activeSkill = { skill, player, type: 'luanwu' };
+
         const confirm = await this.askForYesNo('乱武', `是否发动【乱武】？这将令除你外的所有角色依次对与其距离最近的角色使用一张【杀】，无法做到者失去1点体力。`);
-        
+
         if (confirm) {
             this.log(`${player.name} 发动【乱武】`, 'skill');
             this.showSkillEffect(player, '乱武');
 
             if (this.isOnlineMode) {
                 const skillId = this.getSkillId(skill.name) || skill.id || skill.name;
-                skill.used = (skill.used || 0) + 1;
+                // P38 修复：移除 skill.used 递增，broadcastAction 内部已对 skill.limit 技能递增并设置 _lastUsedSkill
                 this.broadcastAction({
                     type: 'useSkill',
                     skillId: skillId,
                     skillName: skill.name,
                     targetIds: [],
                     cardIds: [],
-                    additionalData: {}
+                    additionalData: { confirmed: true }
                 });
                 this.clearSkillState();
                 this.updateUI();
@@ -7004,49 +7019,49 @@ class Game {
         }
 
         const result = this.skillManager.handleMieji({ player, game: this });
-        
+
         if (!result || !result.canTrigger) {
             this.showTip('无法发动【灭计】');
             return;
         }
-        
+
+        this.activeSkill = { skill, player, type: 'mieji' };
+
         // 选择黑色锦囊牌
         const blackTrickCards = result.blackTrickCards;
-        
+
         const cardResult = await this.askForCardSelect(
             '灭计',
             '请选择一张黑色锦囊牌置于牌堆顶',
             blackTrickCards,
             []
         );
-        
+
         if (!cardResult.confirmed || !cardResult.card) {
             return;
         }
-        
+
         // 选择目标
         const validTargets = result.validTargets;
         const target = await this.askForTargetSelect(validTargets, '请选择一名有牌的其他角色');
-        
+
         if (!target) {
             return;
         }
-        
+
         this.log(`${player.name} 发动【灭计】`, 'skill');
         this.showSkillEffect(player, '灭计', { targets: [target] });
 
         if (this.isOnlineMode) {
             const skillId = this.getSkillId(skill.name) || skill.id || skill.name;
-            skill.used = (skill.used || 0) + 1;
+            // P38 修复：移除 skill.used 递增，broadcastAction 内部已对 skill.limit 技能递增并设置 _lastUsedSkill
             this.broadcastAction({
                 type: 'useSkill',
                 skillId: skillId,
                 skillName: skill.name,
                 targetIds: [target.id],
                 cardIds: [cardResult.card.id],
-                additionalData: {
-                    cardId: cardResult.card.id
-                }
+                additionalData: { confirmed: true }
             });
             this.clearSkillState();
             this.updateUI();
@@ -7066,28 +7081,30 @@ class Game {
         }
 
         const result = this.skillManager.handleFencheng({ player, game: this });
-        
+
         if (!result || !result.canTrigger) {
             this.showTip('无法发动【焚城】');
             return;
         }
-        
+
+        this.activeSkill = { skill, player, type: 'fencheng' };
+
         const confirm = await this.askForYesNo('焚城', `是否发动【焚城】？这将令所有其他角色依次选择弃置至少X张牌或受到2点火焰伤害（X为其上家弃置的牌数+1）。`);
-        
+
         if (confirm) {
             this.log(`${player.name} 发动【焚城】`, 'skill');
             this.showSkillEffect(player, '焚城');
 
             if (this.isOnlineMode) {
                 const skillId = this.getSkillId(skill.name) || skill.id || skill.name;
-                skill.used = (skill.used || 0) + 1;
+                // P38 修复：移除 skill.used 递增，broadcastAction 内部已对 skill.limit 技能递增并设置 _lastUsedSkill
                 this.broadcastAction({
                     type: 'useSkill',
                     skillId: skillId,
                     skillName: skill.name,
                     targetIds: [],
                     cardIds: [],
-                    additionalData: {}
+                    additionalData: { confirmed: true }
                 });
                 this.clearSkillState();
                 this.updateUI();

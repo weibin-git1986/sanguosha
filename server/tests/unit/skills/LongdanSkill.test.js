@@ -158,10 +158,11 @@ describe('LongdanSkill - onActivateSkill 时点逻辑', () => {
         expect(shaCard.key).toBe('sha');
     });
 
-    it('**暗双将亮将**：发动时调用', async () => {
+    it('P47：**暗双将亮将** 发动时不再调用（由 activateSkill 入口统一处理）', async () => {
         ctx.additionalData = { cardId: 's1' };
         await new LongdanSkill(LONGDAN_META, e).onActivateSkill(ctx, player);
-        expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '龙胆');
+        // P47：checkAndRevealForSkill 已由 activateSkill 入口统一处理，skill 类内不再调用
+        expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
     it('**选牌**：ctx.additionalData.cardId 已指定 → 跳过 requestCard', async () => {
@@ -205,6 +206,7 @@ describe('LongdanSkill - 与 SkillRegistry 集成', () => {
         expect(e.emit).toHaveBeenCalledWith('card_conversion', expect.objectContaining({
             fromSkill: 'longdan', sourceKey: 'sha', asCard: expect.objectContaining({ key: 'shan' })
         }));
-        expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '龙胆');
+        // P47：checkAndRevealForSkill 已由 activateSkill 入口统一处理，skill 类内不再调用
+        expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 });

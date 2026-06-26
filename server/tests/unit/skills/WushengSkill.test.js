@@ -158,19 +158,17 @@ describe('WushengSkill - onActivateSkill 时点逻辑', () => {
         }));
     });
 
-    it('**暗双将亮将**：发动时调用', async () => {
+    it('P47：发动时不再调用 checkAndRevealForSkill（已由 activateSkill 入口统一处理）', async () => {
         ctx.additionalData = { cardId: 'h1' };
         await new WushengSkill(WUSHENG_META, e).onActivateSkill(ctx, player);
-        expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '武圣');
+        expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
-    it('**emit skill_activated + emit card_conversion**：发动时同步', async () => {
+    it('**设置 ctx.result + emit card_conversion**：发动时同步', async () => {
         ctx.additionalData = { cardId: 'h1' };
         await new WushengSkill(WUSHENG_META, e).onActivateSkill(ctx, player);
-        expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({
-            playerId: 'p1', skillId: 'wusheng',
-            result: expect.objectContaining({ success: true, sourceCardId: 'h1', isVirtual: true })
-        }));
+        // P45 修复：不再直接 emit skill_activated，改为设置 ctx.result
+        expect(ctx.result).toEqual(expect.objectContaining({ success: true, sourceCardId: 'h1', isVirtual: true }));
     });
 });
 
@@ -202,6 +200,7 @@ describe('WushengSkill - 与 SkillRegistry 集成', () => {
         expect(e.emit).toHaveBeenCalledWith('card_conversion', expect.objectContaining({
             fromSkill: 'wusheng', sourceCardId: 'h1'
         }));
-        expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '武圣');
+        // P47：checkAndRevealForSkill 已由 activateSkill 入口统一处理，skill 类内不再调用
+        expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 });

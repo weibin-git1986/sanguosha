@@ -76,22 +76,34 @@ export class FanjianSkill extends ActiveSkill {
         const limitInfo = e.getSkillLimit('fanjian');
         if (limitInfo && e.hasUsedSkillThisTurn(player.id, 'fanjian', limitInfo.scope)) {
             e.log(`${e.getPlayerLogName(player)} 本回合已发动过【反间】`, 'skill');
+            ctx.cancelled = true;
+            ctx.cancelReason = 'already_used_this_turn';
             return;
         }
 
         // 2. 检查手牌
         if (player.handCards.length === 0) {
             e.log(`${e.getPlayerLogName(player)} 没有手牌可发动【反间】`, 'skill');
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_hand_cards';
             return;
         }
 
         // 3. 询问发动
-        const useFanjian = await e.askSkillUse(player, {
-            responseType: 'fanjian',
-            skillName: '反间',
-            reason: `是否发动【反间】？令一名其他角色选择花色，展示你的一张手牌，花色不同则造成1点伤害`
-        });
-        if (!useFanjian) return;
+        // P47 修复：客户端已收集参数并确认发动时，跳过 askSkillUse
+        let useFanjian = true;
+        if (!ctx.additionalData?.confirmed) {
+            useFanjian = await e.askSkillUse(player, {
+                responseType: 'fanjian',
+                skillName: '反间',
+                reason: `是否发动【反间】？令一名其他角色选择花色，展示你的一张手牌，花色不同则造成1点伤害`
+            });
+        }
+        if (!useFanjian) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'player_declined';
+            return;
+        }
 
         // 4. 选目标（其他角色）
         let target = ctx.targets?.[0];
@@ -99,6 +111,8 @@ export class FanjianSkill extends ActiveSkill {
             const validTargets = e.players.filter(p => !p.isDead && p.id !== player.id);
             if (validTargets.length === 0) {
                 e.log(`${e.getPlayerLogName(player)} 没有可反间的目标`, 'skill');
+                ctx.cancelled = true;
+                ctx.cancelReason = 'no_target';
                 return;
             }
             e.emit('response_required', {
@@ -111,11 +125,14 @@ export class FanjianSkill extends ActiveSkill {
             const targetResp = await e.waitForResponse(player.id, 'fanjian_selectTarget', e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT);
             target = validTargets.find(p => p.id === targetResp.targetId) || validTargets[0];
         }
-        if (!target) return;
+        if (!target) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_target_selected';
+            return;
+        }
 
-        // 5. 暗双将亮将
-        e.checkAndRevealForSkill(player, '反间');
-
+        // 5. log
+        // P47 修复：暗双将亮将已由 activateSkill 入口统一处理，此处不再调用 checkAndRevealForSkill
         e.log(`${e.getPlayerLogName(player)} 对 ${e.getPlayerLogName(target)} 发动【反间】`, 'skill');
 
         // 6. 目标选花色（ctx.additionalData.suit 已有 → 跳过）
@@ -175,7 +192,11 @@ export class FanjianSkill extends ActiveSkill {
             });
             cardToGive = cardResult.card;
         }
-        if (!cardToGive) return;
+        if (!cardToGive) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_card_to_give';
+            return;
+        }
 
         e.emit('fanjian_card_reveal', {
             playerId: player.id,
@@ -201,21 +222,15 @@ export class FanjianSkill extends ActiveSkill {
             e.log(`【${cardToGive.name}】的花色${cardSuit}与${suit}相同，无事发生`, 'system');
         }
 
-        // 10. emit skill_activated
-        //     注意：限一次的 recordSkillUsed 由 GameEngine.activateSkill 末尾统一兜底
-        e.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'fanjian',
-            targets: [target.id],
-            result: {
-                success: true,
-                targetId: target.id,
-                suit: suit,
-                cardSuit: cardSuit,
-                givenCard: cardToGive.toJSON ? cardToGive.toJSON() : cardToGive,
-                damaged
-            }
-        });
+        // 10. ctx.result（限一次的 recordSkillUsed 由 GameEngine.activateSkill 末尾统一兜底）
+        ctx.result = {
+            success: true,
+            targetId: target.id,
+            suit: suit,
+            cardSuit: cardSuit,
+            givenCard: cardToGive.toJSON ? cardToGive.toJSON() : cardToGive,
+            damaged
+        };
     }
 
     /**

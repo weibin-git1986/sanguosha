@@ -73,21 +73,29 @@ export class LijianSkill extends ActiveSkill {
         const limitInfo = e.getSkillLimit('lijian');
         if (limitInfo && e.hasUsedSkillThisTurn(player.id, 'lijian', limitInfo.scope)) {
             e.log(`${e.getPlayerLogName(player)} 本回合已发动过【离间】`, 'skill');
+            ctx.cancelled = true;
+            ctx.cancelReason = 'already_used_this_turn';
             return;
         }
 
         // 2. 检查手牌
         if (player.handCards.length === 0) {
             e.log(`${e.getPlayerLogName(player)} 没有手牌可弃置发动【离间】`, 'skill');
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_hand_cards';
             return;
         }
 
         // 3. 询问发动
-        const useLijian = await e.askSkillUse(player, {
-            responseType: 'lijian',
-            skillName: '离间',
-            reason: `是否发动【离间】？弃置一张牌，令两名男性角色进行【决斗】`
-        });
+        // P47 修复：客户端已收集参数并确认发动时，跳过 askSkillUse
+        let useLijian = true;
+        if (!ctx.additionalData?.confirmed) {
+            useLijian = await e.askSkillUse(player, {
+                responseType: 'lijian',
+                skillName: '离间',
+                reason: `是否发动【离间】？弃置一张牌，令两名男性角色进行【决斗】`
+            });
+        }
         if (!useLijian) {
             // 玩家取消/超时兜底（与放逐对齐）：不算限一次已用，但显式 log 让玩家知晓
             e.log(`${e.getPlayerLogName(player)} 取消了【离间】`, 'skill', {
@@ -95,6 +103,8 @@ export class LijianSkill extends ActiveSkill {
                 skill: 'lijian',
                 cancelled: true
             });
+            ctx.cancelled = true;
+            ctx.cancelReason = 'player_declined';
             return;
         }
 
@@ -105,16 +115,22 @@ export class LijianSkill extends ActiveSkill {
             [target1, target2] = ctxTargets;
             if (target1.gender === 'female' || target2.gender === 'female') {
                 e.log(`${e.getPlayerLogName(player)} 选的离间目标有女性，不合法`, 'skill');
+                ctx.cancelled = true;
+                ctx.cancelReason = 'invalid_target_gender';
                 return;
             }
             if (target1.isDead || target2.isDead) {
                 e.log(`${e.getPlayerLogName(player)} 选的离间目标已死亡，不合法`, 'skill');
+                ctx.cancelled = true;
+                ctx.cancelReason = 'target_dead';
                 return;
             }
         } else {
             const maleTargets = e.players.filter(p => !p.isDead && p.gender === 'male' && p.id !== player.id);
             if (maleTargets.length < 2) {
                 e.log(`${e.getPlayerLogName(player)} 男性角色不足 2 人，无法发动【离间】`, 'skill');
+                ctx.cancelled = true;
+                ctx.cancelReason = 'not_enough_males';
                 return;
             }
             e.emit('response_required', {
@@ -136,12 +152,14 @@ export class LijianSkill extends ActiveSkill {
                 [target1, target2] = [selected[0], selected[1]];
             }
         }
-        if (!target1 || !target2) return;
+        if (!target1 || !target2) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_target_selected';
+            return;
+        }
 
-        // 5. 暗双将亮将
-        e.checkAndRevealForSkill(player, '离间');
-
-        // 6. 选手牌（ctx.additionalData.cardId 已有 → 跳过）
+        // 5. 选手牌（ctx.additionalData.cardId 已有 → 跳过）
+        // P47 修复：暗双将亮将已由 activateSkill 入口统一处理，此处不再调用 checkAndRevealForSkill
         let discardCard = null;
         if (ctx.additionalData?.cardId) {
             discardCard = player.handCards.find(c => c.id === ctx.additionalData.cardId);
@@ -154,7 +172,11 @@ export class LijianSkill extends ActiveSkill {
             });
             discardCard = result.card;
         }
-        if (!discardCard) return;
+        if (!discardCard) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_card_selected';
+            return;
+        }
 
         const handBefore = player.handCards.length;
 
@@ -165,10 +187,10 @@ export class LijianSkill extends ActiveSkill {
             discardedCard: discardCard.toJSON ? discardCard.toJSON() : discardCard
         });
 
-        // 7. 弃牌
+        // 6. 弃牌
         await e.discardCard(player, discardCard, { reason: 'lijian' });
 
-        // 8. 发起决斗（target1 对 target2）
+        // 7. 发起决斗（target1 对 target2）
         const juedouCard = {
             key: 'juedou',
             name: '决斗',
@@ -179,19 +201,15 @@ export class LijianSkill extends ActiveSkill {
         };
         const juedouResult = await e.trickSystem.executeJuedou(target1, target2, juedouCard);
 
-        // 9. emit skill_activated
-        //     注意：限一次的 recordSkillUsed 由 GameEngine.activateSkill 末尾统一兜底
-        e.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'lijian',
-            targets: [target1.id, target2.id],
-            result: {
-                success: true,
-                targetIds: [target1.id, target2.id],
-                discardedCard: discardCard.toJSON ? discardCard.toJSON() : discardCard,
-                juedouResult
-            }
-        });
+        // 8. emit skill_activated
+        //    注意：限一次的 recordSkillUsed 由 GameEngine.activateSkill 末尾统一兜底
+        //    P45 修复：不再直接 emit skill_activated，改由 GameEngine.activateSkill 统一 emit
+        ctx.result = {
+            success: true,
+            targetIds: [target1.id, target2.id],
+            discardedCard: discardCard.toJSON ? discardCard.toJSON() : discardCard,
+            juedouResult
+        };
     }
 
     /**

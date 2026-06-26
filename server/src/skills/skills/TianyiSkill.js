@@ -65,94 +65,129 @@ export class TianyiSkill extends ActiveSkill {
         const e = this.engine;
 
         // 2. **限次检查**：出牌阶段限 1 次
-        if (player.markers?.tianyi?.usedThisPhase) return;
+        if (player.markers?.tianyi?.usedThisPhase) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'already_used_this_phase';
+            return;
+        }
 
         // 3. 暗双将亮将（phaseUse 通用接口，亮将检查在询问时再做）
         //    注意：天义是 prompt 类技能，亮将在玩家确认发动时做
 
         // 4. 选择目标（其他角色）
         const otherPlayers = e.players.filter(p => p.id !== player.id && !p.isDead);
-        if (otherPlayers.length === 0) return;
+        if (otherPlayers.length === 0) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_other_players';
+            return;
+        }
 
         // 5. 询问发动
-        const useTianyi = await e.askSkillUse(player, {
-            responseType: 'tianyi',
-            skillName: '天义',
-            reason: '是否发动【天义】与一名其他角色拼点？'
-        });
-        if (!useTianyi) return;
+        // P47 修复：客户端已收集参数并确认发动时，跳过 askSkillUse
+        let useTianyi = true;
+        if (!ctx.additionalData?.confirmed) {
+            useTianyi = await e.askSkillUse(player, {
+                responseType: 'tianyi',
+                skillName: '天义',
+                reason: '是否发动【天义】与一名其他角色拼点？'
+            });
+        }
+        if (!useTianyi) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'player_declined';
+            return;
+        }
 
         // 6. 选择目标（pick 1 from otherPlayers）
-        const target = await e.requestPlayerChoice(player, 'tianyi_target', {
-            aiChoice: () => {
-                // AI 策略：选手牌数接近的玩家（拼点更可能赢）+ 血量低的优先
-                return { target: otherPlayers[0] };
-            },
-            emitData: {
-                reason: '请选择拼点目标',
-                candidates: otherPlayers
-            },
-            parseResponse: (resp) => {
-                // 客户端通过 _showPlayerPanelTargetSelect 发送 { targetIds: [...] }
-                const ids = resp.targetIds && resp.targetIds.length > 0
-                    ? resp.targetIds
-                    : (resp.targetId ? [resp.targetId] : []);
-                if (ids.length > 0) {
-                    const t = otherPlayers.find(p => p.id === ids[0]);
-                    if (t) return { target: t };
+        // P47 修复：客户端已收集目标时，直接用 ctx.targets?.[0]
+        let tianyiTarget = ctx.targets?.[0];
+        if (!tianyiTarget) {
+            const target = await e.requestPlayerChoice(player, 'tianyi_target', {
+                aiChoice: () => {
+                    // AI 策略：选手牌数接近的玩家（拼点更可能赢）+ 血量低的优先
+                    return { target: otherPlayers[0] };
+                },
+                emitData: {
+                    reason: '请选择拼点目标',
+                    candidates: otherPlayers
+                },
+                parseResponse: (resp) => {
+                    // 客户端通过 _showPlayerPanelTargetSelect 发送 { targetIds: [...] }
+                    const ids = resp.targetIds && resp.targetIds.length > 0
+                        ? resp.targetIds
+                        : (resp.targetId ? [resp.targetId] : []);
+                    if (ids.length > 0) {
+                        const t = otherPlayers.find(p => p.id === ids[0]);
+                        if (t) return { target: t };
+                    }
+                    return { fallback: true };
                 }
-                return { fallback: true };
+            });
+            if (!target?.target) {
+                ctx.cancelled = true;
+                ctx.cancelReason = 'no_target_selected';
+                return;
             }
-        });
-        if (!target?.target) return;
-        const tianyiTarget = target.target;
+            tianyiTarget = target.target;
+        }
 
         // 7. 必传字段：手牌检查
         if (player.handCards.length === 0) {
             e.log(`${e.getPlayerLogName(player)} 没有手牌，无法发动天义`, 'skill');
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_hand_cards';
             return;
         }
         if (tianyiTarget.handCards.length === 0) {
             e.log(`${tianyiTarget.name} 没有手牌，无法拼点`, 'skill');
+            ctx.cancelled = true;
+            ctx.cancelReason = 'target_no_hand_cards';
             return;
         }
 
-        // 8. 暗双将亮将
-        e.checkAndRevealForSkill(player, '天义');
-
-        // 9. 记下发动时的回合状态（防异步）
+        // 8. 记下发动时的回合状态（防异步）
+        // P47 修复：暗双将亮将已由 activateSkill 入口统一处理，此处不再调用 checkAndRevealForSkill
         const turnCountWhenUsed = e.turnCount;
         const playerIdWhenUsed = player.id;
 
-        // 10. log + emit
+        // 9. log
+        //    P45 修复：不再直接 emit skill_activated，改由 GameEngine.activateSkill 统一 emit
         e.log(`${player.name} 发动【天义】`, 'skill', { playerId: player.id, skill: 'tianyi' });
-        e.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'tianyi',
-            targets: [tianyiTarget.id],
-            timestamp: Date.now()
-        });
 
-        // 11. 标记限次
+        // 10. 标记限次
         if (!player.markers.tianyi) player.markers.tianyi = {};
         player.markers.tianyi.usedThisPhase = true;
 
-        // 12. 调 executePindian
+        // 11. 调 executePindian
         const pindianResult = await e.executePindian(player, tianyiTarget, {
             skillName: '天义',
             initiatorPrompt: `【${tianyiTarget.name}】对你发起【天义】拼点，请选择一张手牌`,
             targetPrompt: `【${player.name}】对你发起【天义】拼点，请选择一张手牌`
         });
-        if (!pindianResult.success) return;
+        if (!pindianResult.success) {
+            ctx.result = {
+                success: true,
+                triggered: true,
+                pindianFailed: true,
+                targetId: tianyiTarget.id
+            };
+            return;
+        }
 
-        // 13. **回合失效保护**（拼点异步后）
+        // 12. **回合失效保护**（拼点异步后）
         const currentPlayer = e.getCurrentPlayer();
         if (currentPlayer.id !== playerIdWhenUsed || e.turnCount !== turnCountWhenUsed || e.phase !== 'play') {
             e.log(`${player.name} 天义拼点${pindianResult.winner === player ? '胜利' : '失败'}，但回合已变更，效果失效`, 'skill');
-            return { success: true, triggered: true, expired: true };
+            ctx.result = {
+                success: true,
+                triggered: true,
+                expired: true,
+                targetId: tianyiTarget.id
+            };
+            return ctx.result;
         }
 
-        // 14. 设置胜/败状态
+        // 13. 设置胜/败状态
         if (pindianResult.winner === player) {
             e.log(`${player.name} 天义拼点胜利！本回合使用【杀】可额外选择一个目标、无视距离、无视防具`, 'skill');
             player.tianyiActive = true;
@@ -172,9 +207,10 @@ export class TianyiSkill extends ActiveSkill {
             });
         }
 
-        return {
+        ctx.result = {
             success: true,
             triggered: true,
+            targetId: tianyiTarget.id,
             pindianResult: {
                 winnerId: pindianResult.winner ? pindianResult.winner.id : null,
                 initiatorRank: pindianResult.initiatorRank,
@@ -183,6 +219,7 @@ export class TianyiSkill extends ActiveSkill {
             },
             tianyiWon: pindianResult.winner === player
         };
+        return ctx.result;
     }
 
     /**

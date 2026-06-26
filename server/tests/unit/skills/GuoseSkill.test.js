@@ -277,10 +277,10 @@ describe('GuoseSkill - onActivateSkill 时点逻辑', () => {
         expect(target.judgeCards.filter(c => c.key === 'lebusishu').length).toBe(1);
     });
 
-    it('发动时调用暗双将亮将', async () => {
+    it('P47：发动时不再调用 checkAndRevealForSkill（已由 activateSkill 入口统一处理）', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new GuoseSkill(GUOSE_META, e).onActivateSkill(ctx, player);
-        expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '国色');
+        expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
     it('不发动时不调用暗双将亮将', async () => {
@@ -289,15 +289,14 @@ describe('GuoseSkill - onActivateSkill 时点逻辑', () => {
         expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
-    it('发动时输出 log + emit skill_activated + emit card_placed', async () => {
+    it('发动时输出 log + 设置 ctx.result + emit card_placed', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new GuoseSkill(GUOSE_META, e).onActivateSkill(ctx, player);
         expect(e.log).toHaveBeenCalled();
-        expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({
-            playerId: 'p1',
-            skillId: 'guose',
-            targets: ['p2'],
-            result: expect.objectContaining({ success: true, targetId: 'p2' })
+        // P45 修复：不再直接 emit skill_activated，改为设置 ctx.result
+        expect(ctx.result).toEqual(expect.objectContaining({
+            success: true,
+            targetId: 'p2'
         }));
         expect(e.emit).toHaveBeenCalledWith('card_placed', expect.objectContaining({
             targetId: 'p2',
@@ -397,7 +396,8 @@ describe('GuoseSkill - 与 SkillRegistry 集成', () => {
         expect(e.askSkillUse).toHaveBeenCalled();
         expect(diamondCard.key).toBe('lebusishu');
         expect(target.judgeCards.some(c => c.key === 'lebusishu')).toBe(true);
-        expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '国色');
+        // P47：checkAndRevealForSkill 已由 activateSkill 入口统一处理，skill 类内不再调用
+        expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
     it('端到端：dispatchTiming("onActivateSkill") + skillId!=guose 不触发', async () => {

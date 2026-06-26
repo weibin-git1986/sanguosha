@@ -220,10 +220,10 @@ describe('FanjianSkill - onActivateSkill 时点逻辑', () => {
         expect(e.giveCardFromHand).toHaveBeenCalledWith(player, c1, target, { reason: 'fanjian' });
     });
 
-    it('发动时调用暗双将亮将', async () => {
+    it('P47：发动时不再调用 checkAndRevealForSkill（已由 activateSkill 入口统一处理）', async () => {
         ctx.additionalData = { suit: 'spade', cardId: 'c1' };
         await new FanjianSkill(FANJIAN_META, e).onActivateSkill(ctx, player);
-        expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '反间');
+        expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
     it('不发动时不调用暗双将亮将', async () => {
@@ -251,12 +251,8 @@ describe('FanjianSkill - onActivateSkill 时点逻辑', () => {
             targetId: 'p2',
             suit: 'heart'
         }));
-        expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({
-            playerId: 'p1',
-            skillId: 'fanjian',
-            targets: ['p2'],
-            result: expect.objectContaining({ success: true, damaged: true })
-        }));
+        // P45 修复：不再直接 emit skill_activated，改为设置 ctx.result
+        expect(ctx.result).toEqual(expect.objectContaining({ success: true, damaged: true }));
     });
 });
 
@@ -356,7 +352,8 @@ describe('FanjianSkill - 与 SkillRegistry 集成', () => {
         expect(e.giveCardFromHand).toHaveBeenCalledWith(player, card, target, { reason: 'fanjian' });
         expect(e.dealDamageAsync).toHaveBeenCalledWith(target, player, 1, 'normal');
         expect(target.hp).toBe(hpBefore - 1);
-        expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '反间');
+        // P47：checkAndRevealForSkill 已由 activateSkill 入口统一处理，skill 类内不再调用
+        expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
     it('端到端：dispatchTiming("onActivateSkill") + skillId!=fanjian 不触发', async () => {

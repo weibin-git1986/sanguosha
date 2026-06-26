@@ -302,11 +302,11 @@ describe('LijianSkill - onActivateSkill 时点逻辑', () => {
         expect(e.trickSystem.executeJuedou).toHaveBeenCalled();
     });
 
-    it('发动时调用暗双将亮将', async () => {
+    it('P47：发动时不再调用 checkAndRevealForSkill（已由 activateSkill 入口统一处理）', async () => {
         ctx.additionalData = { cardId: 'c1' };
         ctx.targets = [target1, target2];
         await new LijianSkill(LIJIAN_META, e).onActivateSkill(ctx, player);
-        expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '离间');
+        expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
     it('不发动时不调用暗双将亮将', async () => {
@@ -315,7 +315,7 @@ describe('LijianSkill - onActivateSkill 时点逻辑', () => {
         expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
-    it('发动时输出 log + emit skill_activated', async () => {
+    it('发动时输出 log + 设置 ctx.result', async () => {
         const card = makeCard({ suit: 'spade', id: 'c1' });
         ctx.additionalData = { cardId: 'c1' };
         ctx.targets = [target1, target2];
@@ -330,15 +330,11 @@ describe('LijianSkill - onActivateSkill 时点逻辑', () => {
                 discardedCard: expect.objectContaining({ id: 'c1' })
             })
         );
-        expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({
-            playerId: 'p1',
-            skillId: 'lijian',
-            targets: ['p2', 'p3'],
-            result: expect.objectContaining({
-                success: true,
-                targetIds: ['p2', 'p3'],
-                discardedCard: expect.objectContaining({ id: 'c1' })
-            })
+        // P45 修复：不再直接 emit skill_activated，改为设置 ctx.result
+        expect(ctx.result).toEqual(expect.objectContaining({
+            success: true,
+            targetIds: ['p2', 'p3'],
+            discardedCard: expect.objectContaining({ id: 'c1' })
         }));
     });
 });
@@ -448,7 +444,8 @@ describe('LijianSkill - 与 SkillRegistry 集成', () => {
         expect(e.askSkillUse).toHaveBeenCalled();
         expect(e.discardCard).toHaveBeenCalledWith(player, card, { reason: 'lijian' });
         expect(e.trickSystem.executeJuedou).toHaveBeenCalledWith(t1, t2, expect.objectContaining({ key: 'juedou' }));
-        expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '离间');
+        // P47：checkAndRevealForSkill 已由 activateSkill 入口统一处理，skill 类内不再调用
+        expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
     it('端到端：dispatchTiming("onActivateSkill") + skillId!=lijian 不触发', async () => {

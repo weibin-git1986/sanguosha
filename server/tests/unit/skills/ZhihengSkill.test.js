@@ -225,10 +225,10 @@ describe('ZhihengSkill - onActivateSkill 时点逻辑', () => {
         expect(e.drawCardsAsync).toHaveBeenCalledWith(player, 2, expect.objectContaining({ phase: 'skill', reason: 'zhiheng' }));
     });
 
-    it('发动时调用暗双将亮将', async () => {
+    it('P47：发动时不再调用 checkAndRevealForSkill（已由 activateSkill 入口统一处理）', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new ZhihengSkill(ZHIHENG_META, e).onActivateSkill(ctx, player);
-        expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '制衡');
+        expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
     it('不发动时不调用暗双将亮将', async () => {
@@ -237,17 +237,14 @@ describe('ZhihengSkill - onActivateSkill 时点逻辑', () => {
         expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
-    it('发动时输出 log + emit card_draw + emit skill_activated（带 discarded + drawnCards）', async () => {
+    it('发动时输出 log + emit card_draw + 设置 ctx.result（带 discarded + drawnCards）', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new ZhihengSkill(ZHIHENG_META, e).onActivateSkill(ctx, player);
         expect(e.log).toHaveBeenCalled();
         // P5 摸牌流程统一（2026-06-11）：card_draw 由 drawCardsAsync 内部负责，测试中 mock 跳过真实 emit
         expect(e.drawCardsAsync).toHaveBeenCalledWith(player, 2, expect.objectContaining({ phase: 'skill', reason: 'zhiheng' }));
-        expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({
-            playerId: 'p1',
-            skillId: 'zhiheng',
-            result: expect.objectContaining({ success: true })
-        }));
+        // P45 修复：不再直接 emit skill_activated，改为设置 ctx.result
+        expect(ctx.result).toEqual(expect.objectContaining({ success: true }));
     });
 
     it('**不调 recordSkillUsed**（由 activateSkill 末尾兜底）', async () => {
@@ -257,12 +254,11 @@ describe('ZhihengSkill - onActivateSkill 时点逻辑', () => {
         e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new ZhihengSkill(ZHIHENG_META, e).onActivateSkill(ctx, player);
         // onActivateSkill 内不调 recordSkillUsed
-        // 但 e.emit('skill_activated') 后，由 activateSkill 末尾调
-        // 我们的测试里只验证 onActivateSkill 自己没调
-        // 通过判断：emit 次数和调用顺序
-        const skillActivatedIdx = e.emit.mock.calls.findIndex(c => c[0] === 'skill_activated');
-        // onActivateSkill 内部的 emit 在我们的实现里
-        expect(skillActivatedIdx).toBeGreaterThan(-1);
+        // P45 修复：不再直接 emit skill_activated，改为设置 ctx.result
+        // 由 GameEngine.activateSkill 末尾统一 emit + recordSkillUsed
+        expect(ctx.result).toBeDefined();
+        expect(ctx.result.success).toBe(true);
+        expect(activateSkillRecordSpy).not.toHaveBeenCalled();
     });
 });
 
@@ -346,7 +342,8 @@ describe('ZhihengSkill - 与 SkillRegistry 集成', () => {
         expect(e.askSkillUse).toHaveBeenCalled();
         expect(e.discardCard).toHaveBeenCalledTimes(2);
         expect(e.drawCardsAsync).toHaveBeenCalledWith(player, 2, expect.objectContaining({ phase: 'skill', reason: 'zhiheng' }));
-        expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '制衡');
+        // P47：checkAndRevealForSkill 已由 activateSkill 入口统一处理，skill 类内不再调用
+        expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
     it('端到端：dispatchTiming("onActivateSkill") + skillId!=zhiheng 不触发', async () => {

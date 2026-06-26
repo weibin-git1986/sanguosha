@@ -112,20 +112,27 @@ export class WushengSkill extends ActiveSkill {
                 skill: 'wusheng',
                 cancelled: true
             });
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_red_cards';
             return;
         }
 
         // 3. 询问发动
-        const useWusheng = await e.askSkillUse(player, {
-            responseType: 'wusheng',
-            skillName: '武圣',
-            reason: '是否发动【武圣】将红色牌当【杀】使用？',
-            additionalData: { convertibleCount: convertibleCards.length }
-        });
-        if (!useWusheng) return;
-
-        // 4. 暗双将亮将
-        e.checkAndRevealForSkill(player, '武圣');
+        // P47 修复：客户端已收集参数并确认发动时，跳过 askSkillUse
+        let useWusheng = true;
+        if (!ctx.additionalData?.confirmed) {
+            useWusheng = await e.askSkillUse(player, {
+                responseType: 'wusheng',
+                skillName: '武圣',
+                reason: '是否发动【武圣】将红色牌当【杀】使用？',
+                additionalData: { convertibleCount: convertibleCards.length }
+            });
+        }
+        if (!useWusheng) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'player_declined';
+            return;
+        }
 
         // 5. 选牌（ctx.additionalData.cardId 已有 → 跳过；否则 requestCard）
         let sourceCard = null;
@@ -151,7 +158,11 @@ export class WushengSkill extends ActiveSkill {
             });
             sourceCard = cardResult.card;
         }
-        if (!sourceCard) return;
+        if (!sourceCard) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_card_selected';
+            return;
+        }
 
         // 6. **asCard 虚拟卡**：不修改原 card.key
         //    原 card 保留原 key/name/suit/rank
@@ -184,17 +195,14 @@ export class WushengSkill extends ActiveSkill {
             asCardId: asCard.id,
             isVirtual: true
         });
-        e.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'wusheng',
-            result: {
-                success: true,
-                triggered: true,
-                sourceCardId: sourceCard.id,
-                asCardId: asCard.id,
-                isVirtual: true
-            }
-        });
+        // P45 修复：不再直接 emit skill_activated，改由 GameEngine.activateSkill 统一 emit
+        ctx.result = {
+            success: true,
+            triggered: true,
+            sourceCardId: sourceCard.id,
+            asCardId: asCard.id,
+            isVirtual: true
+        };
         e.emit('card_conversion', {
             playerId: player.id,
             fromSkill: 'wusheng',

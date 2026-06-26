@@ -189,11 +189,13 @@ describe('DingpinSkill - onActivateSkill 发动流程', () => {
         expect(e.performJudge).toHaveBeenCalled();
     });
 
-    it('发动后 emit skill_activated', async () => {
-        await new DingpinSkill(DINGPIN_META, e).onActivateSkill({ player }, player);
-        expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({
-            playerId: player.id,
-            skillId: 'dingpin'
+    it('发动后设置 ctx.result', async () => {
+        const ctx = { player };
+        await new DingpinSkill(DINGPIN_META, e).onActivateSkill(ctx, player);
+        // P45 修复：不再直接 emit skill_activated，改为设置 ctx.result
+        expect(ctx.result).toEqual(expect.objectContaining({
+            success: true,
+            targetId: expect.any(String)
         }));
     });
 

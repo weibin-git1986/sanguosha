@@ -64,23 +64,18 @@ export class FangzhuSkill extends ActiveSkill {
         const validTargets = e.players.filter(p => !p.isDead && p.id !== self.id);
         if (validTargets.length === 0) return;
 
-        // 1. 询问（"可以"语义）
-        const useFangzhu = await e.askSkillUse(self, {
-            responseType: 'fangzhu',
-            skillName: '放逐',
-            reason: `你受到伤害，是否发动【放逐】令一名其他角色翻面+摸牌？`,
-            sourcePlayerId: ctx.source?.id
-        });
-        if (!useFangzhu) return;
+        const lostHp = self.maxHp - self.hp;
+        if (lostHp <= 0) return;  // 未损失体力不发动
 
-        // 2. 暗双将亮将
-        e.checkAndRevealForSkill(self, '放逐');
-
-        // 3. 选目标
-        const targetResp = await e.requestPlayerChoice(self, 'fangzhu_select', {
+        // 1. 询问选目标（"可以"语义：一步到位，与客户端 _handleFangzhuResponse 对齐）
+        //    客户端收到 responseType='fangzhu' + availableTargets + lostHp 后直接弹目标选择界面
+        //    选目标=发动，取消/超时=不发动
+        const targetResp = await e.requestPlayerChoice(self, 'fangzhu', {
             emitData: {
-                reason: `【放逐】请选择一名其他角色（翻面+摸${self.maxHp - self.hp}张牌）`,
-                availableTargets: validTargets.map(p => ({ id: p.id, name: p.name, flipped: p.flipped, hp: p.hp, maxHp: p.maxHp }))
+                reason: `【放逐】请选择一名其他角色（翻面+摸${lostHp}张牌）`,
+                availableTargets: validTargets.map(p => ({ id: p.id, name: p.name, flipped: p.flipped, hp: p.hp, maxHp: p.maxHp })),
+                lostHp,
+                sourcePlayerId: ctx.source?.id
             },
             aiChoice: () => {
                 const enemies = validTargets.filter(p => !e.isTeammate(self.id, p.id));
@@ -101,6 +96,10 @@ export class FangzhuSkill extends ActiveSkill {
         });
 
         if (!targetResp || !targetResp.targetId) return;
+
+        // 2. 暗双将亮将（玩家已确认发动）
+        e.checkAndRevealForSkill(self, '放逐');
+
         const target = e.getPlayer(targetResp.targetId);
         if (!target || target.isDead || target.id === self.id) return;
 
@@ -112,7 +111,6 @@ export class FangzhuSkill extends ActiveSkill {
         await e.triggerTiming('afterFlipOrChain', { affectedPlayerId: target.id });
 
         // 5. 摸 lostHp 张牌（走 P5 统一入口 drawCardsAsync）
-        const lostHp = self.maxHp - self.hp;
         if (lostHp > 0) {
             const drawResult = await e.drawCardsAsync(target, lostHp, {
                 phase: 'skill',

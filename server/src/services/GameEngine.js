@@ -2600,6 +2600,7 @@ export class GameEngine extends EventEmitter {
             );
             if (pending) {
                 this.pendingResponses = this.pendingResponses.filter(r => r !== pending);
+                console.warn(`[waitForResponse] 从 pendingResponses 立即返回: playerId=${playerId}, responseType=${responseType}, pending.response=${pending.response}, pending.responseType=${pending.responseType}`);
                 resolve(pending);
                 return;
             }
@@ -2956,6 +2957,14 @@ export class GameEngine extends EventEmitter {
             console.warn(`[askSkillUse] timeout=${timeout}ms 过小，疑似误用 COUNTDOWN_TIMES（秒）作为 timeout（毫秒），已自动修正为 RESPONSE_TIMEOUTS.DEFAULT (${TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT}ms)。responseType=${responseType}`);
             timeout = TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT;
         }
+        // 清理残留的 pendingResponses：防止上一轮同类型过期响应导致本轮 waitForResponse 立即返回
+        const staleCount = this.pendingResponses.length;
+        this.pendingResponses = this.pendingResponses.filter(
+            r => !(r.playerId === player.id && r.responseType === responseType)
+        );
+        if (this.pendingResponses.length < staleCount) {
+            console.warn(`[askSkillUse] 清理了 ${staleCount - this.pendingResponses.length} 条残留 pendingResponse (playerId=${player.id}, responseType=${responseType})`);
+        }
         this.emit('response_required', {
             playerId: player.id,
             responseType,
@@ -3028,6 +3037,15 @@ export class GameEngine extends EventEmitter {
         }
 
         // 人类玩家
+        // 清理残留的 pendingResponses：防止上一轮同类型过期响应导致本轮 waitForResponse 立即返回
+        const staleCountAP = this.pendingResponses.length;
+        this.pendingResponses = this.pendingResponses.filter(
+            r => !(r.playerId === player.id && r.responseType === responseType)
+        );
+        if (this.pendingResponses.length < staleCountAP) {
+            console.warn(`[askAndPick] 清理了 ${staleCountAP - this.pendingResponses.length} 条残留 pendingResponse (playerId=${player.id}, responseType=${responseType})`);
+        }
+
         const emitPayload = {
             playerId: player.id,
             responseType,
@@ -3312,15 +3330,11 @@ export class GameEngine extends EventEmitter {
                 skillId,
                 reason: activateCtx.cancelReason || 'cancelled'
             });
-            console.log(`[GameEngine] activateSkill 取消: skillId=${skillId}, reason=${activateCtx.cancelReason}`);
             return { success: false, error: activateCtx.cancelReason || 'cancelled' };
         }
 
         // 技能可选择性通过 activateCtx.result 传回执行结果
         let result = activateCtx.result || { success: true, message: `技能 ${skillId} 由新类执行` };
-
-        // P47 诊断：结果日志
-        console.log(`[GameEngine] activateSkill 完成: skillId=${skillId}, hasResult=${!!activateCtx.result}, result.success=${result?.success}`);
 
         if (result && result.success !== false) {
             const limitInfo = this.getSkillLimit(skillId);
@@ -4000,14 +4014,8 @@ export class GameEngine extends EventEmitter {
         if (!skillId) return;
 
         // 路由到 SkillRegistry：只让订阅了 onActivateSkill 且拥有该技能实例的类处理
-        const hasSkill = this.skillRegistry?.hasPlayerSkill(player, skillId);
-        // P47 诊断：时点路由日志
-        console.log(`[GameEngine] handleTimingOnActivateSkill: skillId=${skillId}, player=${player?.name}(${player?.id}), hasPlayerSkill=${hasSkill}`);
-        if (hasSkill) {
+        if (this.skillRegistry?.hasPlayerSkill(player, skillId)) {
             await this.skillRegistry.dispatchTiming('onActivateSkill', context, player);
-        } else {
-            // P47 诊断：玩家没有该技能实例，技能不会执行
-            console.warn(`[GameEngine] hasPlayerSkill=false: player=${player?.id} 不存在技能实例 skillId=${skillId}，已注册技能=${JSON.stringify(this.skillRegistry?.getPlayerSkills(player)?.map(s => s.id) || [])}`);
         }
     }
 
@@ -5254,6 +5262,23 @@ export class GameEngine extends EventEmitter {
         return { success: true };
     }
 
+    /**
+     * P47 修复：调试模式切换武将后重新挂载技能实例
+     * detachFromPlayer 清理旧武将的技能实例（含 onDetach 钩子），
+     * attachToPlayer 用新 player.skills 重新创建实例（含 onAttach 钩子）。
+     * 避免旧武将的技能实例残留在 _playerSkills 中，导致新武将主动技不执行。
+     */
+    _reattachSkillInstances(player) {
+        if (!this.skillRegistry || !player) return;
+        this.skillRegistry.detachFromPlayer(player);
+        const skillIds = (player.skills || [])
+            .map(s => (typeof s === 'string' ? s : s.id || s.skillId || null))
+            .filter(Boolean);
+        if (skillIds.length > 0) {
+            this.skillRegistry.attachToPlayer(player, skillIds);
+        }
+    }
+
     debugSetPlayerHero(playerId, heroKey) {
         const player = this.getPlayer(playerId);
         if (!player) return { success: false, error: '玩家不存在' };
@@ -5267,6 +5292,10 @@ export class GameEngine extends EventEmitter {
             player.maxHp += 1;
             player.hp = player.maxHp;
         }
+
+        // P47 修复：调试模式切换武将后，必须重新挂载技能实例到 SkillRegistry
+        // 否则 hasPlayerSkill 仍返回旧武将的技能实例，导致新武将的主动技不执行
+        this._reattachSkillInstances(player);
 
         this.log(`[调试] ${this.getPlayerLogName(player)} 武将变更为 ${heroData.name}`, 'system');
         return { success: true };
@@ -5300,6 +5329,9 @@ export class GameEngine extends EventEmitter {
             player.hp = player.maxHp;
         }
 
+        // P47 修复：调试模式切换武将后，必须重新挂载技能实例到 SkillRegistry
+        this._reattachSkillInstances(player);
+
         this.log(`[调试] ${this.getPlayerLogName(player)} 武将变更为 ${primaryHero.name}/${secondaryHero.name}（${dualHeroSubMode === 'an' ? '暗双将' : '明双将'}）`, 'system');
         return { success: true };
     }
@@ -5327,6 +5359,9 @@ export class GameEngine extends EventEmitter {
             player.hp = player.maxHp;
         }
 
+        // P47 修复：调试模式切换武将后，必须重新挂载技能实例到 SkillRegistry
+        this._reattachSkillInstances(player);
+
         this.log(`[调试] ${this.getPlayerLogName(player)} 主将变更为 ${heroData.name}`, 'system');
         return { success: true };
     }
@@ -5353,6 +5388,9 @@ export class GameEngine extends EventEmitter {
             player.maxHp += 1;
             player.hp = player.maxHp;
         }
+
+        // P47 修复：调试模式切换武将后，必须重新挂载技能实例到 SkillRegistry
+        this._reattachSkillInstances(player);
 
         this.log(`[调试] ${this.getPlayerLogName(player)} 副将变更为 ${heroData.name}`, 'system');
         return { success: true };

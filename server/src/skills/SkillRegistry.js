@@ -288,6 +288,12 @@ export class SkillRegistry {
             } catch (e) {
                 console.error(`[SkillRegistry] ${skillId}.${methodName} failed:`, e);
                 results.push({ skillId, result: null, error: e });
+                // P47 修复：技能类抛异常时设置 context.cancelled，让 activateSkill 返回失败
+                // 否则 activateSkill 会用默认 { success: true } 返回，客户端不回滚 skill.used
+                if (context && !context.cancelled) {
+                    context.cancelled = true;
+                    context.cancelReason = `skill_exception: ${skillId} - ${e?.message || e}`;
+                }
             }
         }
         return results;

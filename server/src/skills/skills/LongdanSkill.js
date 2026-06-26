@@ -107,20 +107,27 @@ export class LongdanSkill extends ActiveSkill {
                 skill: 'longdan',
                 cancelled: true
             });
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_convertible_cards';
             return;
         }
 
         // 2. 询问发动
-        const useLongdan = await e.askSkillUse(player, {
-            responseType: 'longdan',
-            skillName: '龙胆',
-            reason: '是否发动【龙胆】将【杀】当【闪】或【闪】当【杀】使用？',
-            additionalData: { convertibleCount: convertibleCards.length }
-        });
-        if (!useLongdan) return;
-
-        // 3. 暗双将亮将
-        e.checkAndRevealForSkill(player, '龙胆');
+        // P47 修复：客户端已收集参数并确认发动时，跳过 askSkillUse
+        let useLongdan = true;
+        if (!ctx.additionalData?.confirmed) {
+            useLongdan = await e.askSkillUse(player, {
+                responseType: 'longdan',
+                skillName: '龙胆',
+                reason: '是否发动【龙胆】将【杀】当【闪】或【闪】当【杀】使用？',
+                additionalData: { convertibleCount: convertibleCards.length }
+            });
+        }
+        if (!useLongdan) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'player_declined';
+            return;
+        }
 
         // 4. 选牌（ctx.additionalData.cardId 已有 → 跳过；否则 requestCard）
         let sourceCard = null;
@@ -146,11 +153,19 @@ export class LongdanSkill extends ActiveSkill {
             });
             sourceCard = cardResult.card;
         }
-        if (!sourceCard) return;
+        if (!sourceCard) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_card_selected';
+            return;
+        }
 
         // 5. 计算转换目标
         const targetKey = CONVERT_MAP[sourceCard.key];
-        if (!targetKey) return;
+        if (!targetKey) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'invalid_card';
+            return;
+        }
 
         // 6. **asCard 虚拟卡**：不修改原 card.key
         const asCard = {
@@ -183,19 +198,16 @@ export class LongdanSkill extends ActiveSkill {
             targetKey,
             isVirtual: true
         });
-        e.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'longdan',
-            result: {
-                success: true,
-                triggered: true,
-                sourceCardId: sourceCard.id,
-                sourceKey: sourceCard.key,
-                asCardId: asCard.id,
-                targetKey,
-                isVirtual: true
-            }
-        });
+        // P45 修复：不再直接 emit skill_activated，改由 GameEngine.activateSkill 统一 emit
+        ctx.result = {
+            success: true,
+            triggered: true,
+            sourceCardId: sourceCard.id,
+            sourceKey: sourceCard.key,
+            asCardId: asCard.id,
+            targetKey,
+            isVirtual: true
+        };
         e.emit('card_conversion', {
             playerId: player.id,
             fromSkill: 'longdan',

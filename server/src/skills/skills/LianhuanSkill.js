@@ -99,16 +99,26 @@ export class LianhuanSkill extends ActiveSkill {
         const convertibleCards = this.getConvertibleCards(player);
         if (convertibleCards.length === 0) {
             e.log(`${e.getPlayerLogName(player)} 没有梅花牌可发动【连环】`, 'skill');
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_club_cards';
             return;
         }
 
         // 2. 询问发动
-        const useLianhuan = await e.askSkillUse(player, {
-            responseType: 'lianhuan',
-            skillName: '连环',
-            reason: `是否发动【连环】？将一张梅花牌当【铁索连环】使用或重铸`
-        });
-        if (!useLianhuan) return;
+        // P47 修复：客户端已收集参数并确认发动时，跳过 askSkillUse
+        let useLianhuan = true;
+        if (!ctx.additionalData?.confirmed) {
+            useLianhuan = await e.askSkillUse(player, {
+                responseType: 'lianhuan',
+                skillName: '连环',
+                reason: `是否发动【连环】？将一张梅花牌当【铁索连环】使用或重铸`
+            });
+        }
+        if (!useLianhuan) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'player_declined';
+            return;
+        }
 
         // 3. 选一张梅花手牌
         let selectedCard = ctx.sourceCard;
@@ -123,7 +133,11 @@ export class LianhuanSkill extends ActiveSkill {
             const cardResp = await e.waitForResponse(player.id, 'lianhuan_selectCard', e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT);
             selectedCard = convertibleCards.find(c => c.id === cardResp.cardId) || convertibleCards[0];
         }
-        if (!selectedCard) return;
+        if (!selectedCard) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_card_selected';
+            return;
+        }
 
         // 4. 选择动作：使用 / 重铸
         //   - 默认决策：≥2 个未连环的敌对 → 使用；否则 → 重铸
@@ -156,12 +170,9 @@ export class LianhuanSkill extends ActiveSkill {
             }
         }
 
-        // 5. 暗双将亮将
-        e.checkAndRevealForSkill(player, '连环');
-
         if (actionType === 'recast') {
             // ========== 重铸分支 ==========
-            await this._handleRecast(player, selectedCard, e);
+            await this._handleRecast(player, selectedCard, ctx, e);
         } else {
             // ========== 使用分支 ==========
             await this._handleUse(player, selectedCard, ctx, e);
@@ -171,7 +182,7 @@ export class LianhuanSkill extends ActiveSkill {
     /**
      * 重铸分支：弃铁索连环 + 摸1张牌
      */
-    async _handleRecast(player, selectedCard, e) {
+    async _handleRecast(player, selectedCard, ctx, e) {
         e.log(`${e.getPlayerLogName(player)} 发动【连环】重铸【${selectedCard.name}】`, 'skill', {
             playerId: player.id,
             skill: 'lianhuan',
@@ -182,16 +193,13 @@ export class LianhuanSkill extends ActiveSkill {
         // 复用 e.recastCardAsync（已经是统一入口）
         const recastResult = await e.recastCardAsync(player, selectedCard);
 
-        e.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'lianhuan',
-            result: {
-                success: true,
-                actionType: 'recast',
-                sourceCard: { id: selectedCard.id, name: selectedCard.name },
-                recastResult
-            }
-        });
+        // P45 修复：不再直接 emit skill_activated，改由 GameEngine.activateSkill 统一 emit
+        ctx.result = {
+            success: true,
+            actionType: 'recast',
+            sourceCard: { id: selectedCard.id, name: selectedCard.name },
+            recastResult
+        };
     }
 
     /**
@@ -206,6 +214,8 @@ export class LianhuanSkill extends ActiveSkill {
             const validTargets = e.players.filter(p => !p.isDead);
             if (validTargets.length === 0) {
                 e.log(`${e.getPlayerLogName(player)} 没有可使用【连环】的目标`, 'skill');
+                ctx.cancelled = true;
+                ctx.cancelReason = 'no_target';
                 return;
             }
             e.emit('response_required', {
@@ -222,7 +232,11 @@ export class LianhuanSkill extends ActiveSkill {
             targets = validTargets.filter(p => targetIds.includes(p.id));
         }
 
-        if (targets.length === 0) return;
+        if (targets.length === 0) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_target_selected';
+            return;
+        }
 
         // 2. 弃源牌（统一走 loseCardsFromHandAsync，destination='discard'）
         await e.loseCardsFromHandAsync(player, [selectedCard], {
@@ -258,17 +272,14 @@ export class LianhuanSkill extends ActiveSkill {
         const tiesuoResult = await e.trickSystem.executeTiesuo(player, targets, virtualCard);
 
         // 5. emit
-        e.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'lianhuan',
-            result: {
-                success: true,
-                actionType: 'use',
-                targetIds: targets.map(t => t.id),
-                sourceCard: virtualCard.originalCard,
-                tiesuoResult
-            }
-        });
+        //     P45 修复：不再直接 emit skill_activated，改由 GameEngine.activateSkill 统一 emit
+        ctx.result = {
+            success: true,
+            actionType: 'use',
+            targetIds: targets.map(t => t.id),
+            sourceCard: virtualCard.originalCard,
+            tiesuoResult
+        };
     }
 
     /**

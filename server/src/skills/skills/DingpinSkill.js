@@ -135,18 +135,32 @@ export class DingpinSkill extends ActiveSkill {
 
         const e = this.engine;
         const otherPlayers = e.players.filter(p => p.id !== player.id && !p.isDead);
-        if (otherPlayers.length === 0) return;
+        if (otherPlayers.length === 0) {
+            context.cancelled = true;
+            context.cancelReason = 'no_other_players';
+            return;
+        }
 
         // 询问发动
-        const useSkill = await e.askSkillUse(player, 'dingpin', {
-            reason: '是否发动【定品】？'
-        });
-        if (!useSkill) return;
+        // P47 修复：客户端已收集参数并确认发动时，跳过 askSkillUse
+        let useSkill = true;
+        if (!context.additionalData?.confirmed) {
+            useSkill = await e.askSkillUse(player, 'dingpin', {
+                reason: '是否发动【定品】？'
+            });
+        }
+        if (!useSkill) {
+            context.cancelled = true;
+            context.cancelReason = 'player_declined';
+            return;
+        }
 
         // 过滤可弃置的手牌（与本回合已用类别都不同）
         const discardable = this._getDiscardableCards(player);
         if (discardable.length === 0) {
             if (e.log) e.log(`${player.name} 没有可弃置的手牌（与本回合已用类别都不同）`, 'system');
+            context.cancelled = true;
+            context.cancelReason = 'no_discardable';
             return;
         }
 
@@ -154,55 +168,71 @@ export class DingpinSkill extends ActiveSkill {
         const injuredTargets = otherPlayers.filter(p => p.hp < p.maxHp);
         if (injuredTargets.length === 0) {
             if (e.log) e.log(`${player.name} 想发动【定品】但场上没有已受伤的角色`, 'system');
+            context.cancelled = true;
+            context.cancelReason = 'no_injured_targets';
             return;
         }
 
-        const choiceResult = await e.requestPlayerChoice(player, 'dingpin_target', {
-            reason: '选择定品目标（已受伤角色）',
-            candidates: injuredTargets,
-            parseResponse: (resp) => {
-                if (resp.targetId) {
-                    const t = injuredTargets.find(x => x.id === resp.targetId);
-                    if (t) return { target: t };
+        // P47 修复：客户端已收集目标时，直接用 ctx.targets?.[0]
+        let target = context.targets?.[0];
+        if (!target) {
+            const choiceResult = await e.requestPlayerChoice(player, 'dingpin_target', {
+                reason: '选择定品目标（已受伤角色）',
+                candidates: injuredTargets,
+                parseResponse: (resp) => {
+                    if (resp.targetId) {
+                        const t = injuredTargets.find(x => x.id === resp.targetId);
+                        if (t) return { target: t };
+                    }
+                    return { fallback: true };
                 }
-                return { fallback: true };
-            }
-        });
-        const target = choiceResult.target;
+            });
+            target = choiceResult.target;
+        }
         if (!target) {
             if (e.log) e.log(`${player.name} 取消选择定品目标`, 'system');
+            context.cancelled = true;
+            context.cancelReason = 'no_target';
             return;
         }
 
         // P0 修复 #3：本回合不能再对其发动定品
         if (player.markers.dingpin.usedOnTargets.has(target.id)) {
             if (e.log) e.log(`${player.name} 本回合已对 ${target.name} 发动过定品，不能再发动`, 'system');
+            context.cancelled = true;
+            context.cancelReason = 'already_used_on_target';
             return;
         }
 
         // 选弃置的手牌
-        const cardChoice = await e.requestPlayerChoice(player, 'dingpin_discard', {
-            reason: '选择弃置的手牌（与本回合已用类别都不同）',
-            candidates: discardable,
-            parseResponse: (resp) => {
-                if (resp.cardId) {
-                    const c = discardable.find(x => x.id === resp.cardId);
-                    if (c) return { card: c };
+        // P47 修复：客户端已收集卡牌时，直接用 ctx.additionalData.cardIds
+        let discardCard = null;
+        const ctxCardIds = context.additionalData?.cardIds || (context.additionalData?.cardId ? [context.additionalData.cardId] : []);
+        if (ctxCardIds.length > 0) {
+            discardCard = discardable.find(c => c.id === ctxCardIds[0]);
+        }
+        if (!discardCard) {
+            const cardChoice = await e.requestPlayerChoice(player, 'dingpin_discard', {
+                reason: '选择弃置的手牌（与本回合已用类别都不同）',
+                candidates: discardable,
+                parseResponse: (resp) => {
+                    if (resp.cardId) {
+                        const c = discardable.find(x => x.id === resp.cardId);
+                        if (c) return { card: c };
+                    }
+                    return { fallback: true };
                 }
-                return { fallback: true };
-            }
-        });
-        const discardCard = cardChoice.card || discardable[0];
-        if (!discardCard) return;
+            });
+            discardCard = cardChoice.card || discardable[0];
+        }
+        if (!discardCard) {
+            context.cancelled = true;
+            context.cancelReason = 'no_discard_card';
+            return;
+        }
 
         // 发动技能 + 弃牌
         if (e.log) e.log(`${player.name} 发动【定品】`, 'skill');
-        if (e.emit) e.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'dingpin',
-            targets: [target.id],
-            timestamp: Date.now()
-        });
 
         // 弃置
         if (typeof e.discardCard === 'function') {
@@ -221,6 +251,7 @@ export class DingpinSkill extends ActiveSkill {
         const judgeCard = await e.performJudge(target, dingpinJudgeCard);
         if (!judgeCard) {
             if (e.log) e.log('牌堆为空，定品判定失败', 'system');
+            context.result = { success: true, judgeFailed: true, targetId: target.id };
             return;
         }
         if (e.log) e.log(`${target.name} 的判定牌为【${judgeCard?.name || '?'}】`, 'card');
@@ -270,6 +301,12 @@ export class DingpinSkill extends ActiveSkill {
                 flipped: player.flipped
             });
         }
+
+        context.result = {
+            success: true,
+            targetId: target.id,
+            judgeResult: isBlack ? 'black' : 'red'
+        };
     }
 
     /**

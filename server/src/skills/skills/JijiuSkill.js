@@ -135,6 +135,8 @@ export class JijiuSkill extends ActiveSkill {
         // 2. 检查红色手牌（在亮将之前，避免无意义亮将）
         const convertibleCards = this.getConvertibleCards(player);
         if (convertibleCards.length === 0) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_red_cards';
             return;
         }
 
@@ -142,13 +144,21 @@ export class JijiuSkill extends ActiveSkill {
         e.checkAndRevealForSkill(player, '急救');
 
         // 4. 询问发动
-        const useJijiu = await e.askSkillUse(player, {
-            responseType: 'jijiu',
-            skillName: '急救',
-            reason: `${dyingTarget.id === player.id ? '你濒死' : `${dyingTarget.name || dyingTarget.id}濒死`}，是否发动【急救】将一张红色牌当【桃】使用？`,
-            extraEmitData: { dyingPlayerId: dyingTarget.id }
-        });
-        if (!useJijiu) return;
+        // P47 修复：客户端已收集参数并确认发动时，跳过 askSkillUse
+        let useJijiu = true;
+        if (!ctx.additionalData?.confirmed) {
+            useJijiu = await e.askSkillUse(player, {
+                responseType: 'jijiu',
+                skillName: '急救',
+                reason: `${dyingTarget.id === player.id ? '你濒死' : `${dyingTarget.name || dyingTarget.id}濒死`}，是否发动【急救】将一张红色牌当【桃】使用？`,
+                extraEmitData: { dyingPlayerId: dyingTarget.id }
+            });
+        }
+        if (!useJijiu) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'player_declined';
+            return;
+        }
 
         // 5. 选一张红色手牌
         let selectedCard = null;
@@ -166,7 +176,11 @@ export class JijiuSkill extends ActiveSkill {
             const cardResp = await e.waitForResponse(player.id, 'jijiu_selectCard', e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT);
             selectedCard = convertibleCards.find(c => c.id === cardResp.cardId) || convertibleCards[0];
         }
-        if (!selectedCard) return;
+        if (!selectedCard) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_card_selected';
+            return;
+        }
 
         // 6. log + emit（标记急救技能激活）
         e.log(`${e.getPlayerLogName(player)} 发动【急救】，将【${selectedCard.name}】当作【桃】使用`, 'skill', {

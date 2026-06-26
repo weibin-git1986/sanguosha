@@ -88,18 +88,28 @@ export class QixiSkill extends ActiveSkill {
         const e = this.engine;
 
         // 1. 询问发动
-        const useQixi = await e.askSkillUse(player, {
-            responseType: 'qixi',
-            skillName: '奇袭',
-            reason: `是否发动【奇袭】？将一张黑色牌当【过河拆桥】使用`
-        });
-        if (!useQixi) return;
+        // P47 修复：客户端已收集参数并确认发动时，跳过 askSkillUse
+        let useQixi = true;
+        if (!ctx.additionalData?.confirmed) {
+            useQixi = await e.askSkillUse(player, {
+                responseType: 'qixi',
+                skillName: '奇袭',
+                reason: `是否发动【奇袭】？将一张黑色牌当【过河拆桥】使用`
+            });
+        }
+        if (!useQixi) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'player_declined';
+            return;
+        }
 
         // 2. 获取可转换的牌（黑色牌）
         const convertibleCards = this.getConvertibleCards(player);
         if (convertibleCards.length === 0) {
             // 没有黑色牌可转换（理论上 askSkillUse 前已检查，这里是兜底）
             e.log(`${e.getPlayerLogName(player)} 没有黑色牌可发动【奇袭】`, 'skill');
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_black_cards';
             return;
         }
 
@@ -133,10 +143,11 @@ export class QixiSkill extends ActiveSkill {
             target = validTargets.find(p => p.id === targetResp.targetId) || validTargets[0];
         }
 
-        if (!target) return;
-
-        // 5. 暗双将亮将
-        e.checkAndRevealForSkill(player, '奇袭');
+        if (!target) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_target_selected';
+            return;
+        }
 
         // 6. 复用 e.executeGuohe 实现过河拆桥效果
         e.log(`${e.getPlayerLogName(player)} 发动【奇袭】，将【${selectedCard.name}】当【过河拆桥】对 ${e.getPlayerLogName(target)} 使用`, 'skill', {
@@ -149,17 +160,14 @@ export class QixiSkill extends ActiveSkill {
         const result = await e.trickSystem.executeGuohe(player, target, selectedCard);
 
         // 7. emit skill_activated
-        e.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'qixi',
-            result: {
-                success: true,
-                convertTo: 'guohe',
-                targetId: target.id,
-                sourceCard: selectedCard.toJSON ? selectedCard.toJSON() : { id: selectedCard.id, name: selectedCard.name },
-                guoheResult: result
-            }
-        });
+        //    P45 修复：不再直接 emit skill_activated，改由 GameEngine.activateSkill 统一 emit
+        ctx.result = {
+            success: true,
+            convertTo: 'guohe',
+            targetId: target.id,
+            sourceCard: selectedCard.toJSON ? selectedCard.toJSON() : { id: selectedCard.id, name: selectedCard.name },
+            guoheResult: result
+        };
     }
 
     /**

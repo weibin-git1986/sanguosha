@@ -68,6 +68,8 @@ export class ZhihengSkill extends ActiveSkill {
         const limitInfo = e.getSkillLimit('zhiheng');
         if (limitInfo && e.hasUsedSkillThisTurn(player.id, 'zhiheng', limitInfo.scope)) {
             e.log(`${e.getPlayerLogName(player)} 本回合已发动过【制衡】`, 'skill');
+            ctx.cancelled = true;
+            ctx.cancelReason = 'already_used_this_turn';
             return;
         }
 
@@ -76,18 +78,29 @@ export class ZhihengSkill extends ActiveSkill {
             || Object.values(player.equipments || {}).some(eq => eq !== null);
         if (!hasAnyCard) {
             e.log(`${e.getPlayerLogName(player)} 没有牌可弃置发动【制衡】`, 'skill');
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_cards_to_discard';
             return;
         }
 
         // 3. 询问发动
-        const useZhiheng = await e.askSkillUse(player, {
-            responseType: 'zhiheng',
-            skillName: '制衡',
-            reason: `是否发动【制衡】？弃置任意张牌，摸等量牌`
-        });
-        if (!useZhiheng) return;
+        // P47 修复：客户端已收集参数并确认发动时，跳过 askSkillUse
+        let useZhiheng = true;
+        if (!ctx.additionalData?.confirmed) {
+            useZhiheng = await e.askSkillUse(player, {
+                responseType: 'zhiheng',
+                skillName: '制衡',
+                reason: `是否发动【制衡】？弃置任意张牌，摸等量牌`
+            });
+        }
+        if (!useZhiheng) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'player_declined';
+            return;
+        }
 
         // 4. 选任意张要弃的牌（手牌 + 装备）
+        // P47 修复：客户端已收集卡牌时，直接用 ctx.additionalData.cardIds
         let selectedCardIds = ctx.additionalData?.cardIds || [];
         if (selectedCardIds.length === 0) {
             const allCards = [
@@ -100,21 +113,22 @@ export class ZhihengSkill extends ActiveSkill {
                 playerId: player.id,
                 responseType: 'zhiheng_selectCards',
                 reason: '请选择要弃置的任意张牌（手牌/装备）',
-                availableCards: allCards.map(c => ({
-                    id: c.id, suit: c.suit, rank: c.rank, name: c.name, zone: c.zone, slot: c.slot
-                })),
+                availableCards: allCards.map(c => c.toJSON ? c.toJSON() : { ...c }),
                 timeout: e.TIMEOUT_CONFIG?.COUNTDOWN_TIMES?.DEFAULT
             });
             const cardResp = await e.waitForResponse(player.id, 'zhiheng_selectCards', e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT);
             selectedCardIds = Array.isArray(cardResp.cardIds) ? cardResp.cardIds : (cardResp.cardId ? [cardResp.cardId] : []);
         }
 
-        if (selectedCardIds.length === 0) return;
+        if (selectedCardIds.length === 0) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_cards_selected';
+            return;
+        }
 
-        // 5. 暗双将亮将
-        e.checkAndRevealForSkill(player, '制衡');
+        // P47 修复：暗双将亮将已由 activateSkill 入口统一处理，此处不再调用 checkAndRevealForSkill
 
-        // 6. 弃置每张牌（手牌 → discardCard，装备 → discardCard({from:'equip'})）
+        // 5. 弃置每张牌（手牌 → discardCard，装备 → discardCard({from:'equip'})）
         const discarded = [];
         const lostEquips = [];
         for (const cardId of selectedCardIds) {
@@ -133,7 +147,11 @@ export class ZhihengSkill extends ActiveSkill {
             }
         }
 
-        if (discarded.length === 0) return;
+        if (discarded.length === 0) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_cards_discarded';
+            return;
+        }
 
         // 7. 摸等量牌（P5 摸牌流程统一，2026-06-11：走 executeDraw 触发完整时点）
         const drawResult = await e.drawCardsAsync(player, discarded.length, {
@@ -161,17 +179,14 @@ export class ZhihengSkill extends ActiveSkill {
             });
         }
 
-        // 9. emit skill_activated
+        // 9. 设置 ctx.result，由 GameEngine.activateSkill 统一 emit skill_activated
         //    注意：限一次的 recordSkillUsed 由 GameEngine.activateSkill 末尾统一兜底
-        e.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'zhiheng',
-            result: {
-                success: true,
-                discarded: discarded.map(c => c.toJSON ? c.toJSON() : c),
-                drawnCards: drawn.map(c => c.toJSON ? c.toJSON() : c)
-            }
-        });
+        //    P45 修复：不再在此处直接 emit skill_activated，避免重复 emit
+        ctx.result = {
+            success: true,
+            discarded: discarded.map(c => c.toJSON ? c.toJSON() : c),
+            drawnCards: drawn.map(c => c.toJSON ? c.toJSON() : c)
+        };
     }
 
     /**

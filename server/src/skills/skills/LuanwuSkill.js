@@ -56,6 +56,8 @@ export class LuanwuSkill extends LimitedSkill {
         // 1. 检查限定技是否可用
         if (!this.canUse(player)) {
             e.log(`${e.getPlayerLogName(player)} 【乱武】本局游戏已使用过,不能再发动`, 'skill');
+            ctx.cancelled = true;
+            ctx.cancelReason = 'already_used';
             return;
         }
 
@@ -63,19 +65,26 @@ export class LuanwuSkill extends LimitedSkill {
         const otherPlayers = e.players.filter(p => !p.isDead && p.id !== player.id);
         if (otherPlayers.length === 0) {
             e.log(`${e.getPlayerLogName(player)} 【乱武】没有其他角色可作用`, 'skill');
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_other_players';
             return;
         }
 
         // 3. 询问发动
-        const useLuanwu = await e.askSkillUse(player, {
-            responseType: 'luanwu',
-            skillName: '乱武',
-            reason: `是否发动限定技【乱武】？令除你外的所有角色依次对与其距离最近的另一名角色使用【杀】,无法出杀者失去1点体力`
-        });
-        if (!useLuanwu) return;
-
-        // 4. 暗双将亮将
-        e.checkAndRevealForSkill(player, '乱武');
+        // P47 修复：客户端已收集参数并确认发动时，跳过 askSkillUse
+        let useLuanwu = true;
+        if (!ctx.additionalData?.confirmed) {
+            useLuanwu = await e.askSkillUse(player, {
+                responseType: 'luanwu',
+                skillName: '乱武',
+                reason: `是否发动限定技【乱武】？令除你外的所有角色依次对与其距离最近的另一名角色使用【杀】,无法出杀者失去1点体力`
+            });
+        }
+        if (!useLuanwu) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'player_declined';
+            return;
+        }
 
         // 5. 标记限定技已用
         this.markUsed(player);
@@ -157,16 +166,11 @@ export class LuanwuSkill extends LimitedSkill {
         }
 
         // 7. emit
-        e.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'luanwu',
-            targets: [],
-            result: {
-                success: true,
-                limited: true,
-                affectedPlayers
-            }
-        });
+        ctx.result = {
+            success: true,
+            limited: true,
+            affectedPlayers
+        };
 
         return { success: true, triggered: true, affectedPlayers };
     }

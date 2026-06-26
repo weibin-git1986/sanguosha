@@ -68,19 +68,36 @@ export class QingnangSkill extends ActiveSkill {
         const limitInfo = e.getSkillLimit('qingnang');
         if (limitInfo && e.hasUsedSkillThisTurn(player.id, 'qingnang', limitInfo.scope)) {
             e.log(`${e.getPlayerLogName(player)} 本回合已发动过【青囊】`, 'skill');
+            ctx.cancelled = true;
+            ctx.cancelReason = 'already_used_this_turn';
             return;
         }
 
         // 2. 询问发动
-        const useQingnang = await e.askSkillUse(player, {
-            responseType: 'qingnang',
-            skillName: '青囊',
-            reason: `是否发动【青囊】？弃置一张手牌，令一名角色回复1点体力`
-        });
-        if (!useQingnang) return;
+        // P47 修复：客户端已收集参数并确认发动时，跳过 askSkillUse
+        let useQingnang = true;
+        if (!ctx.additionalData?.confirmed) {
+            useQingnang = await e.askSkillUse(player, {
+                responseType: 'qingnang',
+                skillName: '青囊',
+                reason: `是否发动【青囊】？弃置一张手牌，令一名角色回复1点体力`
+            });
+        }
+        if (!useQingnang) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'player_declined';
+            return;
+        }
 
         // 3. 选一张手牌
+        // P47 修复：客户端已收集卡牌时，直接用 ctx.additionalData.cardIds
         let selectedCard = ctx.sourceCard;
+        if (!selectedCard || !player.handCards.includes(selectedCard)) {
+            const ctxCardIds = ctx.additionalData?.cardIds || (ctx.additionalData?.cardId ? [ctx.additionalData.cardId] : []);
+            if (ctxCardIds.length > 0) {
+                selectedCard = player.handCards.find(c => c.id === ctxCardIds[0]);
+            }
+        }
         if (!selectedCard || !player.handCards.includes(selectedCard)) {
             e.emit('response_required', {
                 playerId: player.id,
@@ -93,7 +110,11 @@ export class QingnangSkill extends ActiveSkill {
             selectedCard = player.handCards.find(c => c.id === cardResp.cardId) || player.handCards[0];
         }
 
-        if (!selectedCard) return;
+        if (!selectedCard) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_card_selected';
+            return;
+        }
 
         // 4. 选目标
         let target = ctx.targets?.[0];
@@ -101,6 +122,8 @@ export class QingnangSkill extends ActiveSkill {
             const validTargets = e.players.filter(p => !p.isDead && p.hp < (p.maxHp || p.hp));
             if (validTargets.length === 0) {
                 e.log(`${e.getPlayerLogName(player)} 没有可回复体力的目标`, 'skill');
+                ctx.cancelled = true;
+                ctx.cancelReason = 'no_target';
                 return;
             }
             e.emit('response_required', {
@@ -114,19 +137,23 @@ export class QingnangSkill extends ActiveSkill {
             target = validTargets.find(p => p.id === targetResp.targetId) || validTargets[0];
         }
 
-        if (!target) return;
+        if (!target) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_target_selected';
+            return;
+        }
         if (target.hp >= (target.maxHp || target.hp)) {
             e.log(`目标 ${e.getPlayerLogName(target)} 体力已满，青囊无效`, 'skill');
+            ctx.cancelled = true;
+            ctx.cancelReason = 'target_hp_full';
             return;
         }
 
-        // 5. 暗双将亮将
-        e.checkAndRevealForSkill(player, '青囊');
-
-        // 6. 弃牌
+        // 5. 弃牌
+        // P47 修复：暗双将亮将已由 activateSkill 入口统一处理，此处不再调用 checkAndRevealForSkill
         await e.discardCards(player, [selectedCard], 'qingnang');
 
-        // 7. 目标回复1点体力（统一调 HealSystem.healAsync）
+        // 6. 目标回复1点体力（统一调 HealSystem.healAsync）
         //    第 31 批 P31b（2026-06-15）：不再硬编码 target.hp = Math.min(...)
         await e.healSystem.healAsync(target, player, 1, {
             reason: 'qingnang',
@@ -134,20 +161,21 @@ export class QingnangSkill extends ActiveSkill {
             skipLog: true  // 保留下方统一 skill 日志
         });
 
-        // 8. log + emit
+        // 7. log + emit
         //    注意：限一次的 recordSkillUsed 由 GameEngine.activateSkill 末尾统一兜底
         //    本类内不调 recordSkillUsed，避免与兜底冲突导致 usedCount 翻倍
+        //    P45 修复：不再直接 emit skill_activated，改由 GameEngine.activateSkill 统一 emit
         e.log(`${e.getPlayerLogName(player)} 发动【青囊】，弃【${selectedCard.name}】令 ${e.getPlayerLogName(target)} 回复1点体力`, 'skill', {
             playerId: player.id,
             skill: 'qingnang',
             targetId: target.id,
             discardedCard: selectedCard.toJSON ? selectedCard.toJSON() : { id: selectedCard.id, name: selectedCard.name }
         });
-        e.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'qingnang',
-            result: { success: true, targetId: target.id, healAmount: 1 }
-        });
+        ctx.result = {
+            success: true,
+            targetId: target.id,
+            healAmount: 1
+        };
     }
 
     /**

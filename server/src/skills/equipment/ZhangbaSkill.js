@@ -74,16 +74,24 @@ export class ZhangbaSkill extends EquipmentSkill {
 
         // 1. 校验输入
         if (cardIds.length < 2) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'not_enough_cards';
             return { success: false, error: '丈八蛇矛需要 2 张手牌' };
         }
         if (targets.length === 0) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_target';
             return { success: false, error: '需要选择目标' };
         }
         const target = targets[0];
         if (!target || target.isDead) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'target_dead';
             return { success: false, error: '目标已死亡' };
         }
         if (!e.isInAttackRange(player, target)) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'out_of_range';
             return { success: false, error: '距离过远' };
         }
 
@@ -92,6 +100,8 @@ export class ZhangbaSkill extends EquipmentSkill {
         const currentShaCount = e.shaCount.get(player.id) || 0;
         const isOwnPlayPhase = (e.phase === 'play' && e.getCurrentPlayer().id === player.id);
         if (isOwnPlayPhase && currentShaCount >= shaLimit) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'sha_limit_reached';
             return { success: false, error: '杀的使用次数已用尽' };
         }
 
@@ -104,6 +114,8 @@ export class ZhangbaSkill extends EquipmentSkill {
             }
         }
         if (cardsToRemove.length < 2) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'card_not_in_hand';
             return { success: false, error: '手牌不存在' };
         }
 
@@ -119,12 +131,7 @@ export class ZhangbaSkill extends EquipmentSkill {
             skillId: 'zhangba',
             targetIds: [target.id]
         });
-        e.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'zhangba',
-            targets: [target.id],
-            result: { success: true, usedAsSha: true }
-        });
+        ctx.result = { success: true, usedAsSha: true };
 
         // 6. 构造 zhangbaCard（虚拟杀，保留 2 张原卡信息）
         const zhangbaCard = {

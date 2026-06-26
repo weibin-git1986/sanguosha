@@ -161,30 +161,41 @@ export class LuanjiSkill extends ActiveSkill {
         const convertibleCards = this.getConvertibleCards(player);
         if (convertibleCards.length < 2) {
             e.log(`${e.getPlayerLogName(player)} 没有同花色对子可发动【乱击】`, 'skill');
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_pair';
             return;
         }
 
         // 2. 询问发动
-        const useLuanji = await e.askSkillUse(player, {
-            responseType: 'luanji',
-            skillName: '乱击',
-            reason: `是否发动【乱击】？将两张相同花色的手牌当【万箭齐发】使用`
-        });
-        if (!useLuanji) return;
+        // P47 修复：客户端已收集参数并确认发动时，跳过 askSkillUse
+        let useLuanji = true;
+        if (!ctx.additionalData?.confirmed) {
+            useLuanji = await e.askSkillUse(player, {
+                responseType: 'luanji',
+                skillName: '乱击',
+                reason: `是否发动【乱击】？将两张相同花色的手牌当【万箭齐发】使用`
+            });
+        }
+        if (!useLuanji) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'player_declined';
+            return;
+        }
 
         // 3. 选 2 张同花色手牌
         const selectedCards = await this._selectPair(player, ctx);
         if (!selectedCards || selectedCards.length !== 2) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_cards_selected';
             return;
         }
         // 二次校验：同花色
         if (this._getSuitName(selectedCards[0]) !== this._getSuitName(selectedCards[1])) {
             e.log(`${e.getPlayerLogName(player)} 【乱击】选择的两张牌花色不同,取消发动`, 'skill');
+            ctx.cancelled = true;
+            ctx.cancelReason = 'different_suits';
             return;
         }
-
-        // 4. 暗双将亮将
-        e.checkAndRevealForSkill(player, '乱击');
 
         // 5. 弃 2 张手牌（统一入口）
         const handBefore = player.handCards.length;
@@ -217,16 +228,12 @@ export class LuanjiSkill extends ActiveSkill {
         const aoeResult = await e.trickSystem.executeAOE(player, [], 'wanjian', virtualCard);
 
         // 8. emit
-        e.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'luanji',
-            targets: [],
-            result: {
-                success: true,
-                discardedCards: selectedCards.map(c => e.serializeCard?.(c) || { id: c.id, name: c.name }),
-                aoeResult
-            }
-        });
+        //     P45 修复：不再直接 emit skill_activated，改由 GameEngine.activateSkill 统一 emit
+        ctx.result = {
+            success: true,
+            discardedCards: selectedCards.map(c => e.serializeCard?.(c) || { id: c.id, name: c.name }),
+            aoeResult
+        };
 
         return { success: true, luanjiSuccess: true, aoeResult };
     }

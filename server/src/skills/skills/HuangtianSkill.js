@@ -48,29 +48,60 @@ export class HuangtianSkill extends BaseSkill {
      * @param {Player} player - 当前发动玩家（非张角本人，群势力）
      */
     async onActivateSkill(ctx, player) {
-        if (!this._canActivate(player)) return { activate: false, reason: this._lastReason };
+        if (!this._canActivate(player)) {
+            ctx.cancelled = true;
+            ctx.cancelReason = this._lastReason || 'cannot_activate';
+            return { activate: false, reason: this._lastReason };
+        }
 
         // 询问玩家是否发动
-        const askResult = await this.engine.askSkillUse(player, 'huangtian');
-        if (!askResult) return { activate: false, reason: 'cancelled' };
+        // P47 修复：客户端已收集参数并确认发动时，跳过 askSkillUse
+        let askResult = true;
+        if (!ctx.additionalData?.confirmed) {
+            askResult = await this.engine.askSkillUse(player, 'huangtian');
+        }
+        if (!askResult) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'player_declined';
+            return { activate: false, reason: 'cancelled' };
+        }
 
         // 找张角主公
         const lord = this._findZhangjiao();
-        if (!lord) return { activate: false, reason: 'no_lord' };
+        if (!lord) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_lord';
+            return { activate: false, reason: 'no_lord' };
+        }
 
         // 选可交的牌（闪/闪电，官方规则：【闪】或【闪电】）
         const giftCards = player.handCards.filter(c => c.key === 'shan' || c.key === 'shandian');
-        if (giftCards.length === 0) return { activate: false, reason: 'no_gift_card' };
+        if (giftCards.length === 0) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_gift_card';
+            return { activate: false, reason: 'no_gift_card' };
+        }
 
-        let selectedCard;
-        if (giftCards.length === 1) {
-            selectedCard = giftCards[0];
-        } else {
-            const choice = await this.engine.requestPlayerChoice(player, 'huangtian_discard', {
-                candidates: giftCards
-            });
-            if (!choice || !choice.card) return { activate: false, reason: 'cancelled' };
-            selectedCard = choice.card;
+        // P47 修复：客户端已收集卡牌时，直接用 ctx.additionalData.cardIds
+        let selectedCard = null;
+        const ctxCardIds = ctx.additionalData?.cardIds || (ctx.additionalData?.cardId ? [ctx.additionalData.cardId] : []);
+        if (ctxCardIds.length > 0) {
+            selectedCard = giftCards.find(c => c.id === ctxCardIds[0]);
+        }
+        if (!selectedCard) {
+            if (giftCards.length === 1) {
+                selectedCard = giftCards[0];
+            } else {
+                const choice = await this.engine.requestPlayerChoice(player, 'huangtian_discard', {
+                    candidates: giftCards
+                });
+                if (!choice || !choice.card) {
+                    ctx.cancelled = true;
+                    ctx.cancelReason = 'player_declined';
+                    return { activate: false, reason: 'cancelled' };
+                }
+                selectedCard = choice.card;
+            }
         }
 
         // 给张角交牌
@@ -83,12 +114,12 @@ export class HuangtianSkill extends BaseSkill {
         player.markers.huangtian.used = true;
 
         this.engine.log(`${player.name} 发动【黄天】，将【闪】交给${lord.name}`, 'skill', { playerId: player.id, skill: 'huangtian' });
-        this.engine.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'huangtian',
+        ctx.result = {
+            success: true,
+            triggered: true,
             targets: [lord.id],
             timestamp: Date.now()
-        });
+        };
 
         return { activate: true, transferredCard: selectedCard, lordId: lord.id };
     }

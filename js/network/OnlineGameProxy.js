@@ -360,7 +360,8 @@ class OnlineGameProxy {
     _autoRespond(playerId, responseType) {
         console.log(`[OnlineGameProxy] Auto-responding 'pass' for ${responseType}`);
         if (this.adapter) {
-            this.adapter.sendResponse('pass', null);
+            // 显式传 responseType，避免依赖 _currentResponseType 状态
+            this.adapter.sendResponse('pass', null, { responseType });
         }
     }
 

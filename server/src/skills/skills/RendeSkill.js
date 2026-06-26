@@ -65,16 +65,26 @@ export class RendeSkill extends ActiveSkill {
         // 1. 检查手牌
         if (player.handCards.length === 0) {
             e.log(`${e.getPlayerLogName(player)} 没有手牌可发动【仁德】`, 'skill');
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_hand_cards';
             return;
         }
 
         // 2. 询问发动
-        const useRende = await e.askSkillUse(player, {
-            responseType: 'rende',
-            skillName: '仁德',
-            reason: `是否发动【仁德】？将手牌交给其他角色，累计两张或更多时回复1点体力`
-        });
-        if (!useRende) return;
+        // P47 修复：客户端已收集参数并确认发动时，跳过 askSkillUse
+        let useRende = true;
+        if (!ctx.additionalData?.confirmed) {
+            useRende = await e.askSkillUse(player, {
+                responseType: 'rende',
+                skillName: '仁德',
+                reason: `是否发动【仁德】？将手牌交给其他角色，累计两张或更多时回复1点体力`
+            });
+        }
+        if (!useRende) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'player_declined';
+            return;
+        }
 
         // 3. 选目标（其他角色）
         let target = ctx.targets?.[0];
@@ -82,6 +92,8 @@ export class RendeSkill extends ActiveSkill {
             const validTargets = e.players.filter(p => !p.isDead && p.id !== player.id);
             if (validTargets.length === 0) {
                 e.log(`${e.getPlayerLogName(player)} 没有可给牌的目标`, 'skill');
+                ctx.cancelled = true;
+                ctx.cancelReason = 'no_target';
                 return;
             }
             e.emit('response_required', {
@@ -94,7 +106,11 @@ export class RendeSkill extends ActiveSkill {
             const targetResp = await e.waitForResponse(player.id, 'rende_selectTarget', e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT);
             target = validTargets.find(p => p.id === targetResp.targetId) || validTargets[0];
         }
-        if (!target) return;
+        if (!target) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_target_selected';
+            return;
+        }
 
         // 4. 选手牌（ctx.additionalData.cardIds 已有 或 玩家再选）
         let cardsToGive = [];
@@ -123,10 +139,11 @@ export class RendeSkill extends ActiveSkill {
             }
         }
 
-        if (cardsToGive.length === 0) return;
-
-        // 5. 暗双将亮将
-        e.checkAndRevealForSkill(player, '仁德');
+        if (cardsToGive.length === 0) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_cards_selected';
+            return;
+        }
 
         // 6. 记录累计（回合开始时 TurnManager.js 已重置为 0）
         // 状态按 project_memory 规则存 markers.rende.cardsGivenThisTurn（自管数据）
@@ -169,18 +186,14 @@ export class RendeSkill extends ActiveSkill {
         }
 
         // 9. emit skill_activated
-        e.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'rende',
-            targets: [target.id],
-            result: {
-                success: true,
-                givenCards: cardsToGive.map(c => c.toJSON ? c.toJSON() : c),
-                targetId: target.id,
-                givenCount: cardsToGive.length,
-                healed
-            }
-        });
+        //    P45 修复：不再直接 emit skill_activated，改由 GameEngine.activateSkill 统一 emit
+        ctx.result = {
+            success: true,
+            givenCards: cardsToGive.map(c => c.toJSON ? c.toJSON() : c),
+            targetId: target.id,
+            givenCount: cardsToGive.length,
+            healed
+        };
     }
 
     /**

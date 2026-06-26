@@ -238,10 +238,10 @@ describe('QingnangSkill - onActivateSkill 时点逻辑', () => {
         expect(e.discardCards).not.toHaveBeenCalled();
     });
 
-    it('发动时调用暗双将亮将', async () => {
+    it('P47：发动时不再调用 checkAndRevealForSkill（已由 activateSkill 入口统一处理）', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new QingnangSkill(QINGNANG_META, e).onActivateSkill(ctx, player);
-        expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '青囊');
+        expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
     it('不发动时不调用暗双将亮将', async () => {
@@ -250,19 +250,16 @@ describe('QingnangSkill - onActivateSkill 时点逻辑', () => {
         expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
-    it('发动时输出 log + emit skill_activated（带 targetId + healAmount）', async () => {
+    it('发动时输出 log + 设置 ctx.result（带 targetId + healAmount）', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.healSystem.healAsync = vi.fn().mockResolvedValue({ success: true, healed: 1 });
         await new QingnangSkill(QINGNANG_META, e).onActivateSkill(ctx, player);
         expect(e.log).toHaveBeenCalled();
-        expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({
-            playerId: 'p1',
-            skillId: 'qingnang',
-            result: expect.objectContaining({
-                success: true,
-                targetId: 'p2',
-                healAmount: 1
-            })
+        // P45 修复：不再直接 emit skill_activated，改为设置 ctx.result
+        expect(ctx.result).toEqual(expect.objectContaining({
+            success: true,
+            targetId: 'p2',
+            healAmount: 1
         }));
     });
 });
@@ -380,7 +377,8 @@ describe('QingnangSkill - 与 SkillRegistry 集成', () => {
         expect(e.askSkillUse).toHaveBeenCalled();
         expect(e.discardCards).toHaveBeenCalledWith(player, [card], 'qingnang');
         expect(e.healSystem.healAsync).toHaveBeenCalledWith(target, player, 1, expect.objectContaining({ reason: 'qingnang', skill: 'qingnang' }));
-        expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '青囊');
+        // P47：checkAndRevealForSkill 已由 activateSkill 入口统一处理，skill 类内不再调用
+        expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
         // 第 24 批（2026-06-12）：recordSkillUsed 由 GameEngine.activateSkill 末尾统一兜底
         // 端到端测试只验证 skillRegistry.dispatchTiming 内部逻辑，不验证 GameEngine 兜底
     });

@@ -394,11 +394,12 @@ describe('乱击 (luanji) - 发动流程', () => {
         expect(loseCardsFromHandAsync).not.toHaveBeenCalled();
     });
 
-    it('暗双将亮将已检查', async () => {
+    it('P47：暗双将亮将已由 activateSkill 入口统一处理', async () => {
         const s = new LuanjiSkill(LUANJI_META, e);
         const ctx = { skillId: 'luanji', additionalData: { cardIds: [player.handCards[0].id, player.handCards[1].id] } };
         await s.onActivateSkill(ctx, player);
-        expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '乱击');
+        // P47：checkAndRevealForSkill 已由 activateSkill 入口统一处理，skill 类内不再调用
+        expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 });
 

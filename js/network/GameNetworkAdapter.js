@@ -1073,9 +1073,34 @@ class GameNetworkAdapter {
         if (!this.networkClient) {
             return;
         }
+        // 用户主动响应时，清除 OnlineGameProxy 的协议层超时定时器，
+        // 避免超时后 _autoRespond 再发一个 pass（导致服务器收到两个响应）
+        if (this.game && this.game.onlineProxy && typeof this.game.onlineProxy._clearResponseTimer === 'function') {
+            const playerId = this.game.localPlayerId || this.game.humanPlayer?.id;
+            if (playerId) {
+                this.game.onlineProxy._clearResponseTimer(playerId);
+            }
+        }
         const result = this.networkClient.sendResponse(response, cardId, extraData);
         this.unblockActionStream();
         return result;
+    }
+
+    // 同步当前 responseType 到 NetworkClient，确保 sendResponse('use'/'pass', null)
+    // 能正确回退到最近一次 response_required 的 responseType。
+    // 修复 2026-06-18：此前该方法缺失，导致 _currentResponseType 始终为 null，
+    // 所有 yesNo 弹窗的 sendResponse('use', null) 都发送 responseType:'use'，
+    // 服务器无法匹配 playerId:<skill> 回调，技能静默失效。
+    setCurrentResponseType(type) {
+        if (this.networkClient) {
+            this.networkClient.setCurrentResponseType(type);
+        }
+    }
+
+    clearCurrentResponseType() {
+        if (this.networkClient) {
+            this.networkClient.clearCurrentResponseType();
+        }
     }
 
     discardCards(cardIds) {

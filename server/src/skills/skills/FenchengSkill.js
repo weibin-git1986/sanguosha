@@ -62,36 +62,42 @@ export class FenchengSkill extends ActiveSkill {
 
         // 1. 限定技检查（修复旧实现 P0 BUG）
         const limitCheck = e.checkSkillLimit ? e.checkSkillLimit('fencheng', self.id) : { allowed: true };
-        if (!limitCheck.allowed) return;
+        if (!limitCheck.allowed) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'already_used';
+            return;
+        }
 
         // 场上至少 1 个其他角色才能发动
         const otherPlayers = e.players.filter(p => !p.isDead && p.id !== self.id);
-        if (otherPlayers.length === 0) return;
+        if (otherPlayers.length === 0) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_other_players';
+            return;
+        }
 
         // 2. 询问（"可以"语义）
-        const useFencheng = await e.askSkillUse(self, {
-            responseType: 'fencheng',
-            skillName: '焚城',
-            reason: `是否发动限定技【焚城】令所有其他角色依次选择弃牌或受火伤？`
-        });
-        if (!useFencheng) return;
+        // P47 修复：客户端已收集参数并确认发动时，跳过 askSkillUse
+        let useFencheng = true;
+        if (!ctx.additionalData?.confirmed) {
+            useFencheng = await e.askSkillUse(self, {
+                responseType: 'fencheng',
+                skillName: '焚城',
+                reason: `是否发动限定技【焚城】令所有其他角色依次选择弃牌或受火伤？`
+            });
+        }
+        if (!useFencheng) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'player_declined';
+            return;
+        }
 
         // 3. 标记限定技已用
         if (e.markSkillLimit) e.markSkillLimit('fencheng', self.id);
 
-        // 4. 暗双将亮将
-        e.checkAndRevealForSkill(self, '焚城');
-
         e.log(`${e.getPlayerLogName(self)} 发动【焚城】`, 'skill', {
             playerId: self.id,
             skill: 'fencheng'
-        });
-        e.emit('skill_activated', {
-            playerId: self.id,
-            skillId: 'fencheng',
-            targets: [],
-            result: { success: true, triggered: true, limited: true },
-            timestamp: Date.now()
         });
 
         // 5. 依次处理其他角色
@@ -163,6 +169,13 @@ export class FenchengSkill extends ActiveSkill {
                 discardedCount
             });
         }
+
+        ctx.result = {
+            success: true,
+            triggered: true,
+            results,
+            limited: true
+        };
 
         return { success: true, triggered: true, results, limited: true };
     }

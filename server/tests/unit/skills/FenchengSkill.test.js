@@ -233,17 +233,18 @@ describe('焚城 (fencheng) - 完整发动流程', () => {
         e.players.push(liru, other1, other2);
 
         const skill = new FenchengSkill(FENCHENG_META, e);
+        const ctx = { phase: 'phaseUse', player: liru, skillId: 'fencheng' };
         const result = await skill.onActivateSkill(
-            { phase: 'phaseUse', player: liru, skillId: 'fencheng' },
+            ctx,
             liru
         );
 
         // 标记限定技已用
         expect(e.markSkillLimit).toHaveBeenCalledWith('fencheng', liru.id);
-        // 暗双将
-        expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(liru, '焚城');
-        // emit
-        expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({ skillId: 'fencheng', result: expect.objectContaining({ limited: true }) }));
+        // P47：checkAndRevealForSkill 已由 activateSkill 入口统一处理，skill 类内不再调用
+        expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
+        // P45 修复：不再直接 emit skill_activated，改为设置 ctx.result
+        expect(ctx.result).toEqual(expect.objectContaining({ success: true, limited: true }));
         // result
         expect(result.success).toBe(true);
         expect(result.limited).toBe(true);

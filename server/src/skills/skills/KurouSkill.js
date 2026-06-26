@@ -69,15 +69,20 @@ export class KurouSkill extends ActiveSkill {
         const e = this.engine;
 
         // 1. 询问发动
-        const useKurou = await e.askSkillUse(player, {
-            responseType: 'kurou',
-            skillName: '苦肉',
-            reason: `是否发动【苦肉】失去1点体力并摸两张牌？`
-        });
-        if (!useKurou) return;
-
-        // 2. 暗双将亮将
-        e.checkAndRevealForSkill(player, '苦肉');
+        // P47 修复：客户端已收集参数并确认发动时，跳过 askSkillUse
+        let useKurou = true;
+        if (!ctx.additionalData?.confirmed) {
+            useKurou = await e.askSkillUse(player, {
+                responseType: 'kurou',
+                skillName: '苦肉',
+                reason: `是否发动【苦肉】失去1点体力并摸两张牌？`
+            });
+        }
+        if (!useKurou) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'player_declined';
+            return;
+        }
 
         // 3. 失去1点体力（loseHpAsync 内部处理濒死 + 死亡）
         e.log(`${e.getPlayerLogName(player)} 发动【苦肉】，失去1点体力`, 'skill');
@@ -95,11 +100,10 @@ export class KurouSkill extends ActiveSkill {
         const drawnCards = drawResult.cards || [];
         e.log(`${e.getPlayerLogName(player)} 因【苦肉】摸${drawnCards.length}张牌`, 'skill');
         // drawCardsAsync 内部已 emit('card_draw')
-        e.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'kurou',
-            result: { success: true, drawnCards: drawnCards.map(c => c.toJSON ? c.toJSON() : c) }
-        });
+        ctx.result = {
+            success: true,
+            drawnCards: drawnCards.map(c => c.toJSON ? c.toJSON() : c)
+        };
     }
 
     /**

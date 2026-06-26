@@ -57,6 +57,8 @@ export class MiejiSkill extends ActiveSkill {
         // 1. 本阶段限一次守卫
         if (player.markers.mieji?.used) {
             e.log(`${e.getPlayerLogName(player)} 【灭计】本阶段已使用过`, 'skill');
+            ctx.cancelled = true;
+            ctx.cancelReason = 'already_used_this_phase';
             return;
         }
 
@@ -64,6 +66,8 @@ export class MiejiSkill extends ActiveSkill {
         const blackTrickCards = (player.handCards || []).filter(c => this._isBlackTrick(c));
         if (blackTrickCards.length === 0) {
             e.log(`${e.getPlayerLogName(player)} 没有黑色锦囊可发动【灭计】`, 'skill');
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_black_trick';
             return;
         }
 
@@ -73,32 +77,48 @@ export class MiejiSkill extends ActiveSkill {
         );
         if (otherPlayersWithCards.length === 0) {
             e.log(`${e.getPlayerLogName(player)} 【灭计】没有"有牌的其他角色"可作用`, 'skill');
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_target';
             return;
         }
 
         // 4. 询问发动
-        const useMieji = await e.askSkillUse(player, {
-            responseType: 'mieji',
-            skillName: '灭计',
-            reason: `是否发动【灭计】？将一张黑色锦囊置于牌堆顶,并选择一名有牌的其他角色。其弃置一张牌,你获得其中一张`
-        });
-        if (!useMieji) return;
+        // P47 修复：客户端已收集参数并确认发动时，跳过 askSkillUse
+        let useMieji = true;
+        if (!ctx.additionalData?.confirmed) {
+            useMieji = await e.askSkillUse(player, {
+                responseType: 'mieji',
+                skillName: '灭计',
+                reason: `是否发动【灭计】？将一张黑色锦囊置于牌堆顶,并选择一名有牌的其他角色。其弃置一张牌,你获得其中一张`
+            });
+        }
+        if (!useMieji) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'player_declined';
+            return;
+        }
 
         // 5. 选黑色锦囊
         const trickCard = await this._selectBlackTrick(player, ctx, blackTrickCards);
-        if (!trickCard) return;
+        if (!trickCard) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_card_selected';
+            return;
+        }
 
         // 6. 选"有牌的其他角色"
         const target = await this._selectTarget(player, ctx, otherPlayersWithCards);
-        if (!target) return;
+        if (!target) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_target_selected';
+            return;
+        }
 
-        // 7. 暗双将亮将
-        e.checkAndRevealForSkill(player, '灭计');
-
-        // 8. 标记本阶段已用
+        // 7. 标记本阶段已用
+        // P47 修复：暗双将亮将已由 activateSkill 入口统一处理，此处不再调用 checkAndRevealForSkill
         player.markers.mieji = { used: true, usedAt: Date.now() };
 
-        // 9. 黑色锦囊置牌堆顶
+        // 8. 黑色锦囊置牌堆顶
         await e.loseCardsFromHandAsync(player, [trickCard], {
             reason: 'mieji',
             destination: 'deck_top'  // 走牌堆顶（需要 verify CardFlowSystem 是否支持 'deck_top'，见 MIGRATION 批 14 备注）
@@ -111,33 +131,33 @@ export class MiejiSkill extends ActiveSkill {
             topCard: { id: trickCard.id, name: trickCard.name, suit: trickCard.suit }
         });
 
-        // 10. **target 自己**弃 1 张牌（修复 v2:94 bug）
+        // 9. **target 自己**弃 1 张牌（修复 v2:94 bug）
         const targetCards = this._getPlayerAllCards(target);
         if (targetCards.length === 0) {
             // 目标在选完后瞬间没牌了（极端情况）→ 玩家不获得任何牌
             e.log(`${e.getPlayerLogName(target)} 已没有牌可弃`, 'card');
-            e.emit('skill_activated', {
-                playerId: player.id,
-                skillId: 'mieji',
-                targets: [target.id],
-                result: { success: true, topCard: { id: trickCard.id, name: trickCard.name }, gainedCard: null }
-            });
+            // P45 修复：不再直接 emit skill_activated，改由 GameEngine.activateSkill 统一 emit
+            ctx.result = {
+                success: true,
+                topCard: { id: trickCard.id, name: trickCard.name },
+                gainedCard: null
+            };
             return;
         }
 
         const discardedCard = await this._letTargetDiscard(target, targetCards);
         if (!discardedCard) {
             e.log(`${e.getPlayerLogName(target)} 弃牌失败或选择不弃`, 'card');
-            e.emit('skill_activated', {
-                playerId: player.id,
-                skillId: 'mieji',
-                targets: [target.id],
-                result: { success: true, topCard: { id: trickCard.id, name: trickCard.name }, gainedCard: null }
-            });
+            // P45 修复：不再直接 emit skill_activated，改由 GameEngine.activateSkill 统一 emit
+            ctx.result = {
+                success: true,
+                topCard: { id: trickCard.id, name: trickCard.name },
+                gainedCard: null
+            };
             return;
         }
 
-        // 11. 玩家获得该弃置的牌
+        // 10. 玩家获得该弃置的牌
         // 走统一入口 gainCardsToHandAsync（接收方走完整获得流程）
         await e.gainCardsToHandAsync(player, [discardedCard], {
             reason: 'mieji',
@@ -146,18 +166,14 @@ export class MiejiSkill extends ActiveSkill {
 
         e.log(`${e.getPlayerLogName(target)} 弃置了【${discardedCard.name}】,${e.getPlayerLogName(player)} 获得了该牌`, 'card');
 
-        // 12. emit
-        e.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'mieji',
-            targets: [target.id],
-            result: {
-                success: true,
-                topCard: { id: trickCard.id, name: trickCard.name, suit: trickCard.suit },
-                targetDiscarded: { id: discardedCard.id, name: discardedCard.name },
-                gainedCard: { id: discardedCard.id, name: discardedCard.name }
-            }
-        });
+        // 11. emit
+        //     P45 修复：不再直接 emit skill_activated，改由 GameEngine.activateSkill 统一 emit
+        ctx.result = {
+            success: true,
+            topCard: { id: trickCard.id, name: trickCard.name, suit: trickCard.suit },
+            targetDiscarded: { id: discardedCard.id, name: discardedCard.name },
+            gainedCard: { id: discardedCard.id, name: discardedCard.name }
+        };
 
         return { success: true, triggered: true, topCard: trickCard, gainedCard: discardedCard };
     }

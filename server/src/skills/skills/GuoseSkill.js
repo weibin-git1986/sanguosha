@@ -102,16 +102,26 @@ export class GuoseSkill extends ActiveSkill {
         const convertibleCards = this.getConvertibleCards(player);
         if (convertibleCards.length === 0) {
             e.log(`${e.getPlayerLogName(player)} 没有方块牌可发动【国色】`, 'skill');
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_diamond_cards';
             return;
         }
 
         // 2. 询问发动
-        const useGuose = await e.askSkillUse(player, {
-            responseType: 'guose',
-            skillName: '国色',
-            reason: `是否发动【国色】？将一张方块牌当【乐不思蜀】对一名角色使用`
-        });
-        if (!useGuose) return;
+        // P47 修复：客户端已收集参数并确认发动时，跳过 askSkillUse
+        let useGuose = true;
+        if (!ctx.additionalData?.confirmed) {
+            useGuose = await e.askSkillUse(player, {
+                responseType: 'guose',
+                skillName: '国色',
+                reason: `是否发动【国色】？将一张方块牌当【乐不思蜀】对一名角色使用`
+            });
+        }
+        if (!useGuose) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'player_declined';
+            return;
+        }
 
         // 3. 选目标（其他角色）
         let target = ctx.targets?.[0];
@@ -119,6 +129,8 @@ export class GuoseSkill extends ActiveSkill {
             const validTargets = e.players.filter(p => !p.isDead && p.id !== player.id);
             if (validTargets.length === 0) {
                 e.log(`${e.getPlayerLogName(player)} 没有可使用【国色】的目标`, 'skill');
+                ctx.cancelled = true;
+                ctx.cancelReason = 'no_target';
                 return;
             }
             // 过滤：没有乐不思蜀的目标优先
@@ -136,7 +148,11 @@ export class GuoseSkill extends ActiveSkill {
             const targetResp = await e.waitForResponse(player.id, 'guose_selectTarget', e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT);
             target = candidates.find(p => p.id === targetResp.targetId) || candidates[0];
         }
-        if (!target) return;
+        if (!target) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_target_selected';
+            return;
+        }
 
         // 4. 选源牌（ctx.sourceCard / ctx.additionalData.cardId 已有 或 玩家再选）
         let selectedCard = ctx.sourceCard;
@@ -161,12 +177,14 @@ export class GuoseSkill extends ActiveSkill {
             const cardId = cardResp.cardId || cardResp.cardIds?.[0];
             selectedCard = convertibleCards.find(c => c.id === cardId) || convertibleCards[0];
         }
-        if (!selectedCard) return;
+        if (!selectedCard) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_card_selected';
+            return;
+        }
 
-        // 5. 暗双将亮将
-        e.checkAndRevealForSkill(player, '国色');
-
-        // 6. 弃源牌（手牌 → discardCard，装备 → discardEquip）
+        // 5. 弃源牌（手牌 → discardCard，装备 → discardEquip）
+        // P47 修复：暗双将亮将已由 activateSkill 入口统一处理，此处不再调用 checkAndRevealForSkill
         const fromEquip = !(player.handCards || []).includes(selectedCard);
         if (fromEquip) {
             await e.discardEquip(player, selectedCard, 'guose');
@@ -178,7 +196,7 @@ export class GuoseSkill extends ActiveSkill {
             }
         }
 
-        // 7. 转换卡牌（修改 key/name/标识）
+        // 6. 转换卡牌（修改 key/name/标识）
         const originalCardInfo = {
             id: selectedCard.id,
             key: selectedCard.key,
@@ -193,7 +211,7 @@ export class GuoseSkill extends ActiveSkill {
         selectedCard.convertedCards = [originalCardInfo];
         selectedCard.originalKey = originalCardInfo.key;
 
-        // 8. 放到目标判定区（去重：已有乐不思蜀不重复放）
+        // 7. 放到目标判定区（去重：已有乐不思蜀不重复放）
         if (!e.judgeCards.has(target.id)) {
             e.judgeCards.set(target.id, []);
         }
@@ -215,22 +233,17 @@ export class GuoseSkill extends ActiveSkill {
 
         e.log(`${e.getPlayerLogName(target)} 判定区被放置了【乐不思蜀】`, 'card');
 
-        // 9. emit 事件
-        e.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'guose',
-            targets: [target.id],
-            result: {
-                success: true,
-                targetId: target.id,
-                convertedCard: {
-                    id: selectedCard.id,
-                    key: selectedCard.key,
-                    name: selectedCard.name,
-                    originalCard: originalCardInfo
-                }
+        // 8. emit 事件
+        ctx.result = {
+            success: true,
+            targetId: target.id,
+            convertedCard: {
+                id: selectedCard.id,
+                key: selectedCard.key,
+                name: selectedCard.name,
+                originalCard: originalCardInfo
             }
-        });
+        };
 
         e.emit('card_placed', {
             targetId: target.id,
