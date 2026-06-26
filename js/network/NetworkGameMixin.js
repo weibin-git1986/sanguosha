@@ -1088,8 +1088,17 @@ class NetworkGameMixin {
                     }
                 });
             } else if (responseType === 'liuli') {
+                // 流离第一步：是否发动（yes/no），由服务器驱动后续步骤
                 const { availableTargets } = data;
-                this._handleLiuliResponse(reason, availableTargets, sourcePlayerId, responseTimeout);
+                this._handleLiuliActivateResponse(reason, availableTargets, sourcePlayerId, responseTimeout);
+            } else if (responseType === 'liuli_target') {
+                // 流离第二步：选择转移目标
+                const { availableTargets } = data;
+                this._handleLiuliTargetResponse(reason, availableTargets, sourcePlayerId, responseTimeout);
+            } else if (responseType === 'liuli_card') {
+                // 流离第三步：选择弃置牌
+                const { handCardIds, equipCardIds } = data;
+                this._handleLiuliCardResponse(reason, handCardIds, equipCardIds, responseTimeout);
             } else if (responseType === 'fangzhu') {
                 // 放逐：跳过 yes/no 弹窗，直接进入目标选择界面（与单机模式 showResponseDialog 一致）
                 const { availableTargets, lostHp } = data;
@@ -1943,6 +1952,178 @@ class NetworkGameMixin {
         } else {
             showTargetDialog();
         }
+    }
+
+    /**
+     * 流离第一步：是否发动（yes/no），确认后由服务器驱动后续步骤
+     */
+    _handleLiuliActivateResponse(reason, availableTargets, sourcePlayerId, timeout) {
+        const localPlayer = this.game.players.find(p => p && p.id === this.game.localPlayerId);
+        if (!localPlayer) {
+            if (this.game.networkAdapter) {
+                this.game.networkAdapter.sendResponse('pass', null);
+            }
+            return;
+        }
+
+        const skill = localPlayer.skills && localPlayer.skills.find(s => s.name === 'liuli' || s.id === 'liuli');
+        const skillMeta = typeof SKILL_DATABASE !== 'undefined' ? SKILL_DATABASE['liuli'] : null;
+        const isHiddenHeroSkill = skill && skill.hidden && localPlayer.isDualHeroMode && localPlayer.dualHeroSubMode === 'an'
+            && (!skillMeta || skillMeta.revealBehavior === 'prompt');
+
+        if (isHiddenHeroSkill) {
+            const heroInfo = localPlayer.heroes && localPlayer.heroes.find(h => h.slot === skill.slot);
+            const heroName = heroInfo && heroInfo.data ? heroInfo.data.name : (skill.slot === 'primary' ? '主将' : '副将');
+            const slotLabel = skill.slot === 'primary' ? '主将' : '副将';
+
+            const overlay = document.createElement('div');
+            overlay.className = 'skill-reveal-overlay';
+            overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.7);z-index:10000;display:flex;align-items:center;justify-content:center;';
+
+            const dialog = document.createElement('div');
+            dialog.style.cssText = 'background:#2a1a0a;border:2px solid #c8a84e;border-radius:12px;padding:24px;min-width:320px;max-width:480px;text-align:center;color:#e8d5a3;font-family:"Microsoft YaHei",sans-serif;';
+
+            dialog.innerHTML = `
+                <div style="font-size:18px;font-weight:bold;margin-bottom:16px;color:#ffd700;">技能触发 - 流离</div>
+                <div style="font-size:14px;margin-bottom:16px;color:#b8a070;">你的${slotLabel}【${heroName}】处于暗将状态，发动【流离】将亮出该武将</div>
+                <div style="font-size:13px;margin-bottom:16px;color:#999;">${reason || ''}</div>
+                <button id="liuli-reveal-yes-btn" style="display:inline-block;padding:10px 24px;margin:8px;background:linear-gradient(135deg,#4a3520,#6b4c2a);border:1px solid #c8a84e;border-radius:8px;color:#e8d5a3;font-size:15px;cursor:pointer;">发动技能并亮将</button>
+                <button id="liuli-reveal-no-btn" style="display:inline-block;padding:10px 24px;margin:8px;background:linear-gradient(135deg,#333,#555);border:1px solid #666;border-radius:8px;color:#999;font-size:15px;cursor:pointer;">不发动</button>
+            `;
+
+            overlay.appendChild(dialog);
+            document.body.appendChild(overlay);
+
+            const revealTimeout = setTimeout(() => {
+                if (document.body.contains(overlay)) {
+                    document.body.removeChild(overlay);
+                    if (this.game.networkAdapter) {
+                        this.game.networkAdapter.sendResponse('pass', null);
+                    }
+                }
+            }, (timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30)) * 1000);
+
+            dialog.querySelector('#liuli-reveal-yes-btn').addEventListener('click', () => {
+                clearTimeout(revealTimeout);
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.sendRevealHero(skill.slot);
+                }
+                // 确认发动，发送 'use'，服务器会自动驱动下一步
+                setTimeout(() => {
+                    if (this.game.networkAdapter) {
+                        this.game.networkAdapter.sendResponse('use', null);
+                    }
+                }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.FLOAT_REMOVE_DELAY) || 1000);
+                document.body.removeChild(overlay);
+            });
+
+            dialog.querySelector('#liuli-reveal-no-btn').addEventListener('click', () => {
+                clearTimeout(revealTimeout);
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.sendResponse('pass', null);
+                }
+                document.body.removeChild(overlay);
+            });
+        } else {
+            this.showYesNoDialog({
+                responseType: 'liuli',
+                title: '流离',
+                message: reason || '是否发动【流离】将杀转移给其他角色？',
+                timeout: timeout,
+                onYes: () => {
+                    if (this.game.networkAdapter) {
+                        this.game.networkAdapter.sendResponse('use', null);
+                    }
+                },
+                onNo: () => {
+                    if (this.game.networkAdapter) {
+                        this.game.networkAdapter.sendResponse('pass', null);
+                    }
+                }
+            });
+        }
+    }
+
+    /**
+     * 流离第二步：选择转移目标
+     */
+    _handleLiuliTargetResponse(reason, availableTargets, sourcePlayerId, timeout) {
+        if (!availableTargets || availableTargets.length === 0) {
+            this.game.log('没有可选择的流离目标', 'system');
+            if (this.game.networkAdapter) {
+                this.game.networkAdapter.sendResponse('pass', null);
+            }
+            return;
+        }
+
+        this._showPlayerPanelTargetSelect({
+            availableTargets: availableTargets,
+            maxTargets: 1,
+            title: '流离',
+            tipMessage: reason || '请选择一名角色作为杀的新目标',
+            confirmLabel: '确认',
+            cancelLabel: '取消',
+            timeout: timeout,
+            onConfirm: (selectedTargetIds) => {
+                const targetId = selectedTargetIds[0];
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.sendResponse('liuli_target', null, { targetId });
+                }
+            },
+            onCancel: () => {
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.sendResponse('pass', null);
+                }
+            }
+        });
+    }
+
+    /**
+     * 流离第三步：选择弃置牌
+     */
+    _handleLiuliCardResponse(reason, handCardIds, equipCardIds, timeout) {
+        const localPlayer = this.game.players.find(p => p && p.id === this.game.localPlayerId);
+        if (!localPlayer) {
+            if (this.game.networkAdapter) {
+                this.game.networkAdapter.sendResponse('pass', null);
+            }
+            return;
+        }
+
+        const handCards = localPlayer.handCards || localPlayer.hand || [];
+        const equipCards = Object.values(localPlayer.equips || {}).filter(e => e !== null);
+        const allCards = [...handCards, ...equipCards];
+
+        if (allCards.length === 0) {
+            if (this.game.networkAdapter) {
+                this.game.networkAdapter.sendResponse('pass', null);
+            }
+            return;
+        }
+
+        const availableCards = allCards.map(c => {
+            const isEquip = equipCards.includes(c);
+            return { card: c, zone: isEquip ? 'equip' : 'hand' };
+        });
+
+        this.showCardSelectDialog({
+            responseType: 'liuli_card',
+            title: '流离 - 选择弃置牌',
+            message: reason || '请选择一张牌弃置（包括手牌和装备牌）',
+            availableCards: availableCards,
+            timeout: timeout,
+            showCardsFaceUp: true,
+            onSelect: (cardId) => {
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.sendResponse('liuli_card', cardId);
+                }
+            },
+            onCancel: () => {
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.sendResponse('pass', null);
+                }
+            }
+        });
     }
 
     _handleLiuliResponse(reason, availableTargets, sourcePlayerId, timeout) {

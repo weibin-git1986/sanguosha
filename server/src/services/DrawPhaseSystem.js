@@ -40,6 +40,8 @@
 //     后续技能类化方案 E 落地后改用 skill class 内部状态）
 //   - 阶段内的实际摸牌操作完全委托给 CardFlowSystem
 
+import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
+
 export class DrawPhaseSystem {
     constructor(engine) {
         this.engine = engine;
@@ -190,9 +192,9 @@ export class DrawPhaseSystem {
                             responseType: 'tuxi',
                             reason: '【突袭】是否放弃摸牌，改为从其他角色处获得牌？',
                             availableTargets: validTargets.map(p => ({ id: p.id, name: p.name })),
-                            timeout: e.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
+                            timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
                         });
-                        const resp = await e.waitForResponse(player.id, 'tuxi', e.TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
+                        const resp = await e.waitForResponse(player.id, 'tuxi', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
                         if (resp.response === 'tuxi' || resp.response === 'use') {
                             const maxTargets = Math.min(2, validTargets.length);
                             let selectedTargetIds = [];
@@ -206,9 +208,9 @@ export class DrawPhaseSystem {
                                     reason: `请选择至多${maxTargets}名突袭目标`,
                                     availableTargets: validTargets.map(p => ({ id: p.id, name: p.name })),
                                     maxTargets: maxTargets,
-                                    timeout: e.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
+                                    timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
                                 });
-                                const targetResp = await e.waitForResponse(player.id, 'tuxi_target', e.TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
+                                const targetResp = await e.waitForResponse(player.id, 'tuxi_target', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
                                 if (targetResp.response === 'tuxi_target' || targetResp.response === 'use') {
                                     if (targetResp.targetIds && targetResp.targetIds.length > 0) {
                                         selectedTargetIds = targetResp.targetIds.slice(0, maxTargets);
@@ -274,7 +276,7 @@ export class DrawPhaseSystem {
                 responseType: 'yingzi',
                 skillName: '英姿',
                 reason: `是否发动【英姿】多摸一张牌？`,
-                timeout: e.TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.MEDIUM
+                timeout: TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.MEDIUM
             });
             if (useYingzi) {
                 context.drawCount += 1;

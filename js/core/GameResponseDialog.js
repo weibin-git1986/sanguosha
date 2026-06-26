@@ -634,6 +634,7 @@ class GameResponseDialog {
             case 'songwei':
             case 'qianxi':
             case 'yingzi':
+            case 'liuli':
                 cards = [];
                 break;
             case 'beige':
@@ -675,7 +676,7 @@ class GameResponseDialog {
             'qinglong_continue', 'guanshi_activate', 'mengjin_card', 'mengjin_select',
             'hanbing_choice', 'huogong_show', 'huogong_match', 'wugu_select',
             'guohe_select', 'shunshou_select', 'jijiu_selectCard', 'sha', 'shan', 'tao', 'wuxie',
-            'beige_club_discard', 'fankui_select']);
+            'beige_club_discard', 'fankui_select', 'liuli_target', 'liuli_card']);
         const isYesNoByDb = (() => {
             if (YESNO_BLACKLIST.has(responseType)) return false;
             if (typeof window === 'undefined' || !window.SharedSkills) return false;
@@ -686,7 +687,7 @@ class GameResponseDialog {
         })();
 
         // 50 字符串兜底白名单（防御性保留，向后兼容）
-        const isYesNoByFallback = ['ganglie', 'ganglie_choice', 'cixiong', 'zhuque_convert', 'fankui', 'jianxiong', 'tieji', 'tuxi', 'luoyi', 'leiji', 'yiji', 'fangzhu_ask', 'jizhi', 'tiandu', 'guanxing', 'biyue', 'lianying', 'xiaoji', 'jingce', 'hangshang', 'mengjin', 'luoying', 'faen', 'songwei', 'qianxi', 'yingzi', 'jiushi', 'jijiu', 'niepan', 'bagua', 'zhiheng', 'tianyi', 'wusheng', 'longdan', 'guose', 'kurou', 'rende', 'qixi', 'lianhuan', 'lijian', 'jieyin', 'qingnang', 'luanji', 'luanwu', 'beige', 'fencheng', 'guicai', 'guidao', 'fanjian', 'juece', 'mieji'].includes(responseType);
+        const isYesNoByFallback = ['ganglie', 'ganglie_choice', 'cixiong', 'zhuque_convert', 'fankui', 'jianxiong', 'tieji', 'tuxi', 'luoyi', 'leiji', 'yiji', 'fangzhu_ask', 'jizhi', 'tiandu', 'guanxing', 'biyue', 'lianying', 'xiaoji', 'jingce', 'hangshang', 'mengjin', 'luoying', 'faen', 'songwei', 'qianxi', 'yingzi', 'jiushi', 'jijiu', 'niepan', 'bagua', 'zhiheng', 'tianyi', 'wusheng', 'longdan', 'guose', 'kurou', 'rende', 'qixi', 'lianhuan', 'lijian', 'jieyin', 'qingnang', 'luanji', 'luanwu', 'beige', 'fencheng', 'guicai', 'guidao', 'fanjian', 'juece', 'mieji', 'liuli'].includes(responseType);
 
         const isYesNoType = isYesNoByDb || isYesNoByFallback;
 

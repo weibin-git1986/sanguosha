@@ -2510,7 +2510,7 @@ export class GameEngine extends EventEmitter {
 
     handleResponse(playerId, response, cardId = null, responseType = null, extraData = null) {
         console.log(`[GameEngine] handleResponse: playerId=${playerId}, response=${response}, cardId=${cardId}, responseType=${responseType}, extraData=`, extraData);
-        const resultData = { playerId, response, cardId, responseType, convertedBy: extraData?.convertedBy || null, useAs: extraData?.useAs || null, heroSlot: extraData?.heroSlot || null, targetId: extraData?.targetId || null, targetIds: extraData?.targetIds || null, extraData };
+        const resultData = { playerId, response, cardId, responseType, convertedBy: extraData?.convertedBy || null, useAs: extraData?.useAs || null, heroSlot: extraData?.heroSlot || null, targetId: extraData?.targetId || null, targetIds: extraData?.targetIds || null, cardIds: extraData?.cardIds || null, extraData };
 
         let callback = null;
         let matchedKey = null;
@@ -2951,6 +2951,11 @@ export class GameEngine extends EventEmitter {
         if (player.isAI) {
             return true;
         }
+        // 安全校验：timeout 单位为毫秒，若传入值 < 1000 则很可能是误用了 COUNTDOWN_TIMES（秒）
+        if (typeof timeout === 'number' && timeout > 0 && timeout < 1000) {
+            console.warn(`[askSkillUse] timeout=${timeout}ms 过小，疑似误用 COUNTDOWN_TIMES（秒）作为 timeout（毫秒），已自动修正为 RESPONSE_TIMEOUTS.DEFAULT (${TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT}ms)。responseType=${responseType}`);
+            timeout = TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT;
+        }
         this.emit('response_required', {
             playerId: player.id,
             responseType,
@@ -3294,9 +3299,28 @@ export class GameEngine extends EventEmitter {
             additionalData,
             source: this._lastDamageSource
         };
+        // P47 修复：亮将提前到 activateSkill 入口（技能类执行前）
+        // 新流程下客户端先收集参数再广播，亮将应在服务端收到广播时立即执行，而非技能类内部
+        this.checkAndRevealForSkill(player, skillId);
         await this.triggerTiming('onActivateSkill', activateCtx);
         // handleTimingOnActivateSkill 内部已路由到 skillRegistry.dispatchTiming
-        let result = { success: true, message: `技能 ${skillId} 由新类执行` };
+        // P45 修复：技能可通过设置 activateCtx.cancelled = true 取消发动
+        // （如限一次命中、玩家取消 askSkillUse、超时、未选牌等提前 return 路径）
+        if (activateCtx.cancelled) {
+            this.log(`${this.getPlayerLogName(player)} 取消发动【${skillId}】`, 'skill', {
+                playerId,
+                skillId,
+                reason: activateCtx.cancelReason || 'cancelled'
+            });
+            console.log(`[GameEngine] activateSkill 取消: skillId=${skillId}, reason=${activateCtx.cancelReason}`);
+            return { success: false, error: activateCtx.cancelReason || 'cancelled' };
+        }
+
+        // 技能可选择性通过 activateCtx.result 传回执行结果
+        let result = activateCtx.result || { success: true, message: `技能 ${skillId} 由新类执行` };
+
+        // P47 诊断：结果日志
+        console.log(`[GameEngine] activateSkill 完成: skillId=${skillId}, hasResult=${!!activateCtx.result}, result.success=${result?.success}`);
 
         if (result && result.success !== false) {
             const limitInfo = this.getSkillLimit(skillId);
@@ -3976,8 +4000,14 @@ export class GameEngine extends EventEmitter {
         if (!skillId) return;
 
         // 路由到 SkillRegistry：只让订阅了 onActivateSkill 且拥有该技能实例的类处理
-        if (this.skillRegistry?.hasPlayerSkill(player, skillId)) {
+        const hasSkill = this.skillRegistry?.hasPlayerSkill(player, skillId);
+        // P47 诊断：时点路由日志
+        console.log(`[GameEngine] handleTimingOnActivateSkill: skillId=${skillId}, player=${player?.name}(${player?.id}), hasPlayerSkill=${hasSkill}`);
+        if (hasSkill) {
             await this.skillRegistry.dispatchTiming('onActivateSkill', context, player);
+        } else {
+            // P47 诊断：玩家没有该技能实例，技能不会执行
+            console.warn(`[GameEngine] hasPlayerSkill=false: player=${player?.id} 不存在技能实例 skillId=${skillId}，已注册技能=${JSON.stringify(this.skillRegistry?.getPlayerSkills(player)?.map(s => s.id) || [])}`);
         }
     }
 

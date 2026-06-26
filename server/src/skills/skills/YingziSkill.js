@@ -50,12 +50,11 @@ export class YingziSkill extends ActiveSkill {
         const e = this.engine;
 
         // 询问发动（复用 SkillExecutor 通用网络基础设施）
-        // 第 29 批（2026-06-14）：添加 ?. 保护，与其他技能一致（避免 e.TIMEOUT_CONFIG undefined 崩）
+        // 注意：timeout 参数为毫秒，不传则使用默认 RESPONSE_TIMEOUTS.DEFAULT (30000ms)
         const useYingzi = await e.askSkillUse(player, {
             responseType: 'yingzi',
             skillName: '英姿',
-            reason: `是否发动【英姿】多摸一张牌？`,
-            timeout: e.TIMEOUT_CONFIG?.COUNTDOWN_TIMES?.DEFAULT || 15
+            reason: `是否发动【英姿】多摸一张牌？`
         });
 
         if (!useYingzi) return;
