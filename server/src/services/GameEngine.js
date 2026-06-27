@@ -3089,6 +3089,15 @@ export class GameEngine extends EventEmitter {
             return await (aiChoice ? aiChoice() : null);
         }
 
+        // 清理残留的 pendingResponses：防止上一轮同类型过期响应导致本轮 waitForResponse 立即返回
+        const staleCountRPC = this.pendingResponses.length;
+        this.pendingResponses = this.pendingResponses.filter(
+            r => !(r.playerId === player.id && r.responseType === responseType)
+        );
+        if (this.pendingResponses.length < staleCountRPC) {
+            console.warn(`[requestPlayerChoice] 清理了 ${staleCountRPC - this.pendingResponses.length} 条残留 pendingResponse (playerId=${player.id}, responseType=${responseType})`);
+        }
+
         this.emit('response_required', {
             playerId: player.id,
             responseType,

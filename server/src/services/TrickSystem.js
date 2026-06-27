@@ -65,10 +65,13 @@ export class TrickSystem {
                 return await this.immediateTrickSystem.executeJiedao(...args);
 
             // AOE
+            // 注意：GameEngine.useCard 调用签名为 executeCardEffect(cardKey, player, targets, card)
+            // args[0]=player, args[1]=targets（AOE 内部自动过滤，不用）, args[2]=card
+            // card 必须正确传递，否则 beforeTargeted 时点里帷幕等技能无法读取花色
             case 'nanman':
-                return await this.aoeTrickSystem.executeAOE(args[0], args[1], { requireSha: true, damageType: 'normal', cardKey: 'nanman' });
+                return await this.aoeTrickSystem.executeAOE(args[0], args[2], { requireSha: true, damageType: 'normal', cardKey: 'nanman' });
             case 'wanjian':
-                return await this.aoeTrickSystem.executeAOE(args[0], args[1], { requireShan: true, damageType: 'normal', cardKey: 'wanjian' });
+                return await this.aoeTrickSystem.executeAOE(args[0], args[2], { requireShan: true, damageType: 'normal', cardKey: 'wanjian' });
             case 'taoyuan':
                 return await this.aoeTrickSystem.executeTaoyuan(...args);
 

@@ -731,8 +731,8 @@ describe('第 14 批 - SkillRegistry 集成', () => {
         e.skillRegistry.attachToPlayer(player, ['luanji']);
         const ctx = { skillId: 'luanji', additionalData: { cardIds: [player.handCards[0].id, player.handCards[1].id] } };
         await e.skillRegistry.dispatchTiming('onActivateSkill', ctx, player);
-        // executeAOE 已被调用
-        expect(e.trickSystem.executeAOE).toHaveBeenCalled();
+        // executeAOE 已被调用（LuanjiSkill 调 e.executeAOE，GameEngine 顶层薄委托）
+        expect(e.executeAOE).toHaveBeenCalled();
     });
 });
 

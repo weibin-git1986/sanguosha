@@ -225,7 +225,9 @@ export class LuanjiSkill extends ActiveSkill {
         };
 
         // 7. 复用 e.executeAOE 走全员出闪
-        const aoeResult = await e.trickSystem.executeAOE(player, [], 'wanjian', virtualCard);
+        //    注意：GameEngine.executeAOE(source, targets, type, card) 会正确转成 options 并传 card
+        //    直接调 trickSystem.executeAOE 需用 (player, card, options) 三参签名
+        const aoeResult = await e.executeAOE(player, [], 'wanjian', virtualCard);
 
         // 8. emit
         //     P45 修复：不再直接 emit skill_activated，改由 GameEngine.activateSkill 统一 emit
