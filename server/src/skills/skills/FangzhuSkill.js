@@ -67,9 +67,20 @@ export class FangzhuSkill extends ActiveSkill {
         const lostHp = self.maxHp - self.hp;
         if (lostHp <= 0) return;  // 未损失体力不发动
 
-        // 1. 询问选目标（"可以"语义：一步到位，与客户端 _handleFangzhuResponse 对齐）
-        //    客户端收到 responseType='fangzhu' + availableTargets + lostHp 后直接弹目标选择界面
-        //    选目标=发动，取消/超时=不发动
+        // 1. 询问是否发动（"可以"语义：两步流程，与客户端 _handleSkillResponseWithRevealCheck 对齐）
+        //    客户端收到 responseType='fangzhu_ask' → 走 yes/no 弹窗 + 亮将检查
+        const useFangzhu = await e.askSkillUse(self, {
+            responseType: 'fangzhu_ask',
+            skillName: '放逐',
+            reason: `你受到伤害，是否发动【放逐】令一名其他角色翻面+摸牌？`,
+            sourcePlayerId: ctx.source?.id
+        });
+        if (!useFangzhu) return;
+
+        // 2. 暗双将亮将（玩家已确认发动）
+        e.checkAndRevealForSkill(self, '放逐');
+
+        // 3. 选目标（客户端收到 responseType='fangzhu' + availableTargets + lostHp → _handleFangzhuResponse）
         const targetResp = await e.requestPlayerChoice(self, 'fangzhu', {
             emitData: {
                 reason: `【放逐】请选择一名其他角色（翻面+摸${lostHp}张牌）`,
@@ -96,9 +107,6 @@ export class FangzhuSkill extends ActiveSkill {
         });
 
         if (!targetResp || !targetResp.targetId) return;
-
-        // 2. 暗双将亮将（玩家已确认发动）
-        e.checkAndRevealForSkill(self, '放逐');
 
         const target = e.getPlayer(targetResp.targetId);
         if (!target || target.isDead || target.id === self.id) return;

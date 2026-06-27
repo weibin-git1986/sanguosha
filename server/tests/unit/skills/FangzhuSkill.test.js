@@ -122,7 +122,7 @@ describe('放逐 (fangzhu) - onAfterDamage 守卫', () => {
         const skill = new FangzhuSkill(FANGZHU_META, e);
         await skill.onAfterDamage({ target, source: target, damage: 1 }, caopi);
 
-        expect(e.requestPlayerChoice).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('非自己受伤时跳过', async () => {
@@ -135,7 +135,7 @@ describe('放逐 (fangzhu) - onAfterDamage 守卫', () => {
         // ctx.target !== caopi
         await skill.onAfterDamage({ target, source: caopi, damage: 1 }, caopi);
 
-        expect(e.requestPlayerChoice).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('无其他存活角色时跳过', async () => {
@@ -147,7 +147,7 @@ describe('放逐 (fangzhu) - onAfterDamage 守卫', () => {
         const skill = new FangzhuSkill(FANGZHU_META, e);
         await skill.onAfterDamage({ target: caopi, source: caopi, damage: 1 }, caopi);
 
-        expect(e.requestPlayerChoice).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('未损失体力时跳过（lostHp=0）', async () => {
@@ -159,13 +159,13 @@ describe('放逐 (fangzhu) - onAfterDamage 守卫', () => {
         const skill = new FangzhuSkill(FANGZHU_META, e);
         await skill.onAfterDamage({ target: caopi, source: target, damage: 1 }, caopi);
 
-        expect(e.requestPlayerChoice).not.toHaveBeenCalled();
+        expect(e.askSkillUse).not.toHaveBeenCalled();
         expect(e.drawCardsAsync).not.toHaveBeenCalled();
     });
 
-    it('玩家未选目标时直接返回（取消/超时）', async () => {
+    it('玩家不发动时直接返回（askSkillUse=false）', async () => {
         const e = makeEngine();
-        e.requestPlayerChoice = vi.fn().mockResolvedValue({ targetId: null });
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         const caopi = makePlayer('p1', { hp: 1, maxHp: 4, skills: ['放逐'], role: 'lord' });
         const target = makePlayer('p2');
         e.players.push(caopi, target);
@@ -174,6 +174,24 @@ describe('放逐 (fangzhu) - onAfterDamage 守卫', () => {
         await skill.onAfterDamage({ target: caopi, source: target, damage: 1 }, caopi);
 
         expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
+        expect(e.requestPlayerChoice).not.toHaveBeenCalled();
+        expect(e.drawCardsAsync).not.toHaveBeenCalled();
+    });
+
+    it('玩家确认发动但未选目标时返回（requestPlayerChoice=null）', async () => {
+        const e = makeEngine();
+        // askSkillUse 默认返回 true
+        e.requestPlayerChoice = vi.fn().mockResolvedValue({ targetId: null });
+        const caopi = makePlayer('p1', { hp: 1, maxHp: 4, skills: ['放逐'], role: 'lord' });
+        const target = makePlayer('p2');
+        e.players.push(caopi, target);
+
+        const skill = new FangzhuSkill(FANGZHU_META, e);
+        await skill.onAfterDamage({ target: caopi, source: target, damage: 1 }, caopi);
+
+        // 已确认发动 → 亮将已调用
+        expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(caopi, '放逐');
+        // 但未选目标 → 不翻面不摸牌
         expect(e.drawCardsAsync).not.toHaveBeenCalled();
     });
 });
@@ -292,7 +310,7 @@ describe('放逐 (fangzhu) - SkillRegistry 集成', () => {
 
         await e.skillRegistry.dispatchTiming('afterDamage', { target: caopi, source: enemy, damage: 1 }, caopi);
 
-        expect(e.requestPlayerChoice).toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();
     });
 });
 
@@ -300,7 +318,7 @@ describe('放逐 (fangzhu) - SkillRegistry 集成', () => {
 describe('放逐 (fangzhu) - 时点路由', () => {
     it('未发动时不调用 drawCardsAsync', async () => {
         const e = makeEngine();
-        e.requestPlayerChoice = vi.fn().mockResolvedValue({ targetId: null });
+        e.askSkillUse = vi.fn().mockResolvedValue(false);
         const caopi = makePlayer('p1', { hp: 1, maxHp: 4, skills: ['放逐'], role: 'lord' });
         const enemy = makePlayer('p2', { role: 'rebel' });
         e.players.push(caopi, enemy);
@@ -321,7 +339,7 @@ describe('放逐 (fangzhu) - 时点路由', () => {
         // 通过 skillRegistry 路由
         await e.skillRegistry.dispatchTiming('afterDamage', { target: caopi, source: enemy, damage: 1 }, caopi);
 
-        expect(e.requestPlayerChoice).toHaveBeenCalled();
-        expect(e.requestPlayerChoice.mock.calls[0][1]).toBe('fangzhu');
+        expect(e.askSkillUse).toHaveBeenCalled();
+        expect(e.askSkillUse.mock.calls[0][1].responseType).toBe('fangzhu_ask');
     });
 });
