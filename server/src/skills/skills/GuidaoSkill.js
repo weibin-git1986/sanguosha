@@ -35,6 +35,13 @@
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
 
+const SUIT_NAMES = {
+    heart: '♥', spade: '♠', club: '♣', diamond: '♦'
+};
+const SUIT_NAMES_CN = {
+    heart: '红桃', spade: '黑桃', club: '草花', diamond: '方块'
+};
+
 export class GuidaoSkill extends ActiveSkill {
     constructor(meta, engine) {
         super({
@@ -70,37 +77,61 @@ export class GuidaoSkill extends ActiveSkill {
         const blackCards = [...handBlackCards, ...equipBlackCards];
         if (blackCards.length === 0) return null;
 
-        // 2. 询问发动
-        const useGuidao = await e.askSkillUse(self, {
-            responseType: 'guidao',
-            skillName: '鬼道',
-            reason: `【${judgeCard.name || judgeCard.key}】判定结果为【${resultCard.name}】${resultCard.suit === 'heart' || resultCard.suit === 'diamond' ? '（红桃/方块）' : '（黑桃/草花）'}，是否使用【鬼道】用黑色牌替换？`,
-            sourcePlayerId: player.id,
-            judgeCard: (e.judgeSystem?._toJSON ? e.judgeSystem._toJSON(judgeCard) : judgeCard),
-            judgeResult: (e.judgeSystem?._toJSON ? e.judgeSystem._toJSON(resultCard) : resultCard),
-            availableCards: blackCards.map(c => {
-                const cardData = (c.toJSON ? c.toJSON() : c);
-                const isEquip = Object.values(self.equipments || {}).includes(c);
-                if (isEquip) {
-                    const slot = Object.keys(self.equipments).find(key => self.equipments[key] === c);
-                    return { ...cardData, zone: 'equip', slot };
-                }
-                return cardData;
-            })
+        // 2. 构造 reason（包含判定牌花色与点数，与鬼才提示格式对齐）
+        const judgeName = judgeCard.name || judgeCard.key || '';
+        const suitIcon = SUIT_NAMES[resultCard.suit] || '';
+        const suitNameCN = SUIT_NAMES_CN[resultCard.suit] || resultCard.suit;
+        const reason = `【${judgeName}】判定结果为${suitIcon}${resultCard.rank}【${resultCard.name}】（${suitNameCN}），是否使用【鬼道】打出一张黑色牌替换之？`;
+        const judgeCardJson = e.judgeSystem?._toJSON ? e.judgeSystem._toJSON(judgeCard) : judgeCard;
+        const resultCardJson = e.judgeSystem?._toJSON ? e.judgeSystem._toJSON(resultCard) : resultCard;
+        const availableCardsJson = blackCards.map(c => {
+            const cardData = (c.toJSON ? c.toJSON() : c);
+            const isEquip = Object.values(self.equipments || {}).includes(c);
+            if (isEquip) {
+                const slot = Object.keys(self.equipments).find(key => self.equipments[key] === c);
+                return { ...cardData, zone: 'equip', slot };
+            }
+            return cardData;
         });
-        if (!useGuidao) return null;
 
-        // 3. 暗双将亮将
-        e.checkAndRevealForSkill(self, '鬼道');
-
-        // 4. 选牌（玩家选择 / AI 决策）
+        // 3. 询问发动 + 选牌
         let replaceCard;
         if (self.isAI) {
+            // AI：先询问是否发动（AI 默认发动），再用智能选牌
+            const useGuidao = await e.askSkillUse(self, {
+                responseType: 'guidao',
+                skillName: '鬼道',
+                reason,
+                sourcePlayerId: player.id,
+                extraEmitData: {
+                    judgeCard: judgeCardJson,
+                    judgeResult: resultCardJson,
+                    availableCards: availableCardsJson
+                }
+            });
+            if (!useGuidao) return null;
             replaceCard = this._aiSelectReplaceCard(self, blackCards, judgeCard, resultCard, e);
         } else {
-            replaceCard = blackCards[0]; // 简化：取第一张（实际由客户端选择）
+            // 人类玩家：askAndPick 二合一选牌（玩家选一张黑色牌 = 决定发动 + 选哪张牌）
+            const pickResult = await e.askAndPick(self, {
+                responseType: 'guidao',
+                skillName: '鬼道',
+                reason,
+                sourcePlayerId: player.id,
+                pickFrom: 'card',
+                extraEmitData: {
+                    judgeCard: judgeCardJson,
+                    judgeResult: resultCardJson,
+                    availableCards: availableCardsJson
+                }
+            });
+            if (!pickResult.used || !pickResult.cardId) return null;
+            replaceCard = blackCards.find(c => c.id === pickResult.cardId);
         }
         if (!replaceCard) return null;
+
+        // 4. 暗双将亮将（触发技走非 activateSkill 路径，需在技能类内部调用亮将）
+        e.checkAndRevealForSkill?.(self, '鬼道');
 
         // 5. 判断是否装备区
         const isEquipCard = Object.values(self.equipments || {}).includes(replaceCard);

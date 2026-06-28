@@ -40,6 +40,13 @@ function makeEngine(opts = {}) {
             checkJudgeEffectiveness: vi.fn(() => true)
         },
         askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
+        // askAndPick 默认 mock：返回玩家第一张黑色牌（人类玩家分支用）
+        askAndPick: opts.askAndPick || vi.fn(async (player) => {
+            const blackCards = (player?.handCards || []).filter(c => c.suit === 'spade' || c.suit === 'club');
+            const equipBlacks = Object.values(player?.equipments || {}).filter(eq => eq && (eq.suit === 'spade' || eq.suit === 'club'));
+            const allBlacks = [...blackCards, ...equipBlacks];
+            return { used: true, cardId: allBlacks[0]?.id || null };
+        }),
         log: vi.fn(), emit: vi.fn(), checkAndRevealForSkill: vi.fn(),
         getPlayerLogName: vi.fn((p) => p.name || p.id),
         discardCard: vi.fn().mockResolvedValue(undefined),
@@ -90,7 +97,8 @@ describe('GuidaoSkill - onJudgeOn 时点逻辑', () => {
     });
 
     it('玩家取消发动 → 不替换', async () => {
-        e.askSkillUse = vi.fn().mockResolvedValue(false);
+        // 人类玩家走 askAndPick，取消时 used=false
+        e.askAndPick = vi.fn().mockResolvedValue({ used: false });
         const result = await new GuidaoSkill(GUIDAO_META, e).onJudgeOn(ctx, zhangJiao);
         expect(result).toBeNull();
         expect(zhangJiao.handCards.length).toBe(1); // 手牌未动

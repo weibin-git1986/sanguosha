@@ -1346,12 +1346,14 @@ class NetworkGameMixin {
                     message: guicaiMsg
                 }));
             } else if (responseType === 'guidao') {
+                // 鬼道：选牌弹窗（与鬼才一致），传递 availableCards 供客户端展示可选黑色牌
                 const effectLabel = judgeEffectName ? `【${judgeEffectName}】` : '';
                 const guidaoMsg = reason || `${effectLabel}判定是否使用【鬼道】用黑色牌替换判定牌？`;
                 this.game.showOnlineResponseDialog(buildDialogOptions({
                     title: judgeEffectName ? `鬼道 - ${judgeEffectName}判定` : '鬼道',
                     reason: guidaoMsg,
-                    message: guidaoMsg
+                    message: guidaoMsg,
+                    availableCards: data.availableCards || null
                 }));
             } else if (responseType === 'leiji_target') {
                 const { availableTargets } = data;

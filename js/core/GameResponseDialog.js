@@ -683,6 +683,10 @@ class GameResponseDialog {
             case 'fankui_select':
                 cards = (options.availableCards || []).map(ac => ac.card || ac).filter(c => c);
                 break;
+            case 'guidao':
+                // 鬼道：使用服务端 emit 的 availableCards（手牌+装备区黑色牌）
+                cards = (options.availableCards || []).map(ac => ac.card || ac).filter(c => c);
+                break;
             case 'qinglong_continue':
                 // 青龙偃月刀续杀：复用 'sha' 的转换规则（武圣红牌/龙胆闪/丈八蛇矛合牌）
                 // 与 sha/shan 分支使用完全一致的统一架构
@@ -704,7 +708,8 @@ class GameResponseDialog {
         // 黑名单：子选择型（xxx_select/xxx_target/xxx_choice）+ 转换型 + 装备/锦囊类
         // 注：lianhuan 和 beige 已从黑名单移除（2026-06-18 P42c）— 服务端用 responseType 询问 yesNo
         // 鬼才（guicai）加入黑名单（2026-06-27）：服务端用 askAndPick 二合一选牌，客户端走通用选牌弹窗
-        const YESNO_BLACKLIST = new Set(['bagua', 'cixiong', 'zhuque_convert', 'ganglie_choice', 'fangzhu_ask', 'guicai',
+        // 鬼道（guidao）加入黑名单（2026-06-28）：同鬼才，服务端用 askAndPick 二合一选牌，客户端走通用选牌弹窗
+        const YESNO_BLACKLIST = new Set(['bagua', 'cixiong', 'zhuque_convert', 'ganglie_choice', 'fangzhu_ask', 'guicai', 'guidao',
             'lianhuan_selectCard', 'lianhuan_selectAction', 'lianhuan_selectTargets',
             'tianyi_target', 'jieyin_target', 'juece_target', 'leiji_target', 'lijian_selectTargets',
             'tuxi_target', 'rende_selectTarget', 'rende_selectCards', 'zhiheng_selectCards',
@@ -727,7 +732,8 @@ class GameResponseDialog {
 
         // 50 字符串兜底白名单（防御性保留，向后兼容）
         // guicai 已移除（2026-06-27）：改走通用选牌弹窗（服务端 askAndPick 二合一选牌）
-        const isYesNoByFallback = ['ganglie', 'ganglie_choice', 'cixiong', 'zhuque_convert', 'fankui', 'jianxiong', 'tieji', 'tuxi', 'luoyi', 'leiji', 'yiji', 'fangzhu_ask', 'jizhi', 'tiandu', 'guanxing', 'biyue', 'lianying', 'xiaoji', 'jingce', 'hangshang', 'mengjin', 'luoying', 'faen', 'songwei', 'qianxi', 'yingzi', 'jiushi', 'jijiu', 'niepan', 'bagua', 'zhiheng', 'tianyi', 'wusheng', 'longdan', 'guose', 'kurou', 'rende', 'qixi', 'lianhuan', 'lijian', 'jieyin', 'qingnang', 'luanji', 'luanwu', 'beige', 'fencheng', 'guidao', 'fanjian', 'juece', 'mieji', 'liuli'].includes(responseType);
+        // guidao 已移除（2026-06-28）：同 guicai，改走通用选牌弹窗（服务端 askAndPick 二合一选牌）
+        const isYesNoByFallback = ['ganglie', 'ganglie_choice', 'cixiong', 'zhuque_convert', 'fankui', 'jianxiong', 'tieji', 'tuxi', 'luoyi', 'leiji', 'yiji', 'fangzhu_ask', 'jizhi', 'tiandu', 'guanxing', 'biyue', 'lianying', 'xiaoji', 'jingce', 'hangshang', 'mengjin', 'luoying', 'faen', 'songwei', 'qianxi', 'yingzi', 'jiushi', 'jijiu', 'niepan', 'bagua', 'zhiheng', 'tianyi', 'wusheng', 'longdan', 'guose', 'kurou', 'rende', 'qixi', 'lianhuan', 'lijian', 'jieyin', 'qingnang', 'luanji', 'luanwu', 'beige', 'fencheng', 'fanjian', 'juece', 'mieji', 'liuli'].includes(responseType);
 
         const isYesNoType = isYesNoByDb || isYesNoByFallback;
 
