@@ -1,9 +1,9 @@
 /**
  * TengjiaSkill - 藤甲（防具装备技能）
  *
- * 技能描述：装备后，【南蛮入侵】【万箭齐发】和普通【杀】对你无效。
+ * 技能描述：装备后，【南蛮入侵】【万箭齐发】和普通【杀】对你无效；你受到火焰伤害时，伤害+1。
  * 技能类型：装备技能（被动）
- * 触发时点：beforeShaResolve（杀路径）+ beforeTargeted（AOE 路径）
+ * 触发时点：beforeShaResolve（杀路径）+ beforeTargeted（AOE 路径）+ onReceivingDamage（火伤+1）
  *
  * 设计说明（P25 修复 — 2026-06-13）：
  * - P1+P2 迁移时只触发 beforeTargeted 时点，但 ShaUseSystem 路径下 ctx.cancelled=true
@@ -13,9 +13,17 @@
  *   - sha 路径 → onBeforeShaResolve（走 ShaUseSystem.handleTimingBeforeShaResolve 的 dispatch）
  *   - AOE 路径 → onBeforeTargeted（走 GameEngine.executeAOE 的 dispatch）
  *
+ * 火伤+1 修复（2026-06-27）：
+ * - 旧实现只监听 beforeShaResolve + beforeTargeted，缺失"火焰伤害+1"
+ * - 客户端 Player.js:854 已实现火伤+1，服务端完全缺失，导致联机模式双端不一致
+ * - 修复：新增 onReceivingDamage 时点监听，火焰伤害+1
+ * - 同时 DamageSystem.dealDamageAsync 补充 skillRegistry.dispatchTiming('onReceivingDamage', ...)
+ *   让装备技能能收到该时点（原只有 triggerTiming，装备技能不会响应）
+ *
  * 官方规则：
  * - 藤甲防【南蛮入侵】【万箭齐发】+ 普通【杀】
  * - 藤甲**不防**【火杀】+【雷杀】（火杀能穿透藤甲是新版规则）
+ * - 藤甲受到火焰伤害时，伤害+1（火杀、火攻等所有火属性伤害源）
  *
  * 时点设计：
  * - beforeShaResolve 时点（已存在，ShaUseSystem.handleTimingBeforeShaResolve 触发）
@@ -24,6 +32,9 @@
  * - beforeTargeted 时点（已存在，GameEngine.executeAOE 触发）
  *   ctx = { source, target, cardKey, cancelled, ... }
  *   藤甲命中 → ctx.cancelled = true + ctx.cancelReason = 'tengjia'（AOE 防具路径）
+ * - onReceivingDamage 时点（DamageSystem.dealDamageAsync 触发，装备视角）
+ *   ctx = { target, source, amount, type, card, ... }
+ *   火焰伤害 → ctx.amount += 1（修改伤害金额）
  *
  * AI 决策：装备技能，自动触发，无需 aiShouldActivate
  *
@@ -41,8 +52,8 @@ export class TengjiaSkill extends EquipmentSkill {
             source: SKILL_SOURCES.EQUIPMENT,
             type: SKILL_TYPES.NORMAL,
             behavior: SKILL_BEHAVIORS.PASSIVE,
-            // P25 修复：监听两个时点（杀路径 + AOE 路径）
-            triggers: ['beforeShaResolve', 'beforeTargeted']
+            // 三个时点：杀路径 + AOE 路径 + 火伤+1
+            triggers: ['beforeShaResolve', 'beforeTargeted', 'onReceivingDamage']
         }, engine);
     }
 
@@ -133,6 +144,43 @@ export class TengjiaSkill extends EquipmentSkill {
             });
         }
     }
+
+    /**
+     * onReceivingDamage 时点（伤害结算路径）：装备藤甲 → 受到火焰伤害时伤害+1
+     * @param {object} ctx - onReceivingDamage 上下文
+     *   关键字段：target, source, amount, type ('normal' | 'fire' | 'thunder' | 'poison'), card
+     * @param {Player} player - 藤甲装备者（受到伤害的目标）
+     *
+     * 规则：
+     * - 仅对火焰伤害（type='fire'）生效
+     * - 青釭剑无视防具时跳过（ignoreArmorInDamage 含 source.id）
+     * - 修改 ctx.amount（DamageSystem 会读取该值作为最终伤害）
+     */
+    async onReceivingDamage(ctx, player) {
+        if (!ctx || !player) return;
+        // 仅火焰伤害触发
+        if (ctx.type !== 'fire') return;
+        // 防御性判断：仅 target 视角生效（藤甲装备者受到伤害）
+        if (ctx.target !== player) return;
+
+        const e = this.engine;
+
+        // 青釭剑无视防具（与 onBeforeShaResolve 保持一致）
+        if (e.ignoreArmorInDamage?.has(ctx.source?.id)) return;
+
+        ctx.amount += 1;
+        e.emit('equip_effect', {
+            playerId: player.id,
+            equip: '藤甲',
+            message: `藤甲：受到火焰伤害，伤害+1`
+        });
+        e.log(`${e.getPlayerLogName(player)} 的【藤甲】受到火焰伤害，伤害+1`, 'skill', {
+            playerId: player.id,
+            equip: 'tengjia',
+            originalAmount: ctx.amount - 1,
+            newAmount: ctx.amount
+        });
+    }
 }
 
 /**
@@ -145,7 +193,7 @@ export const TENGJIA_META = {
     type: SKILL_TYPES.NORMAL,
     behavior: SKILL_BEHAVIORS.PASSIVE,
     targetType: null,
-    triggers: ['beforeShaResolve', 'beforeTargeted'],
+    triggers: ['beforeShaResolve', 'beforeTargeted', 'onReceivingDamage'],
     revealBehavior: 'auto',
-    description: '装备后，【南蛮入侵】【万箭齐发】和普通【杀】对你无效。'
+    description: '装备后，【南蛮入侵】【万箭齐发】和普通【杀】对你无效；你受到火焰伤害时，伤害+1。'
 };

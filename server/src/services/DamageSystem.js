@@ -59,7 +59,12 @@ export class DamageSystem {
 
         await e.triggerTiming('onReceivingDamage', { target, source, amount, type, skillType: 'hero' });
         if (target && target.equipments) {
-            await e.triggerTiming('onReceivingDamage', { target, source, amount, type, skillType: 'equip' });
+            const equipCtx = { target, source, amount, type, card, skillType: 'equip' };
+            await e.triggerTiming('onReceivingDamage', equipCtx);
+            // 装备技能（藤甲火伤+1）由 SkillRegistry dispatch
+            await e.skillRegistry?.dispatchTiming('onReceivingDamage', equipCtx, target);
+            // 同步 dispatch 修改后的 amount 回局部变量
+            amount = equipCtx.amount;
         }
         await e.triggerTiming('onReceivingDamage', { target, source, amount, type, skillType: 'other' });
 
