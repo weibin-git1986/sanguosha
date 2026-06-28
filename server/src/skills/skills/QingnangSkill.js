@@ -40,6 +40,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class QingnangSkill extends ActiveSkill {
     constructor(meta, engine) {
@@ -104,9 +105,9 @@ export class QingnangSkill extends ActiveSkill {
                 responseType: 'qingnang_selectCard',
                 reason: '请选择要弃置的手牌',
                 availableCards: player.handCards.map(c => ({ id: c.id, suit: c.suit, rank: c.rank, name: c.name })),
-                timeout: e.TIMEOUT_CONFIG?.COUNTDOWN_TIMES?.DEFAULT
+                timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
             });
-            const cardResp = await e.waitForResponse(player.id, 'qingnang_selectCard', e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT);
+            const cardResp = await e.waitForResponse(player.id, 'qingnang_selectCard', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
             selectedCard = player.handCards.find(c => c.id === cardResp.cardId) || player.handCards[0];
         }
 
@@ -131,9 +132,9 @@ export class QingnangSkill extends ActiveSkill {
                 responseType: 'qingnang_selectTarget',
                 reason: '请选择回复体力的目标',
                 availableTargets: validTargets.map(p => ({ id: p.id, name: p.name, hp: p.hp, maxHp: p.maxHp })),
-                timeout: e.TIMEOUT_CONFIG?.COUNTDOWN_TIMES?.DEFAULT
+                timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
             });
-            const targetResp = await e.waitForResponse(player.id, 'qingnang_selectTarget', e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT);
+            const targetResp = await e.waitForResponse(player.id, 'qingnang_selectTarget', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
             target = validTargets.find(p => p.id === targetResp.targetId) || validTargets[0];
         }
 
@@ -151,7 +152,7 @@ export class QingnangSkill extends ActiveSkill {
 
         // 5. 弃牌
         // P47 修复：暗双将亮将已由 activateSkill 入口统一处理，此处不再调用 checkAndRevealForSkill
-        await e.discardCards(player, [selectedCard], 'qingnang');
+        await e.discardCards([selectedCard], player, 'qingnang');
 
         // 6. 目标回复1点体力（统一调 HealSystem.healAsync）
         //    第 31 批 P31b（2026-06-15）：不再硬编码 target.hp = Math.min(...)
