@@ -27,6 +27,7 @@
  */
 
 import { BaseSkill, SKILL_SOURCES, SKILL_TYPES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class HujiaSkill extends BaseSkill {
     constructor(meta, engine) {
@@ -58,6 +59,9 @@ export class HujiaSkill extends BaseSkill {
         // 找其他魏势力角色
         const weiHelpers = this._findWeiHelpers(player);
         if (weiHelpers.length === 0) return;
+
+        // 暗双将模式：主公确认发动护驾后亮将
+        this.engine.checkAndRevealForSkill(player, '护驾');
 
         this.engine.log(`${player.name} 发动【护驾】，请求魏国角色出闪`, 'skill', { playerId: player.id, skill: 'hujia' });
         this.engine.emit('skill_activated', {
@@ -165,7 +169,7 @@ export class HujiaSkill extends BaseSkill {
         }
 
         // 人类玩家：发送响应请求
-        const tc = this.engine.TIMEOUT_CONFIG || {};
+        const tc = TIMEOUT_CONFIG;
         const countdown = tc.COUNTDOWN_TIMES?.DEFAULT || 15;
         const respTimeout = tc.RESPONSE_TIMEOUTS?.DEFAULT || 15000;
 

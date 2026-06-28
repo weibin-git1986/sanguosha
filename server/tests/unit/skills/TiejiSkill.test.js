@@ -79,7 +79,7 @@ describe('TiejiSkill - 构造与元数据', () => {
         expect(TIEJI_META.source).toBe(SKILL_SOURCES.HERO);
         expect(TIEJI_META.type).toBe('active');
         expect(TIEJI_META.triggers).toEqual(['canRespondShan']);
-        expect(TIEJI_META.revealBehavior).toBe('auto');
+        expect(TIEJI_META.revealBehavior).toBe('prompt');  // 与 shared/skills.js 对齐
     });
 
     it('应继承 ActiveSkill，triggers=[canRespondShan]', () => {

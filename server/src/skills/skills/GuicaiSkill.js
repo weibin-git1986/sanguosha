@@ -221,6 +221,6 @@ export const GUICAI_META = {
     behavior: SKILL_BEHAVIORS.ACTIVE,
     targetType: null,
     triggers: ['judgeOn'],  // 判定进行时时点
-    revealBehavior: 'auto',
+    revealBehavior: 'prompt',  // 与 shared/skills.js 对齐：玩家选择是否发动
     description: '当一名角色的判定牌生效前，你可以打出一张手牌代替之。'
 };

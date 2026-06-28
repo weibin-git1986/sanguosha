@@ -86,7 +86,7 @@ describe('TuxiSkill - 构造与元数据', () => {
         expect(TUXI_META.triggers).toEqual(['beforeDraw_skipPhase']);
         // 旧的以技能名命名的时点不应再出现
         expect(TUXI_META.triggers).not.toContain('beforeDrawPhaseTuxi');
-        expect(TUXI_META.revealBehavior).toBe('auto');
+        expect(TUXI_META.revealBehavior).toBe('prompt');  // 与 shared/skills.js 对齐
     });
 
     it('应继承 ActiveSkill，triggers 包含流程节点时点', () => {

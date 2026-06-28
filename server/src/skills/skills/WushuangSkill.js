@@ -49,6 +49,13 @@ export class WushuangSkill extends LockedSkill {
      */
     getRequiredShanCountForSha(user, target, card, ctx) {
         if (user.isDead || target.isDead) return 1;
+        // 暗双将模式：无双生效时自动亮将（revealBehavior='auto'，fire-and-forget）
+        // user 即无双重叠方（SkillRegistry 仅查询 user 的技能实例）
+        if (this.engine?.revealHiddenSkillIfNeeded) {
+            this.engine.revealHiddenSkillIfNeeded(this._owner || user, '无双').catch(err => {
+                console.error('[WushuangSkill] revealHiddenSkillIfNeeded 失败:', err);
+            });
+        }
         return 2;
     }
 
@@ -65,6 +72,13 @@ export class WushuangSkill extends LockedSkill {
     getRequiredShaCountForJuedou(attacker, defender, card, ctx) {
         // 无双对自己的决斗和对方的决斗都生效
         if (attacker.isDead || defender.isDead) return 1;
+        // 暗双将模式：无双生效时自动亮将（revealBehavior='auto'，fire-and-forget）
+        // this._owner 即无双重叠方（SkillRegistry 扫描决斗双方技能实例）
+        if (this.engine?.revealHiddenSkillIfNeeded && this._owner) {
+            this.engine.revealHiddenSkillIfNeeded(this._owner, '无双').catch(err => {
+                console.error('[WushuangSkill] revealHiddenSkillIfNeeded 失败:', err);
+            });
+        }
         return 2;
     }
 }

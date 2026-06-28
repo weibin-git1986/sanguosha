@@ -247,7 +247,7 @@ export const WUSHENG_META = {
     behavior: SKILL_BEHAVIORS.ACTIVE,
     targetType: null,
     triggers: ['onActivateSkill'],
-    revealBehavior: 'auto',
+    revealBehavior: 'prompt',  // 与 shared/skills.js 对齐：玩家选择是否发动
     cardConvert: true,  // 标记为卡牌转换技能
     isConvert: true,
     description: '你可以将红色牌当【杀】使用或打出。'

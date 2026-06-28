@@ -115,6 +115,8 @@ export class BaseSkill {
         if (!player.markers[this.id]) {
             player.markers[this.id] = {};
         }
+        // 存储 owner 引用，供纯被动查询接口技能（如无双）在统一查询入口中触发亮将
+        this._owner = player;
     }
 
     /**
@@ -122,6 +124,7 @@ export class BaseSkill {
      */
     onDetach(player) {
         delete player.markers[this.id];
+        this._owner = null;
     }
 
     /**

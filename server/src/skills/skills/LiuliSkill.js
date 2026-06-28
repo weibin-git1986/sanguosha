@@ -97,6 +97,9 @@ export class LiuliSkill extends BaseSkill {
         }
         if (!activate) return;
 
+        // 暗双将模式：玩家确认发动流离后亮将（AI + 人类统一覆盖）
+        this.engine.checkAndRevealForSkill(player, '流离');
+
         // AI 选择目标
         let newTarget = null;
         if (player.isAI) {

@@ -30,6 +30,7 @@
  */
 
 import { BaseSkill, SKILL_SOURCES, SKILL_TYPES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class JijiangSkill extends BaseSkill {
     constructor(meta, engine) {
@@ -61,6 +62,9 @@ export class JijiangSkill extends BaseSkill {
         // 找其他蜀势力角色
         const shuHelpers = this._findShuHelpers(player);
         if (shuHelpers.length === 0) return;
+
+        // 暗双将模式：主公确认发动激将后亮将
+        this.engine.checkAndRevealForSkill(player, '激将');
 
         this.engine.log(`${player.name} 发动【激将】，请求蜀国角色出杀`, 'skill', { playerId: player.id, skill: 'jijiang' });
         this.engine.emit('skill_activated', {
@@ -170,7 +174,7 @@ export class JijiangSkill extends BaseSkill {
         }
 
         // 人类玩家：发送响应请求
-        const tc = this.engine.TIMEOUT_CONFIG || {};
+        const tc = TIMEOUT_CONFIG;
         const countdown = tc.COUNTDOWN_TIMES?.DEFAULT || 15;
         const respTimeout = tc.RESPONSE_TIMEOUTS?.DEFAULT || 15000;
 

@@ -202,6 +202,6 @@ export const JIANXIONG_META = {
     behavior: SKILL_BEHAVIORS.ACTIVE,
     targetType: null,
     triggers: ['afterDamage'],  // 受伤害后时点
-    revealBehavior: 'auto',
+    revealBehavior: 'prompt',  // 与 shared/skills.js 对齐：玩家选择是否发动
     description: '当你受到伤害后，你可以获得对你造成伤害的牌。'
 };

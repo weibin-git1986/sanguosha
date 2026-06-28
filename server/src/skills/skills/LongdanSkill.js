@@ -249,7 +249,7 @@ export const LONGDAN_META = {
     behavior: SKILL_BEHAVIORS.ACTIVE,
     targetType: null,
     triggers: ['onActivateSkill'],
-    revealBehavior: 'auto',
+    revealBehavior: 'prompt',  // 与 shared/skills.js 对齐：玩家选择是否发动
     cardConvert: true,
     isConvert: true,
     description: '你可以将【杀】当【闪】、【闪】当【杀】使用或打出。'

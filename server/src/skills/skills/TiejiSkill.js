@@ -155,6 +155,6 @@ export const TIEJI_META = {
     behavior: SKILL_BEHAVIORS.ACTIVE,
     targetType: 'ENEMY',
     triggers: ['canRespondShan'],
-    revealBehavior: 'auto',  // 暗双将模式自动亮将（checkAndRevealForSkill）
+    revealBehavior: 'prompt',  // 与 shared/skills.js 对齐：玩家选择是否发动（checkAndRevealForSkill）
     description: '当你使用【杀】指定目标后，你可以进行判定，若结果为红色，该角色不能使用【闪】响应此【杀】。'
 };

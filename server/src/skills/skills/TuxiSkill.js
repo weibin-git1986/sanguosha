@@ -218,6 +218,6 @@ export const TUXI_META = {
     behavior: SKILL_BEHAVIORS.ACTIVE,
     targetType: 'ENEMY',
     triggers: ['beforeDraw_skipPhase'],  // 流程节点时点：摸牌前判断是否跳过摸牌
-    revealBehavior: 'auto',  // 暗双将模式自动亮将（checkAndRevealForSkill）
+    revealBehavior: 'prompt',  // 与 shared/skills.js 对齐：玩家选择是否发动（checkAndRevealForSkill）
     description: '摸牌阶段，你可以放弃摸牌，然后从至多两名其他角色的手牌中各获得一张牌。'
 };
