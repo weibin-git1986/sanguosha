@@ -545,12 +545,14 @@ export class LimitedSkill extends BaseSkill {
 
     /**
      * 标记限定技已使用
+     *
+     * 注意：本方法仅设置玩家 marker（用于 canUse 判断）。
+     * 全局使用计数由 GameEngine.activateSkill → recordSkillUsed 统一维护
+     * （TurnManager.recordSkillUsed 使用 skillUsedInGame Map 的 .set() 记录次数）。
+     * 此处不再重复操作 skillUsedInGame，避免与 activateSkill 的 recordSkillUsed 双重记录。
      */
     markUsed(player) {
         this.setMarker(player, 'usedInGame', true);
-        if (this.engine?.skillUsedInGame) {
-            this.engine.skillUsedInGame.add(`${player.id}:${this.id}`);
-        }
     }
 }
 
