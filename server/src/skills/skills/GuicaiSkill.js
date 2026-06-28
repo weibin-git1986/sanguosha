@@ -29,9 +29,20 @@
  * 双端不一致（详见 MIGRATION_CLIENT_TODO.md）：
  * - 客户端 trigger='beforeJudge'
  * - 服务端类化用 judgeOn
+ *
+ * Bug 修复（2026-06-27）：
+ * - 人类玩家分支由"取第一张手牌"改为 askAndPick 二合一选牌（符合官方"打出一张手牌"语义）
+ * - reason 中显式包含判定牌的花色与点数（用户反馈：鬼才询问时应在消息中显示花色）
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+
+const SUIT_NAMES = {
+    heart: '♥', spade: '♠', club: '♣', diamond: '♦'
+};
+const SUIT_NAMES_CN = {
+    heart: '红桃', spade: '黑桃', club: '草花', diamond: '方块'
+};
 
 export class GuicaiSkill extends ActiveSkill {
     constructor(meta, engine) {
@@ -65,29 +76,51 @@ export class GuicaiSkill extends ActiveSkill {
         // 1. 检查手牌（鬼才限手牌）
         if (!self.handCards || self.handCards.length === 0) return null;
 
-        // 2. 询问发动
-        const useGuicai = await e.askSkillUse(self, {
-            responseType: 'guicai',
-            skillName: '鬼才',
-            reason: `【${judgeCard.name || judgeCard.key}】判定结果为【${resultCard.name}】${resultCard.suit === 'heart' || resultCard.suit === 'diamond' ? '（红桃/方块）' : '（黑桃/草花）'}，是否使用【鬼才】替换？`,
-            sourcePlayerId: player.id,
-            judgeCard: e.judgeSystem?._toJSON ? e.judgeSystem._toJSON(judgeCard) : judgeCard,
-            judgeResult: e.judgeSystem?._toJSON ? e.judgeSystem._toJSON(resultCard) : resultCard
-        });
-        if (!useGuicai) return null;
+        // 2. 构造 reason（包含判定牌花色与点数）
+        const judgeName = judgeCard.name || judgeCard.key || '';
+        const suitIcon = SUIT_NAMES[resultCard.suit] || '';
+        const suitNameCN = SUIT_NAMES_CN[resultCard.suit] || resultCard.suit;
+        const reason = `【${judgeName}】判定结果为${suitIcon}${resultCard.rank}【${resultCard.name}】（${suitNameCN}），是否使用【鬼才】打出一张手牌代替之？`;
+        const judgeCardJson = e.judgeSystem?._toJSON ? e.judgeSystem._toJSON(judgeCard) : judgeCard;
+        const resultCardJson = e.judgeSystem?._toJSON ? e.judgeSystem._toJSON(resultCard) : resultCard;
 
-        // 3. 暗双将亮将
-        e.checkAndRevealForSkill(self, '鬼才');
-
-        // 4. 选牌（玩家选择 / AI 决策）
+        // 3. 询问发动 + 选牌
         let replaceCard;
         if (self.isAI) {
+            // AI：先询问是否发动（AI 默认发动），再用智能选牌
+            const useGuicai = await e.askSkillUse(self, {
+                responseType: 'guicai',
+                skillName: '鬼才',
+                reason,
+                sourcePlayerId: player.id,
+                extraEmitData: {
+                    judgeCard: judgeCardJson,
+                    judgeResult: resultCardJson
+                }
+            });
+            if (!useGuicai) return null;
             replaceCard = this._aiSelectReplaceCard(self, judgeCard, resultCard, e);
         } else {
-            // 玩家选择：从手牌选一张
-            replaceCard = self.handCards[0]; // 简化：取第一张（实际由客户端选择）
+            // 人类玩家：askAndPick 二合一选牌（玩家选一张手牌 = 决定发动 + 选哪张牌）
+            const pickResult = await e.askAndPick(self, {
+                responseType: 'guicai',
+                skillName: '鬼才',
+                reason,
+                sourcePlayerId: player.id,
+                pickFrom: 'card',
+                extraEmitData: {
+                    judgeCard: judgeCardJson,
+                    judgeResult: resultCardJson,
+                    availableCards: self.handCards.map(c => e.judgeSystem?._toJSON ? e.judgeSystem._toJSON(c) : c)
+                }
+            });
+            if (!pickResult.used || !pickResult.cardId) return null;
+            replaceCard = self.handCards.find(c => c.id === pickResult.cardId);
         }
         if (!replaceCard) return null;
+
+        // 4. 暗双将亮将（触发技走非 activateSkill 路径，需在技能类内部调用亮将）
+        e.checkAndRevealForSkill?.(self, '鬼才');
 
         // 5. 移除手牌
         self.handCards = self.handCards.filter(c => c.id !== replaceCard.id);

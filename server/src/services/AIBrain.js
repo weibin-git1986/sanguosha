@@ -669,20 +669,14 @@ export class AIBrain {
     }
 
     decideTuxi(player) {
+        // 2026-06-28 用户指示：更激进策略（敌人大于等于1才发动）
+        // - 移除旧的 enemyHandCount < 3 限制（太保守）
+        // - 至少有 1 个有效目标（有手牌的敌人）才发动
         const validTargets = this.getTuxiTargets(player);
         if (validTargets.length === 0) return null;
 
-        let use = true;
-        const enemyHandCount = validTargets.reduce((sum, t) => sum + t.handCards.length, 0);
-        if (enemyHandCount < 3 && validTargets.length < 2) {
-            use = false;
-        }
-
-        if (use) {
-            const targets = validTargets.slice(0, Math.min(2, validTargets.length));
-            return { action: 'useSkill', skillId: 'tuxi', targetIds: targets.map(t => t.id) };
-        }
-        return null;
+        const targets = validTargets.slice(0, Math.min(2, validTargets.length));
+        return { action: 'useSkill', skillId: 'tuxi', targetIds: targets.map(t => t.id) };
     }
 
     decideLuoyi(player) {

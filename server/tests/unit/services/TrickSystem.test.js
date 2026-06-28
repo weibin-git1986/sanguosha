@@ -144,6 +144,17 @@ describe('TrickSystem - 帷幕 + AOE 黑色锦囊集成', () => {
             executeShaResponse: vi.fn().mockResolvedValue({ dodged: false }),
             executeShanResponse: vi.fn().mockResolvedValue({ dodged: false }),
             dealDamageAsync: vi.fn().mockResolvedValue(undefined),
+            // 模拟 GameEngine.getCounterClockwiseTargets：从 fromPlayer 下家开始按座次逆时针排列的存活玩家（不含 fromPlayer）
+            getCounterClockwiseTargets: (fromPlayer) => {
+                const idx = players.findIndex(p => p.id === fromPlayer.id);
+                if (idx === -1) return players.filter(p => !p.isDead && p.id !== fromPlayer.id);
+                const result = [];
+                for (let i = 1; i <= players.length; i++) {
+                    const p = players[(idx + i) % players.length];
+                    if (!p.isDead && p.id !== fromPlayer.id) result.push(p);
+                }
+                return result;
+            },
             // 模拟 beforeTargeted 时点：有帷幕 + 黑色锦囊 → cancelled
             triggerTiming: vi.fn().mockImplementation(async (timing, ctx) => {
                 if (timing !== 'beforeTargeted') return;

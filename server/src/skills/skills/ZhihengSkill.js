@@ -39,6 +39,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class ZhihengSkill extends ActiveSkill {
     constructor(meta, engine) {
@@ -114,9 +115,9 @@ export class ZhihengSkill extends ActiveSkill {
                 responseType: 'zhiheng_selectCards',
                 reason: '请选择要弃置的任意张牌（手牌/装备）',
                 availableCards: allCards.map(c => c.toJSON ? c.toJSON() : { ...c }),
-                timeout: e.TIMEOUT_CONFIG?.COUNTDOWN_TIMES?.DEFAULT
+                timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
             });
-            const cardResp = await e.waitForResponse(player.id, 'zhiheng_selectCards', e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT);
+            const cardResp = await e.waitForResponse(player.id, 'zhiheng_selectCards', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
             selectedCardIds = Array.isArray(cardResp.cardIds) ? cardResp.cardIds : (cardResp.cardId ? [cardResp.cardId] : []);
         }
 

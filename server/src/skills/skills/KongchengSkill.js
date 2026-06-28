@@ -4,21 +4,25 @@
  * 技能描述：锁定技，当你没有手牌时，你不能成为【杀】或【决斗】的目标。
  *
  * 技能类型：锁定技（type: 'locked'）
- * 触发方式：纯被动（统一查询接口，不监听时点）
+ * 触发时点：beforeTargeted（成为目标前时点）
  *
- * 设计说明（方案 E：技能类化迁移，第 12 批锁定技）：
- * - 完美复刻 GameEngine.handleTimingBeforeTargeted (GameEngine.js:5187-5193) 的空城处理
- * - 通过统一查询接口 canBeTargetedByCard 实现
+ * 设计说明（方案 E：技能类化迁移，第 12 批锁定技 + #9 emit 下沉）：
+ * - 完美复刻 GameEngine.handleTimingBeforeTargeted 的空城处理（已下沉到本类）
+ * - 通过 canBeTargetedByCard 统一查询接口判断 + onBeforeTargeted 时点处理副作用
  * - **官方规则完全对齐**：
  *   - 条件：自己没有手牌
  *   - 效果：不能成为【杀】或【决斗】的目标
  * - 锁定技永远发动（aiShouldActivate 默认返回 true）
  * - 不需持久化状态（手牌 = 0 是瞬时状态）
  *
- * 旧实现位置（保留作为兜底，本类通过 skillMigration.kongcheng 开关切换）：
- * - GameEngine.handleTimingBeforeTargeted (GameEngine.js:5187-5193)
- * - GameEngine.executeKongcheng (GameEngine.js:4544-4548)
- * - SkillExecutor.executeKongcheng (SkillExecutor.js:617-627, 已死代码)
+ * emit 下沉（2026-06-27）：
+ * - 副作用（reveal/log/emit skill_activated/cancelled）从 GameEngine 下沉到本类 onBeforeTargeted
+ * - GameEngine.handleTimingBeforeTargeted 改为无条件 dispatchTiming('beforeTargeted', ctx, target)
+ *
+ * 旧实现位置（已下沉到本类，GameEngine 内联代码已删除）：
+ * - GameEngine.handleTimingBeforeTargeted (GameEngine.js, 空城分支)
+ * - GameEngine.executeKongcheng (GameEngine.js, 已死代码)
+ * - SkillExecutor.executeKongcheng (SkillExecutor.js, 已死代码)
  *
  * 双端不一致（详见 MIGRATION_CLIENT_TODO.md）：
  * - 客户端无独立的 executeKongcheng，由 trigger='phaseUse' 决定（但实际是被动过滤）
@@ -33,12 +37,12 @@ export class KongchengSkill extends LockedSkill {
             ...meta,
             source: SKILL_SOURCES.HERO,
             behavior: SKILL_BEHAVIORS.PASSIVE,
-            triggers: []  // 纯被动，用统一查询接口
+            triggers: ['beforeTargeted']  // 注册 beforeTargeted 时点
         }, engine);
     }
 
     /**
-     * 是否可以被某张卡牌选为目标
+     * 是否可以被某张卡牌选为目标（查询接口，AI 选目标用）
      * 完美复刻 官方规则"当你没有手牌时，你不能成为【杀】或【决斗】的目标"
      *
      * @param {Player} player - 待作为目标的玩家（即"自己"）
@@ -50,6 +54,29 @@ export class KongchengSkill extends LockedSkill {
         if (player.handCards.length > 0) return true;
         // 手牌为空 + 杀/决斗 → 过滤
         return !(cardKey === 'sha' || cardKey === 'juedou');
+    }
+
+    /**
+     * beforeTargeted 时点处理：副作用（reveal/log/emit + cancelled）
+     * 下沉自 GameEngine.handleTimingBeforeTargeted 的空城分支
+     *
+     * @param {object} context - { source, target, cardKey, card, cancelled, cancelReason }
+     * @param {Player} player - 被选为目标的玩家（即"自己"）
+     */
+    async onBeforeTargeted(context, player) {
+        if (!context || !player || player.isDead) return;
+        if (context.cancelled) return;  // 已被其他技能取消
+
+        const { cardKey, card } = context;
+        if (this.canBeTargetedByCard(player, cardKey, card, context)) return;  // 可以成为目标 → 不处理
+
+        const e = this.engine;
+        const cardName = cardKey === 'sha' ? '杀' : '决斗';
+        await e.revealHiddenSkillIfNeeded(player, '空城');
+        e.log(`${e.getPlayerLogName(player)} 发动【空城】，手牌为空时不可成为【${cardName}】的目标`, 'skill', { playerId: player.id, skill: 'kongcheng' });
+        e.emit('skill_activated', { playerId: player.id, skillId: 'kongcheng', message: `空城：不可被${cardName}` });
+        context.cancelled = true;
+        context.cancelReason = `目标空城，不可被${cardName}`;
     }
 }
 
@@ -64,7 +91,7 @@ export const KONGCHENG_META = {
     type: 'locked',
     behavior: SKILL_BEHAVIORS.PASSIVE,
     targetType: 'SELF',
-    triggers: [],
+    triggers: ['beforeTargeted'],
     revealBehavior: 'auto',  // 锁定技在杀/决斗时自动亮将
     description: '锁定技，当你没有手牌时，你不能成为【杀】或【决斗】的目标。'
 };

@@ -69,11 +69,10 @@ export class QinglongSkill extends EquipmentSkill {
         const { target } = ctx;
         if (!target || target.isDead) return;
 
-        // 手牌有可用【杀】（包括火杀/雷杀/冰杀变种）
-        const shaCards = (player.handCards || []).filter(c =>
-            ['sha', 'huosha', 'leisha', 'bing_sha'].includes(c.key)
-        );
-        if (shaCards.length === 0) return;
+        // 通过统一接口获取所有可用杀牌（含转换牌：龙胆闪→杀、武圣红牌→杀等）
+        // 不硬编码技能 ID，完全数据驱动（与 SKILL_CONVERT_MAP.sha 对应）
+        const availableCards = e.skillRegistry?.getAvailableShaCards(player) || [];
+        if (availableCards.length === 0) return;
 
         // 复用 askAndPick 统一接口（与原内联代码同模式）
         const qinglongResp = await e.askAndPick(player, {
@@ -82,11 +81,11 @@ export class QinglongSkill extends EquipmentSkill {
             reason: '青龙偃月刀：是否继续出杀？',
             extraEmitData: {
                 targetId: target.id,
-                availableCards: shaCards.map(c => c.toJSON ? c.toJSON() : c)
+                availableCards: availableCards.map(({ card }) => card.toJSON ? card.toJSON() : card)
             },
             pickFrom: 'card',
             // AI 默认选第一张可用的杀
-            aiPick: () => ({ used: true, cardId: shaCards[0].id })
+            aiPick: () => ({ used: true, cardId: availableCards[0].card.id })
         });
 
         const continueSha = qinglongResp.used && qinglongResp.cardId;
@@ -95,6 +94,9 @@ export class QinglongSkill extends EquipmentSkill {
         if (continueSha) {
             ctx.continueSha = true;
             ctx.continueShaCardId = continueShaCardId;
+            // 反查 convertedBy（通过统一接口），供 ShaUseSystem 续杀分支标记转换
+            const found = availableCards.find(({ card }) => card.id === continueShaCardId);
+            ctx.continueShaConvertedBy = found ? found.convertedBy : null;
         }
     }
 }

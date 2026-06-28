@@ -44,6 +44,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class LijianSkill extends ActiveSkill {
     constructor(meta, engine) {
@@ -138,9 +139,9 @@ export class LijianSkill extends ActiveSkill {
                 responseType: 'lijian_selectTargets',
                 reason: '请选择两名男性角色进行【离间】',
                 availableTargets: maleTargets.map(p => ({ id: p.id, name: p.name, gender: p.gender })),
-                timeout: e.TIMEOUT_CONFIG?.COUNTDOWN_TIMES?.DEFAULT
+                timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
             });
-            const targetResp = await e.waitForResponse(player.id, 'lijian_selectTargets', e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT);
+            const targetResp = await e.waitForResponse(player.id, 'lijian_selectTargets', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
             const selectedIds = Array.isArray(targetResp.targetIds) ? targetResp.targetIds : (targetResp.targetId ? [targetResp.targetId] : []);
             const selected = selectedIds
                 .map(id => maleTargets.find(p => p.id === id))

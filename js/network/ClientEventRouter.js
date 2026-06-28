@@ -62,6 +62,7 @@ class ClientEventRouter {
             'all_ready': (data) => this.game.onAllReady?.(data),
             'judge_retouch': (data) => this._onJudgeRetouch(data),
             'player_flip': (data) => this._onPlayerFlip(data),
+            'jiu_used': (data) => this._onJiuUsed(data),
             'player_disconnected': (data) => this._onPlayerDisconnected(data)
         };
         for (const [eventName, handler] of Object.entries(simpleEvents)) {
@@ -173,6 +174,13 @@ class ClientEventRouter {
         this.queueAction('player_flip', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
             this.game.handleRemotePlayerFlip?.(data);
+        });
+    }
+
+    _onJiuUsed(data) {
+        this.queueAction('jiu_used', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.handleRemoteJiuUsed?.(data);
         });
     }
 

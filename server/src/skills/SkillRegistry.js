@@ -356,9 +356,11 @@ export class SkillRegistry {
      * P3.6 整合：伤害聚合（从 SkillEffectHandler 迁入）
      *
      * 计算某次伤害的最终值（聚合所有相关技能）：
-     * 1. 裸衣（luoyiPlayers Set 中）→ 伤害+1
-     * 2. 各技能的 getDamageBonus（聚合）
-     * 3. 各技能的 getDamageReduction（聚合）
+     * 1. 各技能的 getDamageBonus（聚合，如 LuoyiSkill 读自身 marker）
+     * 2. 各技能的 getDamageReduction（聚合）
+     *
+     * 重构（2026-06-27）：删除 luoyiPlayers 硬编码分支，完全依赖 getDamageBonuses 统一接口
+     * LuoyiSkill.getDamageBonus 已实现，读 player.markers.luoyi.active
      *
      * @param {object} source - 伤害来源
      * @param {object} target - 伤害目标
@@ -370,24 +372,14 @@ export class SkillRegistry {
         let modifiedDamage = baseDamage;
         const modifiers = [];
 
-        // 1) 裸衣（luoyiPlayers Set 中）→ 伤害+1
-        if (this.engine && this.engine.luoyiPlayers && this.engine.luoyiPlayers.has(source.id)) {
-            modifiedDamage += 1;
-            modifiers.push('luoyi');
-        }
-
-        // 2) 攻击方技能加成
+        // 1) 攻击方技能加成（统一通过 getDamageBonus 接口聚合）
         if (source) {
             modifiedDamage += this.getDamageBonuses(source, target, { damageType });
-            if (modifiers.length > 0 && modifiers[0] === 'luoyi') {
-                // luoyi 已记录，不重复
-            } else {
-                const bonuses = this._getDamageBonusIds(source, target, { damageType });
-                modifiers.push(...bonuses);
-            }
+            const bonuses = this._getDamageBonusIds(source, target, { damageType });
+            modifiers.push(...bonuses);
         }
 
-        // 3) 防御方技能减伤
+        // 2) 防御方技能减伤
         if (target) {
             modifiedDamage -= this.getDamageReductions(target, source, { damageType });
             const reductions = this._getDamageReductionIds(target, source, { damageType });
@@ -915,6 +907,64 @@ export class SkillRegistry {
                 });
             }
         }
+        return result;
+    }
+
+    /**
+     * 获取玩家所有可用的杀牌（含转换牌）— 数据驱动，不硬编码技能 ID
+     *
+     * 用于"需要打出/使用杀"的场景（青龙偃月刀续杀、借刀杀人等），
+     * 与客户端 getAvailableConverts('sha', player) + SKILL_CONVERT_MAP.sha 对应。
+     *
+     * 实现：遍历所有 isConvert=true 的技能实例，对每个技能的候选牌
+     * 用 getConvertTo(card) 检查能否转成 'sha'，能转的加入结果。
+     *
+     * @param {object} player
+     * @returns {Array<{card: Card, convertedBy: string|null}>}
+     *   - convertedBy=null 表示真杀（含火杀/雷杀/冰杀变种）
+     *   - convertedBy=<skillId> 表示转换杀（龙胆闪→杀、武圣红牌→杀等）
+     */
+    getAvailableShaCards(player) {
+        if (!player) return [];
+        const result = [];
+        const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
+
+        // 1. 真杀 + 杀变种
+        for (const c of (player.handCards || [])) {
+            if (shaKeys.includes(c.key)) {
+                result.push({ card: c, convertedBy: null });
+            }
+        }
+
+        // 2. 转换技：遍历所有 isConvert=true 的技能
+        const instanceMap = this._playerSkills.get(player.id);
+        if (!instanceMap) return result;
+
+        for (const [skillId, instance] of instanceMap.entries()) {
+            if (!instance.isConvert) continue;
+            if (typeof instance.getConvertibleCards !== 'function') continue;
+
+            let convertibleCards = [];
+            try {
+                convertibleCards = instance.getConvertibleCards(player);
+            } catch (e) {
+                continue;
+            }
+
+            for (const c of convertibleCards) {
+                // 用 getConvertTo(card) 检查该技能能否将这张牌转成杀
+                const convertTo = typeof instance.getConvertTo === 'function'
+                    ? instance.getConvertTo(c)
+                    : null;
+                if (convertTo === 'sha') {
+                    // 去重：避免同一张牌被多个技能重复加入
+                    if (!result.find(x => x.card.id === c.id)) {
+                        result.push({ card: c, convertedBy: skillId });
+                    }
+                }
+            }
+        }
+
         return result;
     }
 

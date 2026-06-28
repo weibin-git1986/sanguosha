@@ -10,7 +10,7 @@
  *   3. 若判定为红色：context.responded = false（目标不能闪）
  *   4. 若判定为黑色：效果不触发
  *
- * 设计说明（方案 E：技能类化迁移）：
+ * 设计说明（方案 E：技能类化迁移 + #10 铁骑统一 dispatchTiming）：
  * - 完美复刻 GameEngine.handleTimingCanRespondShan 中铁骑的处理逻辑
  * - 通过统一时点 canRespondShan 注册（不是 onShaUse 之后）
  * - 状态：每次使用杀时询问，不需持久化状态
@@ -18,16 +18,19 @@
  * - 复用 GameEngine.performJudge 通用判定
  * - 复用 GameEngine.checkAndRevealForSkill 暗双将亮将
  *
- * 时点路由说明（重要）：
+ * 时点路由说明（#10 统一 dispatchTiming 签名，2026-06-27）：
  * - 铁骑的真实时点应该是"使用杀后 + 目标响应闪前"——即 canRespondShan 时点
  * - 触发者（sourcePlayer）的铁骑，影响目标（target）的响应能力
- * - dispatchTiming 接收的 player 参数代表"被检查的玩家"，所以需要特殊处理：
- *   本类内部判断 sourcePlayer.id === 自己的 owner.id（player.id）
+ * - dispatchTiming 标准签名：player 参数 = 技能拥有者（sourcePlayer）
+ *   - GameEngine 调用：dispatchTiming('canRespondShan', context, sourcePlayer)
+ *   - TiejiSkill.onCanRespondShan 第二个参数 _owner 就是 sourcePlayer（即"自己"）
+ *   - 目标通过 context.player 获取
+ * - 不再需要 _isOwnedBy 检查（dispatchTiming 已路由到正确的技能实例）
  *
- * 旧实现位置（保留作为兜底，本类通过 skillMigration.tieji 开关切换）：
- * - GameEngine.handleTimingCanRespondShan (GameEngine.js:5283-5318)
- * - SkillExecutor.executeTieji (SkillExecutor.js:3085-3120, 已死代码)
- * - OnlineSkillHandler.executeTieji (OnlineSkillHandler.js:959-973, 已死代码+bug)
+ * 旧实现位置（已下沉到本类，GameEngine 内联代码已删除）：
+ * - GameEngine.handleTimingCanRespondShan (GameEngine.js, 铁骑分支)
+ * - SkillExecutor.executeTieji (SkillExecutor.js, 已死代码)
+ * - OnlineSkillHandler.executeTieji (OnlineSkillHandler.js, 已死代码+bug)
  *
  * 双端不一致（详见 MIGRATION_CLIENT_TODO.md）：
  * - 联机版 executeTieji 旧实现直接 cannotBeDodged=true（漏判定）已清理
@@ -50,21 +53,24 @@ export class TiejiSkill extends ActiveSkill {
      * canRespondShan 时点：铁骑发动逻辑
      * 完美复刻 GameEngine.handleTimingCanRespondShan 中铁骑的处理
      *
-     * 注意：player 参数在这里是"被检查的目标"，而 sourcePlayer 是出杀者。
-     * 铁骑的拥有者是 sourcePlayer，所以本方法要检查 sourcePlayer 是否有铁骑。
+     * #10 统一 dispatchTiming 签名（2026-06-27）：
+     * - _owner 参数 = 技能拥有者 = sourcePlayer（出杀者）
+     * - 目标从 context.player 获取
+     * - 不再需要 _isOwnedBy 检查
      *
      * @param {object} context - { player(目标), sourcePlayer(出杀者), card, responded, reason, ... }
-     * @param {Player} _target - 被检查能否响应的目标（本技能不关心，但接口要求）
+     * @param {Player} _owner - 技能拥有者（即 sourcePlayer，本技能不直接使用，但接口要求）
      */
-    async onCanRespondShan(context, _target) {
+    async onCanRespondShan(context, _owner) {
         const e = this.engine;
         const { player: target, sourcePlayer, card } = context;
 
         if (!sourcePlayer || sourcePlayer.isDead) return;
+        if (!target) return;
         if (context.responded === false) return; // 已被前面的监听器拒绝
 
-        // 铁骑的拥有者是 sourcePlayer
-        if (!this._isOwnedBy(sourcePlayer)) return;
+        // #10 统一 dispatchTiming：dispatchTiming 已路由到 sourcePlayer 的技能实例，
+        // 不再需要 _isOwnedBy 检查
 
         // 询问 sourcePlayer 是否发动铁骑
         const useTieji = await e.askSkillUse(sourcePlayer, {
@@ -112,18 +118,6 @@ export class TiejiSkill extends ActiveSkill {
         } else {
             e.log(`【铁骑】判定结果为黑色，效果未触发`, 'system');
         }
-    }
-
-    /**
-     * 检查本技能是否归属于 sourcePlayer
-     * 铁骑的触发者是出杀者（sourcePlayer），不是被检查能否响应的目标（player）
-     */
-    _isOwnedBy(sourcePlayer) {
-        return sourcePlayer.skillInstances?.has(this.id) ||
-               (sourcePlayer.skills || []).some(s => {
-                   const sid = typeof s === 'string' ? s : (s?.id || s?.name);
-                   return sid === this.id;
-               });
     }
 
     /**

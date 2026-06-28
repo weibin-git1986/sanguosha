@@ -48,6 +48,7 @@ function makeEngine({
     const damageCalls = [];
     const useCardCalls = [];
     const discardCalls = [];
+    const executeShaCalls = [];
     const handlers = {};
 
     const gameEngine = {
@@ -105,6 +106,12 @@ function makeEngine({
             useCardCalls.push({ playerId: player.id, cardId: card.id, opts });
             player.handCards = player.handCards.filter(c => c.id !== card.id);
             return useCardFromHandResult;
+        },
+
+        // 青龙偃月刀续杀走完整杀结算流程（mock：避免递归调用 shaUseSystem.execute）
+        executeSha: async (attacker, target, additionalData, card) => {
+            executeShaCalls.push({ attackerId: attacker.id, targetId: target?.id, cardId: card?.id, additionalData });
+            return { success: true, dodged: false, damage: 1 };
         },
 
         // 弃牌
@@ -401,7 +408,7 @@ function makeEngine({
 
     gameEngine._setupShaResponseListeners();
 
-    return { gameEngine, emitted, timingCalls, damageCalls, useCardCalls, discardCalls, handlers };
+    return { gameEngine, emitted, timingCalls, damageCalls, useCardCalls, discardCalls, executeShaCalls, handlers };
 }
 
 describe('ShaUseSystem', () => {
@@ -690,7 +697,7 @@ describe('ShaUseSystem', () => {
                 handCards: [extraSha]
             });
             const target = makePlayer({ id: 't1', name: 'T' });
-            const { gameEngine, useCardCalls } = makeEngine({
+            const { gameEngine, useCardCalls, executeShaCalls } = makeEngine({
                 players: [attacker, target],
                 shanResponseResult: { dodged: true }
             });
@@ -709,9 +716,14 @@ describe('ShaUseSystem', () => {
 
             const result = await shaUseSystem.execute(attacker, target, {}, makeCard({ key: 'sha' }));
             expect(result.dodged).toBe(true);
-            // 继续出杀调用了 useCardFromHand
+            // 继续出杀调用了 useCardFromHand（从手牌移除续杀牌）
             expect(useCardCalls.length).toBeGreaterThanOrEqual(1);
             expect(useCardCalls[0].cardId).toBe(extraSha.id);
+            // 续杀走完整杀结算流程（executeSha）
+            expect(executeShaCalls.length).toBeGreaterThanOrEqual(1);
+            expect(executeShaCalls[0].cardId).toBe(extraSha.id);
+            expect(executeShaCalls[0].targetId).toBe(target.id);
+            expect(executeShaCalls[0].additionalData.skipShaCount).toBe(true);
         });
     });
 

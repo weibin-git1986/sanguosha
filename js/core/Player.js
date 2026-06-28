@@ -328,6 +328,112 @@ class Player {
     getAllSkills() {
         return this.skills;
     }
+
+    /**
+     * 判断玩家是否拥有指定技能（支持英文 id 和中文名匹配）
+     * 供共用接口 getAvailableConverts(responseType, player) 内部调用
+     */
+    hasSkill(skillId) {
+        if (!this.skills || !skillId) return false;
+        return this.skills.some(s => {
+            if (typeof s === 'string') return s === skillId;
+            return s.id === skillId || s.name === skillId;
+        });
+    }
+
+    /**
+     * 收集所有可作为指定类型使用的牌（含转换牌：武圣红牌/龙胆闪等）
+     * 通过共用接口 getAvailableConverts(responseType, this) 获取转换规则，
+     * 与 GameResponseDialog 的 sha/shan/qinglong_continue 分支使用完全一致的统一架构
+     * @param {string} responseType - 'sha' | 'shan'
+     * @returns {Array<Card>} 可作为指定类型使用的牌列表
+     */
+    _collectAvailableCards(responseType) {
+        const cards = [];
+        const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
+        const hand = this.hand || this.handCards || [];
+
+        // 1. 真牌
+        if (responseType === 'sha') {
+            for (const c of hand) {
+                if (shaKeys.includes(c.key)) cards.push(c);
+            }
+        } else if (responseType === 'shan') {
+            for (const c of hand) {
+                if (c.key === 'shan') cards.push(c);
+            }
+        }
+
+        // 2. 转换牌：基于 SKILL_CONVERT_MAP 规则数据驱动处理
+        if (typeof window !== 'undefined' && typeof window.getAvailableConverts === 'function') {
+            const rules = window.getAvailableConverts(responseType, this) || [];
+            const isRed = (c) => (typeof c.isRed === 'function' ? c.isRed() : (c.color === 'red' || (c.suit && (typeof c.suit === 'object' ? c.suit.color === 'red' : (c.suit === 'heart' || c.suit === 'diamond')))));
+
+            for (const rule of rules) {
+                if (rule.combine) continue; // 丈八蛇矛合牌需 cardIds，UI 单独处理
+
+                if (rule.from === 'red_non_sha') {
+                    // 武圣：红色非杀牌当杀
+                    const redAsSha = hand.filter(c => isRed(c) && !shaKeys.includes(c.key) && !cards.includes(c));
+                    for (const c of redAsSha) {
+                        c._convertedBy = rule.skillId;
+                        c._convertTo = 'sha';
+                        cards.push(c);
+                    }
+                } else if (rule.from === 'shan' && responseType === 'sha') {
+                    // 龙胆：闪当杀
+                    const shanAsSha = hand.filter(c => c.key === 'shan' && !cards.includes(c));
+                    for (const c of shanAsSha) {
+                        c._convertedBy = rule.skillId;
+                        c._convertTo = 'sha';
+                        cards.push(c);
+                    }
+                } else if (rule.from === 'sha' && responseType === 'shan') {
+                    // 龙胆：杀当闪
+                    const shaAsShan = hand.filter(c => shaKeys.includes(c.key) && !cards.includes(c));
+                    for (const c of shaAsShan) {
+                        c._convertedBy = rule.skillId;
+                        c._convertTo = 'shan';
+                        cards.push(c);
+                    }
+                }
+            }
+        }
+
+        return cards;
+    }
+
+    /**
+     * 收集所有可作为【杀】使用的牌（含转换牌）— 向后兼容包装
+     */
+    _collectAvailableShaCards() {
+        return this._collectAvailableCards('sha');
+    }
+
+    /**
+     * 判断单张牌能否通过转换技当指定类型使用 — 数据驱动，不硬编码技能 ID
+     * @param {string} responseType - 'sha' | 'shan'
+     * @param {object} card - 待判断的手牌
+     * @returns {object|null} 匹配的转换规则（含 skillId/name），不匹配返回 null
+     */
+    _canConvertTo(responseType, card) {
+        if (!card || typeof window === 'undefined' || typeof window.getAvailableConverts !== 'function') return null;
+        const rules = window.getAvailableConverts(responseType, this) || [];
+        const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
+        const isRed = (c) => (typeof c.isRed === 'function' ? c.isRed() : (c.color === 'red' || (c.suit && (typeof c.suit === 'object' ? c.suit.color === 'red' : (c.suit === 'heart' || c.suit === 'diamond')))));
+
+        for (const rule of rules) {
+            if (rule.combine) continue;
+            if (rule.from === 'red_non_sha' && responseType === 'sha') {
+                if (isRed(card) && !shaKeys.includes(card.key)) return rule;
+            } else if (rule.from === 'shan' && responseType === 'sha') {
+                if (card.key === 'shan') return rule;
+            } else if (rule.from === 'sha' && responseType === 'shan') {
+                if (shaKeys.includes(card.key)) return rule;
+            }
+        }
+        return null;
+    }
     
     getHeroInfoForDisplay(viewerIsOwner) {
         if (!this.isDualHeroMode) {
@@ -2400,38 +2506,30 @@ class Player {
                     step3Success = true;
                 }
             } else if (this.skills) {
-                const hasWusheng = this.skills.some(s => s.name === '武圣');
-                const hasLongdan = this.skills.some(s => s.name === '龙胆');
                 const hasQixi = this.skills.some(s => s.name === '奇袭');
-                
-                if (hasWusheng && (typeof card.isRed === 'function' ? card.isRed() : card.suit?.color === 'red') && !['sha', 'huosha', 'leisha', 'bing_sha'].includes(card.key)) {
+
+                // 通过统一接口判断当前牌能否通过转换技当杀使用（武圣红牌/龙胆闪等）
+                const convertRule = this._canConvertTo('sha', card);
+                if (convertRule) {
                     const hasSha = this.hand.some(c => ['sha', 'huosha', 'leisha', 'bing_sha'].includes(c.key));
-                    if (!hasSha && this.canUseSha()) {
+                    // 保留原 AI 策略：武圣仅在无真杀时用；龙胆在无真杀或已出过杀时用
+                    const shouldUse = convertRule.skillId === 'longdan'
+                        ? (!hasSha || this.shaCount >= 1) && this.canUseSha()
+                        : !hasSha && this.canUseSha();
+                    if (shouldUse) {
                         let target = this.advancedAI.selectBestTarget(game, { ...card, key: 'sha', data: CARD_DATABASE['sha'] }, evaluation);
                         if (!target) target = this.findFallbackShaTarget();
                         if (target && Utils.isInAttackRange(game, this, target)) {
-                            const effectiveCard = { ...card, key: 'sha', name: '杀', data: { ...CARD_DATABASE['sha'] }, _convertedBy: 'wusheng' };
-                            game.log(`${this.name} 发动【武圣】，用【${card.getFullName()}】当【杀】使用`, 'skill');
-                            game.showSkillEffect(this, '武圣');
-                            await this.aiUseSha(effectiveCard, target);
-                            step3Success = true;
-                        }
-                    }
-                } else if (hasLongdan && card.key === 'shan') {
-                    const hasSha = this.hand.some(c => ['sha', 'huosha', 'leisha', 'bing_sha'].includes(c.key));
-                    if ((!hasSha || this.shaCount >= 1) && this.canUseSha()) {
-                        let target = this.advancedAI.selectBestTarget(game, { ...card, key: 'sha', data: CARD_DATABASE['sha'] }, evaluation);
-                        if (!target) target = this.findFallbackShaTarget();
-                        if (target && Utils.isInAttackRange(game, this, target)) {
-                            const effectiveCard = { ...card, key: 'sha', name: '杀', data: { ...CARD_DATABASE['sha'] }, _convertedBy: 'longdan' };
-                            game.log(`${this.name} 发动【龙胆】，用【闪】当【杀】使用`, 'skill');
-                            game.showSkillEffect(this, '龙胆');
+                            const skillName = convertRule.name || (typeof SKILL_DATABASE !== 'undefined' && SKILL_DATABASE[convertRule.skillId]?.name) || convertRule.skillId;
+                            const effectiveCard = { ...card, key: 'sha', name: '杀', data: { ...CARD_DATABASE['sha'] }, _convertedBy: convertRule.skillId };
+                            game.log(`${this.name} 发动【${skillName}】，用【${card.getFullName()}】当【杀】使用`, 'skill');
+                            game.showSkillEffect(this, skillName);
                             await this.aiUseSha(effectiveCard, target);
                             step3Success = true;
                         }
                     }
                 } else if (hasQixi && (typeof card.isBlack === 'function' ? card.isBlack() : card.suit?.color === 'black') && card.key !== 'guohe') {
-                    const enemiesWithCards = game.players.filter(p => 
+                    const enemiesWithCards = game.players.filter(p =>
                         !p.isDead && p !== this && (p.hand.length > 0 || (p.equips && (p.equips.weapon || p.equips.armor || p.equips.horsePlus || p.equips.horseMinus)))
                     );
                     const qixiTarget = enemiesWithCards.find(p => Utils.calculateDistance(game, this, p) <= 1);
@@ -5481,14 +5579,13 @@ class Player {
         }
 
         if (response.confirmed && response.card) {
-            const hasLongdan = target.skills.some(s => s.name === '龙胆');
-            const longdanShaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
             let usedConversion = false;
             let conversionSkillName = '';
-            
-            if (hasLongdan && longdanShaKeys.includes(response.card.key)) {
+
+            // 通过 _convertedBy 标记判断转换牌，不硬编码技能 ID
+            if (response.card._convertedBy) {
                 usedConversion = true;
-                conversionSkillName = '龙胆';
+                conversionSkillName = (typeof SKILL_DATABASE !== 'undefined' && SKILL_DATABASE[response.card._convertedBy]?.name) || response.card._convertedBy;
                 game.log(`${target.name} 发动【${conversionSkillName}】`, 'skill');
                 game.showSkillEffect(target, conversionSkillName);
             }
@@ -5715,27 +5812,28 @@ class Player {
         if (dodged && this.equips.weapon && this.equips.weapon.key === 'qinglong') {
             game.log('【青龙偃月刀】效果触发，可继续出杀！', 'skill');
             game.showSkillEffect(this, '青龙偃月刀', { targets: [target], equipKey: '青龙偃月刀' });
-            
-            const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
-            const availableShaCards = this.hand.filter(card => shaKeys.includes(card.key));
+
+            // 通过共用接口获取所有可用杀牌（含转换牌：武圣红牌/龙胆闪等）
+            // 与 sha 响应分支、决斗等场景使用完全一致的统一架构，避免硬编码技能 ID
+            const availableShaCards = this._collectAvailableShaCards();
             if (availableShaCards.length > 0) {
                 if (!this.isAI) {
                     const result = await game.askForContinueSha(this, target);
                     if (result) {
                         this.shaCount--;
-                                
+
                         const selectedSha = await game.askForCardSelect(
                             '青龙偃月刀',
                             '请选择另一张【杀】继续使用',
                             availableShaCards
                         );
-                                
+
                         if (selectedSha.confirmed && selectedSha.card) {
                             await this.useCard(selectedSha.card, target);
                         }
                     }
                 } else {
-                    const anotherSha = this.hand.find(card => shaKeys.includes(card.key));
+                    const anotherSha = availableShaCards[0];
                     if (anotherSha && Math.random() > 0.3) {
                         game.log(`${this.name} 发动【青龙偃月刀】继续使用【杀】`, 'skill');
                         this.shaCount--;
@@ -5791,26 +5889,26 @@ class Player {
             const response = await game.askForResponse(target, 'shan', `无双-杀(${i})`, this, shaCard, customMessage, 0, false, hasBagua);
             
             if (response.confirmed && response.card) {
-                const hasLongdan = target.skills.some(s => s.name === '龙胆');
-                const wushuangShaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
                 let usedConversion = false;
                 let conversionSkillName = '';
-                
-                if (hasLongdan && wushuangShaKeys.includes(response.card.key)) {
+
+                // 通过 _convertedBy 标记判断转换牌，不硬编码技能 ID
+                if (response.card._convertedBy) {
                     usedConversion = true;
-                    conversionSkillName = '龙胆';
+                    conversionSkillName = (typeof SKILL_DATABASE !== 'undefined' && SKILL_DATABASE[response.card._convertedBy]?.name) || response.card._convertedBy;
                     game.log(`${target.name} 发动【${conversionSkillName}】`, 'skill');
                     game.showSkillEffect(target, conversionSkillName);
                 }
-                
+
                 await game.animateResponseCard(response.card, target);
                 if (typeof soundManager !== 'undefined') {
                     soundManager.playShan();
                     soundManager.playCardVoice('shan');
                 }
                 await target.playCardFromHand(response.card, game, { reason: 'play' });
-                
-                if (response.card.key === 'shan' || (hasLongdan && wushuangShaKeys.includes(response.card.key))) {
+
+                // 触发 afterUseShan：闪牌或杀当闪（龙胆等转换）
+                if (response.card.key === 'shan' || response.card._convertedBy) {
                     await game.triggerAfterUseShan(target, response.card);
                 }
                 
@@ -5996,20 +6094,9 @@ class Player {
             let sha1 = availableShaCards.length > 0 ? availableShaCards[0] : null;
             let sha2 = needTwoSha && availableShaCards.length >= 2 ? availableShaCards[1] : null;
             let usedZhangba = false;
-            
-            let allAvailableCards = [...availableShaCards];
-            
-            const hasWusheng = currentResponder.skills.some(s => s.name === '武圣');
-            const hasLongdan = currentResponder.skills.some(s => s.name === '龙胆');
-            
-            if (hasWusheng) {
-                const wushengCards = currentResponder.hand.filter(c => (typeof c.isRed === 'function' ? c.isRed() : c.suit?.color === 'red') && !shaKeys.includes(c.key));
-                allAvailableCards = [...allAvailableCards, ...wushengCards];
-            }
-            if (hasLongdan) {
-                const longdanCards = currentResponder.hand.filter(c => c.key === 'shan');
-                allAvailableCards = [...allAvailableCards, ...longdanCards];
-            }
+
+            // 通过统一接口收集所有可用杀牌（含转换牌：武圣红牌/龙胆闪等）
+            let allAvailableCards = currentResponder._collectAvailableCards('sha');
             
             if (!currentResponder.isAI && allAvailableCards.length > 0) {
                 const result = await game.askForCardSelect(
@@ -6028,28 +6115,20 @@ class Player {
                         game.log(`${currentResponder.name} 打出【${selectedCard.getFullName()}】`, 'system');
                         await game.animateCardFly(selectedCard, game.getPlayerElement(currentResponder), null, 800, [], currentResponder);
                         sha1 = selectedCard;
-                    } else if (hasWusheng && (typeof selectedCard.isRed === 'function' ? selectedCard.isRed() : selectedCard.suit?.color === 'red')) {
+                    } else if (selectedCard._convertedBy) {
+                        // 转换牌（武圣/龙胆等）— 通过 _convertedBy 标记数据驱动，不硬编码技能 ID
+                        const skillName = (typeof SKILL_DATABASE !== 'undefined' && SKILL_DATABASE[selectedCard._convertedBy]?.name) || selectedCard._convertedBy;
                         await currentResponder.loseHandAndTrigger(selectedCard, game);
                         await game.deck.discard(selectedCard, { type: 'player', player: currentResponder, from: 'hand' }, 'use');
-                        game.log(`${currentResponder.name} 发动【武圣】，用【${selectedCard.getFullName()}】当【杀】打出`, 'skill');
-                        game.showSkillEffect(currentResponder, '武圣');
-                        await game.animateCardFly(selectedCard, game.getPlayerElement(currentResponder), null, 800, [], currentResponder);
-                        sha1 = selectedCard;
-                    } else if (hasLongdan && selectedCard.key === 'shan') {
-                        await currentResponder.loseHandAndTrigger(selectedCard, game);
-                        await game.deck.discard(selectedCard, { type: 'player', player: currentResponder, from: 'hand' }, 'use');
-                        game.log(`${currentResponder.name} 发动【龙胆】，用【闪】当【杀】打出`, 'skill');
-                        game.showSkillEffect(currentResponder, '龙胆');
+                        game.log(`${currentResponder.name} 发动【${skillName}】，用【${selectedCard.getFullName()}】当【杀】打出`, 'skill');
+                        game.showSkillEffect(currentResponder, skillName);
                         await game.animateCardFly(selectedCard, game.getPlayerElement(currentResponder), null, 800, [], currentResponder);
                         sha1 = selectedCard;
                     }
 
                     if (needTwoSha && sha1) {
-                        const remainingCards = currentResponder.hand.filter(c =>
-                            shaKeys.includes(c.key) ||
-                            (hasWusheng && (typeof c.isRed === 'function' ? c.isRed() : c.suit?.color === 'red')) ||
-                            (hasLongdan && c.key === 'shan')
-                        );
+                        // 重新收集剩余可用杀牌（含转换牌）— 统一接口
+                        const remainingCards = currentResponder._collectAvailableCards('sha');
 
                         if (remainingCards.length > 0) {
                             const result2 = await game.askForCardSelect(
@@ -6068,16 +6147,13 @@ class Player {
                                     game.log(`${currentResponder.name} 打出【${selectedCard2.getFullName()}】`, 'system');
                                     await game.animateCardFly(selectedCard2, game.getPlayerElement(currentResponder), null, 800, [], currentResponder);
                                     sha2 = selectedCard2;
-                                } else if (hasWusheng && (typeof selectedCard2.isRed === 'function' ? selectedCard2.isRed() : selectedCard2.suit?.color === 'red')) {
+                                } else if (selectedCard2._convertedBy) {
+                                    // 转换牌（武圣/龙胆等）
+                                    const skillName2 = (typeof SKILL_DATABASE !== 'undefined' && SKILL_DATABASE[selectedCard2._convertedBy]?.name) || selectedCard2._convertedBy;
                                     await currentResponder.loseHandAndTrigger(selectedCard2, game);
                                     await game.deck.discard(selectedCard2, { type: 'player', player: currentResponder, from: 'hand' }, 'use');
-                                    game.log(`${currentResponder.name} 发动【武圣】，用【${selectedCard2.getFullName()}】当【杀】打出`, 'skill');
-                                    await game.animateCardFly(selectedCard2, game.getPlayerElement(currentResponder), null, 800, [], currentResponder);
-                                    sha2 = selectedCard2;
-                                } else if (hasLongdan && selectedCard2.key === 'shan') {
-                                    await currentResponder.loseHandAndTrigger(selectedCard2, game);
-                                    await game.deck.discard(selectedCard2, { type: 'player', player: currentResponder, from: 'hand' }, 'use');
-                                    game.log(`${currentResponder.name} 发动【龙胆】，用【闪】当【杀】打出`, 'skill');
+                                    game.log(`${currentResponder.name} 发动【${skillName2}】，用【${selectedCard2.getFullName()}】当【杀】打出`, 'skill');
+                                    game.showSkillEffect(currentResponder, skillName2);
                                     await game.animateCardFly(selectedCard2, game.getPlayerElement(currentResponder), null, 800, [], currentResponder);
                                     sha2 = selectedCard2;
                                 }
@@ -6119,13 +6195,8 @@ class Player {
                         }
                     }
                 } else {
-                    let alternativeCards = [];
-                    if (hasWusheng) {
-                        alternativeCards = currentResponder.hand.filter(c => (typeof c.isRed === 'function' ? c.isRed() : c.suit?.color === 'red') && !shaKeys.includes(c.key));
-                    }
-                    if (alternativeCards.length === 0 && hasLongdan) {
-                        alternativeCards = currentResponder.hand.filter(c => c.key === 'shan');
-                    }
+                    // AI 无真杀牌时，通过统一接口收集转换牌（武圣红牌/龙胆闪等）
+                    let alternativeCards = currentResponder._collectAvailableCards('sha').filter(c => !shaKeys.includes(c.key));
 
                     if (alternativeCards.length > 0) {
                         const card = alternativeCards[0];
@@ -6133,12 +6204,10 @@ class Player {
                         await currentResponder.loseHandAndTrigger(card, game);
                         await game.deck.discard(card, { type: 'player', player: currentResponder, from: 'hand' }, 'use');
 
-                        if (hasWusheng && (typeof card.isRed === 'function' ? card.isRed() : card.suit?.color === 'red') && !shaKeys.includes(card.key)) {
-                            game.log(`${currentResponder.name} 发动【武圣】，用红色牌当【杀】打出`, 'skill');
-                            game.showSkillEffect(currentResponder, '武圣');
-                        } else if (hasLongdan && card.key === 'shan') {
-                            game.log(`${currentResponder.name} 发动【龙胆】，用【闪】当【杀】打出`, 'skill');
-                            game.showSkillEffect(currentResponder, '龙胆');
+                        if (card._convertedBy) {
+                            const skillName = (typeof SKILL_DATABASE !== 'undefined' && SKILL_DATABASE[card._convertedBy]?.name) || card._convertedBy;
+                            game.log(`${currentResponder.name} 发动【${skillName}】，用【${card.getFullName()}】当【杀】打出`, 'skill');
+                            game.showSkillEffect(currentResponder, skillName);
                         }
                         await game.animateCardFly(card, game.getPlayerElement(currentResponder), null, 800, [], currentResponder);
 
@@ -6589,25 +6658,16 @@ class Player {
             }
 
             if (response.confirmed && response.card) {
-                const hasLongdan = target.skills.some(s => s.name === '龙胆');
-                const hasWusheng = target.skills.some(s => s.name === '武圣');
                 const aoeShaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
                 let usedConversion = false;
                 let conversionSkillName = '';
                 let conversionMsg = '';
 
-                if (responseCardKey === 'shan' && hasLongdan && aoeShaKeys.includes(response.card.key)) {
+                // 通过 _convertedBy 标记判断转换牌，不硬编码技能 ID
+                if (response.card._convertedBy) {
                     usedConversion = true;
-                    conversionSkillName = '龙胆';
-                    conversionMsg = '用【杀】当【闪】打出';
-                } else if (responseCardKey === 'sha' && hasLongdan && response.card.key === 'shan') {
-                    usedConversion = true;
-                    conversionSkillName = '龙胆';
-                    conversionMsg = '用【闪】当【杀】打出';
-                } else if (responseCardKey === 'sha' && hasWusheng && !aoeShaKeys.includes(response.card.key) && (typeof response.card.isRed === 'function' ? response.card.isRed() : response.card.suit?.color === 'red')) {
-                    usedConversion = true;
-                    conversionSkillName = '武圣';
-                    conversionMsg = `用【${response.card.name}】当【杀】打出`;
+                    conversionSkillName = (typeof SKILL_DATABASE !== 'undefined' && SKILL_DATABASE[response.card._convertedBy]?.name) || response.card._convertedBy;
+                    conversionMsg = `用【${response.card.name}】当【${responseCardName}】打出`;
                 }
 
                 if (usedConversion) {
@@ -6622,7 +6682,8 @@ class Player {
                 }
                 await target.playCardFromHand(response.card, game, { reason: 'play' });
 
-                if (response.card.key === 'shan' || (hasLongdan && aoeShaKeys.includes(response.card.key))) {
+                // 触发 afterUseShan：闪牌或杀当闪（龙胆等转换）
+                if (response.card.key === 'shan' || (response.card._convertedBy && responseCardKey === 'shan')) {
                     await game.triggerAfterUseShan(target, response.card);
                 }
 

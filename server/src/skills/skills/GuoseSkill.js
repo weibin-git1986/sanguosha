@@ -36,6 +36,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class GuoseSkill extends ActiveSkill {
     constructor(meta, engine) {
@@ -143,9 +144,9 @@ export class GuoseSkill extends ActiveSkill {
                 responseType: 'guose_selectTarget',
                 reason: '请选择【国色】（乐不思蜀）的目标',
                 availableTargets: candidates.map(p => ({ id: p.id, name: p.name })),
-                timeout: e.TIMEOUT_CONFIG?.COUNTDOWN_TIMES?.DEFAULT
+                timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
             });
-            const targetResp = await e.waitForResponse(player.id, 'guose_selectTarget', e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT);
+            const targetResp = await e.waitForResponse(player.id, 'guose_selectTarget', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
             target = candidates.find(p => p.id === targetResp.targetId) || candidates[0];
         }
         if (!target) {
@@ -171,9 +172,9 @@ export class GuoseSkill extends ActiveSkill {
                     id: c.id, suit: c.suit, rank: c.rank, name: c.name,
                     zone: (player.handCards || []).includes(c) ? 'hand' : 'equip'
                 })),
-                timeout: e.TIMEOUT_CONFIG?.COUNTDOWN_TIMES?.DEFAULT
+                timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
             });
-            const cardResp = await e.waitForResponse(player.id, 'guose_selectCard', e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT);
+            const cardResp = await e.waitForResponse(player.id, 'guose_selectCard', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
             const cardId = cardResp.cardId || cardResp.cardIds?.[0];
             selectedCard = convertibleCards.find(c => c.id === cardId) || convertibleCards[0];
         }

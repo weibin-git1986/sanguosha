@@ -32,7 +32,9 @@ export class AOETrickSystem {
         const e = this.engine;
         const { requireShan, requireSha, damageType = 'normal', cardKey = 'aoe' } = options || {};
         const cardName = requireShan ? '万箭齐发' : (requireSha ? '南蛮入侵' : 'AOE');
-        const otherPlayers = e.players.filter(p => p.id !== player.id && !p.isDead);
+        // 官方规则对齐（细则第285行）：AOE 响应"从当前回合角色下家开始，逆时针依次结算"
+        // getCounterClockwiseTargets 返回从 player 下家开始按座次逆时针排列的存活玩家列表（不含 player 自身）
+        const otherPlayers = e.getCounterClockwiseTargets(player);
 
         // beforeTargeted 过滤（被帷幕/空城/谦逊防住的目标跳过）
         const filteredTargets = [];

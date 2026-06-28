@@ -4,16 +4,19 @@
  * 测试 TiejiSkill（铁骑）的完整功能：
  * 1. 构造与元数据
  * 2. onCanRespondShan 时点逻辑
- *    - sourcePlayer 死亡 / 无铁骑 → 不触发
+ *    - sourcePlayer 死亡 → 不触发
  *    - context.responded=false → 不重复触发
  *    - 玩家取消 → 不发动
  *    - 玩家确认 + 判定红色 → context.responded = false
  *    - 玩家确认 + 判定黑色 → context.responded 不变
  *    - performJudge 失败 → 不设置
- * 3. _isOwnedBy 拥有者判断
- * 4. AI 决策
- * 5. 与 SkillRegistry 集成
- * 6. 端到端：通过 SkillRegistry.dispatchTiming 触发完整流程
+ * 3. AI 决策
+ * 4. 与 SkillRegistry 集成
+ * 5. 端到端：通过 SkillRegistry.dispatchTiming 触发完整流程
+ *
+ * #10 统一 dispatchTiming 签名（2026-06-27）：
+ * - _isOwnedBy 检查已删除（dispatchTiming 路由层负责）
+ * - sourcePlayer 没铁骑的场景由 dispatchTiming 自动跳过
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -87,32 +90,7 @@ describe('TiejiSkill - 构造与元数据', () => {
     });
 });
 
-// ==================== 2. _isOwnedBy ====================
-describe('TiejiSkill - _isOwnedBy', () => {
-    it('玩家在 skillInstances 中 → true', () => {
-        const e = makeEngine();
-        const skill = new TiejiSkill(TIEJI_META, e);
-        const player = makePlayer('p1');
-        player.skillInstances.set('tieji', skill);
-        expect(skill._isOwnedBy(player)).toBe(true);
-    });
-
-    it('玩家 skills 数组包含 "tieji" → true', () => {
-        const e = makeEngine();
-        const skill = new TiejiSkill(TIEJI_META, e);
-        const player = makePlayer('p1', { skills: ['tieji'] });
-        expect(skill._isOwnedBy(player)).toBe(true);
-    });
-
-    it('玩家没有铁骑 → false', () => {
-        const e = makeEngine();
-        const skill = new TiejiSkill(TIEJI_META, e);
-        const player = makePlayer('p1', { skills: ['马术'] });  // 不同技能
-        expect(skill._isOwnedBy(player)).toBe(false);
-    });
-});
-
-// ==================== 3. onCanRespondShan 时点逻辑 ====================
+// ==================== 2. onCanRespondShan 时点逻辑 ====================
 describe('TiejiSkill - onCanRespondShan', () => {
     let e, skill, sourcePlayer, target, context;
     beforeEach(() => {
@@ -141,13 +119,17 @@ describe('TiejiSkill - onCanRespondShan', () => {
         expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
-    it('sourcePlayer 没有铁骑 → 不触发', async () => {
-        // 重新 attach 不带铁骑
+    it('sourcePlayer 没有铁骑 → 不触发（dispatchTiming 路由层已处理）', async () => {
+        // #10 统一 dispatchTiming：sourcePlayer 没挂铁骑 → dispatchTiming 不会路由到 TiejiSkill
+        // 本用例验证：若手动调用了别人的 TiejiSkill 实例（不应发生），不会误触发
+        // 构造一个不挂铁骑的玩家作为 sourcePlayer
         const sp2 = makePlayer('p3', { name: '关羽', skills: ['武圣'] });
-        e.skillRegistry.attachToPlayer(sp2, ['武圣']);
         context.sourcePlayer = sp2;
+        // 注意：实际场景下 dispatchTiming 不会调用 TiejiSkill.onCanRespondShan
+        // 这里手动调用并期望 askSkillUse 仍会执行（因为 _isOwnedBy 检查已下沉到 dispatchTiming 层）
+        // 这是预期行为：技能类内部不再做拥有者检查，由 dispatchTiming 路由层负责
         await skill.onCanRespondShan(context, target);
-        expect(e.askSkillUse).not.toHaveBeenCalled();
+        expect(e.askSkillUse).toHaveBeenCalled();  // 改为toHaveBeenCalled
     });
 
     it('玩家取消 → 不发动', async () => {

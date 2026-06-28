@@ -208,6 +208,7 @@ class NetworkClient {
         this.socket.on('wugu_complete', (data) => this.handleMessage('wugu_complete', data));
         this.socket.on('judge_retouch', (data) => this.handleMessage('judge_retouch', data));
         this.socket.on('player_flip', (data) => this.handleMessage('player_flip', data));
+        this.socket.on('jiu_used', (data) => this.handleMessage('jiu_used', data));
         this.socket.on('timing', (data) => this.handleMessage('timing', data));
         this.socket.on('judge_start', (data) => this.handleMessage('judge_start', data));
         this.socket.on('judge_result', (data) => this.handleMessage('judge_result', data));

@@ -29,6 +29,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class MiejiSkill extends ActiveSkill {
     constructor(meta, engine) {
@@ -226,9 +227,9 @@ export class MiejiSkill extends ActiveSkill {
             responseType: 'mieji_selectCard',
             reason: '【灭计】请选择一张黑色锦囊牌置于牌堆顶',
             availableCards: blackTrickCards.map(c => ({ id: c.id, name: c.name, suit: c.suit, rank: c.rank })),
-            timeout: e.TIMEOUT_CONFIG?.COUNTDOWN_TIMES?.DEFAULT
+            timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
         });
-        const resp = await e.waitForResponse(player.id, 'mieji_selectCard', e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT);
+        const resp = await e.waitForResponse(player.id, 'mieji_selectCard', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
         return blackTrickCards.find(c => c.id === resp.cardId) || blackTrickCards[0];
     }
 
@@ -249,9 +250,9 @@ export class MiejiSkill extends ActiveSkill {
             responseType: 'mieji_selectTarget',
             reason: '【灭计】请选择一名"有牌的其他角色"',
             availableTargets: candidates.map(p => ({ id: p.id, name: p.name })),
-            timeout: e.TIMEOUT_CONFIG?.COUNTDOWN_TIMES?.DEFAULT
+            timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
         });
-        const resp = await e.waitForResponse(player.id, 'mieji_selectTarget', e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT);
+        const resp = await e.waitForResponse(player.id, 'mieji_selectTarget', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
         return candidates.find(p => p.id === resp.targetId) || candidates[0];
     }
 
@@ -274,9 +275,9 @@ export class MiejiSkill extends ActiveSkill {
             reason: `你被【灭计】指定,需弃置一张牌`,
             targetPlayerId: target.id,
             availableCards: targetCards.map(c => ({ id: c.id, name: c.name, suit: c.suit, rank: c.rank })),
-            timeout: e.TIMEOUT_CONFIG?.COUNTDOWN_TIMES?.DEFAULT
+            timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
         });
-        const resp = await e.waitForResponse(target.id, 'mieji_target_discard', e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT);
+        const resp = await e.waitForResponse(target.id, 'mieji_target_discard', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
         const chosen = targetCards.find(c => c.id === resp.cardId) || targetCards[0];
         await e.discardCard(target, chosen, { reason: 'mieji' });
         return chosen;

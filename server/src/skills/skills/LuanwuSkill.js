@@ -27,6 +27,7 @@
  */
 
 import { LimitedSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class LuanwuSkill extends LimitedSkill {
     constructor(meta, engine) {
@@ -118,7 +119,7 @@ export class LuanwuSkill extends LimitedSkill {
                     emitData: {
                         reason: `【乱武】请选择对 ${e.getPlayerLogName(p)} 距离最近的目标之一`,
                         availableTargets: closestTargets.map(t => ({ id: t.id, name: t.name })),
-                        timeout: e.TIMEOUT_CONFIG?.COUNTDOWN_TIMES?.DEFAULT
+                        timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
                     },
                     parseResponse: (resp) => {
                         if (resp.targetId) {

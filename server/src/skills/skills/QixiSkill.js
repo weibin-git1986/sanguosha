@@ -33,6 +33,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class QixiSkill extends ActiveSkill {
     constructor(meta, engine) {
@@ -122,9 +123,9 @@ export class QixiSkill extends ActiveSkill {
                 responseType: 'qixi_selectCard',
                 reason: '请选择一张黑色牌当【过河拆桥】使用',
                 availableCards: convertibleCards.map(c => ({ id: c.id, suit: c.suit, rank: c.rank, name: c.name })),
-                timeout: e.TIMEOUT_CONFIG?.COUNTDOWN_TIMES?.DEFAULT
+                timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
             });
-            const cardResp = await e.waitForResponse(player.id, 'qixi_selectCard', e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT);
+            const cardResp = await e.waitForResponse(player.id, 'qixi_selectCard', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
             selectedCard = convertibleCards.find(c => c.id === cardResp.cardId) || convertibleCards[0];
         }
 
@@ -137,9 +138,9 @@ export class QixiSkill extends ActiveSkill {
                 responseType: 'qixi_selectTarget',
                 reason: '请选择【过河拆桥】的目标',
                 availableTargets: validTargets.map(p => ({ id: p.id, name: p.name })),
-                timeout: e.TIMEOUT_CONFIG?.COUNTDOWN_TIMES?.DEFAULT
+                timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
             });
-            const targetResp = await e.waitForResponse(player.id, 'qixi_selectTarget', e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT);
+            const targetResp = await e.waitForResponse(player.id, 'qixi_selectTarget', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
             target = validTargets.find(p => p.id === targetResp.targetId) || validTargets[0];
         }
 

@@ -9,10 +9,10 @@
  *    - AI 决策复用 _decideTuxiForAI
  *    - 发动 → 偷 1 张 + skip=true
  *    - 不发动 → 不动任何状态
- * 3. AI 决策（_decideTuxiForAI 完美复刻 AIBrain.decideTuxi）
+ * 3. AI 决策（_decideTuxiForAI，2026-06-28 更激进策略：敌人大于等于1才发动）
  *    - 0 个目标 → null
- *    - 敌人手牌 < 3 且 目标 < 2 → null
- *    - 否则取前 N 个
+ *    - 至少 1 个有效目标（有手牌的敌人）→ 发动，取前 N 个
+ *    - 旧策略（enemyHandCount < 3 且 目标 < 2 → null）已废弃（太保守）
  * 4. 与 SkillRegistry 集成
  * 5. 端到端：通过 SkillRegistry.dispatchTiming('beforeDraw_skipPhase') 触发完整流程
  *
@@ -108,7 +108,7 @@ describe('TuxiSkill - 构造与元数据', () => {
 });
 
 // ==================== 2. AI 决策（_decideTuxiForAI） ====================
-describe('TuxiSkill - _decideTuxiForAI（完美复刻 AIBrain.decideTuxi）', () => {
+describe('TuxiSkill - _decideTuxiForAI（2026-06-28 用户指示：更激进，敌人大于等于1才发动）', () => {
     it('0 个目标 → 返回 null', () => {
         const e = makeEngine();
         const skill = new TuxiSkill(TUXI_META, e);
@@ -116,12 +116,20 @@ describe('TuxiSkill - _decideTuxiForAI（完美复刻 AIBrain.decideTuxi）', ()
         expect(result).toBeNull();
     });
 
-    it('1 个目标 + 敌人手牌 < 3 → 返回 null（条件不满足）', () => {
+    it('1 个目标 + 敌人手牌 1 张 → 返回 1 个目标（更激进策略：>=1 即发动）', () => {
+        const e = makeEngine();
+        const skill = new TuxiSkill(TUXI_META, e);
+        const t1 = makePlayer('t1', { handCards: [makeCard()] });  // 1 张
+        const result = skill._decideTuxiForAI(makePlayer('p1'), [t1]);
+        expect(result).toEqual({ targetIds: ['t1'] });
+    });
+
+    it('1 个目标 + 敌人手牌 2 张 → 返回 1 个目标', () => {
         const e = makeEngine();
         const skill = new TuxiSkill(TUXI_META, e);
         const t1 = makePlayer('t1', { handCards: [makeCard(), makeCard()] });  // 2 张
         const result = skill._decideTuxiForAI(makePlayer('p1'), [t1]);
-        expect(result).toBeNull();
+        expect(result).toEqual({ targetIds: ['t1'] });
     });
 
     it('1 个目标 + 敌人手牌 >= 3 → 返回 1 个目标', () => {
@@ -132,19 +140,10 @@ describe('TuxiSkill - _decideTuxiForAI（完美复刻 AIBrain.decideTuxi）', ()
         expect(result).toEqual({ targetIds: ['t1'] });
     });
 
-    it('2 个目标 + 敌人手牌 < 3 → 仍偷 2 个（targets.length >= 2 永远不 null）', () => {
+    it('2 个目标 + 敌人手牌 2 张 → 返回 2 个目标', () => {
         const e = makeEngine();
         const skill = new TuxiSkill(TUXI_META, e);
         const t1 = makePlayer('t1', { handCards: [makeCard()] });
-        const t2 = makePlayer('t2', { handCards: [makeCard()] });
-        const result = skill._decideTuxiForAI(makePlayer('p1'), [t1, t2]);
-        expect(result).toEqual({ targetIds: ['t1', 't2'] });
-    });
-
-    it('2 个目标 + 敌人手牌 >= 3 → 返回 2 个目标', () => {
-        const e = makeEngine();
-        const skill = new TuxiSkill(TUXI_META, e);
-        const t1 = makePlayer('t1', { handCards: [makeCard(), makeCard()] });
         const t2 = makePlayer('t2', { handCards: [makeCard()] });
         const result = skill._decideTuxiForAI(makePlayer('p1'), [t1, t2]);
         expect(result).toEqual({ targetIds: ['t1', 't2'] });
@@ -214,9 +213,9 @@ describe('TuxiSkill - onBeforeDraw_SkipPhase（AI 路径）', () => {
         expect(e.takeCardFromHand).toHaveBeenCalledWith(t1, expect.anything(), player, expect.objectContaining({ reason: 'tuxi' }));
     });
 
-    it('AI 决策返回 null 时不发动', async () => {
+    it('AI 决策返回 null 时不发动（0 个有效目标）', async () => {
         const player = makePlayer('p1', { isAI: true });
-        const t1 = makePlayer('t1', { handCards: [makeCard()] });  // 1 张，不满足
+        const t1 = makePlayer('t1', { handCards: [] });  // 0 张手牌，不是有效目标
         const e = makeEngine({ players: [player, t1] });
         const context = { drawCount: 2, skip: false };
         const skill = new TuxiSkill(TUXI_META, e);

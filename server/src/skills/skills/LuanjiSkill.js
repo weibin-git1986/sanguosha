@@ -32,6 +32,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class LuanjiSkill extends ActiveSkill {
     constructor(meta, engine) {
@@ -270,9 +271,9 @@ export class LuanjiSkill extends ActiveSkill {
             responseType: 'luanji_selectFirstCard',
             reason: '【乱击】请选择第一张手牌（将选同花色另一张配对）',
             availableCards: convertibleCards.map(c => ({ id: c.id, name: c.name, suit: c.suit, rank: c.rank })),
-            timeout: e.TIMEOUT_CONFIG?.COUNTDOWN_TIMES?.DEFAULT
+            timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
         });
-        const resp1 = await e.waitForResponse(player.id, 'luanji_selectFirstCard', e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT);
+        const resp1 = await e.waitForResponse(player.id, 'luanji_selectFirstCard', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
         const firstCard = convertibleCards.find(c => c.id === resp1.cardId) || convertibleCards[0];
         if (!firstCard) return null;
 
@@ -292,9 +293,9 @@ export class LuanjiSkill extends ActiveSkill {
             responseType: 'luanji_selectSecondCard',
             reason: `【乱击】请选择与【${firstCard.name}】(花色${firstSuit}) 配对的第二张手牌`,
             availableCards: candidates.map(c => ({ id: c.id, name: c.name, suit: c.suit, rank: c.rank })),
-            timeout: e.TIMEOUT_CONFIG?.COUNTDOWN_TIMES?.DEFAULT
+            timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
         });
-        const resp2 = await e.waitForResponse(player.id, 'luanji_selectSecondCard', e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT);
+        const resp2 = await e.waitForResponse(player.id, 'luanji_selectSecondCard', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
         const secondCard = candidates.find(c => c.id === resp2.cardId) || candidates[0];
         if (!secondCard) return null;
         return [firstCard, secondCard];

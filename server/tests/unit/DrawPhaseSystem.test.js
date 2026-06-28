@@ -10,6 +10,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { DrawPhaseSystem } from '../../src/services/DrawPhaseSystem.js';
 import { CardFlowSystem } from '../../src/services/CardFlowSystem.js';
+import { SkillRegistry } from '../../src/skills/SkillRegistry.js';
+import { TuxiSkill, TUXI_META } from '../../src/skills/skills/TuxiSkill.js';
+import { YingziSkill, YINGZI_META } from '../../src/skills/skills/YingziSkill.js';
+import { LuoyiSkill, LUOYI_META } from '../../src/skills/skills/LuoyiSkill.js';
 
 function makeCard({ key = 'sha', name = '杀', id = 'card_' + Math.random().toString(36).slice(2) } = {}) {
     return { key, name, type: 'basic', id, toJSON() { return { key, name, type: 'basic', id }; } };
@@ -22,6 +26,7 @@ function makePlayer({
     return {
         id, name, isAI, role, faction, hp, maxHp, handCards, equipments, skills,
         isDead,
+        markers: {},  // 技能类 setMarker/getMarker 需要
         hasSkill(s) { return this.skills.includes(s); },
         drawCards(count, deck) {
             const drawn = [];
@@ -177,7 +182,7 @@ function makeEngine({
 }
 
 /**
- * 挂载 DrawPhaseSystem + CardFlowSystem 到 mock engine
+ * 挂载 DrawPhaseSystem + CardFlowSystem + SkillRegistry 到 mock engine
  * 并注册所有相关时点监听器
  */
 function mountPhaseSystems(gameEngine) {
@@ -185,6 +190,25 @@ function mountPhaseSystems(gameEngine) {
     const drawPhaseSystem = new DrawPhaseSystem(gameEngine);
     gameEngine.cardFlowSystem = cardFlowSystem;
     gameEngine.drawPhaseSystem = drawPhaseSystem;
+
+    // SkillRegistry + 阶段绑定技能类（TuxiSkill/YingziSkill/LuoyiSkill）
+    const skillRegistry = new SkillRegistry(gameEngine);
+    skillRegistry.bootstrap((registry) => {
+        registry.registerSkillClass(TUXI_META, TuxiSkill);
+        registry.registerSkillClass(YINGZI_META, YingziSkill);
+        registry.registerSkillClass(LUOYI_META, LuoyiSkill);
+    });
+    gameEngine.skillRegistry = skillRegistry;
+    // 为所有玩家挂载他们声明的技能
+    for (const player of gameEngine.players) {
+        const skillIds = [];
+        if (player.hasSkill('突袭')) skillIds.push('tuxi');
+        if (player.hasSkill('英姿')) skillIds.push('yingzi');
+        if (player.hasSkill('裸衣')) skillIds.push('luoyi');
+        if (skillIds.length > 0) {
+            skillRegistry.attachToPlayer(player, skillIds);
+        }
+    }
 
     // CardFlowSystem 8 个时点
     gameEngine.registerTimingHandler('drawBefore', (ctx) => cardFlowSystem.handleTimingDrawBefore(ctx));
@@ -202,7 +226,7 @@ function mountPhaseSystems(gameEngine) {
     gameEngine.registerTimingHandler('afterDrawPhase', (ctx) => drawPhaseSystem.handleTimingAfterDrawPhase(ctx));
     gameEngine.registerTimingHandler('drawPhaseEnd', (ctx) => drawPhaseSystem.handleTimingDrawPhaseEnd(ctx));
 
-    return { cardFlowSystem, drawPhaseSystem };
+    return { cardFlowSystem, drawPhaseSystem, skillRegistry };
 }
 
 describe('DrawPhaseSystem', () => {
@@ -305,7 +329,7 @@ describe('DrawPhaseSystem', () => {
     });
 
     describe('阶段绑定技能：裸衣', () => {
-        it('裸衣：玩家选择发动 → 摸 1 张 + luoyiPlayers 加入', async () => {
+        it('裸衣：玩家选择发动 → 摸 1 张 + LuoyiSkill marker 设置', async () => {
             const sha = makeCard({ key: 'sha', name: '杀' });
             const player = makePlayer({ id: 'p1', name: 'P1', skills: ['裸衣'], handCards: [sha] });
             const { gameEngine, emitted } = makeEngine({
@@ -318,8 +342,9 @@ describe('DrawPhaseSystem', () => {
             // 摸了 1 张（原本有 1 张，+ 1 张新牌 = 2 张）
             // 摸之前有 1 张牌（sha），裸衣让摸 1 张，所以共 2 张
             expect(player.handCards).toHaveLength(2);
-            // luoyiPlayers 加入了 player.id
-            expect(gameEngine.luoyiPlayers.has(player.id)).toBe(true);
+            // LuoyiSkill marker 设置（替代原 luoyiPlayers Set）
+            const luoyiSkill = gameEngine.skillRegistry.getPlayerSkill(player, 'luoyi');
+            expect(luoyiSkill.getMarker(player, 'active')).toBe(true);
             // emit 了 luoyi skill_activated
             expect(emitted.some(e => e.event === 'skill_activated' && e.data.skillId === 'luoyi')).toBe(true);
         });
@@ -372,7 +397,10 @@ describe('DrawPhaseSystem', () => {
             expect(emitted.some(e => e.event === 'skill_activated' && e.data.skillId === 'tuxi')).toBe(true);
         });
 
-        it('AI 突袭：只有 1 个目标 → 偷取 1 张', async () => {
+        it('AI 突袭：只有 1 个目标且手牌=1 → 发动（2026-06-28 更激进策略：敌人大于等于1即发动）', async () => {
+            // 2026-06-28 用户指示：移除 enemyHandCount < 3 限制，更激进
+            // 旧策略：enemyHandCount < 3 且 validTargets.length < 2 → 不发动（太保守）
+            // 新策略：至少有 1 个有效目标（有手牌的敌人）即发动
             const t1Hand = [makeCard({ id: 't1c1' })];
             const player = makePlayer({ id: 'p1', name: 'P1', isAI: true, skills: ['突袭'] });
             const t1 = makePlayer({ id: 't1', name: 'T1', isAI: true, handCards: t1Hand });
@@ -380,8 +408,22 @@ describe('DrawPhaseSystem', () => {
             mountPhaseSystems(gameEngine);
 
             await gameEngine.drawPhaseSystem.executeDrawPhase(player);
+            // AI 发动突袭 → 偷 1 张
             expect(player.handCards).toHaveLength(1);
             expect(t1.handCards).toHaveLength(0);
+        });
+
+        it('AI 突袭：单目标但手牌总数≥3 → 发动', async () => {
+            const t1Hand = [makeCard({ id: 't1c1' }), makeCard({ id: 't1c2' }), makeCard({ id: 't1c3' })];
+            const player = makePlayer({ id: 'p1', name: 'P1', isAI: true, skills: ['突袭'] });
+            const t1 = makePlayer({ id: 't1', name: 'T1', isAI: true, handCards: t1Hand });
+            const { gameEngine } = makeEngine({ players: [player, t1] });
+            mountPhaseSystems(gameEngine);
+
+            await gameEngine.drawPhaseSystem.executeDrawPhase(player);
+            // AI 发动突袭 → 偷 1 张
+            expect(player.handCards).toHaveLength(1);
+            expect(t1.handCards).toHaveLength(2);
         });
 
         it('人类突袭：选择发动 → 偷取指定目标', async () => {
@@ -441,8 +483,9 @@ describe('DrawPhaseSystem', () => {
             await gameEngine.drawPhaseSystem.executeDrawPhase(player);
             // 英姿+1=3，裸衣-1=2，摸了 2 张 → 总共 3 张（1 原本 + 2 新）
             expect(player.handCards).toHaveLength(3);
-            // luoyiPlayers 加入了
-            expect(gameEngine.luoyiPlayers.has(player.id)).toBe(true);
+            // LuoyiSkill marker 设置（替代原 luoyiPlayers Set）
+            const luoyiSkill = gameEngine.skillRegistry.getPlayerSkill(player, 'luoyi');
+            expect(luoyiSkill.getMarker(player, 'active')).toBe(true);
         });
     });
 

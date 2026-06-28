@@ -70,7 +70,7 @@ class OnlineGameProxy {
             'player_dying', 'heal', 'lose_hp', 'sha_dodged',
             'discard_required', 'equip_effect', 'equip_change',
             'chain_bind', 'chain_unbind', 'wugu_cards', 'wugu_reveal', 'wugu_selecting', 'wugu_selected', 'wugu_complete', 'judge_retouch',
-            'player_flip', 'timing', 'judge_start', 'judge_result',
+            'player_flip', 'jiu_used', 'timing', 'judge_start', 'judge_result',
             'player_response', 'response_required', 'option_selected', 'target_selected',
             'game_end', 'game_error', 'game_log', 'action_result',
             'latency_update', 'heartbeat_ack',

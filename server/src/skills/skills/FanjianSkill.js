@@ -47,6 +47,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class FanjianSkill extends ActiveSkill {
     constructor(meta, engine) {
@@ -120,9 +121,9 @@ export class FanjianSkill extends ActiveSkill {
                 responseType: 'fanjian_selectTarget',
                 reason: '请选择【反间】的目标',
                 availableTargets: validTargets.map(p => ({ id: p.id, name: p.name, hp: p.hp })),
-                timeout: e.TIMEOUT_CONFIG?.COUNTDOWN_TIMES?.DEFAULT
+                timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
             });
-            const targetResp = await e.waitForResponse(player.id, 'fanjian_selectTarget', e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT);
+            const targetResp = await e.waitForResponse(player.id, 'fanjian_selectTarget', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
             target = validTargets.find(p => p.id === targetResp.targetId) || validTargets[0];
         }
         if (!target) {

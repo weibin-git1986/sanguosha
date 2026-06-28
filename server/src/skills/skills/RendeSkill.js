@@ -38,6 +38,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class RendeSkill extends ActiveSkill {
     constructor(meta, engine) {
@@ -101,9 +102,9 @@ export class RendeSkill extends ActiveSkill {
                 responseType: 'rende_selectTarget',
                 reason: '请选择要给牌的目标',
                 availableTargets: validTargets.map(p => ({ id: p.id, name: p.name })),
-                timeout: e.TIMEOUT_CONFIG?.COUNTDOWN_TIMES?.DEFAULT
+                timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
             });
-            const targetResp = await e.waitForResponse(player.id, 'rende_selectTarget', e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT);
+            const targetResp = await e.waitForResponse(player.id, 'rende_selectTarget', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
             target = validTargets.find(p => p.id === targetResp.targetId) || validTargets[0];
         }
         if (!target) {
@@ -126,9 +127,9 @@ export class RendeSkill extends ActiveSkill {
                 responseType: 'rende_selectCards',
                 reason: '请选择要给的手牌（任意张）',
                 availableCards: player.handCards.map(c => ({ id: c.id, suit: c.suit, rank: c.rank, name: c.name })),
-                timeout: e.TIMEOUT_CONFIG?.COUNTDOWN_TIMES?.DEFAULT
+                timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
             });
-            const cardResp = await e.waitForResponse(player.id, 'rende_selectCards', e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT);
+            const cardResp = await e.waitForResponse(player.id, 'rende_selectCards', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
             const selectedIds = Array.isArray(cardResp.cardIds) ? cardResp.cardIds : (cardResp.cardId ? [cardResp.cardId] : []);
             cardsToGive = selectedIds
                 .map(id => player.handCards.find(c => c.id === id))

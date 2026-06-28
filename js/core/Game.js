@@ -5943,11 +5943,11 @@ class Game {
             return;
         }
 
+        // 联机模式：P38 早退模式 — 基本守卫后立即早退，只广播 useSkill 请求
+        // 服务端流程：activateSkill → onActivateSkill → 翻面 + 构造虚拟酒牌 + useCard 走完整使用酒流程
+        // 客户端通过事件同步：player_flip（翻面）、card_played/card_use（使用酒）、jiu_used（喝酒效果）、skill_activated（技能计数）
         if (this.isOnlineMode) {
             const skillId = this.getSkillId(skill.name) || skill.id || skill.name;
-            this.log(`${player.name} 发动【酒诗】，将武将牌翻面，视为使用一张【酒】`, 'skill');
-            this.showSkillEffect(player, '酒诗');
-            skill.used = (skill.used || 0) + 1;
             this.broadcastAction({
                 type: 'useSkill',
                 skillId: skillId,
@@ -5957,7 +5957,6 @@ class Game {
                 additionalData: {}
             });
             this.clearSkillState();
-            this.updateUI();
             return;
         }
 
@@ -12699,6 +12698,21 @@ class Game {
                 player.flipped = flipped;
             }
             this.showSkillEffect(player, '翻面', { skipAnimation: true });
+        }
+        this.updateUI();
+    }
+
+    handleRemoteJiuUsed(data) {
+        // 酒诗主动使用：服务端 emit jiu_used，客户端同步喝酒效果
+        const { playerId, fromSkill } = data;
+        const player = this.players.find(p => p && p.id === playerId);
+        if (player) {
+            player.jiuActive = true;
+            player.jiuUsedInPhase = player.currentPhase;
+            if (fromSkill === 'jiushi') {
+                this.log(`${player.name} 发动【酒诗】，将武将牌翻面，视为使用一张【酒】`, 'skill');
+                this.showSkillEffect(player, '酒诗');
+            }
         }
         this.updateUI();
     }

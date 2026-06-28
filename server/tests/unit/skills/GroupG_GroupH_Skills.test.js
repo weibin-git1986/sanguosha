@@ -126,7 +126,8 @@ describe('Group G/H - 构造与元数据', () => {
         expect(QIANXUN_META.id).toBe('qianxun');
         expect(QIANXUN_META.name).toBe('谦逊');
         expect(QIANXUN_META.type).toBe('locked');
-        expect(QIANXUN_META.triggers).toEqual([]);
+        // #9 emit 下沉：谦逊现在挂 beforeTargeted 时点处理副作用（reveal/log/emit/cancelled）
+        expect(QIANXUN_META.triggers).toEqual(['beforeTargeted']);
         expect(QIANXUN_META.heroId).toBe('luxun');
     });
 

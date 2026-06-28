@@ -10,10 +10,10 @@
  *
  * 设计说明（方案 E：技能类化迁移）：
  * - 完美复刻 DrawPhaseSystem.handleTimingBeforeDrawPhase 中突袭的处理逻辑
- * - 完美复刻 AIBrain.decideTuxi 的 AI 决策逻辑：
- *     - 至少 1 个有效目标
- *     - 敌人手牌总数 < 3 且 目标数 < 2 → 不发动
- *     - 否则取前 N 个目标（N=min(2, validTargets.length)）
+ * - AI 决策逻辑（2026-06-28 用户指示：更激进策略）：
+ *     - 至少 1 个有效目标（有手牌的敌人）即发动
+ *     - 旧策略（enemyHandCount < 3 且 目标数 < 2 → 不发动）已废弃（太保守）
+ *     - 取前 N 个目标（N=min(2, validTargets.length)）
  * - 状态：每摸牌阶段询问，不需持久化状态
  * - 复用 SkillExecutor.askSkillUse + emit('response_required') 通用网络通信
  * - 复用 GameEngine.takeCardFromHand 拿牌通用操作
@@ -38,6 +38,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class TuxiSkill extends ActiveSkill {
     constructor(meta, engine) {
@@ -78,12 +79,12 @@ export class TuxiSkill extends ActiveSkill {
                 responseType: 'tuxi',
                 reason: '【突袭】是否放弃摸牌，改为从其他角色处获得牌？',
                 availableTargets: validTargets.map(p => ({ id: p.id, name: p.name })),
-                timeout: e.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
+                timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
             });
             const resp = await e.waitForResponse(
                 player.id,
                 'tuxi',
-                e.TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT
+                TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT
             );
 
             if (resp.response !== 'tuxi' && resp.response !== 'use') return;
@@ -101,12 +102,12 @@ export class TuxiSkill extends ActiveSkill {
                     reason: `请选择至多${maxTargets}名突袭目标`,
                     availableTargets: validTargets.map(p => ({ id: p.id, name: p.name })),
                     maxTargets: maxTargets,
-                    timeout: e.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
+                    timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
                 });
                 const targetResp = await e.waitForResponse(
                     player.id,
                     'tuxi_target',
-                    e.TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT
+                    TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT
                 );
                 if (targetResp.response === 'tuxi_target' || targetResp.response === 'use') {
                     if (targetResp.targetIds && targetResp.targetIds.length > 0) {
@@ -161,19 +162,19 @@ export class TuxiSkill extends ActiveSkill {
     }
 
     /**
-     * AI 决策（完美复刻 AIBrain.decideTuxi）
+     * AI 决策（2026-06-28 用户指示：更激进，敌人大于等于1才发动）
      * 条件：
-     *   - 至少 1 个有效目标
-     *   - 敌人手牌总数 < 3 且 目标数 < 2 → 不发动
-     *   - 否则取前 N 个目标（N=min(2, validTargets.length)）
+     *   - 至少 1 个有效目标（有手牌的敌人）才发动
+     *   - 移除旧的 enemyHandCount < 3 限制（太保守）
+     *   - 取前 N 个目标（N=min(2, validTargets.length)）
+     *
+     * 旧策略（已废弃）：
+     *   - enemyHandCount < 3 && validTargets.length < 2 → 不发动
+     *   - 太保守，导致 AI 很少发动突袭
      */
     _decideTuxiForAI(player, validTargets) {
+        // 敌人大于等于 1 才发动（至少有 1 个有手牌的敌人）
         if (validTargets.length === 0) return null;
-
-        const enemyHandCount = validTargets.reduce((sum, t) => sum + t.handCards.length, 0);
-        if (enemyHandCount < 3 && validTargets.length < 2) {
-            return null;
-        }
 
         const targets = validTargets.slice(0, Math.min(2, validTargets.length));
         return { targetIds: targets.map(t => t.id) };
@@ -181,7 +182,7 @@ export class TuxiSkill extends ActiveSkill {
 
     /**
      * AI 决策统一入口
-     * 完美复刻 AIBrain.decideTuxi
+     * 2026-06-28 用户指示：更激进策略（敌人大于等于1才发动）
      */
     aiShouldActivate(player, context, gameState) {
         // 提取有效目标

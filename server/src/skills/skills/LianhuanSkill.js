@@ -39,6 +39,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class LianhuanSkill extends ActiveSkill {
     constructor(meta, engine) {
@@ -128,9 +129,9 @@ export class LianhuanSkill extends ActiveSkill {
                 responseType: 'lianhuan_selectCard',
                 reason: '请选择一张梅花牌当【铁索连环】使用或重铸',
                 availableCards: convertibleCards.map(c => ({ id: c.id, suit: c.suit, rank: c.rank, name: c.name })),
-                timeout: e.TIMEOUT_CONFIG?.COUNTDOWN_TIMES?.DEFAULT
+                timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
             });
-            const cardResp = await e.waitForResponse(player.id, 'lianhuan_selectCard', e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT);
+            const cardResp = await e.waitForResponse(player.id, 'lianhuan_selectCard', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
             selectedCard = convertibleCards.find(c => c.id === cardResp.cardId) || convertibleCards[0];
         }
         if (!selectedCard) {
@@ -163,9 +164,9 @@ export class LianhuanSkill extends ActiveSkill {
                         { id: 'recast', label: '重铸（弃此牌+摸1张）' }
                     ],
                     default: defaultAction,
-                    timeout: e.TIMEOUT_CONFIG?.COUNTDOWN_TIMES?.DEFAULT
+                    timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
                 });
-                const actionResp = await e.waitForResponse(player.id, 'lianhuan_selectAction', e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT);
+                const actionResp = await e.waitForResponse(player.id, 'lianhuan_selectAction', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
                 actionType = actionResp.action || actionResp.response || defaultAction;
             }
         }
@@ -225,9 +226,9 @@ export class LianhuanSkill extends ActiveSkill {
                 availableTargets: validTargets.map(p => ({ id: p.id, name: p.name, chained: p.chained, isSelf: p.id === player.id })),
                 min: 1,
                 max: 2,
-                timeout: e.TIMEOUT_CONFIG?.COUNTDOWN_TIMES?.DEFAULT
+                timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
             });
-            const targetResp = await e.waitForResponse(player.id, 'lianhuan_selectTargets', e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT);
+            const targetResp = await e.waitForResponse(player.id, 'lianhuan_selectTargets', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
             const targetIds = targetResp.targetIds || (targetResp.targetId ? [targetResp.targetId] : []);
             targets = validTargets.filter(p => targetIds.includes(p.id));
         }

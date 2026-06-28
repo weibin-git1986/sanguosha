@@ -21,11 +21,11 @@
 //   ├─────────────────────────────────────────────────────────────────┤
 //   │ 3. 救援循环（按玩家顺序，每位玩家一次机会）                          │
 //   │    步 a. 完杀守卫：canRescueWithTao                               │
-//   │    步 b. onDyingAskCard 时点：急救/酒诗（转换救援）                 │
+//   │    步 b. onDyingAskCard 时点：酒诗/急救（技能类化路径，统一方案 B） │
 //   │    步 c. onDyingAskSpecialty 时点：涅槃（限定技救援）               │
 //   │    步 d. 内层循环：while (target.hp <= 0 && !target.isDead)        │
 //   │       - 酒诗选择 / 涅槃选择 → 跳回 hp 检查                        │
-//   │       - 桃/酒/红色非桃(jijiu) → 调 useCardFromHand + healAsync    │
+//   │       - 桃/酒 → 调 useCardFromHand + healAsync（急救走步 b 时点） │
 //   ├─────────────────────────────────────────────────────────────────┤
 //   │ 4. 救援失败判定                                                  │
 //   │    if (target.hp <= 0 && !target.isDead)                         │
@@ -50,7 +50,7 @@
 //
 // 时点列表：
 //   1. onDying            死亡前（仅占位，未来扩展）
-//   2. onDyingAskCard     救援卡（急救/酒诗）
+//   2. onDyingAskCard     救援卡（酒诗/急救 — 统一设计方案 B，技能类化路径）
 //   3. onDyingAskSpecialty 救援特殊技能（涅槃/未来限定技）
 //   4. onDeath            死亡后（行殇/断肠/完杀守卫）
 //
@@ -129,46 +129,23 @@ export class DeathSystem {
 
             if (!canSave) continue;
 
-            // 第 8 批（2026-06-11 重构）：濒死救援时点分发
-            //   onDyingAskCard 时点：救援卡相关技能（急救/酒诗）
-            //   onDyingAskSpecialty 时点：濒死特殊技能（涅槃）
-            // 这两个时点**不处理**基础桃/酒（这些走 useCardFromHand 通用流程）
-            // 旧实现（line 2724-2727 协议占位）作为兜底保留
-            if (
-                e.skillRegistry?.hasPlayerSkill(player, 'jijiu') &&
-                hasJijiu && isNotPlayerTurn && hasRedCard &&
-                target.hp <= 0 && !target.isDead
-            ) {
+            // 统一设计方案 B（2026-06-28）：onDyingAskCard 时点统一处理酒诗 + 急救
+            //   - 酒诗（jiushi）：仅自救 + 武将牌正面朝上(flipped=false) + 本回合未用过酒
+            //   - 急救（jijiu）：回合外 + 有红色手牌（可救友方/自救）
+            //   两者都走技能类化路径（JiushiSkill.onDyingAskCard / JijiuSkill.onDyingAskCard）
+            //   通用 tao 弹窗（协议 C）只处理基础桃/酒，不再内联急救逻辑
+            //
+            // 官方规则：酒诗正面朝上才能翻面视为使用酒（[三国杀规则审核与测试案例.md:604-605]）
+            const hasJiushiForTiming = isSelf && e.skillRegistry?.hasPlayerSkill(player, 'jiushi') && !player.flipped && !e.jiuUsedPlayers.get(player.id);
+            const hasJijiuForTiming = e.skillRegistry?.hasPlayerSkill(player, 'jijiu') && isNotPlayerTurn && hasRedCard;
+
+            if ((hasJiushiForTiming || hasJijiuForTiming) && target.hp <= 0 && !target.isDead) {
                 const hpBefore = target.hp;
                 const dyingCtx = {
                     player,
                     currentPlayer,
                     dyingTarget: target,
                     isSelf,
-                    isNotPlayerTurn
-                };
-                // 触发 onDyingAskCard 时点：JijiuSkill.onDyingAskCard 会被路由调用
-                await e.triggerTiming('onDyingAskCard', dyingCtx);
-                if (target.hp > hpBefore) {
-                    // JijiuSkill 生效，跳出本 player 循环
-                    continue;
-                }
-                // JijiuSkill 未生效（玩家取消/无红色手牌），继续走旧流程
-            }
-
-            // 酒诗 (jiushi) — 视为使用酒（onDyingAskCard 时点，2026-06-11 第 8 批补正）
-            // 酒诗仅自救 + 武将牌已翻面 + 本回合未用过酒
-            if (
-                e.skillRegistry?.hasPlayerSkill(player, 'jiushi') &&
-                isSelf && player.flipped && !e.jiuUsedPlayers.get(player.id) &&
-                target.hp <= 0 && !target.isDead
-            ) {
-                const hpBefore = target.hp;
-                const dyingCtx = {
-                    player,
-                    currentPlayer,
-                    dyingTarget: target,
-                    isSelf: true,
                     isNotPlayerTurn
                 };
                 await e.triggerTiming('onDyingAskCard', dyingCtx);
@@ -246,7 +223,9 @@ export class DeathSystem {
                     // executeNiepanDying 触发的是 onDeath 时点（错的），NiepanSkill 不监听 → 无效逻辑
                 }
 
-                const hasJijiuOption = hasJijiu && isNotPlayerTurn && stillHasRedCard;
+                // 统一设计方案 B（2026-06-28）：急救走 onDyingAskCard 时点，通用 tao 弹窗不再处理急救
+                // hasJijiuOption 始终为 false（保留字段兼容客户端，但急救不再通过此入口）
+                const hasJijiuOption = false;
 
                 e.emit('response_required', {
                     playerId: player.id,
@@ -299,7 +278,6 @@ export class DeathSystem {
                     const respCard = player.handCards.find(c => c.id === resp.cardId);
                     if (respCard) {
                         const isJiuCard = respCard.key === 'jiu';
-                        const isRedCardNotTao = (respCard.color === 'red' || respCard.suit === 'heart' || respCard.suit === 'diamond') && respCard.key !== 'tao';
 
                         if (isJiuCard && !isSelf) {
                             // 酒不能救其他玩家（酒诗技能仅能自救），跳过本轮询问，交给下一名玩家
@@ -307,25 +285,20 @@ export class DeathSystem {
                             break;
                         }
 
-                        if (isRedCardNotTao && hasJijiu && isNotPlayerTurn) {
-                            e.log(`${e.getPlayerLogName(player)} 发动【急救】，将【${respCard.name}】当作【桃】使用`, 'skill', { playerId: player.id, skill: 'jijiu' });
-                            e.emit('skill_activated', { playerId: player.id, skillId: 'jijiu', message: '急救' });
-                        }
-
+                        // 统一设计方案 B（2026-06-28）：急救走 onDyingAskCard 时点，通用 tao 弹窗只处理桃/酒
+                        // 红色非桃的急救转换逻辑已移至 JijiuSkill.onDyingAskCard
                         await e.useCardFromHand(player, respCard, { reason: 'use' });
 
                         // 第 31 批 P31a（2026-06-15）：统一调底层 HealSystem.healAsync
-                        // 桃 / 酒（在濒死时回 1 点）/ 红色非桃（jijiu 视为桃）全部走同一接口
-                        // 不再硬编码 target.hp += 1 + emit('heal') + log
+                        // 桃 / 酒（在濒死时回 1 点）走同一接口
                         await e.healSystem.healAsync(target, player, 1, {
-                            reason: isJiuCard ? 'dying_jiu' : (isRedCardNotTao ? 'dying_jijiu' : 'dying_tao'),
+                            reason: isJiuCard ? 'dying_jiu' : 'dying_tao',
                             cardKey: respCard.key,
-                            skill: isRedCardNotTao && hasJijiu && isNotPlayerTurn ? 'jijiu' : undefined,
                             isDying: true,
-                            isVirtual: isRedCardNotTao && hasJijiu && isNotPlayerTurn
+                            isVirtual: false
                         });
 
-                        const cardName = isJiuCard ? '酒' : (isRedCardNotTao ? '桃(急救)' : '桃');
+                        const cardName = isJiuCard ? '酒' : '桃';
                         e.emit('player_response', { playerId: player.id, responseType: 'tao', card: respCard.toJSON ? respCard.toJSON() : respCard, targetId: target.id, gameState: e.getGameState() });
                     } else {
                         break;

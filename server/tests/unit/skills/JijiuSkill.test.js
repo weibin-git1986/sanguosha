@@ -4,21 +4,19 @@
  * 测试 JijiuSkill（急救 - 华佗）的完整功能：
  * 1. 构造与元数据
  * 2. 卡牌转换协议 4 个标准接口（isConvert / canConvert / getConvertibleCards / getConvertTo）
- * 3. onActivateSkill 时点逻辑（濒死时点路由）
- *    - ctx.skillId 过滤
- *    - 限制检查：回合外 + 出牌阶段外（项目硬约束）
- *    - 红色手牌检查
- *    - 询问 + 选红色手牌
+ * 3. onDyingAskCard 时点逻辑（统一设计方案 B：技能类化路径）
+ *    - 守卫检查（回合外 + 红色手牌 + 濒死目标）
  *    - 暗双将亮将
- *    - log + emit skill_activated + emit card_conversion
- *    - loseCardsFromHandAsync + heal +1
+ *    - AI：askSkillUse + aiSelectCard
+ *    - 人类：askAndPick 二合一选牌
+ *    - 弃牌 + card_conversion + skill_activated + heal +1
  * 4. AI 决策（用户决定：只在濒死目标是友方时发动）
- * 5. 与 SkillRegistry 集成
- * 6. 端到端：通过 dispatchTiming('onActivateSkill') 触发完整流程
+ * 5. 端到端：dispatchTiming('onDyingAskCard') 触发完整流程
  *
- * 第 8 批（2026-06-11）迁移
- * 旧实现：executeJijiu 协议占位 + GameEngine.handleDyingAsync 内联（已删）
- * 新实现：JijiuSkill.js + GameEngine.handleDyingAsync 路由
+ * 统一设计方案 B（2026-06-28 用户指示：采用统一技能类化路径）：
+ * - 急救与酒诗走同一条 onDyingAskCard 时点路径
+ * - 急救逻辑完全由 JijiuSkill 自包含处理
+ * - DeathSystem 协议 C 通用 tao 弹窗不再内联急救逻辑
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -121,19 +119,19 @@ function makeEngine(opts = {}) {
 
 // ==================== 1. 构造与元数据 ====================
 describe('JijiuSkill - 构造与元数据', () => {
-    it('元数据应正确（onDyingAskCard + isConvert=true + convertTo=tao）', () => {
+    it('元数据应正确（triggers=[onDyingAskCard] + isConvert=true + convertTo=tao）', () => {
         expect(JIJIU_META.id).toBe('jijiu');
         expect(JIJIU_META.name).toBe('急救');
         expect(JIJIU_META.source).toBe(SKILL_SOURCES.HERO);
         expect(JIJIU_META.type).toBe('active');
-        expect(JIJIU_META.triggers).toEqual(['onDyingAskCard']);  // 2026-06-11 补正
+        expect(JIJIU_META.triggers).toEqual(['onDyingAskCard']);  // 统一设计方案 B：与酒诗共用时点
         expect(JIJIU_META.revealBehavior).toBe('prompt');
         expect(JIJIU_META.isConvert).toBe(true);
         expect(JIJIU_META.convertTo).toBe('tao');
         expect(JIJIU_META.convertFilter).toBe('red');
     });
 
-    it('应继承 ActiveSkill 并注册到 onDyingAskCard 时点', () => {
+    it('应继承 ActiveSkill 并注册到 onDyingAskCard 时点（统一设计方案 B）', () => {
         const e = makeEngine();
         e.skillRegistry.attachToPlayer(makePlayer('p1', { skills: ['急救'] }), ['jijiu']);
         expect(e.skillRegistry.getSubscribedSkillIds('onDyingAskCard')).toContain('jijiu');
@@ -197,31 +195,15 @@ describe('JijiuSkill - 卡牌转换协议', () => {
     });
 });
 
-// ==================== 3. onActivateSkill 时点逻辑（濒死时点路由）====================
-describe('JijiuSkill - onDyingAskCard 时点逻辑（濒死时点路由，2026-06-11 第 8 批补正）', () => {
-    it('ctx.skillId !== "jijiu" 时不触发', async () => {
-        const e = makeEngine();
-        const skill = new JijiuSkill(JIJIU_META, e);
-        const player = makePlayer('p1', { handCards: [makeCard({ suit: 'heart' })] });
-        const target = makePlayer('p2', { hp: 0 });
-        await skill.onDyingAskCard({
-            skillId: 'qingnang',  // 不再需要，但保留字段兼容
-            player,
-            currentPlayer: player,
-            dyingTarget: target,
-            isSelf: false,
-            isNotPlayerTurn: true
-        }, player);
-        expect(e.loseCardsFromHandAsync).not.toHaveBeenCalled();
-    });
-
+// ==================== 3. onDyingAskCard 时点逻辑（统一设计方案 B：技能类化路径）====================
+describe('JijiuSkill - onDyingAskCard 时点逻辑（统一设计方案 B）', () => {
     it('濒死目标已死亡 → 不触发', async () => {
         const e = makeEngine();
         const skill = new JijiuSkill(JIJIU_META, e);
         const player = makePlayer('p1', { handCards: [makeCard({ suit: 'heart' })] });
         const target = makePlayer('p2', { hp: 0, isDead: true });
         await skill.onDyingAskCard({
-            skillId: 'jijiu', player,
+            player,
             currentPlayer: makePlayer('p3'),
             dyingTarget: target, isSelf: false, isNotPlayerTurn: true
         }, player);
@@ -234,7 +216,7 @@ describe('JijiuSkill - onDyingAskCard 时点逻辑（濒死时点路由，2026-0
         const player = makePlayer('p1', { handCards: [makeCard({ suit: 'heart' })] });
         const target = makePlayer('p2', { hp: 0 });
         await skill.onDyingAskCard({
-            skillId: 'jijiu', player,
+            player,
             currentPlayer: player,  // 自己回合
             dyingTarget: target, isSelf: false, isNotPlayerTurn: false
         }, player);
@@ -247,24 +229,24 @@ describe('JijiuSkill - onDyingAskCard 时点逻辑（濒死时点路由，2026-0
         const player = makePlayer('p1', { handCards: [makeCard({ suit: 'spade' })] });
         const target = makePlayer('p2', { hp: 0 });
         await skill.onDyingAskCard({
-            skillId: 'jijiu', player,
+            player,
             currentPlayer: makePlayer('p3'),
             dyingTarget: target, isSelf: false, isNotPlayerTurn: true
         }, player);
         expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
-    it('完整流程：暗双将亮将 + 询问 + 选牌 + 弃牌 + card_conversion + heal +1', async () => {
+    it('AI 完整流程：亮将 + 询问 + 选牌 + 弃牌 + card_conversion + heal +1', async () => {
         const e = makeEngine();
         e.askSkillUse = vi.fn().mockResolvedValue(true);
 
         const skill = new JijiuSkill(JIJIU_META, e);
-        const player = makePlayer('p1', { handCards: [makeCard({ suit: 'heart', id: 'h1' })] });
+        const player = makePlayer('p1', { isAI: true, handCards: [makeCard({ suit: 'heart', id: 'h1', name: '♥杀' })] });
         const target = makePlayer('p2', { hp: 0 });
         e.players = [player, target];
 
         await skill.onDyingAskCard({
-            skillId: 'jijiu', player,
+            player,
             currentPlayer: makePlayer('p3'),
             dyingTarget: target, isSelf: false, isNotPlayerTurn: true
         }, player);
@@ -274,26 +256,73 @@ describe('JijiuSkill - onDyingAskCard 时点逻辑（濒死时点路由，2026-0
             player, [expect.objectContaining({ suit: 'heart' })],
             expect.objectContaining({ reason: 'jijiu', destination: 'discard' })
         );
+        expect(e.emit).toHaveBeenCalledWith('card_conversion', expect.objectContaining({
+            fromSkill: 'jijiu',
+            convertedTo: 'tao'
+        }));
         expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({
             skillId: 'jijiu',
             result: expect.objectContaining({ isConvert: true, convertedTo: 'tao' })
         }));
-        expect(e.emit).toHaveBeenCalledWith('card_conversion', expect.objectContaining({ fromSkill: 'jijiu' }));
         expect(e.emit).toHaveBeenCalledWith('heal', expect.objectContaining({ playerId: 'p2', amount: 1 }));
         expect(target.hp).toBe(1);
     });
 
-    it('玩家拒绝发动 → 不发动', async () => {
+    it('AI 拒绝发动 → 不发动', async () => {
         const e = makeEngine();
         e.askSkillUse = vi.fn().mockResolvedValue(false);
 
         const skill = new JijiuSkill(JIJIU_META, e);
-        const player = makePlayer('p1', { handCards: [makeCard({ suit: 'heart' })] });
+        const player = makePlayer('p1', { isAI: true, handCards: [makeCard({ suit: 'heart' })] });
         const target = makePlayer('p2', { hp: 0 });
         e.players = [player, target];
 
         await skill.onDyingAskCard({
-            skillId: 'jijiu', player,
+            player,
+            currentPlayer: makePlayer('p3'),
+            dyingTarget: target, isSelf: false, isNotPlayerTurn: true
+        }, player);
+
+        expect(e.loseCardsFromHandAsync).not.toHaveBeenCalled();
+        expect(target.hp).toBe(0);
+    });
+
+    it('人类玩家：askAndPick 选牌 → 完整流程', async () => {
+        const e = makeEngine();
+        // mock askAndPick 返回选中的红色牌
+        e.askAndPick = vi.fn().mockResolvedValue({ used: true, cardId: 'h1' });
+
+        const skill = new JijiuSkill(JIJIU_META, e);
+        const player = makePlayer('p1', { isAI: false, handCards: [makeCard({ suit: 'heart', id: 'h1', name: '♥杀' })] });
+        const target = makePlayer('p2', { hp: 0 });
+        e.players = [player, target];
+
+        await skill.onDyingAskCard({
+            player,
+            currentPlayer: makePlayer('p3'),
+            dyingTarget: target, isSelf: false, isNotPlayerTurn: true
+        }, player);
+
+        expect(e.askAndPick).toHaveBeenCalledWith(player, expect.objectContaining({
+            responseType: 'jijiu',
+            pickFrom: 'card'
+        }));
+        expect(e.loseCardsFromHandAsync).toHaveBeenCalled();
+        expect(e.emit).toHaveBeenCalledWith('card_conversion', expect.objectContaining({ fromSkill: 'jijiu' }));
+        expect(target.hp).toBe(1);
+    });
+
+    it('人类玩家：askAndPick 取消 → 不发动', async () => {
+        const e = makeEngine();
+        e.askAndPick = vi.fn().mockResolvedValue({ used: false, cardId: null });
+
+        const skill = new JijiuSkill(JIJIU_META, e);
+        const player = makePlayer('p1', { isAI: false, handCards: [makeCard({ suit: 'heart' })] });
+        const target = makePlayer('p2', { hp: 0 });
+        e.players = [player, target];
+
+        await skill.onDyingAskCard({
+            player,
             currentPlayer: makePlayer('p3'),
             dyingTarget: target, isSelf: false, isNotPlayerTurn: true
         }, player);
@@ -364,17 +393,17 @@ describe('JijiuSkill - AI 决策（项目硬约束：只在濒死目标是友方
 });
 
 // ==================== 5. 端到端：dispatchTiming 集成 ====================
-describe('JijiuSkill - 端到端：dispatchTiming("onDyingAskCard") 模拟濒死路由（2026-06-11 补正）', () => {
-    it('hasPlayerSkill → 走新类', async () => {
+describe('JijiuSkill - 端到端：dispatchTiming("onDyingAskCard") 模拟濒死路由（统一设计方案 B）', () => {
+    it('hasPlayerSkill → 走技能类 onDyingAskCard', async () => {
         const e = makeEngine({ skillMigration: { jijiu: true } });
         e.askSkillUse = vi.fn().mockResolvedValue(true);
 
-        const player = makePlayer('p1', { handCards: [makeCard({ suit: 'heart', id: 'h1' })] });
+        const player = makePlayer('p1', { isAI: true, handCards: [makeCard({ suit: 'heart', id: 'h1' })] });
         const ally = makePlayer('p2', { hp: 0 });
         e.players = [player, ally, makePlayer('p3')];
         e.skillRegistry.attachToPlayer(player, ['jijiu']);
 
-        // 模拟 GameEngine.handleDyingAsync 路由
+        // 模拟 DeathSystem.rescueDyingAsync 路由
         await e.skillRegistry.dispatchTiming('onDyingAskCard', {
             player,
             currentPlayer: e.players[2],

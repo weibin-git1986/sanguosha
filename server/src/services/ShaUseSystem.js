@@ -166,12 +166,41 @@ export class ShaUseSystem {
             }
 
             if (afterShaCtx.continueSha && afterShaCtx.continueShaCardId) {
-                // 青龙偃月刀继续出杀
+                // 青龙偃月刀继续出杀 — 走完整杀结算流程（修复：原仅 useCardFromHand 不触发杀结算）
                 const continueCard = attacker.handCards.find(c => c.id === afterShaCtx.continueShaCardId);
                 if (continueCard) {
-                    await e.useCardFromHand(attacker, continueCard, { reason: 'use' });
+                    const convertedBy = afterShaCtx.continueShaConvertedBy || null;
+
                     e.log(`${e.getPlayerLogName(attacker)} 发动【青龙偃月刀】继续出杀！`, 'skill');
                     e.emit('equip_effect', { playerId: attacker.id, equip: '青龙偃月刀', message: '青龙偃月刀：继续出杀' });
+
+                    // 如果有转换（convertedBy 来自 QinglongSkill 通过 getAvailableShaCards 反查），
+                    // 标记转换字段 — 与 useCard 中的转换标记逻辑一致，技能名称通过 SkillRegistry 查询
+                    if (convertedBy) {
+                        const skillInstance = e.skillRegistry?.getPlayerSkill(attacker, convertedBy);
+                        const skillName = skillInstance?.name || convertedBy;
+                        continueCard.isConvertedCard = true;
+                        continueCard.convertedBy = convertedBy;
+                        continueCard.convertedCards = [{ id: continueCard.id, key: continueCard.key, name: continueCard.name, suit: continueCard.suit, rank: continueCard.rank }];
+                        e.log(`${e.getPlayerLogName(attacker)} 发动【${skillName}】，将${Utils.formatCard(continueCard)}当【杀】使用`, 'skill', {
+                            playerId: attacker.id, skillId: convertedBy, originalCardKey: continueCard.key, useAs: 'sha'
+                        });
+                        e.emit('skill_activated', {
+                            playerId: attacker.id, skillId: convertedBy, skillName,
+                            cardId: continueCard.id, originalCardKey: continueCard.key, useAs: 'sha'
+                        });
+                    }
+
+                    // 先从手牌中移除续杀牌（并弃置到弃牌堆）
+                    await e.useCardFromHand(attacker, continueCard, { reason: 'use' });
+
+                    // 续杀走完整杀结算流程（官方规则：追加的杀不计入出杀次数限制）
+                    await e.executeSha(attacker, target, {
+                        skipShaCount: true,    // 青龙偃月刀续杀不计入杀次数
+                        skipJiuConsume: true,  // 续杀不消耗酒buff（酒buff只在第一张杀生效）
+                        element: continueCard.element || 'normal',
+                        cardColor: continueCard.color || null
+                    }, continueCard);
                 }
             }
 
@@ -267,71 +296,9 @@ export class ShaUseSystem {
             await e.skillRegistry.dispatchTiming('afterShaDodged', context, attacker);
         }
 
-        // 第 10 批（2026-06-11）：猛进 MengjinSkill.onAfterShaDodged 路由
-        // 第 23 批（2026-06-12）：移除 skillMigration 守卫，直接走 SkillRegistry
-        if (e.skillRegistry?.hasPlayerSkill(attacker, 'mengjin')) {
-            await e.skillRegistry.dispatchTiming('afterShaDodged', context, attacker);
-            return;
-        }
-
-        // 旧逻辑（保留作为兜底）
-        if (attacker.hasSkill('猛进')) {
-            const equipSlots = ['weapon', 'armor', 'horseMinus', 'horsePlus'];
-            const targetCards = [
-                ...(target.handCards || []),
-                ...equipSlots.map(slot => target.equipments?.[slot]).filter(c => c)
-            ];
-            if (targetCards.length > 0) {
-                const availableCards = targetCards.map(c => {
-                    const isHand = target.handCards?.includes(c);
-                    const slot = isHand ? null : equipSlots.find(s => target.equipments?.[s] === c);
-                    return {
-                        cardId: c.id,
-                        card: c.toJSON ? c.toJSON() : c,
-                        zone: isHand ? 'hand' : 'equip',
-                        slot: slot
-                    };
-                });
-                const mengjinResp = await e.requestResponse(attacker, {
-                    responseType: 'mengjin_select',
-                    reason: `发动【猛进】弃置${target.name}的一张牌`,
-                    extraEmitData: {
-                        targetId: target.id,
-                        availableCards: availableCards
-                    },
-                    aiDecide: async () => {
-                        const idx = Math.floor(Math.random() * targetCards.length);
-                        return { card: targetCards[idx] };
-                    }
-                });
-                const useMengjin = mengjinResp.response !== 'pass' && mengjinResp.response !== 'timeout';
-                if (useMengjin) {
-                    let c = null;
-                    if (mengjinResp.cardId) {
-                        c = targetCards.find(card => card.id === mengjinResp.cardId);
-                    }
-                    if (!c) {
-                        c = targetCards[Math.floor(Math.random() * targetCards.length)];
-                    }
-                    e.emit('skill_activated', { playerId: attacker.id, skillId: 'mengjin', targets: [target.id], message: '猛进：弃置目标一张牌', discardedCard: c.toJSON ? c.toJSON() : c });
-                    if (target.handCards?.includes(c)) {
-                        target.removeCard(c.id);
-                        await e.discardCards([c], target);
-                    } else {
-                        await e.discardCard(target, c, { from: 'equip' });
-                    }
-                    e.emit('cards_discarded', {
-                        playerId: target.id,
-                        cards: [c.toJSON ? c.toJSON() : c],
-                        reason: 'mengjin',
-                        timestamp: Date.now()
-                    });
-                    if (target.handCards.length === 0) {
-                        await e.triggerTiming('afterHandCardLost', { playerId: target.id, lostCount: 1 });
-                    }
-                }
-            }
-        }
+        // 猛进（MengjinSkill.onAfterShaDodged）— 统一走 SkillRegistry
+        // dispatchTiming 内部自动跳过无订阅者
+        await e.skillRegistry?.dispatchTiming('afterShaDodged', context, attacker);
     }
 
     /**

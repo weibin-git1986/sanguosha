@@ -307,6 +307,69 @@ class GameResponseDialog {
         });
     }
 
+    /**
+     * 收集响应牌（含转换牌）— 数据驱动，不硬编码技能 ID
+     * 通过共用接口 getAvailableConverts(responseType, player) 获取转换规则，
+     * 基于 SKILL_CONVERT_MAP 单一事实源处理，与决斗等场景使用完全一致的统一架构
+     * @param {string} responseType - 'sha' | 'shan'
+     * @param {object} player - 本地玩家
+     * @returns {Array<Card>} 可用的响应牌列表（转换牌带 _convertedBy/_convertTo 标记）
+     */
+    _collectResponseCardsWithConverts(responseType, player) {
+        const cards = [];
+        const hand = player.handCards || [];
+        const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
+
+        // 1. 真牌
+        if (responseType === 'sha') {
+            for (const c of hand) {
+                if (shaKeys.includes(c.key)) cards.push(c);
+            }
+        } else if (responseType === 'shan') {
+            for (const c of hand) {
+                if (c.key === 'shan') cards.push(c);
+            }
+        }
+
+        // 2. 转换牌：基于 SKILL_CONVERT_MAP 规则数据驱动处理
+        if (typeof window !== 'undefined' && typeof window.getAvailableConverts === 'function') {
+            const rules = window.getAvailableConverts(responseType, player) || [];
+            const isRed = (c) => (typeof c.isRed === 'function' ? c.isRed() : (c.color === 'red' || (c.suit && (typeof c.suit === 'object' ? c.suit.color === 'red' : (c.suit === 'heart' || c.suit === 'diamond')))));
+
+            for (const rule of rules) {
+                if (rule.combine) continue; // 丈八蛇矛合牌需 cardIds，UI 单独处理
+
+                if (rule.from === 'red_non_sha') {
+                    // 武圣：红色非杀牌当杀
+                    const redAsSha = hand.filter(c => isRed(c) && !shaKeys.includes(c.key) && !cards.includes(c));
+                    for (const c of redAsSha) {
+                        c._convertedBy = rule.skillId;
+                        c._convertTo = 'sha';
+                        cards.push(c);
+                    }
+                } else if (rule.from === 'shan' && responseType === 'sha') {
+                    // 龙胆：闪当杀
+                    const shanAsSha = hand.filter(c => c.key === 'shan' && !cards.includes(c));
+                    for (const c of shanAsSha) {
+                        c._convertedBy = rule.skillId;
+                        c._convertTo = 'sha';
+                        cards.push(c);
+                    }
+                } else if (rule.from === 'sha' && responseType === 'shan') {
+                    // 龙胆：杀当闪
+                    const shaAsShan = hand.filter(c => shaKeys.includes(c.key) && !cards.includes(c));
+                    for (const c of shaAsShan) {
+                        c._convertedBy = rule.skillId;
+                        c._convertTo = 'shan';
+                        cards.push(c);
+                    }
+                }
+            }
+        }
+
+        return cards;
+    }
+
     selectResponseCard(cardEl, card) {
         if (typeof soundManager !== 'undefined') soundManager.playSelect();
 
@@ -514,40 +577,14 @@ class GameResponseDialog {
 
         switch (responseType) {
             case 'shan':
-                cards = localPlayer.handCards.filter(c => c.key === 'shan');
-                for (const cs of convertSkills) {
-                    if (cs.skillId === 'longdan' && cs.convertTo === 'sha_or_shan') {
-                        const longdanShaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
-                        const shaAsShan = localPlayer.handCards.filter(c => longdanShaKeys.includes(c.key) && !cards.includes(c));
-                        for (const c of shaAsShan) {
-                            c._convertedBy = 'longdan';
-                            c._convertTo = 'shan';
-                            cards.push(c);
-                        }
-                    }
-                }
+                // 闪响应：复用共用接口 getAvailableConverts('shan', player) 获取转换规则
+                // 与 sha/qinglong_continue 分支使用完全一致的统一架构，避免硬编码技能 ID
+                cards = this._collectResponseCardsWithConverts('shan', localPlayer);
                 break;
             case 'sha':
-                const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
-                cards = localPlayer.handCards.filter(c => shaKeys.includes(c.key));
-                for (const cs of convertSkills) {
-                    if (cs.skillId === 'wusheng' && cs.filter === 'red') {
-                        const redAsSha = localPlayer.handCards.filter(c => c.color === 'red' && !cards.includes(c));
-                        for (const c of redAsSha) {
-                            c._convertedBy = 'wusheng';
-                            c._convertTo = 'sha';
-                            cards.push(c);
-                        }
-                    }
-                    if (cs.skillId === 'longdan' && cs.convertTo === 'sha_or_shan') {
-                        const shanAsSha = localPlayer.handCards.filter(c => c.key === 'shan' && !cards.includes(c));
-                        for (const c of shanAsSha) {
-                            c._convertedBy = 'longdan';
-                            c._convertTo = 'sha';
-                            cards.push(c);
-                        }
-                    }
-                }
+                // 杀响应：复用共用接口 getAvailableConverts('sha', player) 获取转换规则
+                // 与 shan/qinglong_continue 分支使用完全一致的统一架构，避免硬编码技能 ID
+                cards = this._collectResponseCardsWithConverts('sha', localPlayer);
                 break;
             case 'tao':
                 // 桃 响应：酒 仅在自身濒死时可作为桃使用（需通过【酒诗】技能或服务器端规则允许）
@@ -647,8 +684,9 @@ class GameResponseDialog {
                 cards = (options.availableCards || []).map(ac => ac.card || ac).filter(c => c);
                 break;
             case 'qinglong_continue':
-                const qinglongShaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
-                cards = localPlayer.handCards.filter(c => qinglongShaKeys.includes(c.key));
+                // 青龙偃月刀续杀：复用 'sha' 的转换规则（武圣红牌/龙胆闪/丈八蛇矛合牌）
+                // 与 sha/shan 分支使用完全一致的统一架构
+                cards = this._collectResponseCardsWithConverts('sha', localPlayer);
                 break;
             case 'discard':
                 cards = localPlayer.handCards.slice();
@@ -665,7 +703,8 @@ class GameResponseDialog {
         // 规则：主动技（type='active'）+ 不需要选目标（needTarget !== true）= yesNo 弹窗
         // 黑名单：子选择型（xxx_select/xxx_target/xxx_choice）+ 转换型 + 装备/锦囊类
         // 注：lianhuan 和 beige 已从黑名单移除（2026-06-18 P42c）— 服务端用 responseType 询问 yesNo
-        const YESNO_BLACKLIST = new Set(['bagua', 'cixiong', 'zhuque_convert', 'ganglie_choice', 'fangzhu_ask',
+        // 鬼才（guicai）加入黑名单（2026-06-27）：服务端用 askAndPick 二合一选牌，客户端走通用选牌弹窗
+        const YESNO_BLACKLIST = new Set(['bagua', 'cixiong', 'zhuque_convert', 'ganglie_choice', 'fangzhu_ask', 'guicai',
             'lianhuan_selectCard', 'lianhuan_selectAction', 'lianhuan_selectTargets',
             'tianyi_target', 'jieyin_target', 'juece_target', 'leiji_target', 'lijian_selectTargets',
             'tuxi_target', 'rende_selectTarget', 'rende_selectCards', 'zhiheng_selectCards',
@@ -687,7 +726,8 @@ class GameResponseDialog {
         })();
 
         // 50 字符串兜底白名单（防御性保留，向后兼容）
-        const isYesNoByFallback = ['ganglie', 'ganglie_choice', 'cixiong', 'zhuque_convert', 'fankui', 'jianxiong', 'tieji', 'tuxi', 'luoyi', 'leiji', 'yiji', 'fangzhu_ask', 'jizhi', 'tiandu', 'guanxing', 'biyue', 'lianying', 'xiaoji', 'jingce', 'hangshang', 'mengjin', 'luoying', 'faen', 'songwei', 'qianxi', 'yingzi', 'jiushi', 'jijiu', 'niepan', 'bagua', 'zhiheng', 'tianyi', 'wusheng', 'longdan', 'guose', 'kurou', 'rende', 'qixi', 'lianhuan', 'lijian', 'jieyin', 'qingnang', 'luanji', 'luanwu', 'beige', 'fencheng', 'guicai', 'guidao', 'fanjian', 'juece', 'mieji', 'liuli'].includes(responseType);
+        // guicai 已移除（2026-06-27）：改走通用选牌弹窗（服务端 askAndPick 二合一选牌）
+        const isYesNoByFallback = ['ganglie', 'ganglie_choice', 'cixiong', 'zhuque_convert', 'fankui', 'jianxiong', 'tieji', 'tuxi', 'luoyi', 'leiji', 'yiji', 'fangzhu_ask', 'jizhi', 'tiandu', 'guanxing', 'biyue', 'lianying', 'xiaoji', 'jingce', 'hangshang', 'mengjin', 'luoying', 'faen', 'songwei', 'qianxi', 'yingzi', 'jiushi', 'jijiu', 'niepan', 'bagua', 'zhiheng', 'tianyi', 'wusheng', 'longdan', 'guose', 'kurou', 'rende', 'qixi', 'lianhuan', 'lijian', 'jieyin', 'qingnang', 'luanji', 'luanwu', 'beige', 'fencheng', 'guidao', 'fanjian', 'juece', 'mieji', 'liuli'].includes(responseType);
 
         const isYesNoType = isYesNoByDb || isYesNoByFallback;
 
