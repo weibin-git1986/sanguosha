@@ -46,16 +46,19 @@ export class FenchengSkill extends ActiveSkill {
     /**
      * 出牌阶段时点：焚城发动（限定技）
      * @param {object} ctx - onActivateSkill 上下文
-     *   - phase: 'phaseUse'
      *   - player: 发动者
+     *   - skillId: 技能 ID
+     *   - additionalData: 附加数据（P47 confirmed 等）
      * @param {Player} self - 焚城拥有者（李儒）
+     *
+     * 注：phase 守卫已由 GameEngine.activateSkill 入口统一检查（L3319: phase !== PLAY → 拒绝）
+     *     此处不再重复检查 ctx.phase（activateCtx 不含 phase 字段，旧守卫导致技能永远不执行）
      */
     async onActivateSkill(ctx, self) {
         // onActivateSkill 是通用时点（多个技能类都会订阅），必须先按 ctx.skillId 过滤
         if (ctx?.skillId !== 'fencheng') return;
         if (!self || self.isDead) return;
         if (!self.hasSkill('焚城')) return;
-        if (ctx?.phase !== 'phaseUse') return;
         if (ctx?.player?.id !== self.id) return;  // 仅自己发动
 
         const e = this.engine;

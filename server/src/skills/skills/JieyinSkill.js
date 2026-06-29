@@ -122,7 +122,7 @@ export class JieyinSkill extends ActiveSkill {
                             ...woundedMaleAllies.map(p => ({ id: p.id, name: p.name, isSelf: false }))
                         ]
                     },
-                    pickFrom: 'player',
+                    pickFrom: 'target',  // 修复（2026-06-29）：'player' 非有效值，应为 'target'
                     aiPick: () => {
                         // AI 选 hp 最少者
                         const candidates = selfWounded

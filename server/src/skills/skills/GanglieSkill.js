@@ -140,7 +140,12 @@ export class GanglieSkill extends ActiveSkill {
         if (choice === 'discard' && source.handCards.length >= 2) {
             // 6a. 弃 2 张手牌
             const discPickResult = await e.requestPlayerChoice(source, 'ganglie_discard', {
-                aiChoice: () => ({ cardIds: source.handCards.slice(0, 2).map(c => c.id) }),
+                // aiChoice 返回结构须与 parseResponse 一致：{ cardIds, cards }
+                // 否则 AI 路径 discPickResult.cards 为 undefined，导致永远回退到受伤害分支
+                aiChoice: () => {
+                    const picked = source.handCards.slice(0, 2);
+                    return { cardIds: picked.map(c => c.id), cards: picked };
+                },
                 emitData: {
                     reason: `【刚烈】请选择两张手牌弃置`,
                     availableCards: source.handCards.map(c => c.toJSON ? c.toJSON() : c),

@@ -212,15 +212,24 @@ export class MiejiSkill extends ActiveSkill {
 
     /**
      * 选 1 张黑色锦囊
+     * P47 修复：客户端收集参数后广播 useSkill 携带 cardIds（数组）
+     * 服务端 activateSkill 把 additionalData 透传为 ctx.additionalData
+     * 因此读取 ctx.additionalData.cardIds[0]（与客户端 broadcastAction 的 cardIds 字段对齐）
      */
     async _selectBlackTrick(player, ctx, blackTrickCards) {
         const e = this.engine;
-        // 路径 1：ctx 已有 cardId
+        // 路径 1：ctx 已有 cardIds（P47 客户端收集参数模式）
+        const cardIds = ctx.additionalData?.cardIds;
+        if (Array.isArray(cardIds) && cardIds.length > 0) {
+            const card = blackTrickCards.find(c => c.id === cardIds[0]);
+            if (card) return card;
+        }
+        // 兼容旧字段 cardId（单数）
         if (ctx.additionalData?.cardId) {
             const card = blackTrickCards.find(c => c.id === ctx.additionalData.cardId);
             if (card) return card;
         }
-        // 路径 2：emit 选
+        // 路径 2：emit 选（非 P47 模式，如 AI 或旧客户端）
         if (blackTrickCards.length === 1) return blackTrickCards[0];
         e.emit('response_required', {
             playerId: player.id,

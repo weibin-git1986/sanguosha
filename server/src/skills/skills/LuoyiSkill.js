@@ -105,17 +105,24 @@ export class LuoyiSkill extends ActiveSkill {
 
     /**
      * 伤害加成
-     * 完美复刻 SkillExecutor.modifyDamage 中裸衣的 +1 逻辑
-     * 限制条件（"仅作用于杀和决斗"）由 modifyDamage 调用链路上层处理（card.key === 'sha' || card.key === 'juedou'）
-     * 本方法只关心"本回合是否发动过裸衣"
+     * 官方规则（三国杀完整规则.md:219）：
+     *   "摸牌阶段，你可以少摸一张牌，若如此做，本回合你使用【杀】或【决斗】造成的伤害+1"
+     *
+     * 限制条件（"仅作用于杀和决斗"）由本方法根据 ctx.card.key 自行判断
+     * 杀变体：sha / huosha / leisha / bing_sha（与 SHA_VARIANT_KEYS 一致）
+     * 决斗：juedou
      *
      * @param {Player} player - 伤害来源
      * @param {Player} target - 伤害目标
-     * @param {object} ctx - { damageType, baseDamage, card, ... }
-     * @returns {number} 伤害加成（裸衣发动则 +1，否则 0）
+     * @param {object} ctx - { damageType, card, ... }
+     * @returns {number} 伤害加成（裸衣发动且为杀/决斗 → +1，否则 0）
      */
     getDamageBonus(player, target, ctx) {
-        if (this.getMarker(player, 'active')) return 1;
+        if (!this.getMarker(player, 'active')) return 0;
+        const cardKey = ctx?.card?.key;
+        if (!cardKey) return 0;
+        // 仅对【杀】（含变体）或【决斗】造成的伤害 +1
+        if (SHA_VARIANT_KEYS.has(cardKey) || cardKey === 'juedou') return 1;
         return 0;
     }
 

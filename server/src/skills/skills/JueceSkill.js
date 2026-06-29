@@ -75,12 +75,14 @@ export class JueceSkill extends ActiveSkill {
         if (!useJuece) return;
 
         // 3. 选目标
+        // askAndPick 的 pickFrom 支持 'target'/'targets'/'card'/'cards'（不支持 'player'）
+        // 修复（2026-06-29）：原 pickFrom: 'player' 导致 targetId 不被读取，技能永远不执行
         const targetResp = await e.askAndPick(self, {
             responseType: 'juece_target',
             skillName: '绝策',
             reason: '请选择一名本回合失去过牌的角色，发动【绝策】对其造成1点伤害',
             extraEmitData: { availableTargets: lostCardTargets.map(p => ({ id: p.id, name: p.name })) },
-            pickFrom: 'player',
+            pickFrom: 'target',
             aiPick: () => {
                 // AI 选 hp 最少者（最大化收益）
                 const minHp = Math.min(...lostCardTargets.map(p => p.hp));

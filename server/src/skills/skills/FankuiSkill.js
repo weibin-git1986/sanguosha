@@ -92,14 +92,16 @@ export class FankuiSkill extends ActiveSkill {
         const pickResult = await e.requestPlayerChoice(self, 'fankui_select', {
             aiChoice: () => {
                 // AI 策略：手牌优先（选价值最低的），装备兜底
+                // 返回结构与 parseResponse 一致：{ card, cardType, equipSlot }
                 if (sourceHandCards.length > 0) {
                     const sorted = [...sourceHandCards].sort((a, b) => {
                         const typeOrder = { basic: 0, trick: 1, equip: 2 };
                         return (typeOrder[a.type] || 0) - (typeOrder[b.type] || 0);
                     });
-                    return { cardId: sorted[0].id };
+                    return { card: sorted[0], cardType: 'hand', equipSlot: null };
                 }
-                return { cardId: sourceEquipEntries[0][1].id };
+                const [slot, equip] = sourceEquipEntries[0];
+                return { card: equip, cardType: 'equip', equipSlot: slot };
             },
             emitData: {
                 reason: `发动【反馈】，请选择获取${source.name}的哪张牌`,

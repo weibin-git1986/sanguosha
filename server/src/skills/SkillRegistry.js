@@ -356,33 +356,42 @@ export class SkillRegistry {
      * P3.6 整合：伤害聚合（从 SkillEffectHandler 迁入）
      *
      * 计算某次伤害的最终值（聚合所有相关技能）：
-     * 1. 各技能的 getDamageBonus（聚合，如 LuoyiSkill 读自身 marker）
+     * 1. 各技能的 getDamageBonus（聚合，如 LuoyiSkill 读自身 marker + 判断 card.key）
      * 2. 各技能的 getDamageReduction（聚合）
      *
      * 重构（2026-06-27）：删除 luoyiPlayers 硬编码分支，完全依赖 getDamageBonuses 统一接口
      * LuoyiSkill.getDamageBonus 已实现，读 player.markers.luoyi.active
+     * 修复（2026-06-28）：增加 card 参数透传，让 getDamageBonus 可按官方规则判断
+     *   "仅作用于杀和决斗"（裸衣）—— 裸衣只对 sha/huosha/leisha/bing_sha/juedou +1
+     * 修复（2026-06-29）：增加 skipSourceBonus 参数，传导伤害时跳过攻击方加成
+     *   官方规则：铁索连环传导"同样的伤害"（已被加成过的最终值），
+     *   攻击方加成不应重复生效，但防御方减伤应独立结算
      *
      * @param {object} source - 伤害来源
      * @param {object} target - 伤害目标
      * @param {number} baseDamage - 基础伤害
      * @param {string} damageType - 伤害类型
+     * @param {object} [card] - 造成伤害的牌（可选，用于技能判断限制条件）
+     * @param {boolean} [skipSourceBonus=false] - 是否跳过攻击方加成（传导伤害时为 true）
      * @returns {{damage: number, modifiers: string[]}}
      */
-    modifyDamage(source, target, baseDamage, damageType) {
+    modifyDamage(source, target, baseDamage, damageType, card, skipSourceBonus = false) {
         let modifiedDamage = baseDamage;
         const modifiers = [];
+        const ctx = { damageType, card };
 
         // 1) 攻击方技能加成（统一通过 getDamageBonus 接口聚合）
-        if (source) {
-            modifiedDamage += this.getDamageBonuses(source, target, { damageType });
-            const bonuses = this._getDamageBonusIds(source, target, { damageType });
+        // 传导伤害时跳过（避免裸衣/古锭刀等重复生效）
+        if (source && !skipSourceBonus) {
+            modifiedDamage += this.getDamageBonuses(source, target, ctx);
+            const bonuses = this._getDamageBonusIds(source, target, ctx);
             modifiers.push(...bonuses);
         }
 
-        // 2) 防御方技能减伤
+        // 2) 防御方技能减伤（传导伤害时仍独立结算）
         if (target) {
-            modifiedDamage -= this.getDamageReductions(target, source, { damageType });
-            const reductions = this._getDamageReductionIds(target, source, { damageType });
+            modifiedDamage -= this.getDamageReductions(target, source, ctx);
+            const reductions = this._getDamageReductionIds(target, source, ctx);
             if (reductions.length > 0) {
                 modifiers.push(...reductions);
             }

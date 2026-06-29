@@ -261,21 +261,49 @@ describe('LuoyiSkill - getDamageBonus 伤害加成', () => {
     it('未发动（无 marker）→ 0', () => {
         const player = makePlayer('p1');
         const target = makePlayer('p2');
-        expect(skill.getDamageBonus(player, target, { damageType: 'normal' })).toBe(0);
+        expect(skill.getDamageBonus(player, target, { damageType: 'normal', card: { key: 'sha' } })).toBe(0);
     });
 
-    it('已发动（active=true）→ 1', () => {
+    it('已发动（active=true）且 card=sha → 1', () => {
         const player = makePlayer('p1');
         skill.setMarker(player, 'active', true);
         const target = makePlayer('p2');
-        expect(skill.getDamageBonus(player, target, { damageType: 'normal' })).toBe(1);
+        expect(skill.getDamageBonus(player, target, { damageType: 'normal', card: { key: 'sha' } })).toBe(1);
+    });
+
+    it('已发动（active=true）且 card=juedou → 1', () => {
+        const player = makePlayer('p1');
+        skill.setMarker(player, 'active', true);
+        const target = makePlayer('p2');
+        expect(skill.getDamageBonus(player, target, { damageType: 'normal', card: { key: 'juedou' } })).toBe(1);
+    });
+
+    it('已发动（active=true）且 card=huosha → 1（杀变体）', () => {
+        const player = makePlayer('p1');
+        skill.setMarker(player, 'active', true);
+        const target = makePlayer('p2');
+        expect(skill.getDamageBonus(player, target, { damageType: 'fire', card: { key: 'huosha' } })).toBe(1);
+    });
+
+    it('已发动（active=true）但 card=tao → 0（非杀/决斗）', () => {
+        const player = makePlayer('p1');
+        skill.setMarker(player, 'active', true);
+        const target = makePlayer('p2');
+        expect(skill.getDamageBonus(player, target, { damageType: 'normal', card: { key: 'tao' } })).toBe(0);
+    });
+
+    it('已发动（active=true）但无 card → 0（无法判断）', () => {
+        const player = makePlayer('p1');
+        skill.setMarker(player, 'active', true);
+        const target = makePlayer('p2');
+        expect(skill.getDamageBonus(player, target, { damageType: 'normal' })).toBe(0);
     });
 
     it('已发动但 active=false → 0', () => {
         const player = makePlayer('p1');
         skill.setMarker(player, 'active', false);
         const target = makePlayer('p2');
-        expect(skill.getDamageBonus(player, target, {})).toBe(0);
+        expect(skill.getDamageBonus(player, target, { card: { key: 'sha' } })).toBe(0);
     });
 });
 
@@ -420,10 +448,10 @@ describe('LuoyiSkill - 端到端完整流程', () => {
         await e.skillRegistry.dispatchTiming('beforeDrawPhase', ctx, player);
         expect(ctx.drawCount).toBe(1);
 
-        // 2. 伤害计算
+        // 2. 伤害计算（裸衣只对杀/决斗 +1）
         const target = makePlayer('p2');
         const skill = e.skillRegistry.getPlayerSkill(player, 'luoyi');
-        const bonus = skill.getDamageBonus(player, target, { damageType: 'normal' });
+        const bonus = skill.getDamageBonus(player, target, { damageType: 'normal', card: { key: 'sha' } });
         expect(bonus).toBe(1);
     });
 

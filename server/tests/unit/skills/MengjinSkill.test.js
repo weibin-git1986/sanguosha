@@ -143,10 +143,23 @@ describe('MengjinSkill - onAfterShaDodged 发动流程', () => {
     it('发动 → 收集 target 手牌+装备', async () => {
         e.requestPlayerChoice = vi.fn().mockResolvedValue({ card: handCard });
         await new MengjinSkill(MENGJIN_META, e).onAfterShaDodged({ target, source }, source);
-        const passed = e.requestPlayerChoice.mock.calls[0][1];
-        expect(passed.candidates).toHaveLength(2);
-        expect(passed.candidates).toContain(handCard);
-        expect(passed.candidates).toContain(equipCard);
+        // 新 API：requestPlayerChoice(player, responseType, options)
+        // responseType 应为 'mengjin_select'（与客户端 GameResponseDialog 对齐）
+        const passedResponseType = e.requestPlayerChoice.mock.calls[0][1];
+        const passedOptions = e.requestPlayerChoice.mock.calls[0][2];
+        expect(passedResponseType).toBe('mengjin_select');
+        // emitData.availableCards 应包含 target 的手牌+装备（带 zone/slot）
+        const availableCards = passedOptions.emitData.availableCards;
+        expect(availableCards).toHaveLength(2);
+        const cardIds = availableCards.map(item => item.card.id);
+        expect(cardIds).toContain(handCard.id);
+        expect(cardIds).toContain(equipCard.id);
+        // 手牌 zone='hand'，装备 zone='equip' + slot='armor'
+        const handEntry = availableCards.find(item => item.card.id === handCard.id);
+        expect(handEntry.zone).toBe('hand');
+        const equipEntry = availableCards.find(item => item.card.id === equipCard.id);
+        expect(equipEntry.zone).toBe('equip');
+        expect(equipEntry.slot).toBe('armor');
     });
 
     it('发动 → 弃置所选牌', async () => {

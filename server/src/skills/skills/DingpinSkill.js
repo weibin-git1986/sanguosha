@@ -67,6 +67,22 @@ export class DingpinSkill extends ActiveSkill {
                 usedCategories: new Set(),
                 usedOnTargets: new Set()
             };
+            return;
+        }
+        // 防御性检查：子字段可能因状态同步/序列化丢失（Set 不可 JSON 序列化）
+        if (!(player.markers.dingpin.usedOnTargets instanceof Set)) {
+            player.markers.dingpin.usedOnTargets = new Set(
+                Array.isArray(player.markers.dingpin.usedOnTargets)
+                    ? player.markers.dingpin.usedOnTargets
+                    : []
+            );
+        }
+        if (!(player.markers.dingpin.usedCategories instanceof Set)) {
+            player.markers.dingpin.usedCategories = new Set(
+                Array.isArray(player.markers.dingpin.usedCategories)
+                    ? player.markers.dingpin.usedCategories
+                    : []
+            );
         }
     }
 

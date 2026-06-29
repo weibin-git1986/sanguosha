@@ -131,27 +131,16 @@ describe('焚城 (fencheng) - onActivateSkill 守卫', () => {
 
         const skill = new FenchengSkill(FENCHENG_META, e);
         await skill.onActivateSkill(
-            { phase: 'phaseUse', player: liru, skillId: 'kurou' },  // 错误的 skillId
+            { player: liru, skillId: 'kurou' },  // 错误的 skillId
             liru
         );
 
         expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
-    it('phase 不是 phaseUse 时跳过', async () => {
-        const e = makeEngine();
-        const liru = makePlayer('p1', { skills: ['焚城'] });
-        const other = makePlayer('p2');
-        e.players.push(liru, other);
-
-        const skill = new FenchengSkill(FENCHENG_META, e);
-        await skill.onActivateSkill(
-            { phase: 'phaseJudge', player: liru, skillId: 'fencheng' },  // 错误的 phase
-            liru
-        );
-
-        expect(e.askSkillUse).not.toHaveBeenCalled();
-    });
+    // 删除（2026-06-29）：'phase 不是 phaseUse 时跳过' 测试用例
+    // 原因：activateSkill 入口已统一检查 phase !== PLAY（GameEngine.js:3319），
+    // activateCtx 不含 phase 字段，技能类不应重复检查。原守卫导致焚城永远不执行。
 
     it('ctx.player !== self 时跳过（非自己发动）', async () => {
         const e = makeEngine();

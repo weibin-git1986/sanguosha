@@ -3925,14 +3925,33 @@ export class GameEngine extends EventEmitter {
 
     // 第 24 批（2026-06-12）：2 个空 stub 函数，消除 registerTimingHandler 引用未定义函数崩溃
     // modifyHandLimit / modifyDamageAmount 都是实代码调用点
-    // （TurnManager/GameEngine/DamageSystem 真实触发），但全项目 0 个技能监听此时点
-    // 当前保留空实现，未来加技能时按统一查询接口（getXxxBonus）模式扩展
+    // （TurnManager/GameEngine/DamageSystem 真实触发）
     handleTimingModifyHandLimit(context) {
         // 占位：当前无技能修改手牌上限
     }
 
+    /**
+     * modifyDamageAmount 时点处理：聚合所有技能的伤害加成/减伤
+     * 由 DamageSystem.dealDamageAsync 在伤害结算前 triggerTimingSync 触发
+     * context 字段：{ source, target, amount, type, card, fromChain }
+     *
+     * 修复（2026-06-28）：原为空 stub，导致 LuoyiSkill.getDamageBonus 永远不被读取
+     * 现在调用 SkillRegistry.modifyDamage 统一聚合攻击方加成（裸衣）和防御方减伤
+     *
+     * 修复（2026-06-29）：传导伤害时（fromChain=true）跳过攻击方加成
+     * 官方规则：铁索连环传导"同样的伤害"（已被加成过的最终值），
+     * 攻击方加成（裸衣/古锭刀等）不应重复生效，但防御方减伤（白银狮子）应独立结算
+     */
     handleTimingModifyDamageAmount(context) {
-        // 占位：当前无技能修改伤害量
+        const { source, target, amount, type, card, fromChain } = context;
+        if (this.skillRegistry && source) {
+            // 传导伤害时跳过攻击方加成（避免裸衣/酒等重复生效）
+            const skipSourceBonus = fromChain === true;
+            const result = this.skillRegistry.modifyDamage(source, target, amount, type, card, skipSourceBonus);
+            if (result && typeof result.damage === 'number') {
+                context.amount = result.damage;
+            }
+        }
     }
 
     async handleTimingPlayBefore(context) {

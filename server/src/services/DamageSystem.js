@@ -36,25 +36,27 @@ export class DamageSystem {
         });
         if (beforeResult && beforeResult.cancelled) return { success: true, cancelled: true };
 
-        const damageContext = { source, target, amount, type, card };
+        // 修复（2026-06-29）：传导伤害时（fromChain=true）跳过攻击方加成
+        // 官方规则：铁索连环传导的是"同样的伤害"（已被加成过的最终值），
+        // 攻击方加成（裸衣/古锭刀等）不应重复生效，但防御方减伤（白银狮子）和
+        // 防御方防具效果（藤甲火伤+1）应独立结算
+        const damageContext = { source, target, amount, type, card, fromChain };
         e.triggerTimingSync('modifyDamageAmount', damageContext);
         amount = damageContext.amount;
 
-        // P25 批次 1（2026-06-13）：古锭刀 → GudingdaoSkill.onCausingDamage
-        // 旧内联代码已删除，新流程：DamageSystem.dealDamageAsync 构造 ctx（含 card/source/target/amount）
-        // → skillRegistry.dispatchTiming('onCausingDamage', ctx, source) 派发到攻击者装备
-        // → GudingdaoSkill 自己修改 ctx.amount
-        // onCausingDamage 时点通过 triggerTiming 仍调用（hero / equip 分类，便于未来扩展）
-        // 但实际伤害加成走 dispatch 路径，不再走内联 if
-        const onCausingCtx = { source, target, amount, type, card, skillType: 'hero' };
-        await e.triggerTiming('onCausingDamage', onCausingCtx);
-        if (source && source.equipments) {
-            const equipCtx = { source, target, amount, type, card, skillType: 'equip' };
-            await e.triggerTiming('onCausingDamage', equipCtx);
-            // 装备技能（古锭刀）由 SkillRegistry dispatch
-            await e.skillRegistry?.dispatchTiming('onCausingDamage', equipCtx, source);
-            // 同步 dispatch 修改后的 amount 回局部变量
-            amount = equipCtx.amount;
+        // onCausingDamage 时点（攻击方装备加成，如古锭刀）
+        // 传导伤害时跳过（避免攻击方装备加成重复生效）
+        if (!fromChain) {
+            const onCausingCtx = { source, target, amount, type, card, skillType: 'hero' };
+            await e.triggerTiming('onCausingDamage', onCausingCtx);
+            if (source && source.equipments) {
+                const equipCtx = { source, target, amount, type, card, skillType: 'equip' };
+                await e.triggerTiming('onCausingDamage', equipCtx);
+                // 装备技能（古锭刀）由 SkillRegistry dispatch
+                await e.skillRegistry?.dispatchTiming('onCausingDamage', equipCtx, source);
+                // 同步 dispatch 修改后的 amount 回局部变量
+                amount = equipCtx.amount;
+            }
         }
 
         await e.triggerTiming('onReceivingDamage', { target, source, amount, type, skillType: 'hero' });
@@ -108,7 +110,10 @@ export class DamageSystem {
         if (e.gameState === 'ended') return { success: true, remainingHp: target.hp, gameEnded: true };
 
         if (!target.isDead && target.hp > 0) {
-            await e.triggerTiming('afterDamage', { target, source, amount, type, wasFlippedBeforeDamage });
+            // 修复（2026-06-28）：补充 lastDamageCard 字段
+            // BeigeSkill.onAfterDamage 从 ctx 解构 lastDamageCard 判断是否为【杀】伤害
+            // 原仅传 { target, source, amount, type, wasFlippedBeforeDamage }，导致悲歌守卫永远失败
+            await e.triggerTiming('afterDamage', { target, source, amount, type, wasFlippedBeforeDamage, lastDamageCard: card });
         }
 
         if (e.gameState === 'ended') return { success: true, remainingHp: target.hp, gameEnded: true };

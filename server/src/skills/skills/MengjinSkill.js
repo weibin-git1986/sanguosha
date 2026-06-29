@@ -92,10 +92,27 @@ export class MengjinSkill extends ActiveSkill {
         });
 
         // 6. 选择 target 的哪张牌弃置
-        const pickResult = await e.requestPlayerChoice(source, {
-            responseType: 'mengjin_card',
-            candidates: allCards,
-            reason: `发动【猛进】，请选择弃置${target.name}的哪张牌`,
+        // 客户端识别 responseType='mengjin_select'（非 'mengjin_card'）
+        // emitData.availableCards 每项格式 { card, zone, slot }，与 GameResponseDialog 期望一致
+        const availableCards = [
+            ...(target.handCards || []).map(c => ({ card: c, zone: 'hand', slot: null })),
+            ...EQUIP_SLOTS
+                .map(slot => ({ slot, card: target.equipments?.[slot] }))
+                .filter(item => item.card)
+                .map(item => ({ card: item.card, zone: 'equip', slot: item.slot }))
+        ];
+
+        const pickResult = await e.requestPlayerChoice(source, 'mengjin_select', {
+            emitData: {
+                reason: `发动【猛进】，请选择弃置${target.name}的哪张牌`,
+                targetId: target.id,
+                targetName: target.name,
+                availableCards: availableCards.map(item => ({
+                    card: item.card.toJSON ? item.card.toJSON() : item.card,
+                    zone: item.zone,
+                    slot: item.slot
+                }))
+            },
             parseResponse: (resp) => {
                 if (resp.cardId) {
                     const card = allCards.find(c => c.id === resp.cardId);
