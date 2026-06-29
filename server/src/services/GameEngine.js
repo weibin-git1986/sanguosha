@@ -1386,6 +1386,25 @@ export class GameEngine extends EventEmitter {
             }
         }
 
+        // 目标距离合法性校验（2026-06-29 修复顺手牵羊/兵粮寸断距离 bug）
+        // 规则：
+        //   - 杀/火杀/雷杀：必须在攻击范围内（isInAttackRange）
+        //   - 顺手牵羊：距离必须为 1
+        //   - 兵粮寸断：距离必须为 1
+        //   - 奇才技能：所有锦囊牌无视距离（getValidTargets 内部已处理 noDistanceLimit）
+        // 复用 getValidTargets 逻辑，避免重复实现距离计算
+        const DISTANCE_CHECK_CARDS = ['sha', 'huosha', 'leisha', 'bing_sha', 'shunshou', 'bingliang'];
+        const effectiveKey = useAs || cardKey;
+        if (!isVirtualCardUse && DISTANCE_CHECK_CARDS.includes(effectiveKey) && targets.length > 0) {
+            const validTargets = this.getValidTargets(playerId, effectiveKey, card);
+            const validTargetIds = new Set(validTargets.map(t => t.id));
+            const invalidTarget = targets.find(t => !validTargetIds.has(t.id));
+            if (invalidTarget) {
+                const distance = this.calculateDistance(player, invalidTarget);
+                return { success: false, error: `目标${invalidTarget.name}距离为${distance}，不在合法范围内` };
+            }
+        }
+
         // P1 完成版（2026-06-13）：朱雀羽扇改为 dispatchTiming
         // ZhuqueSkill.onUseShaConvert 处理 card.key === 'sha' 路径，AI/人类分支由技能类自行处理
         // 旧内联代码已删除（GameEngine.js:1534-1556）
