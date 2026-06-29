@@ -1825,7 +1825,7 @@ class GameUI {
                 </div>
                 
                 <div style="margin-bottom: 20px;">
-                    <div style="font-size: 14px; color: #aaa; margin-bottom: 10px; text-align: center; border-bottom: 1px solid #666; padding-bottom: 5px;">牌堆底部（后摸，点击移回上方）</div>
+                    <div style="font-size: 14px; color: #aaa; margin-bottom: 10px; text-align: center; border-bottom: 1px solid #666; padding-bottom: 5px;">牌堆底部（左侧先摸底部牌，点击移回上方）</div>
                     <div id="guanxing-bottom" style="min-height: 110px; display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; padding: 10px; background: rgba(0,0,0,0.2); border-radius: 10px; border: 2px dashed #666;"></div>
                 </div>
             `;

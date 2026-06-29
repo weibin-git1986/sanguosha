@@ -163,7 +163,8 @@
         ]),
         tao: Object.freeze([
             // 急救：回合外（isNotMyTurn）可救任何人，包括自己
-            { skillId: 'jijiu', name: '急救', from: 'red_non_tao', restrict: 'isNotMyTurn' }
+            // 红色牌（含手牌 + 装备牌），非桃
+            { skillId: 'jijiu', name: '急救', from: 'red_non_tao', restrict: 'isNotMyTurn', includeEquips: true }
         ])
     });
 

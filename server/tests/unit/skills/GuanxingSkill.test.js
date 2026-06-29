@@ -43,6 +43,15 @@ function makeEngine(opts = {}) {
             })
         },
         askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
+        // 人类玩家观星选牌：默认全部放顶，顺序不变
+        requestPlayerChoice: opts.requestPlayerChoice || vi.fn(async (player, type, options) => {
+            const cards = options?.emitData?.guanxingCards || [];
+            return {
+                confirmed: true,
+                topCardIds: cards.map(c => c.id),
+                bottomCardIds: []
+            };
+        }),
         log: vi.fn(), emit: vi.fn(), checkAndRevealForSkill: vi.fn(),
         getPlayerLogName: vi.fn((p) => p.name || p.id),
         getAlivePlayers: vi.fn(() => e.players.filter(p => !p.isDead))
@@ -126,17 +135,25 @@ describe('GuanxingSkill - onTurnStartOn 时点逻辑', () => {
         }));
     });
 
-    it('**玩家手动选顺序**：ctx.additionalData.topOrderCardIds 优先', async () => {
-        const c1 = e.deck.cards[0];  // tao
-        const c2 = e.deck.cards[1];  // shan
+    it('**玩家手动选顺序**：requestPlayerChoice 返回 topCardIds 指定顺序', async () => {
+        // deck.cards = [c1, c2, c3, c4, c5]，drawMultiple(3) pop 顺序: c5, c4, c3
+        // viewCards = [c5, c4, c3]
         const c3 = e.deck.cards[2];  // bingliang
-        ctx.additionalData = { topOrderCardIds: [c3.id, c1.id, c2.id] };  // 玩家指定顺序
+        const c4 = e.deck.cards[3];  // sha
+        const c5 = e.deck.cards[4];  // wuzhongshengyou
+        // 玩家指定顶部顺序: [c3, c5, c4] → c3 最先摸
+        e.requestPlayerChoice = vi.fn().mockResolvedValue({
+            confirmed: true,
+            topCardIds: [c3.id, c5.id, c4.id],
+            bottomCardIds: []
+        });
         await new GuanxingSkill(GUANXING_META, e).onTurnStartOn(ctx, player);
-        // 观星抽 3 张 + unshift 3 张回顶 = deck.cards 长度不变（5）
+        // 观星抽 3 张 + push 3 张回顶 = deck.cards 长度不变（5）
         expect(e.deck.cards.length).toBe(5);
-        // 验证 unshift 的牌在 deck.cards 中（用 id 找）
-        const ids = e.deck.cards.slice(0, 3).map(c => c.id);
-        expect(ids).toEqual([c3.id, c1.id, c2.id]);  // unshift 倒序：i=2 unshift(c2)→[c2,..] i=1 unshift(c1)→[c1,c2] i=0 unshift(c3)→[c3,c1,c2]
+        // topOrder = [c3, c5, c4]，反向 push: push(c4), push(c5), push(c3)
+        // deck 末尾 3 张 = [c4, c5, c3]，pop() 顺序: c3 → c5 → c4
+        const top3 = e.deck.cards.slice(-3).map(c => c.id);
+        expect(top3).toEqual([c4.id, c5.id, c3.id]);
     });
 
     it('玩家死亡 → return 不发动', async () => {
@@ -197,7 +214,7 @@ describe('GuanxingSkill - AI 决策（关键牌置顶/废牌置底）', () => {
 
 describe('GuanxingSkill - 与 SkillRegistry 集成', () => {
     it('端到端：dispatchTiming("turnStartOn") 触发完整流程', async () => {
-        const player = makePlayer('p1', { name: '诸葛亮' });
+        const player = makePlayer('p1', { name: '诸葛亮', isAI: true });
         const c1 = makeCard({ id: 'c1' });
         const c2 = makeCard({ id: 'c2' });
         const e = makeEngine({
@@ -209,10 +226,11 @@ describe('GuanxingSkill - 与 SkillRegistry 集成', () => {
         const ctx = { player };
         await e.skillRegistry.dispatchTiming('turnStartOn', ctx, player);
         expect(e.askSkillUse).toHaveBeenCalled();
-        // 观星抽 2 张 + AI 决策全部置顶 + unshift 2 张回顶 = deck.cards 长度不变（2）
+        // 观星抽 2 张 + AI 决策全部置顶 + push 2 张回顶 = deck.cards 长度不变（2）
         expect(e.deck.cards.length).toBe(2);
-        // 验证 unshift 后 c1, c2 在 deck.cards 中
-        expect(e.deck.cards.map(c => c.id)).toEqual([c2.id, c1.id]);
+        // deck.cards = [c1, c2]（c2 在末尾=牌堆顶，pop() 先摸 c2）
+        // AI topOrder = [c2, c1]（viewCards 顺序），反向 push: push(c1), push(c2)
+        expect(e.deck.cards.map(c => c.id)).toEqual([c1.id, c2.id]);
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '观星');
     });
 });

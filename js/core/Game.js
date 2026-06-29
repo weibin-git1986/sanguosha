@@ -4508,7 +4508,7 @@ class Game {
                     </div>
                     
                     <div style="margin-bottom: 20px;">
-                        <div style="font-size: 14px; color: #aaa; margin-bottom: 10px; text-align: center; border-bottom: 1px solid #666; padding-bottom: 5px;">牌堆底部（后摸，点击移回上方）</div>
+                        <div style="font-size: 14px; color: #aaa; margin-bottom: 10px; text-align: center; border-bottom: 1px solid #666; padding-bottom: 5px;">牌堆底部（左侧先摸底部牌，点击移回上方）</div>
                         <div id="guanxing-bottom" style="min-height: 110px; display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; padding: 10px; background: rgba(0,0,0,0.2); border-radius: 10px; border: 2px dashed #666;"></div>
                     </div>
                 `;
@@ -4672,8 +4672,9 @@ class Game {
                 for (let i = remainingHandCards.length - 1; i >= 0; i--) {
                     this.deck.cards.push(remainingHandCards[i]);
                 }
-                
-                for (let i = bottomPileCards.length - 1; i >= 0; i--) {
+
+                // 底部牌正向 unshift：与 UI 提示"左侧先摸"一致
+                for (let i = 0; i < bottomPileCards.length; i++) {
                     this.deck.cards.unshift(bottomPileCards[i]);
                 }
                 

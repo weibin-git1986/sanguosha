@@ -414,8 +414,11 @@ class Player {
                         cards.push(c);
                     }
                 } else if (rule.from === 'red_non_tao' && responseType === 'tao') {
-                    // 急救：红色非桃牌当桃
-                    const redAsTao = hand.filter(c => isRed(c) && c.key !== 'tao' && !cards.includes(c));
+                    // 急救：红色非桃牌当桃（含手牌 + 装备牌，由 includeEquips 标记控制）
+                    const sourceCards = rule.includeEquips
+                        ? [...hand, ...(this.equips ? Object.values(this.equips).filter(e => e) : [])]
+                        : hand;
+                    const redAsTao = sourceCards.filter(c => isRed(c) && c.key !== 'tao' && !cards.includes(c));
                     for (const c of redAsTao) {
                         c._convertedBy = rule.skillId;
                         c._convertTo = 'tao';

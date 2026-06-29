@@ -102,11 +102,14 @@ export class GuanxingSkill extends ActiveSkill {
                 },
                 parseResponse: (resp) => {
                     // 客户端观星弹窗确认时发 response='confirm'，带 topCardIds/bottomCardIds
+                    // 注意：handleResponse 未将 topCardIds/bottomCardIds 提取到 resultData 顶层，
+                    // 需从 resp.extraData 中读取（参考 handleResponse L2538 的字段提取逻辑）
                     if (resp.response === 'confirm' || resp.response === 'use' || resp.response === 'guanxing_arrange') {
+                        const extra = resp.extraData || {};
                         return {
                             confirmed: true,
-                            topCardIds: resp.topCardIds || [],
-                            bottomCardIds: resp.bottomCardIds || []
+                            topCardIds: resp.topCardIds || extra.topCardIds || [],
+                            bottomCardIds: resp.bottomCardIds || extra.bottomCardIds || []
                         };
                     }
                     return { confirmed: false };
@@ -131,11 +134,12 @@ export class GuanxingSkill extends ActiveSkill {
         // 6. 应用到牌堆（顶/底）
         //    Deck.draw() 用 cards.pop() → 数组末尾 = 牌堆顶，数组开头 = 牌堆底
         //    - topOrder（牌堆顶，topOrder[0] 最先摸）→ push 到数组末尾，反向 push 使 [0] 在最末
-        //    - bottomOrder（牌堆底，bottomOrder[0] 最后摸）→ unshift 到数组开头，反向 unshift 使 [0] 在最前
+        //    - bottomOrder（牌堆底，bottomOrder[0] 最先摸底部牌）→ 正向 unshift 使 [0] 最靠近末尾
+        //      （与 UI 提示"左侧先摸"一致：bottomOrder[0] 在 UI 最左 = 最先摸底部牌）
         for (let i = topOrder.length - 1; i >= 0; i--) {
             e.deck.cards.push(topOrder[i]);
         }
-        for (let i = bottomOrder.length - 1; i >= 0; i--) {
+        for (let i = 0; i < bottomOrder.length; i++) {
             e.deck.cards.unshift(bottomOrder[i]);
         }
 

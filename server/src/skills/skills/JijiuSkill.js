@@ -14,11 +14,11 @@
  * 转换协议：
  *   - canConvert: 红色牌（红桃/方块）
  *   - getConvertTo: 'tao'（桃）
- *   - getConvertibleCards: 手牌中红色非桃
+ *   - getConvertibleCards: 手牌 + 装备牌中红色非桃
  *
  * 限制（项目硬约束 2026-06-11 用户决定）：
  * - 回合外：currentPlayer.id !== player.id
- * - 红色手牌（红桃/方块，非桃）
+ * - 红色牌（红桃/方块，非桃），含手牌 + 装备牌
  *
  * AI 策略（用户决定 2026-06-11）：
  * - **只在濒死目标是友方时发动**（保留自己的红色手牌）
@@ -68,10 +68,12 @@ export class JijiuSkill extends ActiveSkill {
         return RED_SUITS.has(suitName) || color === 'red';
     }
 
-    /** 获取该玩家手牌中可被急救转换的牌（红色非桃） */
+    /** 获取该玩家手牌 + 装备牌中可被急救转换的牌（红色非桃） */
     getConvertibleCards(player) {
-        if (!player || !player.handCards) return [];
-        return player.handCards.filter(c => this.canConvert(c, player));
+        if (!player) return [];
+        const handCards = player.handCards || [];
+        const equipCards = player.equips ? Object.values(player.equips).filter(e => e) : [];
+        return [...handCards, ...equipCards].filter(c => this.canConvert(c, player));
     }
 
     /** 转换目标：桃（CARD_TEMPLATES key = 'tao'） */
@@ -157,18 +159,29 @@ export class JijiuSkill extends ActiveSkill {
                 }
             });
             if (!pickResult.used || !pickResult.cardId) return;
-            selectedCard = player.handCards.find(c => c.id === pickResult.cardId);
+            // 从手牌 + 装备牌中查找选中牌（参考国色技能 GuoseSkill 的模式）
+            const handCard = (player.handCards || []).find(c => c.id === pickResult.cardId);
+            const equipCard = !handCard && player.equips
+                ? Object.values(player.equips).find(c => c && c.id === pickResult.cardId)
+                : null;
+            selectedCard = handCard || equipCard;
             // 二次校验：选的牌必须是可转换的红色牌
             if (!selectedCard || !this.canConvert(selectedCard, player)) return;
         }
 
         if (!selectedCard) return;
 
-        // 6. 弃牌（统一走 loseCardsFromHandAsync）
-        await e.loseCardsFromHandAsync(player, [selectedCard], {
-            reason: 'jijiu',
-            destination: 'discard'
-        });
+        // 6. 弃源牌（手牌 → loseCardsFromHandAsync，装备 → discardEquip）
+        // 参考国色技能 GuoseSkill 的模式
+        const fromEquip = !(player.handCards || []).includes(selectedCard);
+        if (fromEquip) {
+            await e.discardEquip(player, selectedCard, 'jijiu');
+        } else {
+            await e.loseCardsFromHandAsync(player, [selectedCard], {
+                reason: 'jijiu',
+                destination: 'discard'
+            });
+        }
 
         // 7. 视为桃 + emit
         e.emit('card_conversion', {

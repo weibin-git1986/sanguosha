@@ -375,11 +375,14 @@ describe('LimitedSkill', () => {
         expect(skill.canUse(player)).toBe(false);
     });
 
-    it('markUsed 应同时写入 engine.skillUsedInGame', () => {
+    it('markUsed 仅设置 marker，不操作 engine.skillUsedInGame（由 activateSkill 统一维护）', () => {
         const skill = new LimitedSkill({ id: 'a' }, engine);
         skill.onAttach(player);
         skill.markUsed(player);
-        expect(engine.skillUsedInGame.has(`${player.id}:a`)).toBe(true);
+        // markUsed 只负责设置 marker（用于 canUse 判断）
+        expect(player.markers.a.usedInGame).toBe(true);
+        // skillUsedInGame 由 GameEngine.activateSkill → recordSkillUsed 统一维护，markUsed 不再重复操作
+        expect(engine.skillUsedInGame.has(`${player.id}:a`)).toBe(false);
     });
 });
 
