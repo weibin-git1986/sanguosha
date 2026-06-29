@@ -36,8 +36,8 @@ describe('shared/network_protocol 加载烟测（client 端镜像）', () => {
         expect(p.SKILL_CONVERT_MAP.sha[2].combine).toBe(true);
     });
 
-    it('SKILL_CONVERT_MAP.tao.jijiu 仅救援他人时', () => {
-        expect(p.SKILL_CONVERT_MAP.tao[0].restrict).toBe('isRescueOthers');
+    it('SKILL_CONVERT_MAP.tao.jijiu 回合外限制', () => {
+        expect(p.SKILL_CONVERT_MAP.tao[0].restrict).toBe('isNotMyTurn');
     });
 
     it('DEFAULT_TIMEOUTS 正确', () => {

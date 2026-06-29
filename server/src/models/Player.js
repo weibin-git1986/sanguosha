@@ -340,9 +340,10 @@ export class Player {
             judgeCards: this.judgeCards.map(c => c.toJSON ? c.toJSON() : c),
             skills: this.skills.map(s => {
                 if (typeof s === 'string') {
-                    return { name: s, type: 'passive', description: '' };
+                    return { id: s, name: s, type: 'passive', description: '' };
                 }
                 return {
+                    id: s.id || s.name || '',
                     name: s.name || '',
                     description: s.description || '',
                     trigger: s.trigger || '',

@@ -162,7 +162,8 @@
             { skillId: 'longdan', name: '龙胆', from: 'sha' }
         ]),
         tao: Object.freeze([
-            { skillId: 'jijiu', name: '急救', from: 'red_non_tao', restrict: 'isRescueOthers' }
+            // 急救：回合外（isNotMyTurn）可救任何人，包括自己
+            { skillId: 'jijiu', name: '急救', from: 'red_non_tao', restrict: 'isNotMyTurn' }
         ])
     });
 

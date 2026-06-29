@@ -1114,6 +1114,15 @@ class NetworkGameMixin {
                     hasJiushiOption: data.hasJiushiOption,
                     hasJijiuOption: data.hasJijiuOption
                 }));
+            } else if (responseType === 'jijiu') {
+                // 急救：服务端 askAndPick 二合一选牌（选红色牌 = 决定发动 + 选哪张牌）
+                // 与 guicai/guidao 一致的设计：专用选牌弹窗 + availableCards
+                const enrichedCards = (data.availableCards || []).map(ac => GameNetworkAdapter.enrichCard(ac)).filter(c => c);
+                this.game.showOnlineResponseDialog(buildDialogOptions({
+                    title: '急救',
+                    availableCards: enrichedCards,
+                    dyingPlayerId: data.dyingPlayerId
+                }));
             } else if (responseType === 'jiushi') {
                 this.game.showOnlineResponseDialog(buildDialogOptions({
                     title: '濒死自救'

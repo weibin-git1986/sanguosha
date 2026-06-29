@@ -342,13 +342,14 @@ class Player {
     }
 
     /**
-     * 收集所有可作为指定类型使用的牌（含转换牌：武圣红牌/龙胆闪等）
+     * 收集所有可作为指定类型使用的牌（含转换牌：武圣红牌/龙胆闪/急救红色非桃当桃等）
      * 通过共用接口 getAvailableConverts(responseType, this) 获取转换规则，
-     * 与 GameResponseDialog 的 sha/shan/qinglong_continue 分支使用完全一致的统一架构
-     * @param {string} responseType - 'sha' | 'shan'
+     * 与 GameResponseDialog 的 sha/shan/qinglong_continue/tao 分支使用完全一致的统一架构
+     * @param {string} responseType - 'sha' | 'shan' | 'tao'
+     * @param {object} [context] - 限制上下文（如 { isNotMyTurn } 用于急救回合外判断）
      * @returns {Array<Card>} 可作为指定类型使用的牌列表
      */
-    _collectAvailableCards(responseType) {
+    _collectAvailableCards(responseType, context = {}) {
         const cards = [];
         const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
         const hand = this.hand || this.handCards || [];
@@ -362,15 +363,31 @@ class Player {
             for (const c of hand) {
                 if (c.key === 'shan') cards.push(c);
             }
+        } else if (responseType === 'tao') {
+            for (const c of hand) {
+                if (c.key === 'tao') cards.push(c);
+            }
         }
 
-        // 2. 转换牌：基于 SKILL_CONVERT_MAP 规则数据驱动处理
-        if (typeof window !== 'undefined' && typeof window.getAvailableConverts === 'function') {
-            const rules = window.getAvailableConverts(responseType, this) || [];
+        // 2. 转换牌：直接读取 SKILL_CONVERT_MAP 单一事实源，使用内置 hasSkill 检查
+        // 不依赖 window.getAvailableConverts（它要求 player.hasSkill 是函数，联机模式可能不满足）
+        if (typeof window !== 'undefined' && window.SKILL_CONVERT_MAP) {
+            const rules = window.SKILL_CONVERT_MAP[responseType] || [];
             const isRed = (c) => (typeof c.isRed === 'function' ? c.isRed() : (c.color === 'red' || (c.suit && (typeof c.suit === 'object' ? c.suit.color === 'red' : (c.suit === 'heart' || c.suit === 'diamond')))));
+
+            // restrict 检查：当前仅 isNotMyTurn（急救：回合外限制）
+            const checkRestrict = (rule) => {
+                if (!rule.restrict) return true;
+                if (rule.restrict === 'isNotMyTurn') {
+                    return !!context.isNotMyTurn;
+                }
+                return true;
+            };
 
             for (const rule of rules) {
                 if (rule.combine) continue; // 丈八蛇矛合牌需 cardIds，UI 单独处理
+                if (!this.hasSkill(rule.skillId)) continue;
+                if (!checkRestrict(rule)) continue;
 
                 if (rule.from === 'red_non_sha') {
                     // 武圣：红色非杀牌当杀
@@ -396,6 +413,14 @@ class Player {
                         c._convertTo = 'shan';
                         cards.push(c);
                     }
+                } else if (rule.from === 'red_non_tao' && responseType === 'tao') {
+                    // 急救：红色非桃牌当桃
+                    const redAsTao = hand.filter(c => isRed(c) && c.key !== 'tao' && !cards.includes(c));
+                    for (const c of redAsTao) {
+                        c._convertedBy = rule.skillId;
+                        c._convertTo = 'tao';
+                        cards.push(c);
+                    }
                 }
             }
         }
@@ -417,19 +442,22 @@ class Player {
      * @returns {object|null} 匹配的转换规则（含 skillId/name），不匹配返回 null
      */
     _canConvertTo(responseType, card) {
-        if (!card || typeof window === 'undefined' || typeof window.getAvailableConverts !== 'function') return null;
-        const rules = window.getAvailableConverts(responseType, this) || [];
+        if (!card || typeof window === 'undefined' || !window.SKILL_CONVERT_MAP) return null;
+        const rules = window.SKILL_CONVERT_MAP[responseType] || [];
         const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
         const isRed = (c) => (typeof c.isRed === 'function' ? c.isRed() : (c.color === 'red' || (c.suit && (typeof c.suit === 'object' ? c.suit.color === 'red' : (c.suit === 'heart' || c.suit === 'diamond')))));
 
         for (const rule of rules) {
             if (rule.combine) continue;
+            if (!this.hasSkill(rule.skillId)) continue;
             if (rule.from === 'red_non_sha' && responseType === 'sha') {
                 if (isRed(card) && !shaKeys.includes(card.key)) return rule;
             } else if (rule.from === 'shan' && responseType === 'sha') {
                 if (card.key === 'shan') return rule;
             } else if (rule.from === 'sha' && responseType === 'shan') {
                 if (shaKeys.includes(card.key)) return rule;
+            } else if (rule.from === 'red_non_tao' && responseType === 'tao') {
+                if (isRed(card) && card.key !== 'tao') return rule;
             }
         }
         return null;

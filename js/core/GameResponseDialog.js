@@ -315,7 +315,7 @@ class GameResponseDialog {
      * @param {object} player - 本地玩家
      * @returns {Array<Card>} 可用的响应牌列表（转换牌带 _convertedBy/_convertTo 标记）
      */
-    _collectResponseCardsWithConverts(responseType, player) {
+    _collectResponseCardsWithConverts(responseType, player, context = {}) {
         const cards = [];
         const hand = player.handCards || [];
         const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
@@ -329,15 +329,45 @@ class GameResponseDialog {
             for (const c of hand) {
                 if (c.key === 'shan') cards.push(c);
             }
+        } else if (responseType === 'tao') {
+            for (const c of hand) {
+                if (c.key === 'tao') cards.push(c);
+            }
         }
 
-        // 2. 转换牌：基于 SKILL_CONVERT_MAP 规则数据驱动处理
-        if (typeof window !== 'undefined' && typeof window.getAvailableConverts === 'function') {
-            const rules = window.getAvailableConverts(responseType, player) || [];
+        // 2. 转换牌：直接读取 SKILL_CONVERT_MAP 单一事实源，使用内置 hasSkill 检查
+        // 不依赖 window.getAvailableConverts（它要求 player.hasSkill 是函数，联机模式可能不满足）
+        const hasMap = typeof window !== 'undefined' && !!window.SKILL_CONVERT_MAP;
+
+        if (hasMap) {
+            const rules = window.SKILL_CONVERT_MAP[responseType] || [];
+
             const isRed = (c) => (typeof c.isRed === 'function' ? c.isRed() : (c.color === 'red' || (c.suit && (typeof c.suit === 'object' ? c.suit.color === 'red' : (c.suit === 'heart' || c.suit === 'diamond')))));
 
+            // 内置 hasSkill 检查：兼容 Player 实例和普通对象
+            const hasSkill = (skillId) => {
+                if (!player.skills || !skillId) return false;
+                return player.skills.some(s => {
+                    if (typeof s === 'string') return s === skillId;
+                    return s.id === skillId || s.name === skillId;
+                });
+            };
+
+            // restrict 检查：当前仅 isNotMyTurn（急救：回合外限制）
+            const checkRestrict = (rule) => {
+                if (!rule.restrict) return true;
+                if (rule.restrict === 'isNotMyTurn') {
+                    return !!context.isNotMyTurn;
+                }
+                return true;
+            };
+
             for (const rule of rules) {
-                if (rule.combine) continue; // 丈八蛇矛合牌需 cardIds，UI 单独处理
+                if (rule.combine) {
+                    continue; // 丈八蛇矛合牌需 cardIds，UI 单独处理
+                }
+                if (!hasSkill(rule.skillId)) continue;
+                if (!checkRestrict(rule)) continue;
 
                 if (rule.from === 'red_non_sha') {
                     // 武圣：红色非杀牌当杀
@@ -361,6 +391,14 @@ class GameResponseDialog {
                     for (const c of shaAsShan) {
                         c._convertedBy = rule.skillId;
                         c._convertTo = 'shan';
+                        cards.push(c);
+                    }
+                } else if (rule.from === 'red_non_tao' && responseType === 'tao') {
+                    // 急救：红色非桃牌当桃
+                    const redAsTao = hand.filter(c => isRed(c) && c.key !== 'tao' && !cards.includes(c));
+                    for (const c of redAsTao) {
+                        c._convertedBy = rule.skillId;
+                        c._convertTo = 'tao';
                         cards.push(c);
                     }
                 }
@@ -539,38 +577,44 @@ class GameResponseDialog {
         // 单一事实源读取可用的转化技能；优先 server 端 getConvertSkills（生产路径），
         // 回退本地 getAvailableConverts（单机/离线）。删除之前 6 个硬编码的 if (hasSkill(...)) 块。
         // SKILL_CONVERT_MAP 已通过 js/config/network_protocol.js 桥接暴露到 window.SKILL_CONVERT_MAP
+        // 注意：convertSkills 变量已不再被 switch 语句使用（sha/shan/qinglong_continue 改用
+        // _collectResponseCardsWithConverts），这里仅保留用于 tao 分支的 canUseJijiu 判断
         let convertSkills = [];
-        const productionConvertSkills = (g.onlineProxy
-            && g.onlineProxy.adapter
-            && g.onlineProxy.adapter.skillExecutor
-            && g.onlineProxy.adapter.skillExecutor.getConvertSkills)
-            ? g.onlineProxy.adapter.skillExecutor.getConvertSkills(localPlayer)
-            : null;
+        try {
+            const productionConvertSkills = (g.onlineProxy
+                && g.onlineProxy.adapter
+                && g.onlineProxy.adapter.skillExecutor
+                && g.onlineProxy.adapter.skillExecutor.getConvertSkills)
+                ? g.onlineProxy.adapter.skillExecutor.getConvertSkills(localPlayer)
+                : null;
 
-        if (productionConvertSkills && productionConvertSkills.length > 0) {
-            // 生产路径：server 端权威（已对齐 shared protocol）
-            convertSkills = productionConvertSkills;
-        } else if (typeof window !== 'undefined' && typeof window.getAvailableConverts === 'function') {
-            // 本地路径：shared protocol 单一事实源
-            const rules = window.getAvailableConverts(responseType, localPlayer) || [];
-            // 急救（jijiu）仅在救援他人时可用；与 server 端 restrict 判定对齐
-            // （canUseJijiu 在 tao 分支内会再次校验，这里先放行让规则进入 convertSkills）
-            for (const rule of rules) {
-                let filter;
-                if (rule.from === `red_non_${responseType}`) {
-                    // 红色非该类型牌（武圣/jijiu）
-                    filter = 'red';
-                } else if (rule.from === 'sha' || rule.from === 'shan') {
-                    // 指定类型牌（龙胆双向：sha↔shan）
-                    filter = 'sha_or_shan';
-                } else if (rule.from === 'any_two') {
-                    // 丈八蛇矛合牌（合牌需要 cardIds，UI 单独处理）
-                    filter = 'combine';
-                } else {
-                    continue;
+            if (productionConvertSkills && productionConvertSkills.length > 0) {
+                // 生产路径：server 端权威（已对齐 shared protocol）
+                convertSkills = productionConvertSkills;
+            } else if (typeof window !== 'undefined' && typeof window.getAvailableConverts === 'function') {
+                // 本地路径：shared protocol 单一事实源
+                const rules = window.getAvailableConverts(responseType, localPlayer) || [];
+                // 急救（jijiu）仅在救援他人时可用；与 server 端 restrict 判定对齐
+                // （canUseJijiu 在 tao 分支内会再次校验，这里先放行让规则进入 convertSkills）
+                for (const rule of rules) {
+                    let filter;
+                    if (rule.from === `red_non_${responseType}`) {
+                        // 红色非该类型牌（武圣/jijiu）
+                        filter = 'red';
+                    } else if (rule.from === 'sha' || rule.from === 'shan') {
+                        // 指定类型牌（龙胆双向：sha↔shan）
+                        filter = 'sha_or_shan';
+                    } else if (rule.from === 'any_two') {
+                        // 丈八蛇矛合牌（合牌需要 cardIds，UI 单独处理）
+                        filter = 'combine';
+                    } else {
+                        continue;
+                    }
+                    convertSkills.push({ skillId: rule.skillId, convertTo: responseType, filter, restrict: rule.restrict });
                 }
-                convertSkills.push({ skillId: rule.skillId, convertTo: responseType, filter, restrict: rule.restrict });
             }
+        } catch (e) {
+            console.warn('[GameResponseDialog] convertSkills build failed, continuing with empty list:', e?.message || e);
         }
 
         console.log(`[Game] showOnlineResponseDialog: responseType=${responseType}, handCards count=${localPlayer.handCards?.length || 0}, handCards keys=${localPlayer.handCards?.map(c => c.key).join(',') || 'none'}`);
@@ -587,31 +631,27 @@ class GameResponseDialog {
                 cards = this._collectResponseCardsWithConverts('sha', localPlayer);
                 break;
             case 'tao':
-                // 桃 响应：酒 仅在自身濒死时可作为桃使用（需通过【酒诗】技能或服务器端规则允许）
+                // 桃 响应：真桃 + 酒诗(酒当桃自救) + 急救(红色非桃当桃，回合外)
+                // 复用统一接口 _collectResponseCardsWithConverts('tao', ...) 处理真桃 + 急救转换
+                // 酒诗的酒当桃是特殊虚拟牌逻辑，不走 SKILL_CONVERT_MAP，单独处理
                 const dyingPlayerIdForTao = options.dyingPlayerId;
                 const isDyingSelfForTao = dyingPlayerIdForTao === localPlayer.id;
-                cards = localPlayer.handCards.filter(c => c.key === 'tao');
+                const isNotMyTurnForTao = g.players[g.currentPlayerIndex] !== localPlayer;
+                cards = this._collectResponseCardsWithConverts('tao', localPlayer, { isNotMyTurn: isNotMyTurnForTao });
                 if (isDyingSelfForTao) {
+                    // 酒诗：自身濒死时，酒可当桃自救（虚拟牌，不走转换协议）
                     const jiuCards = localPlayer.handCards.filter(c => c.key === 'jiu' && !cards.includes(c));
                     for (const c of jiuCards) cards.push(c);
                 }
-                const jijiuSkill2 = localPlayer.skills?.find(s => {
-                    const skillName = typeof s === 'string' ? s : (s.name || '');
-                    return skillName === 'jijiu' || skillName === '急救';
-                });
-                const isNotMyTurn = g.players[g.currentPlayerIndex] !== localPlayer;
-                canUseJijiu = options.hasJijiuOption || (jijiuSkill2 && isNotMyTurn);
-                if (canUseJijiu) {
-                    const redCards = localPlayer.handCards.filter(c => {
-                        const isRed = c.color === 'red' || (c.suit && (typeof c.suit === 'object' ? c.suit.color === 'red' : (c.suit === 'heart' || c.suit === 'diamond')));
-                        return isRed && !cards.includes(c);
-                    });
-                    for (const c of redCards) {
-                        c._convertedBy = 'jijiu';
-                        c._convertTo = 'tao';
-                        cards.push(c);
-                    }
-                }
+                // canUseJijiu 兼容字段：供 auto-pass 判断使用（有急救转换牌即不为空）
+                canUseJijiu = cards.some(c => c._convertedBy === 'jijiu');
+                break;
+            case 'jijiu':
+                // 急救专用选牌弹窗（服务端 askAndPick 二合一选牌）
+                // 复用统一接口 _collectResponseCardsWithConverts('tao', ...) 获取真桃 + 急救转换牌
+                // 与 sha/shan 分支使用完全一致的统一架构
+                const isNotMyTurnForJijiu = g.players[g.currentPlayerIndex] !== localPlayer;
+                cards = this._collectResponseCardsWithConverts('tao', localPlayer, { isNotMyTurn: isNotMyTurnForJijiu });
                 break;
             case 'jiushi':
                 cards = [];
@@ -709,7 +749,8 @@ class GameResponseDialog {
         // 注：lianhuan 和 beige 已从黑名单移除（2026-06-18 P42c）— 服务端用 responseType 询问 yesNo
         // 鬼才（guicai）加入黑名单（2026-06-27）：服务端用 askAndPick 二合一选牌，客户端走通用选牌弹窗
         // 鬼道（guidao）加入黑名单（2026-06-28）：同鬼才，服务端用 askAndPick 二合一选牌，客户端走通用选牌弹窗
-        const YESNO_BLACKLIST = new Set(['bagua', 'cixiong', 'zhuque_convert', 'ganglie_choice', 'fangzhu_ask', 'guicai', 'guidao',
+        // 急救（jijiu）加入黑名单（2026-06-29）：同鬼才/鬼道，服务端用 askAndPick 二合一选牌，客户端走通用选牌弹窗
+        const YESNO_BLACKLIST = new Set(['bagua', 'cixiong', 'zhuque_convert', 'ganglie_choice', 'fangzhu_ask', 'guicai', 'guidao', 'jijiu',
             'lianhuan_selectCard', 'lianhuan_selectAction', 'lianhuan_selectTargets',
             'tianyi_target', 'jieyin_target', 'juece_target', 'leiji_target', 'lijian_selectTargets',
             'tuxi_target', 'rende_selectTarget', 'rende_selectCards', 'zhiheng_selectCards',
@@ -733,7 +774,8 @@ class GameResponseDialog {
         // 50 字符串兜底白名单（防御性保留，向后兼容）
         // guicai 已移除（2026-06-27）：改走通用选牌弹窗（服务端 askAndPick 二合一选牌）
         // guidao 已移除（2026-06-28）：同 guicai，改走通用选牌弹窗（服务端 askAndPick 二合一选牌）
-        const isYesNoByFallback = ['ganglie', 'ganglie_choice', 'cixiong', 'zhuque_convert', 'fankui', 'jianxiong', 'tieji', 'tuxi', 'luoyi', 'leiji', 'yiji', 'fangzhu_ask', 'jizhi', 'tiandu', 'guanxing', 'biyue', 'lianying', 'xiaoji', 'jingce', 'hangshang', 'mengjin', 'luoying', 'faen', 'songwei', 'qianxi', 'yingzi', 'jiushi', 'jijiu', 'niepan', 'bagua', 'zhiheng', 'tianyi', 'wusheng', 'longdan', 'guose', 'kurou', 'rende', 'qixi', 'lianhuan', 'lijian', 'jieyin', 'qingnang', 'luanji', 'luanwu', 'beige', 'fencheng', 'fanjian', 'juece', 'mieji', 'liuli'].includes(responseType);
+        // jijiu 已移除（2026-06-29）：同 guicai/guidao，改走通用选牌弹窗（服务端 askAndPick 二合一选牌）
+        const isYesNoByFallback = ['ganglie', 'ganglie_choice', 'cixiong', 'zhuque_convert', 'fankui', 'jianxiong', 'tieji', 'tuxi', 'luoyi', 'leiji', 'yiji', 'fangzhu_ask', 'jizhi', 'tiandu', 'guanxing', 'biyue', 'lianying', 'xiaoji', 'jingce', 'hangshang', 'mengjin', 'luoying', 'faen', 'songwei', 'qianxi', 'yingzi', 'jiushi', 'niepan', 'bagua', 'zhiheng', 'tianyi', 'wusheng', 'longdan', 'guose', 'kurou', 'rende', 'qixi', 'lianhuan', 'lijian', 'jieyin', 'qingnang', 'luanji', 'luanwu', 'beige', 'fencheng', 'fanjian', 'juece', 'mieji', 'liuli'].includes(responseType);
 
         const isYesNoType = isYesNoByDb || isYesNoByFallback;
 
@@ -1089,7 +1131,10 @@ class GameResponseDialog {
                         extraData.convertedBy = convertedBy;
                         extraData.useAs = convertTo;
                     }
-                    g.networkAdapter.sendResponse(convertTo || responseType, result.card.id, Object.keys(extraData).length > 0 ? extraData : null);
+                    // 急救专用选牌弹窗：服务端 askAndPick(responseType='jijiu') 期望 resp.response === 'jijiu'
+                    // 因此 responseType='jijiu' 时强制发送 'jijiu'，不发 convertTo（'tao'）
+                    const sendResponseType = responseType === 'jijiu' ? responseType : (convertTo || responseType);
+                    g.networkAdapter.sendResponse(sendResponseType, result.card.id, Object.keys(extraData).length > 0 ? extraData : null);
                 }
                 if (responseType !== 'pindian_select' && responseType !== 'mengjin_select') {
                     let animCard = result.card;

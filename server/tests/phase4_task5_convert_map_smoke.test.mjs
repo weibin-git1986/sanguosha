@@ -72,7 +72,7 @@ describe('Task 5 - SKILL_CONVERT_MAP 集成（替换硬编码 convertSkills）',
     it('shared protocol SKILL_CONVERT_MAP.tao 仅含 jijiu + restrict', () => {
         expect(window.SKILL_CONVERT_MAP.tao.length).toBe(1);
         expect(window.SKILL_CONVERT_MAP.tao[0].skillId).toBe('jijiu');
-        expect(window.SKILL_CONVERT_MAP.tao[0].restrict).toBe('isRescueOthers');
+        expect(window.SKILL_CONVERT_MAP.tao[0].restrict).toBe('isNotMyTurn');
     });
 
     it('关羽（wusheng）需要杀时返回 wusheng 规则 + filter: red', () => {
@@ -96,11 +96,11 @@ describe('Task 5 - SKILL_CONVERT_MAP 集成（替换硬编码 convertSkills）',
         expect(cs[0].skillId).toBe('longdan');
     });
 
-    it('刘备（jijiu）需要桃时返回 jijiu 规则 + restrict: isRescueOthers', () => {
+    it('刘备（jijiu）需要桃时返回 jijiu 规则 + restrict: isNotMyTurn', () => {
         const player = new MockPlayer(['jijiu']);
         const cs = buildConvertSkills('tao', player);
         expect(cs).toHaveLength(1);
-        expect(cs[0]).toMatchObject({ skillId: 'jijiu', convertTo: 'tao', filter: 'red', restrict: 'isRescueOthers' });
+        expect(cs[0]).toMatchObject({ skillId: 'jijiu', convertTo: 'tao', filter: 'red', restrict: 'isNotMyTurn' });
     });
 
     it('诸葛亮（zhangba）需要杀时返回 zhangba 规则 + filter: combine', () => {
