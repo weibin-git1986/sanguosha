@@ -12388,6 +12388,13 @@ class Game {
                         }
                     }
                 }
+                // 播放亮将动画（与普通双将模式分支保持一致，与单机 revealHeroBySlot 对齐）
+                if (heroInfo && heroInfo.data) {
+                    this.showSkillEffect(player, '登场', { heroKey: heroInfo.key });
+                    this.playRevealHeroAnimation(player, heroInfo.data, slot === 'primary' ? 'primary' : 'secondary').catch(err => {
+                        console.warn('[Game] 亮将动画播放失败:', err);
+                    });
+                }
             } else if (player.isDualHeroMode) {
                 const heroSlot = slot === 'primary' ? HERO_SLOT.PRIMARY : HERO_SLOT.SECONDARY;
                 const heroInfo = player.heroes.find(h => h.slot === heroSlot);

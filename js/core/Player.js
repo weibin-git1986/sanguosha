@@ -5514,6 +5514,7 @@ class Player {
             
             if (canUseWushuang) {
                 game.log(`${this.name} 的【无双】触发，需要两张【闪】才能抵消`, 'skill');
+                game.showSkillEffect(this, '无双', { targets: [target] });
                 await this.handleWushuangSha(target, shaCard);
                 return;
             }

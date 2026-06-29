@@ -56,6 +56,8 @@ export class WushuangSkill extends LockedSkill {
                 console.error('[WushuangSkill] revealHiddenSkillIfNeeded 失败:', err);
             });
         }
+        // emit skill_activated 供客户端显示技能动画（每次出杀只调用一次，无需去重）
+        this._emitSkillActivated(user, target, '无双：目标需打出两张闪');
         return 2;
     }
 
@@ -79,7 +81,35 @@ export class WushuangSkill extends LockedSkill {
                 console.error('[WushuangSkill] revealHiddenSkillIfNeeded 失败:', err);
             });
         }
+        // emit skill_activated 供客户端显示技能动画
+        // 决斗 while 循环中每轮都会调用，用 card.id 去重避免同一张决斗牌重复 emit
+        // targets 取需要出杀的一方（attacker），playerId 取无双重叠方（this._owner）
+        this._emitSkillActivated(this._owner, attacker, '无双：对方需打出两张杀', card?.id);
         return 2;
+    }
+
+    /**
+     * emit skill_activated 事件供客户端显示技能动画
+     * @param {Object} owner - 无双拥有者
+     * @param {Object} target - 目标（需要出牌的一方）
+     * @param {string} message - 提示消息
+     * @param {string} [dedupCardId] - 去重用的卡牌 ID（决斗场景用）
+     */
+    _emitSkillActivated(owner, target, message, dedupCardId) {
+        if (!this.engine?.emit || !owner) return;
+        // 决斗场景去重：同一张决斗牌只 emit 一次
+        if (dedupCardId !== undefined) {
+            if (this._lastJuedouEmitCardId === dedupCardId) return;
+            this._lastJuedouEmitCardId = dedupCardId;
+        }
+        this.engine.emit('skill_activated', {
+            playerId: owner.id,
+            skillId: 'wushuang',
+            skillName: '无双',
+            targets: target ? [target.id] : [],
+            message
+        });
+        this.engine.log(`${this.engine.getPlayerLogName(owner)} 发动【无双】`, 'skill', { playerId: owner.id, skill: 'wushuang' });
     }
 }
 
