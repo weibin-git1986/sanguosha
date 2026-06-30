@@ -112,14 +112,24 @@ export class LuanwuSkill extends LimitedSkill {
             }
 
             // 6.2 平局时由玩家选择（closestTargets 长度 > 1）
+            // 官方规则硬性要求：必须选距离最近的角色（由 _findClosestTargets 保证）
+            // 仅当距离最近的目标有多个（平局）时，才需玩家/AI 在其中二选一
             let target = closestTargets[0];
             if (closestTargets.length > 1) {
+                // 修复（2026-06-29）：requestPlayerChoice 第三参数应为 { aiChoice, emitData, parseResponse }
+                // 原 candidates 字段非有效选项；AI 玩家无 aiChoice 时返回 null → chosen.target 崩溃
                 const chosen = await e.requestPlayerChoice(p, 'luanwu_selectTarget', {
-                    candidates: closestTargets,
                     emitData: {
                         reason: `【乱武】请选择对 ${e.getPlayerLogName(p)} 距离最近的目标之一`,
                         availableTargets: closestTargets.map(t => ({ id: t.id, name: t.name })),
                         timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
+                    },
+                    aiChoice: () => {
+                        // 官方规则对齐：距离最近是硬性前提（closestTargets 已是最近目标）
+                        // 仅在平局（多个最近目标）时，AI 用细化策略选 hp 最低者（最大化收益）
+                        const minHp = Math.min(...closestTargets.map(t => t.hp));
+                        const picked = closestTargets.find(t => t.hp === minHp);
+                        return { target: picked || closestTargets[0] };
                     },
                     parseResponse: (resp) => {
                         if (resp.targetId) {
@@ -129,7 +139,7 @@ export class LuanwuSkill extends LimitedSkill {
                         return { fallback: true };
                     }
                 });
-                target = chosen.target || closestTargets[0];
+                target = (chosen && chosen.target) || closestTargets[0];
             }
 
             // 6.3 检查手牌是否有杀

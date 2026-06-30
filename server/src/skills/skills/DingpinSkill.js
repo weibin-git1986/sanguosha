@@ -192,9 +192,19 @@ export class DingpinSkill extends ActiveSkill {
         // P47 修复：客户端已收集目标时，直接用 ctx.targets?.[0]
         let target = context.targets?.[0];
         if (!target) {
+            // 修复（2026-06-29）：requestPlayerChoice 第三参数应为 { aiChoice, emitData, parseResponse }
+            // 原 reason/candidates 为顶层字段非有效选项；AI 玩家无 aiChoice 时返回 null
             const choiceResult = await e.requestPlayerChoice(player, 'dingpin_target', {
-                reason: '选择定品目标（已受伤角色）',
-                candidates: injuredTargets,
+                emitData: {
+                    reason: '选择定品目标（已受伤角色）',
+                    availableTargets: injuredTargets.map(p => ({ id: p.id, name: p.name }))
+                },
+                aiChoice: () => {
+                    // AI 策略：选 hp 最低者（最大化收益）
+                    const minHp = Math.min(...injuredTargets.map(p => p.hp));
+                    const picked = injuredTargets.find(p => p.hp === minHp);
+                    return { target: picked || injuredTargets[0] };
+                },
                 parseResponse: (resp) => {
                     if (resp.targetId) {
                         const t = injuredTargets.find(x => x.id === resp.targetId);
@@ -203,7 +213,7 @@ export class DingpinSkill extends ActiveSkill {
                     return { fallback: true };
                 }
             });
-            target = choiceResult.target;
+            target = choiceResult?.target;
         }
         if (!target) {
             if (e.log) e.log(`${player.name} 取消选择定品目标`, 'system');
@@ -228,9 +238,16 @@ export class DingpinSkill extends ActiveSkill {
             discardCard = discardable.find(c => c.id === ctxCardIds[0]);
         }
         if (!discardCard) {
+            // 修复（2026-06-29）：同上，requestPlayerChoice 第三参数格式修正
             const cardChoice = await e.requestPlayerChoice(player, 'dingpin_discard', {
-                reason: '选择弃置的手牌（与本回合已用类别都不同）',
-                candidates: discardable,
+                emitData: {
+                    reason: '选择弃置的手牌（与本回合已用类别都不同）',
+                    availableCards: discardable.map(c => c.toJSON ? c.toJSON() : c)
+                },
+                aiChoice: () => {
+                    // AI 策略：选第一张可弃牌
+                    return { card: discardable[0] };
+                },
                 parseResponse: (resp) => {
                     if (resp.cardId) {
                         const c = discardable.find(x => x.id === resp.cardId);
@@ -239,7 +256,7 @@ export class DingpinSkill extends ActiveSkill {
                     return { fallback: true };
                 }
             });
-            discardCard = cardChoice.card || discardable[0];
+            discardCard = (cardChoice && cardChoice.card) || discardable[0];
         }
         if (!discardCard) {
             context.cancelled = true;

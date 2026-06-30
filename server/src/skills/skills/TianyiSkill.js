@@ -102,6 +102,7 @@ export class TianyiSkill extends ActiveSkill {
         // P47 修复：客户端已收集目标时，直接用 ctx.targets?.[0]
         let tianyiTarget = ctx.targets?.[0];
         if (!tianyiTarget) {
+            // 修复（2026-06-29）：emitData 中 candidates 应为 availableTargets（与客户端对齐）
             const target = await e.requestPlayerChoice(player, 'tianyi_target', {
                 aiChoice: () => {
                     // AI 策略：选手牌数接近的玩家（拼点更可能赢）+ 血量低的优先
@@ -109,7 +110,7 @@ export class TianyiSkill extends ActiveSkill {
                 },
                 emitData: {
                     reason: '请选择拼点目标',
-                    candidates: otherPlayers
+                    availableTargets: otherPlayers.map(p => ({ id: p.id, name: p.name }))
                 },
                 parseResponse: (resp) => {
                     // 客户端通过 _showPlayerPanelTargetSelect 发送 { targetIds: [...] }

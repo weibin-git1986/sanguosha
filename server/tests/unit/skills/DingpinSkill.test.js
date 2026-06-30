@@ -74,12 +74,23 @@ function makeEngine(opts = {}) {
         skillMigration: opts.skillMigration || { dingpin: true },
         askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         requestPlayerChoice: opts.requestPlayerChoice || opts.skillExecutor?.requestPlayerChoice || vi.fn().mockImplementation((player, responseType, opts2) => {
-// 默认返回 candidates 第一项
-if (opts2?.candidates && opts2.candidates.length > 0) {
+// 新 API：第三参数为 { aiChoice, emitData, parseResponse }
+// emitData.availableCards / emitData.availableTargets 是候选数据（简化格式）
+// 但 DingpinSkill 后续需要完整 Player 对象（hp/maxHp 等），
+// 所以 mock 应从 e.players 中查找完整对象，模拟 parseResponse 的行为
 if (responseType === 'dingpin_discard') {
-return Promise.resolve({ card: opts2.candidates[0] });
+const cards = opts2?.emitData?.availableCards || [];
+if (cards.length > 0) {
+const cardId = cards[0]?.id;
+const fullCard = player.handCards?.find(c => c.id === cardId) || cards[0];
+return Promise.resolve({ card: fullCard });
 }
-return Promise.resolve({ target: opts2.candidates[0] });
+}
+const targets = opts2?.emitData?.availableTargets || [];
+if (targets.length > 0) {
+const targetId = targets[0]?.id;
+const fullTarget = players.find(pl => pl.id === targetId) || targets[0];
+return Promise.resolve({ target: fullTarget });
 }
 return Promise.resolve({});
 }),
@@ -176,10 +187,22 @@ describe('DingpinSkill - onActivateSkill 发动流程', () => {
         e = makeEngine({ players: [player, target] });
         e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.requestPlayerChoice = vi.fn().mockImplementation((p, responseType, opts) => {
+            // 新 API：第三参数为 { aiChoice, emitData, parseResponse }
+            // emitData.availableCards / emitData.availableTargets 是候选数据（简化格式）
+            // 但 DingpinSkill 后续需要完整 Player 对象（hp/maxHp 等），
+            // 所以 mock 应从 e.players 中查找完整对象，模拟 parseResponse 的行为
             if (responseType === 'dingpin_discard') {
-                return Promise.resolve({ card: opts.candidates[0] });
+                const cards = opts.emitData?.availableCards || [];
+                // 从 player.handCards 中查找完整 card 对象
+                const cardId = cards[0]?.id;
+                const fullCard = p.handCards?.find(c => c.id === cardId) || cards[0];
+                return Promise.resolve({ card: fullCard });
             }
-            return Promise.resolve({ target: opts.candidates[0] });
+            const targets = opts?.emitData?.availableTargets || [];
+            // 从 e.players 中查找完整 Player 对象
+            const targetId = targets[0]?.id;
+            const fullTarget = e.players.find(pl => pl.id === targetId) || targets[0];
+            return Promise.resolve({ target: fullTarget });
         });
     });
 
@@ -206,7 +229,8 @@ describe('DingpinSkill - onActivateSkill 发动流程', () => {
             if (responseType === 'dingpin_discard') {
                 return Promise.resolve({ card: sha });
             }
-            return Promise.resolve({ target: opts.candidates[0] });
+            const targets = opts?.emitData?.availableTargets || [];
+            return Promise.resolve({ target: targets[0] });
         });
         await new DingpinSkill(DINGPIN_META, e).onActivateSkill({ player }, player);
         expect(player.markers.dingpin.usedCategories.has('basic')).toBe(true);
@@ -228,10 +252,22 @@ describe('DingpinSkill - 判定结果处理', () => {
         e = makeEngine({ players: [player, target] });
         e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.requestPlayerChoice = vi.fn().mockImplementation((p, responseType, opts) => {
+            // 新 API：第三参数为 { aiChoice, emitData, parseResponse }
+            // emitData.availableCards / emitData.availableTargets 是候选数据（简化格式）
+            // 但 DingpinSkill 后续需要完整 Player 对象（hp/maxHp 等），
+            // 所以 mock 应从 e.players 中查找完整对象，模拟 parseResponse 的行为
             if (responseType === 'dingpin_discard') {
-                return Promise.resolve({ card: opts.candidates[0] });
+                const cards = opts.emitData?.availableCards || [];
+                // 从 player.handCards 中查找完整 card 对象
+                const cardId = cards[0]?.id;
+                const fullCard = p.handCards?.find(c => c.id === cardId) || cards[0];
+                return Promise.resolve({ card: fullCard });
             }
-            return Promise.resolve({ target: opts.candidates[0] });
+            const targets = opts?.emitData?.availableTargets || [];
+            // 从 e.players 中查找完整 Player 对象
+            const targetId = targets[0]?.id;
+            const fullTarget = e.players.find(pl => pl.id === targetId) || targets[0];
+            return Promise.resolve({ target: fullTarget });
         });
     });
 

@@ -248,7 +248,7 @@ describe('黄天 (huangtian) - 发动流程', () => {
         const s = new HuangtianSkill(HUANGTIAN_META, e);
         const result = await s.onActivateSkill({ player: qunPlayer }, qunPlayer);
         expect(result.activate).toBe(true);
-        expect(e.requestPlayerChoice).toHaveBeenCalledWith(qunPlayer, 'huangtian_discard', expect.objectContaining({ candidates: expect.arrayContaining([expect.objectContaining({ key: 'shan' })]) }));
+        expect(e.requestPlayerChoice).toHaveBeenCalledWith(qunPlayer, 'huangtian_discard', expect.objectContaining({ emitData: expect.objectContaining({ availableCards: expect.arrayContaining([expect.objectContaining({ key: 'shan' })]) }) }));
     });
 
     it('玩家取消 askSkillUse → activate: false (cancelled)', async () => {

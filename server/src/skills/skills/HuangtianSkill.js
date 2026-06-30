@@ -92,8 +92,24 @@ export class HuangtianSkill extends BaseSkill {
             if (giftCards.length === 1) {
                 selectedCard = giftCards[0];
             } else {
+                // 修复（2026-06-29）：requestPlayerChoice 第三参数应为 { aiChoice, emitData, parseResponse }
+                // 原 candidates 为顶层字段非有效选项；AI 玩家无 aiChoice 时返回 null
                 const choice = await this.engine.requestPlayerChoice(player, 'huangtian_discard', {
-                    candidates: giftCards
+                    emitData: {
+                        reason: '请选择一张【闪】或【无懈可击】交给主公',
+                        availableCards: giftCards.map(c => c.toJSON ? c.toJSON() : c)
+                    },
+                    aiChoice: () => {
+                        // AI 策略：选第一张
+                        return { card: giftCards[0] };
+                    },
+                    parseResponse: (resp) => {
+                        if (resp.cardId) {
+                            const c = giftCards.find(x => x.id === resp.cardId);
+                            if (c) return { card: c };
+                        }
+                        return { fallback: true };
+                    }
                 });
                 if (!choice || !choice.card) {
                     ctx.cancelled = true;
