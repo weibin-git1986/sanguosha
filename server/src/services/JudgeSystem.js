@@ -9,6 +9,11 @@ const SUIT_NAMES_CN = {
     heart: '红桃', spade: '黑桃', club: '草花', diamond: '方块'
 };
 
+// 判定动画延迟（毫秒）— 与客户端 ANIMATION_CONFIG.JUDGE_CLEANUP_DELAY (2500ms) 对齐
+// 用途：服务端 emit judge_start 后等待此时长再触发 judgeOn 时点（鬼才/鬼道询问），
+// 确保客户端判定动画完成后才收到 response_required，双端超时计时器同步启动。
+const JUDGE_ANIMATION_DELAY = 2500;
+
 export class JudgeSystem {
     constructor(engine) {
         this.engine = engine;
@@ -130,6 +135,11 @@ export class JudgeSystem {
             judgeEffectName
         });
 
+        // 等待客户端判定动画完成（与客户端 JUDGE_CLEANUP_DELAY 对齐）
+        // 确保动画完成后才触发 judgeOn（鬼才/鬼道询问）→ response_required + 超时计时器，
+        // 这样客户端弹窗出现时与服务端超时计时器同步启动，玩家拥有完整的超时时间操作。
+        await new Promise(resolve => setTimeout(resolve, JUDGE_ANIMATION_DELAY));
+
         // 改判阶段（判定进行时 = judgeOn 时点）
         // 统一架构：无条件 dispatchTiming('judgeOn')，由 SkillRegistry 路由到订阅该时点的技能类
         // （如 GuicaiSkill/GuidaoSkill），JudgeSystem 对具体技能名解耦
@@ -168,6 +178,11 @@ export class JudgeSystem {
             judgeType: judgeEffectName
         });
         engine.log(`${engine.getPlayerLogName(player)} 【${judgeEffectName}】判定结果：${finalSuitIcon}${finalResultCard.rank}【${finalResultCard.name}】，${isEffective ? '生效' : '失效'}`, 'system');
+
+        // 等待客户端判定结果动画完成（与客户端 JUDGE_CLEANUP_DELAY 对齐）
+        // 确保动画完成后才触发 afterJudgeResolved（天妒/颂威询问）→ response_required + 超时计时器，
+        // 这样客户端弹窗出现时与服务端超时计时器同步启动，玩家拥有完整的超时时间操作。
+        await new Promise(resolve => setTimeout(resolve, JUDGE_ANIMATION_DELAY));
 
         await engine.triggerTiming('afterJudgeResolved', {
             judgeCard,

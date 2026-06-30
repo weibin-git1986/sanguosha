@@ -5105,6 +5105,12 @@ export class GameEngine extends EventEmitter {
             timestamp: Date.now()
         });
 
+        // 等待客户端拼点开场横幅动画完成（与客户端 ANIMATION_CONFIG.PINDIAN_START_DURATION 1500ms 对齐）
+        // 确保动画完成后才 emit response_required（选牌弹窗）+ 启动超时计时器，
+        // 这样客户端弹窗出现时与服务端超时计时器同步启动，玩家拥有完整的超时时间操作。
+        const PINDIAN_START_ANIMATION_DELAY = 1500;
+        await new Promise(resolve => setTimeout(resolve, PINDIAN_START_ANIMATION_DELAY));
+
         let initiatorCard = null;
         let targetCard = null;
 

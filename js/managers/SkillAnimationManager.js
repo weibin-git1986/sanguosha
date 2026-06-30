@@ -1816,12 +1816,18 @@ class SkillAnimationManager {
         document.head.appendChild(style);
 
         const duration = this._anim('PINDIAN_START_DURATION', 1500);
-        setTimeout(() => {
-            overlay.remove();
-            banner.remove();
-            const startStyle = document.getElementById('pindian-start-style');
-            if (startStyle) startStyle.remove();
-        }, duration);
+        // 返回 Promise，让调用方可以 await 动画完成
+        // 联机模式下 _onPindianStart handler 会 await 此 Promise，
+        // 确保开场横幅动画完成后才处理后续 response_required（选牌弹窗），避免视觉重叠
+        return new Promise(resolve => {
+            setTimeout(() => {
+                overlay.remove();
+                banner.remove();
+                const startStyle = document.getElementById('pindian-start-style');
+                if (startStyle) startStyle.remove();
+                resolve();
+            }, duration);
+        });
     }
 }
 

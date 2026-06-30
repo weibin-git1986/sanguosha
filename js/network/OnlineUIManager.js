@@ -493,7 +493,8 @@ class OnlineUIManager {
         const initiatorCard = this._buildPindianCardData(data.initiatorCard);
         const targetCard = this._buildPindianCardData(data.targetCard);
 
-        this.game.playPindianAnimation(
+        // 返回 Promise，让调用方可以 await 翻牌动画完成
+        return this.game.playPindianAnimation(
             { name: data.initiatorName },
             { name: data.targetName },
             initiatorCard,

@@ -18,6 +18,7 @@ export class TurnManager {
         this._extraTurnQueue = [];
 
         this._isExtraTurn = false;
+        this._isProcessingEndTurn = null;
     }
 
     /**
@@ -109,6 +110,16 @@ export class TurnManager {
             console.warn(`[startTurn] 清理 ${e.pendingResponses.length} 条残留 pendingResponse:`, e.pendingResponses.map(r => ({ playerId: r.playerId, responseType: r.responseType, response: r.response })));
             e.pendingResponses = [];
         }
+        // 清理上一轮残留的 discardCallbacks/discardTimers，防止过期弃牌响应导致本轮 waitForDiscard 立即返回
+        // （与 pendingResponses 清理对称；resolve 残留 callback 会导致孤儿 executeDiscardPhase 继续 nextPlayer 形成循环，因此只清理不 resolve）
+        if (e.discardCallbacks && e.discardCallbacks.size > 0) {
+            console.warn(`[startTurn] 清理 ${e.discardCallbacks.size} 条残留 discardCallback`);
+            if (e.discardTimers) {
+                e.discardTimers.forEach(timer => clearTimeout(timer));
+                e.discardTimers.clear();
+            }
+            e.discardCallbacks.clear();
+        }
         this.resetTurnLimits(currentPlayer);
 
         e.phase = GAME_PHASES.JUDGE;
@@ -183,6 +194,13 @@ export class TurnManager {
         const e = this.engine;
         if (e.gameState === 'ended') return { success: false, error: '游戏已结束' };
 
+        // 防重入：如果该玩家的 endTurn 正在处理中（通常卡在 waitForDiscard 等待弃牌），
+        // 直接返回，避免并发 executeDiscardPhase 导致 discardCallbacks 被覆盖、Promise 链错乱
+        if (this._isProcessingEndTurn === playerId) {
+            console.warn(`[endTurn] 防重入拦截：玩家 ${playerId} 的结束回合正在处理中`);
+            return { success: false, error: '正在处理回合结束' };
+        }
+
         // P30b（2026-06-14）：额外出牌阶段出口拦截
         // 不走 executeDiscardPhase → executeEndPhase → nextPlayer
         // 直接 resolve Promise → startTurn 插入循环继续 → executeJudgePhase
@@ -196,15 +214,20 @@ export class TurnManager {
             return { success: false, error: '不是你的回合' };
         }
 
-        await e.triggerTiming('playAfter', { player: currentPlayer });
+        this._isProcessingEndTurn = playerId;
+        try {
+            await e.triggerTiming('playAfter', { player: currentPlayer });
 
-        const handLimit = this.getHandLimit(currentPlayer);
-        const excess = currentPlayer.handCards.length - handLimit;
-        const pendingDiscard = excess > 0 && !currentPlayer.isAI;
+            const handLimit = this.getHandLimit(currentPlayer);
+            const excess = currentPlayer.handCards.length - handLimit;
+            const pendingDiscard = excess > 0 && !currentPlayer.isAI;
 
-        await this.executeDiscardPhase(currentPlayer);
+            await this.executeDiscardPhase(currentPlayer);
 
-        return { success: true, pendingDiscard };
+            return { success: true, pendingDiscard };
+        } finally {
+            this._isProcessingEndTurn = null;
+        }
     }
 
     async executeEndPhase(player) {

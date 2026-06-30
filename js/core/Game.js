@@ -11216,7 +11216,8 @@ class Game {
                 player.tianyiWon = false;
                 player.shaDisabled = false;
                 this.log(`${this._getPlayerLogName(player)} 结束回合`, 'system');
-                this._isProcessing = false;
+                // 保持 _isProcessing = true，防止重复点击发送多个 end_turn 导致服务端并发 executeDiscardPhase
+                // _isProcessing 会在 onDiscardRequired（需要弃牌）或 onActionResult（服务端响应）中释放
                 this.updateUI();
                 return;
             }

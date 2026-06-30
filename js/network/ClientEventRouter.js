@@ -412,7 +412,9 @@ class ClientEventRouter {
         if (data.resultCard) data.resultCard = GameNetworkAdapter.enrichCard(data.resultCard);
         this.queueAction('judge_start', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-            this.game.handleRemoteJudge?.(data);
+            // 必须 await 判定动画，否则 queueAction 仅用 50ms 间隔就处理下一个事件
+            // （如 response_required 鬼才/鬼道弹窗），导致动画与弹窗重叠
+            await this.game.handleRemoteJudge?.(data);
         });
     }
 
@@ -421,7 +423,7 @@ class ClientEventRouter {
         if (data.resultCard) data.resultCard = GameNetworkAdapter.enrichCard(data.resultCard);
         this.queueAction('judge_result', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-            this.game.handleRemoteJudgeResult?.(data);
+            await this.game.handleRemoteJudgeResult?.(data);
         });
     }
 
@@ -721,14 +723,17 @@ class ClientEventRouter {
     _onPindianStart(data) {
         this.queueAction('pindian_start', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-            this.game.onlineUI?.showPindianStart?.(data);
+            // await 开场横幅动画，确保动画完成后才处理后续 response_required（选牌弹窗）
+            // 否则选牌弹窗会在横幅动画期间弹出，且服务端超时计时器已开始计时，玩家损失操作时间
+            await this.game.onlineUI?.showPindianStart?.(data);
         });
     }
 
     _onPindianCardsSelected(data) {
         this.queueAction('pindian_cards_selected', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-            this.game.onlineUI?.showPindianAnimation?.(data);
+            // await 翻牌动画，确保动画完成后才处理 pindian_result，避免视觉重叠
+            await this.game.onlineUI?.showPindianAnimation?.(data);
         });
     }
 
@@ -736,7 +741,9 @@ class ClientEventRouter {
         this.queueAction('pindian_result', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
             if (this.game.onlineUI) {
-                await new Promise(resolve => setTimeout(resolve, 1800));
+                // 使用 ANIMATION_CONFIG.PINDIAN_RESULT_DURATION 常量（1500ms），替代硬编码 1800ms
+                const resultDelay = (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.PINDIAN_RESULT_DURATION) || 1500;
+                await new Promise(resolve => setTimeout(resolve, resultDelay));
                 this.game.onlineUI.showPindianResult?.(data);
             }
             this.game.updateUI();

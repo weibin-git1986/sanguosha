@@ -865,7 +865,7 @@ class NetworkGameMixin {
         this.game.updateUI();
     }
 
-    handleRemoteJudge(data) {
+    async handleRemoteJudge(data) {
         console.log('[Game] Remote judge:', data);
         const { playerId, judgeCard, resultCard, card, judgeType, judgeEffectName } = data;
 
@@ -874,7 +874,9 @@ class NetworkGameMixin {
         const judgeResultCard = resultCard;
 
         if (player && judgmentCard) {
-            this.showJudgeAnimation(player, judgmentCard, judgeResultCard, judgeEffectName || judgmentCard.name);
+            // 必须等待判定动画完成，否则后续 response_required（鬼才/鬼道）弹窗
+            // 会在动画期间弹出，且多个判定动画会叠加（用户看不到完整动画）
+            await this.showJudgeAnimation(player, judgmentCard, judgeResultCard, judgeEffectName || judgmentCard.name);
         }
 
         this.game.updateUI();
@@ -886,7 +888,7 @@ class NetworkGameMixin {
         return this.game.skillAnimationManager.playJudgeAnimation(player, card, { judgeEffectName });
     }
 
-    handleRemoteJudgeResult(data) {
+    async handleRemoteJudgeResult(data) {
         console.log('[Game] Remote judge result:', data);
         const { playerId, judgeCard, resultCard, effective, result, judgeEffectName } = data;
 
@@ -894,7 +896,8 @@ class NetworkGameMixin {
         const player = this.game.players.find(p => p && p.id === playerId);
 
         if (card) {
-            this.showJudgeResultAnimation(player, card, effective, judgeEffectName || judgeCard?.name);
+            // 等待判定结果动画完成，确保用户能看到改判后的最终结果
+            await this.showJudgeResultAnimation(player, card, effective, judgeEffectName || judgeCard?.name);
         }
 
         if (player && judgeCard) {
