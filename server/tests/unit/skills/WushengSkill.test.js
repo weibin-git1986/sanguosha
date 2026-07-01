@@ -180,10 +180,14 @@ describe('WushengSkill - AI 决策', () => {
         expect(skill.aiShouldActivate(player, {}, {}).activate).toBe(false);
     });
 
-    it('aiShouldActivate: 有红色牌 → 发动', () => {
-        const e = makeEngine();
+    it('aiShouldActivate: 有红色牌 + 有杀目标 + 未达杀次数 + 手牌无杀 → 发动', () => {
+        const enemy = makePlayer('p2', { handCards: [makeCard()] });
+        const e = makeEngine({ players: [enemy] });
+        e.shaCount = new Map([['p1', 0]]);
+        e.getShaLimit = () => 1;
+        e.isInAttackRange = () => true;
         const skill = new WushengSkill(WUSHENG_META, e);
-        const player = makePlayer('p1', { handCards: [makeCard({ suit: 'heart' })] });
+        const player = makePlayer('p1', { handCards: [makeCard({ key: 'tao', suit: 'heart' })] });
         expect(skill.aiShouldActivate(player, {}, {}).activate).toBe(true);
     });
 });

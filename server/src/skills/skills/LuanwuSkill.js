@@ -221,6 +221,9 @@ export class LuanwuSkill extends LimitedSkill {
      * - 限定技已用 → 不发动
      * - 其他角色 <1 → 不发动
      * - 敌对数 ≥ 1 → 发动（乱武是群体战技能）
+     *
+     * 注意：实际是否发动由 ActionDecisionEngine 通过 customEvaluate 的净收益
+     * + riskLevel=4 阈值（5.0 EVU）双重过滤决定。这里只做基础可用性检查。
      */
     aiShouldActivate(player, context, gameState) {
         if (!this.canUse(player)) {
@@ -231,8 +234,88 @@ export class LuanwuSkill extends LimitedSkill {
         if (otherPlayers.length === 0) {
             return { activate: false, reason: 'no_other_players' };
         }
-        // 简化：有人就发动
+        // 通过基础检查即可，权重评估交给 customEvaluate
         return { activate: true, reason: 'have_targets' };
+    }
+
+    /**
+     * 自定义评估函数（v4：专门评估乱武的 AOE 净收益）
+     *
+     * 评估逻辑（基于官方规则）：
+     * - 乱武令除自己外的所有角色依次对距离最近的角色出杀，无杀则失1血
+     * - 出杀：消耗1张杀牌 = 1.0 EVU 损失（出杀者）
+     * - 无杀：失去1点体力 = 2.0 EVU 损失（HP_TO_CARD_RATE，无来源无连带）
+     *   - hp ≤ 2 时失血损失×1.5（HP_CRITICAL_MULTIPLIER 低血加成）
+     * - 敌人损失为正收益（自己净赚）
+     * - 友军损失为负收益（自己净亏）
+     * - 自身不参与乱武，无影响
+     *
+     * 简化说明：
+     * - 不计算二级效果（杀的目标可能闪避/受伤），因目标可能是友军/敌军，复杂度过高
+     * - 不考虑丈八蛇矛合杀（需2张牌合杀，UI 单独处理）
+     * - 转换技仅考虑龙胆（闪当杀）和武圣（红牌当杀），其他转换技概率较低忽略
+     *
+     * 风险阈值：乱武 riskLevel=4，需 ≥1.5 EVU 才会被 ActionDecisionEngine 通过（新阈值设计：只要有正收益就触发）
+     *
+     * @param {Player} player - 发动者
+     * @param {object} context - 决策上下文
+     * @param {object} calculator - ActionWeightCalculator 实例
+     * @returns {number} 净收益权重（EVU），≤0 返回 0（不建议发动）
+     */
+    customEvaluate(player, context, calculator) {
+        const aiBrain = this.engine?.aiBrain;
+        if (!aiBrain) return 0;
+
+        const others = this.engine.players.filter(p => !p.isDead && p.id !== player.id);
+        if (others.length === 0) return 0;
+
+        const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
+        const HP_VALUE = 2.0;       // 1 HP = 2.0 EVU（HP_TO_CARD_RATE）
+        const CARD_VALUE = 1.0;     // 1 Card = 1.0 EVU
+        const LOW_HP_THRESHOLD = 2;
+        const LOW_HP_MULT = 1.5;
+
+        let netValue = 0;
+
+        for (const p of others) {
+            const isEnemy = aiBrain.isEnemy(player, p);
+            const hasSha = this._playerHasSha(p, shaKeys);
+
+            // 计算该角色的损失值（EVU，正数）
+            let lossValue;
+            if (hasSha) {
+                // 出杀消耗1张杀牌
+                lossValue = CARD_VALUE;
+            } else {
+                // 无杀失去1点体力（考虑低血加成）
+                lossValue = HP_VALUE * (p.hp <= LOW_HP_THRESHOLD ? LOW_HP_MULT : 1.0);
+            }
+
+            // 敌人损失为正收益，友军损失为负收益
+            netValue += isEnemy ? lossValue : -lossValue;
+        }
+
+        return netValue > 0 ? netValue : 0;
+    }
+
+    /**
+     * 检查玩家是否有杀可用（含简单转换：龙胆闪当杀、武圣红牌当杀）
+     * 简化判断，不考虑丈八蛇矛合杀（需2张牌合杀，UI 单独处理）
+     * @param {Player} player
+     * @param {string[]} shaKeys - 杀的 key 列表
+     * @returns {boolean}
+     */
+    _playerHasSha(player, shaKeys) {
+        if (!player.handCards) return false;
+        // 直接有杀
+        if (player.handCards.some(c => shaKeys.includes(c.key))) return true;
+        // 龙胆：闪当杀
+        if (player.skillInstances?.has('longdan') &&
+            player.handCards.some(c => c.key === 'shan')) return true;
+        // 武圣：红色牌当杀
+        if (player.skillInstances?.has('wusheng') &&
+            player.handCards.some(c => c.suit === 'heart' || c.suit === 'diamond')) return true;
+        return false;
     }
 }
 

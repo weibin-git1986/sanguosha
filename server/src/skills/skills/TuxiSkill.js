@@ -68,10 +68,12 @@ export class TuxiSkill extends ActiveSkill {
 
         // 2. 询问发动
         if (player.isAI) {
-            // AI：复用 AIBrain.decideTuxi 的旧决策逻辑
-            const useTuxi = this._decideTuxiForAI(player, validTargets);
-            if (!useTuxi) return;
-            await this._executeTuxi(player, useTuxi.targetIds, phaseCtx);
+            // AI：统一走 aiShouldActivate 钩子决策（参考 LiuliSkill 模式）
+            const aiResult = this.aiShouldActivate(player, {}, { players: e.players });
+            if (!aiResult.activate) return;
+            const targetIds = aiResult.targetIds || [];
+            if (targetIds.length === 0) return;
+            await this._executeTuxi(player, targetIds, phaseCtx);
         } else {
             // 人类玩家：弹框询问
             e.emit('response_required', {

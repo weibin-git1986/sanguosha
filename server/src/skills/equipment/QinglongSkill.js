@@ -58,6 +58,11 @@ export class QinglongSkill extends EquipmentSkill {
      * afterShaDodged 时点：装备青龙偃月刀 → 询问攻击者是否续杀 + 选哪张杀
      * 复用 skillExecutor.askAndPick 统一接口
      *
+     * 2026-07-01 升级：支持合牌续杀（如丈八蛇矛 2 张手牌当杀续杀）
+     * - 检测 availableCards 中的合牌项（isCombine=true）
+     * - 合牌项时切换为 pickFrom='cards' + maxPick=2 模式
+     * - AI 用 ZhangbaSkill.aiSelectCard 选 2 张
+     *
      * @param {object} ctx - afterShaDodged 上下文 { attacker, target, card, damageElement, forceHit, continueSha, continueShaCardId }
      * @param {Player} player - 攻击者（青龙偃月刀装备者）
      */
@@ -69,34 +74,88 @@ export class QinglongSkill extends EquipmentSkill {
         const { target } = ctx;
         if (!target || target.isDead) return;
 
-        // 通过统一接口获取所有可用杀牌（含转换牌：龙胆闪→杀、武圣红牌→杀等）
-        // 不硬编码技能 ID，完全数据驱动（与 SKILL_CONVERT_MAP.sha 对应）
+        // 通过统一接口获取所有可用杀牌（含转换牌：龙胆闪→杀、武圣红牌→杀、丈八蛇矛合牌→杀等）
+        // 不硬编码技能 ID，完全数据驱动
         const availableCards = e.skillRegistry?.getAvailableShaCards(player) || [];
         if (availableCards.length === 0) return;
 
-        // 复用 askAndPick 统一接口（与原内联代码同模式）
+        // 分离单卡项和合牌项
+        const singleCards = availableCards.filter(item => !item.isCombine);
+        const combineItems = availableCards.filter(item => item.isCombine);
+
+        // 优先使用单卡（真杀/单卡转换），无单卡时才用合牌（丈八蛇矛）
+        let pickFrom = 'card';
+        let maxPick = 1;
+        let emitAvailableCards = singleCards;
+        let aiPickFn = null;
+
+        if (singleCards.length > 0) {
+            // 单卡模式
+            pickFrom = 'card';
+            maxPick = 1;
+            emitAvailableCards = singleCards.map(({ card }) => card.toJSON ? card.toJSON() : card);
+            aiPickFn = () => ({ used: true, cardId: singleCards[0].card.id });
+        } else if (combineItems.length > 0) {
+            // 合牌模式（仅丈八蛇矛）
+            const combineItem = combineItems[0];
+            const zhangbaInstance = e.skillRegistry?.getPlayerSkill?.(player, combineItem.convertedBy);
+            pickFrom = 'cards';
+            maxPick = 2;
+            // 合牌模式下 availableCards 为全部手牌（由客户端 UI 让玩家选 2 张）
+            emitAvailableCards = (player.handCards || []).map(c => c.toJSON ? c.toJSON() : c);
+            // AI 用丈八蛇矛的 aiSelectCard 选 2 张
+            if (zhangbaInstance && typeof zhangbaInstance.aiSelectCard === 'function') {
+                aiPickFn = () => {
+                    const selected = zhangbaInstance.aiSelectCard(player, player.handCards, {}, {});
+                    if (!selected || selected.length < 2) return { used: false };
+                    return { used: true, cardIds: selected.map(c => c.id), convertedBy: combineItem.convertedBy };
+                };
+            } else {
+                aiPickFn = () => {
+                    // 兜底：选前 2 张
+                    if (player.handCards.length < 2) return { used: false };
+                    return { used: true, cardIds: [player.handCards[0].id, player.handCards[1].id], convertedBy: combineItem.convertedBy };
+                };
+            }
+        } else {
+            return;  // 无可用杀
+        }
+
+        // 复用 askAndPick 统一接口
         const qinglongResp = await e.askAndPick(player, {
             responseType: 'qinglong_continue',
             skillName: '青龙偃月刀',
             reason: '青龙偃月刀：是否继续出杀？',
             extraEmitData: {
                 targetId: target.id,
-                availableCards: availableCards.map(({ card }) => card.toJSON ? card.toJSON() : card)
+                availableCards: emitAvailableCards
             },
-            pickFrom: 'card',
-            // AI 默认选第一张可用的杀
-            aiPick: () => ({ used: true, cardId: availableCards[0].card.id })
+            pickFrom,
+            maxPick,
+            aiPick: aiPickFn
         });
 
-        const continueSha = qinglongResp.used && qinglongResp.cardId;
-        const continueShaCardId = qinglongResp.cardId || null;
-
-        if (continueSha) {
-            ctx.continueSha = true;
-            ctx.continueShaCardId = continueShaCardId;
-            // 反查 convertedBy（通过统一接口），供 ShaUseSystem 续杀分支标记转换
-            const found = availableCards.find(({ card }) => card.id === continueShaCardId);
-            ctx.continueShaConvertedBy = found ? found.convertedBy : null;
+        if (pickFrom === 'card') {
+            // 单卡模式
+            const continueSha = qinglongResp.used && qinglongResp.cardId;
+            const continueShaCardId = qinglongResp.cardId || null;
+            if (continueSha) {
+                ctx.continueSha = true;
+                ctx.continueShaCardId = continueShaCardId;
+                // 反查 convertedBy（通过统一接口），供 ShaUseSystem 续杀分支标记转换
+                const found = singleCards.find(({ card }) => card && card.id === continueShaCardId);
+                ctx.continueShaConvertedBy = found ? found.convertedBy : null;
+            }
+        } else {
+            // 合牌模式
+            const continueSha = qinglongResp.used && qinglongResp.cardIds && qinglongResp.cardIds.length >= 2;
+            const continueShaCardIds = qinglongResp.cardIds || null;
+            if (continueSha) {
+                ctx.continueSha = true;
+                ctx.continueShaCardIds = continueShaCardIds;  // 合牌用 cardIds（复数）
+                ctx.continueShaConvertedBy = combineItems[0].convertedBy;
+                ctx.continueShaIsCombine = true;  // 标记合牌续杀
+            }
         }
     }
 }

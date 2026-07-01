@@ -2689,20 +2689,22 @@ export class GameEngine extends EventEmitter {
     }
 
     getAIResponse(player, responseType) {
-        const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
+        // 2026-07-01 P1.3 重构：用 SkillRegistry 统一接口替换硬编码技能 ID
+        // shan/sha/tao 分支改为复用 getAvailableShanCards/getAvailableShaCards/getAvailableTaoCards
+        // wuxie 分支保留原逻辑（50% 随机决策，待 P3.5 优化）
         if (responseType === 'shan') {
+            // 1. 优先用真闪
             const shanCard = player.handCards.find(c => c.key === 'shan');
             if (shanCard) {
                 return { playerId: player.id, response: 'shan', cardId: shanCard.id };
             }
+            // 2. 用 SkillRegistry 查询转换闪（龙胆杀→闪等）
             if (this.skillRegistry) {
-                // P3.5：从 SkillRegistry 查询转换技
-                const convertSkills = this.skillRegistry.getConvertSkills(player);
-                const longdanSkill = convertSkills.find(s => s.skillId === 'longdan');
-                if (longdanSkill) {
-                    const shaCard = player.handCards.find(c => shaKeys.includes(c.key));
-                    if (shaCard) {
-                        return { playerId: player.id, response: 'shan', cardId: shaCard.id, convertedBy: 'longdan' };
+                const availableShans = this.skillRegistry.getAvailableShanCards(player);
+                if (availableShans.length > 0) {
+                    const item = availableShans[0];
+                    if (item.card) {
+                        return { playerId: player.id, response: 'shan', cardId: item.card.id, convertedBy: item.convertedBy };
                     }
                 }
             }
@@ -2710,36 +2712,37 @@ export class GameEngine extends EventEmitter {
         }
 
         if (responseType === 'sha') {
+            // 1. 优先用真杀
+            const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
             const shaCard = player.handCards.find(c => shaKeys.includes(c.key));
             if (shaCard) {
                 return { playerId: player.id, response: 'sha', cardId: shaCard.id };
             }
+            // 2. 用 SkillRegistry 查询转换杀（武圣红牌→杀、龙胆闪→杀、丈八蛇矛合牌→杀等）
             if (this.skillRegistry) {
-                const convertSkills = this.skillRegistry.getConvertSkills(player);
-                const wushengSkill = convertSkills.find(s => s.skillId === 'wusheng');
-                if (wushengSkill) {
-                    const redCard = player.handCards.find(c => c.color === 'red');
-                    if (redCard) {
-                        return { playerId: player.id, response: 'sha', cardId: redCard.id, convertedBy: 'wusheng' };
-                    }
+                const availableShas = this.skillRegistry.getAvailableShaCards(player);
+                // 优先单卡转换（武圣/龙胆），无单卡时才用合牌（丈八蛇矛）
+                const singleCard = availableShas.find(item => !item.isCombine && item.card);
+                if (singleCard) {
+                    return { playerId: player.id, response: 'sha', cardId: singleCard.card.id, convertedBy: singleCard.convertedBy };
                 }
-                const longdanSkill = convertSkills.find(s => s.skillId === 'longdan');
-                if (longdanSkill) {
-                    const shanCard = player.handCards.find(c => c.key === 'shan');
-                    if (shanCard) {
-                        return { playerId: player.id, response: 'sha', cardId: shanCard.id, convertedBy: 'longdan' };
+                // 合牌项：用丈八蛇矛 aiSelectCard 选 2 张
+                const combineItem = availableShas.find(item => item.isCombine);
+                if (combineItem) {
+                    const zhangbaInstance = this.skillRegistry.getPlayerSkill?.(player, combineItem.convertedBy);
+                    if (zhangbaInstance && typeof zhangbaInstance.aiSelectCard === 'function') {
+                        const selected = zhangbaInstance.aiSelectCard(player, player.handCards, {}, {});
+                        if (selected && selected.length >= 2) {
+                            return { playerId: player.id, response: 'sha', cardIds: selected.map(c => c.id), convertedBy: combineItem.convertedBy };
+                        }
                     }
-                }
-                const zhangbaSkill = convertSkills.find(s => s.skillId === 'zhangba');
-                if (zhangbaSkill && player.handCards.length >= 2) {
-                    const cards = player.handCards.slice(0, 2);
-                    return { playerId: player.id, response: 'sha', cardIds: cards.map(c => c.id), convertedBy: 'zhangba' };
                 }
             }
             return { playerId: player.id, response: 'pass', cardId: null };
         }
 
         if (responseType === 'tao') {
+            // 1. 优先用真桃
             const taoCard = player.handCards.find(c => c.key === 'tao');
             if (taoCard) {
                 if (this._dyingPlayerId && !this.isTeammate(player.id, this._dyingPlayerId)) {
@@ -2747,6 +2750,7 @@ export class GameEngine extends EventEmitter {
                 }
                 return { playerId: player.id, response: 'tao', cardId: taoCard.id };
             }
+            // 2. 酒当桃（仅自己濒死时）— 非转换技，保留原逻辑
             const isSelf = this._dyingPlayerId === player.id;
             if (isSelf) {
                 const jiuCard = player.handCards.find(c => c.key === 'jiu');
@@ -2754,27 +2758,24 @@ export class GameEngine extends EventEmitter {
                     return { playerId: player.id, response: 'use', cardId: jiuCard.id };
                 }
             }
-            const hasJijiu = player.hasSkill('急救');
-            const currentPlayer = this.getCurrentPlayer();
-            const isNotPlayerTurn = currentPlayer && currentPlayer.id !== player.id;
-            if (hasJijiu && isNotPlayerTurn) {
-                const redCard = player.handCards.find(c => c.color === 'red' || c.suit === 'heart' || c.suit === 'diamond');
-                if (redCard) {
-                    if (this._dyingPlayerId && !this.isTeammate(player.id, this._dyingPlayerId)) {
-                        return { playerId: player.id, response: 'pass', cardId: null };
+            // 3. 用 SkillRegistry 查询转换桃（急救红牌→桃等）
+            if (this.skillRegistry) {
+                const currentPlayer = this.getCurrentPlayer();
+                const isNotPlayerTurn = currentPlayer && currentPlayer.id !== player.id;
+                if (isNotPlayerTurn) {
+                    const availableTaos = this.skillRegistry.getAvailableTaoCards(player, { dyingPlayerId: this._dyingPlayerId });
+                    if (availableTaos.length > 0) {
+                        const item = availableTaos[0];
+                        if (item.card) {
+                            if (this._dyingPlayerId && !this.isTeammate(player.id, this._dyingPlayerId)) {
+                                return { playerId: player.id, response: 'pass', cardId: null };
+                            }
+                            return { playerId: player.id, response: 'tao', cardId: item.card.id, convertedBy: item.convertedBy, useAs: 'tao' };
+                        }
                     }
-                    return { playerId: player.id, response: 'tao', cardId: redCard.id, convertedBy: 'jijiu', useAs: 'tao' };
                 }
             }
             return { playerId: player.id, response: 'pass', cardId: null };
-        }
-
-        if (responseType === 'jiushi') {
-            return { playerId: player.id, response: 'jiushi', cardId: null };
-        }
-
-        if (responseType === 'niepan') {
-            return { playerId: player.id, response: 'niepan', cardId: null };
         }
 
         if (responseType === 'wuxie') {
@@ -2785,90 +2786,10 @@ export class GameEngine extends EventEmitter {
             return { playerId: player.id, response: 'pass', cardId: null };
         }
 
-        if (responseType === 'huogong_show') {
-            if (player.handCards.length > 0) {
-                const card = player.handCards[Math.floor(Math.random() * player.handCards.length)];
-                return { playerId: player.id, response: 'huogong_show', cardId: card.id };
-            }
-            return { playerId: player.id, response: 'pass', cardId: null };
-        }
-
-        if (responseType === 'huogong_match') {
-            if (player.handCards.length > 0) {
-                const card = player.handCards[Math.floor(Math.random() * player.handCards.length)];
-                return { playerId: player.id, response: 'huogong_match', cardId: card.id };
-            }
-            return { playerId: player.id, response: 'pass', cardId: null };
-        }
-
-        if (responseType === 'guicai') {
-            const redCard = player.handCards.find(c => c.suit === 'heart' || c.suit === 'diamond');
-            if (redCard) {
-                return { playerId: player.id, response: 'guicai', cardId: redCard.id };
-            }
-            return { playerId: player.id, response: 'pass', cardId: null };
-        }
-
-        if (responseType === 'guidao') {
-            const handBlackCard = player.handCards.find(c => c.suit === 'spade' || c.suit === 'club');
-            const equipBlackCard = Object.values(player.equipments).find(e => e && (e.suit === 'spade' || e.suit === 'club'));
-            const blackCard = handBlackCard || equipBlackCard;
-            if (blackCard) {
-                return { playerId: player.id, response: 'guidao', cardId: blackCard.id };
-            }
-            return { playerId: player.id, response: 'pass', cardId: null };
-        }
-
-        if (responseType === 'leiji') {
-            return { playerId: player.id, response: 'use', cardId: null };
-        }
-
-        if (responseType === 'leiji_target') {
-            const targets = this.players.filter(p => !p.isDead && p.id !== player.id);
-            if (targets.length > 0) {
-                const target = targets[Math.floor(Math.random() * targets.length)];
-                return { playerId: player.id, response: 'leiji_target', cardId: null, targetId: target.id };
-            }
-            return { playerId: player.id, response: 'pass', cardId: null };
-        }
-
-        if (responseType === 'fangzhu_ask') {
-            return { playerId: player.id, response: 'use', cardId: null };
-        }
-
-        if (responseType === 'fangzhu') {
-            const targets = this.players.filter(p => !p.isDead && p.id !== player.id);
-            if (targets.length > 0) {
-                const allies = targets.filter(p => this.isTeammate(player.id, p.id));
-                const target = allies.length > 0 ? allies[Math.floor(Math.random() * allies.length)] : targets[Math.floor(Math.random() * targets.length)];
-                return { playerId: player.id, response: 'fangzhu', cardId: null, targetId: target.id };
-            }
-            return { playerId: player.id, response: 'pass', cardId: null };
-        }
-
-        if (responseType === 'guohe_select' || responseType === 'shunshou_select') {
-            if (player.handCards.length > 0) {
-                const card = player.handCards[Math.floor(Math.random() * player.handCards.length)];
-                return { playerId: player.id, response: responseType, cardId: card.id };
-            }
-            return { playerId: player.id, response: 'pass', cardId: null };
-        }
-
-        if (responseType === 'hanbing_choice') {
-            return { playerId: player.id, response: 'use', cardId: null };
-        }
-
-        if (responseType === 'ganglie_choice') {
-            if (player.handCards.length >= 2) {
-                return { playerId: player.id, response: 'discard', cardId: null };
-            }
-            return { playerId: player.id, response: 'damage', cardId: null };
-        }
-
-        if (responseType === 'ganglie_discard') {
-            const cards = player.handCards.slice(0, 2);
-            return { playerId: player.id, response: 'ganglie_discard', cardId: null, extraData: { cardIds: cards.map(c => c.id) } };
-        }
+        // P1.1 清理：以下 responseType 已被 P0 修复覆盖（askSkillUse/askAndPick/requestPlayerChoice/requestResponse
+        // 在 AI 分支提前 return，永不进入 getAIResponse），属于死代码，已删除：
+        // jiushi/niepan/huogong_show/huogong_match/guicai/guidao/leiji/leiji_target/
+        // fangzhu_ask/fangzhu/guohe_select/shunshou_select/hanbing_choice/ganglie_choice/ganglie_discard
 
         return { playerId: player.id, response: 'pass', cardId: null };
     }
@@ -2900,6 +2821,14 @@ export class GameEngine extends EventEmitter {
 
         // AI 玩家：调用 aiDecide 取决策
         if (player.isAI && aiDecide) {
+            // P0 修复：若 responseType 对应玩家拥有的技能，先问 aiShouldActivate
+            if (responseType && this.skillRegistry?.hasPlayerSkill?.(player, responseType)) {
+                const context = { sourcePlayerId, targetPlayerId, dyingPlayerId, ...extraEmitData };
+                const actResult = this.skillRegistry.aiShouldActivate(player, responseType, context, this.getGameState?.(player.id) || {});
+                if (!actResult?.activate) {
+                    return { response: 'pass', cardId: null, cardIds: null, virtual: null, viaSkill: null, useAs: null, convertedBy: null, raw: null };
+                }
+            }
             const decision = await aiDecide();
             if (!decision) {
                 return { response: 'pass', cardId: null, cardIds: null, virtual: null, viaSkill: null, useAs: null, convertedBy: null, raw: null };
@@ -2994,6 +2923,14 @@ export class GameEngine extends EventEmitter {
     async askSkillUse(player, { responseType, skillName, reason, sourcePlayerId, extraEmitData = {}, timeout = TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT } = {}) {
         if (!player) return false;
         if (player.isAI) {
+            // P0 修复：通过 aiShouldActivate 钩子决策，而非无条件 return true
+            // responseType 即 skillId（如 'fankui'/'ganglie' 等）
+            // 守卫：仅当 responseType 对应玩家拥有的技能时才走钩子，否则 fallback 到原 return true
+            if (responseType && this.skillRegistry?.hasPlayerSkill?.(player, responseType)) {
+                const context = { sourcePlayerId, reason, ...extraEmitData };
+                const result = this.skillRegistry.aiShouldActivate(player, responseType, context, this.getGameState?.(player.id) || {});
+                return result?.activate === true;
+            }
             return true;
         }
         // 安全校验：timeout 单位为毫秒，若传入值 < 1000 则很可能是误用了 COUNTDOWN_TIMES（秒）
@@ -3039,6 +2976,7 @@ export class GameEngine extends EventEmitter {
             timeout = TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT,
             countdownMs = TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT,
             pickFrom = 'card',
+            maxPick = 1,  // 2026-07-01 新增：选牌数量（1=单卡，2=合牌）
             aiPick = null
         } = options;
 
@@ -3048,6 +2986,12 @@ export class GameEngine extends EventEmitter {
 
         // AI 玩家
         if (player.isAI) {
+            // P0 修复：先问 aiShouldActivate，再问 aiPick
+            if (responseType && this.skillRegistry?.hasPlayerSkill?.(player, responseType)) {
+                const context = { sourcePlayerId, ...extraEmitData };
+                const actResult = this.skillRegistry.aiShouldActivate(player, responseType, context, this.getGameState?.(player.id) || {});
+                if (!actResult?.activate) return emptyResult();
+            }
             if (aiPick) {
                 const decision = await aiPick();
                 if (!decision) return emptyResult();
@@ -3073,6 +3017,7 @@ export class GameEngine extends EventEmitter {
                 const c = availCards[idx];
                 result.cardId = c.cardId || c.id || c;
             } else if (pickFrom === 'cards' && availCards.length > 0) {
+                // 合牌模式：选 maxPick 张牌
                 const idx = Math.floor(Math.random() * availCards.length);
                 const c = availCards[idx];
                 result.cardIds = [c.cardId || c.id || c];
@@ -3098,6 +3043,10 @@ export class GameEngine extends EventEmitter {
             timeout: countdownMs,
             ...extraEmitData
         };
+        // 2026-07-01 合牌模式：通知客户端需要选 maxPick 张牌
+        if (maxPick > 1) {
+            emitPayload.maxPick = maxPick;
+        }
         this.emit('response_required', emitPayload);
         const resp = await this.waitForResponse(player.id, responseType, timeout);
 
@@ -3130,6 +3079,11 @@ export class GameEngine extends EventEmitter {
      */
     async requestPlayerChoice(player, responseType, { aiChoice, emitData = {}, parseResponse, timeout, fallbackOnTimeout = true } = {}) {
         if (player.isAI) {
+            // P0 修复：若 responseType 对应玩家拥有的技能，先问 aiShouldActivate
+            if (responseType && this.skillRegistry?.hasPlayerSkill?.(player, responseType)) {
+                const actResult = this.skillRegistry.aiShouldActivate(player, responseType, { ...emitData }, this.getGameState?.(player.id) || {});
+                if (!actResult?.activate) return null;
+            }
             return await (aiChoice ? aiChoice() : null);
         }
 

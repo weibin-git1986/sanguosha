@@ -32,6 +32,67 @@ import {
     createSkillByType
 } from './BaseSkill.js';
 
+// ===== v4: 加载 shared 元数据用于自动合并 AI 权重字段 =====
+// shared 文件是 IIFE 格式（window/module.exports），需用 vm 隔离加载
+import { readFileSync } from 'fs';
+import { fileURLToPath } from 'url';
+import { dirname, join } from 'path';
+import vm from 'vm';
+
+const __skillRegFilename = fileURLToPath(import.meta.url);
+const __skillRegDirname = dirname(__skillRegFilename);
+
+function __loadSharedData(relativePath) {
+    const filePath = join(__skillRegDirname, relativePath);
+    const content = readFileSync(filePath, 'utf-8');
+    const sandbox = Object.create(null);
+    // shared 文件是 IIFE 格式，导出走 `window.xxx = xxx` 或 `module.exports` 分支
+    // 在 sandbox 中预设 window = sandbox，让 window.xxx 赋值生效到 sandbox
+    // （Node.js 环境无 window 全局，不预设会抛 ReferenceError）
+    sandbox.window = sandbox;
+    const context = vm.createContext(sandbox);
+    vm.runInContext(content, context, {
+        filename: filePath,
+        timeout: 1000,
+        displayErrors: true
+    });
+    return sandbox;
+}
+
+const __sharedSkillsData = __loadSharedData('../../../shared/skills.js');
+const __sharedActionWeights = __loadSharedData('../../../shared/action_weights.js');
+// shared/skills.js 在 window 分支下把数据挂到 window.SharedSkills（嵌套对象），
+// shared/action_weights.js 在 window 分支下把各常量直接挂到 window.xxx，
+// 因此需兼容两种结构：优先取顶层，否则从 SharedSkills 嵌套对象取
+const SHARED_SKILL_DATABASE = __sharedSkillsData.SKILL_DATABASE
+    || __sharedSkillsData.SharedSkills?.SKILL_DATABASE
+    || {};
+const SHARED_SKILL_BASE_VALUES = __sharedActionWeights.SKILL_BASE_VALUES
+    || __sharedActionWeights.ACTION_WEIGHT_CONFIG?.SKILL_BASE_VALUES
+    || {};
+
+/**
+ * 合并 AI 权重字段：从 shared/skills.js 补充 effectCategory/riskLevel/priority/identityMultipliers，
+ * 从 shared/action_weights.js 取 baseValue（新尺度 0~10 EVU）。
+ * 技能类自带 META 的字段优先级更高（可覆盖）。
+ */
+function mergeAiWeightFields(meta) {
+    const sharedMeta = SHARED_SKILL_DATABASE[meta.id] || {};
+    const baseValueFromTable = SHARED_SKILL_BASE_VALUES[meta.id];
+
+    return {
+        ...meta,
+        // AI 权重字段：shared 元数据优先，技能类 META 可覆盖
+        effectCategory: meta.effectCategory || sharedMeta.effectCategory || null,
+        baseValue: baseValueFromTable ?? meta.baseValue ?? sharedMeta.baseValue ?? 0,
+        riskLevel: meta.riskLevel ?? sharedMeta.riskLevel ?? 1,
+        priority: meta.priority ?? sharedMeta.priority ?? 3,
+        identityMultipliers: meta.identityMultipliers || sharedMeta.identityMultipliers || {
+            lord: 1.0, loyalist: 1.0, rebel: 1.0, traitor: 1.0
+        }
+    };
+}
+
 export class SkillRegistry {
     /**
      * @param {object} engine - GameEngine 引用
@@ -59,13 +120,15 @@ export class SkillRegistry {
         if (!meta || !meta.id) {
             throw new Error('registerSkillClass requires meta.id');
         }
-        this._metaCache.set(meta.id, meta);
+        // v4: 自动合并 shared 元数据中的 AI 权重字段
+        const mergedMeta = mergeAiWeightFields(meta);
+        this._metaCache.set(meta.id, mergedMeta);
         if (skillClass) {
             this._classRegistry.set(meta.id, skillClass);
         }
         // 更新时点索引
-        if (Array.isArray(meta.triggers)) {
-            for (const timing of meta.triggers) {
+        if (Array.isArray(mergedMeta.triggers)) {
+            for (const timing of mergedMeta.triggers) {
                 if (!this._timingIndex.has(timing)) {
                     this._timingIndex.set(timing, new Set());
                 }
@@ -490,15 +553,25 @@ export class SkillRegistry {
                 return true;
             case 'tianyi':
                 return player.handCards.length > 0;
-            case 'jijiu':
-                return player.handCards.some(c => c.isRed || c.suit?.color === 'red' || c.color === 'red');
             case 'leiji':
                 return player.handCards.some(c => c.key === 'sha' || c.key === 'huosha' || c.key === 'leisha');
             case 'jiushi':
                 return !player.flipped && !(this.engine.jiuUsedPlayers && this.engine.jiuUsedPlayers.get(player.id));
             default:
-                return true;
+                break;
         }
+
+        // 统一转换技资源约束：所有 isConvert=true 的技能必须有可转换的源牌
+        // （覆盖 wusheng/longdan/qixi/guose/lianhuan/luanji/jijiu 等，避免逐个 case 硬编码）
+        const skillInstance = this.getPlayerSkill(player, skillId);
+        if (skillInstance?.isConvert) {
+            const convertibleCards = typeof skillInstance.getConvertibleCards === 'function'
+                ? skillInstance.getConvertibleCards(player)
+                : [];
+            return convertibleCards.length > 0;
+        }
+
+        return true;
     }
 
     /**
@@ -830,9 +903,10 @@ export class SkillRegistry {
      *
      * 出牌阶段弹窗用。返回该玩家可主动发动的技能列表（带技能元数据 + 转换信息）。
      *
-     * 主动技判定：type=NORMAL(='active') 且 behavior=ACTIVE（玩家选择发动）
+     * 主动技判定：type ∈ {NORMAL, LIMITED} 且 behavior=ACTIVE（玩家选择发动）
      * 与原 SkillExecutor.getActiveSkills 等价：原条件是 trigger='phaseUse' || type='active'。
      * 当前类化设计下：trigger 已统一到 triggers[]，type/behavior 才是稳定标识。
+     * 限定技（LIMITED）也是出牌阶段可主动发动的，只是只能用一次（canUseSkill 会拦截已用的）。
      *
      * @param {object} player
      * @returns {Array<{id, name, type, behavior}>}
@@ -843,7 +917,9 @@ export class SkillRegistry {
         if (!instanceMap) return [];
         const result = [];
         for (const [skillId, instance] of instanceMap.entries()) {
-            if (instance.type === SKILL_TYPES.NORMAL && instance.behavior === SKILL_BEHAVIORS.ACTIVE) {
+            const isActivatableType = instance.type === SKILL_TYPES.NORMAL
+                || instance.type === SKILL_TYPES.LIMITED;
+            if (isActivatableType && instance.behavior === SKILL_BEHAVIORS.ACTIVE) {
                 result.push({
                     id: skillId,
                     name: instance.meta.name || skillId,
@@ -953,6 +1029,113 @@ export class SkillRegistry {
             if (!instance.isConvert) continue;
             if (typeof instance.getConvertibleCards !== 'function') continue;
 
+            // 先用 getConvertTo() 不带参数判断"该技能是否固定转 sha"
+            // - WushengSkill/ZhangbaSkill：固定返回 'sha'
+            // - LongdanSkill：返回 null（双向转换，需带参数判断）
+            let fixedConvertTo = null;
+            try {
+                fixedConvertTo = typeof instance.getConvertTo === 'function'
+                    ? instance.getConvertTo()
+                    : null;
+            } catch (e) {
+                // 某些技能 getConvertTo 可能要求参数，try-catch 兜底
+                fixedConvertTo = null;
+            }
+
+            // 判断是否为合牌技：getConvertibleGroups 返回的组长 > 1
+            let isCombine = false;
+            try {
+                const groups = typeof instance.getConvertibleGroups === 'function'
+                    ? instance.getConvertibleGroups(player)
+                    : [];
+                if (groups.length > 0 && groups[0].length > 1) {
+                    isCombine = true;
+                }
+            } catch (e) {
+                // ignore
+            }
+
+            // 该技能能转 sha 的两种情况：
+            // 1. fixedConvertTo === 'sha'（固定转 sha）
+            // 2. fixedConvertTo === null（双向转换技），需遍历候选牌用 getConvertTo(c) 判断
+            const convertsToSha = (fixedConvertTo === 'sha') || (fixedConvertTo === null);
+            if (!convertsToSha) continue;
+
+            // 检查是否有可转化的源牌（用新接口 canConvertCards，兼容单卡和合牌）
+            let canConvert = false;
+            try {
+                canConvert = typeof instance.canConvertCards === 'function'
+                    ? instance.canConvertCards(player)
+                    : instance.getConvertibleCards(player).length > 0;
+            } catch (e) {
+                continue;
+            }
+            if (!canConvert) continue;
+
+            if (isCombine && fixedConvertTo === 'sha') {
+                // 合牌技（固定转 sha）：返回特殊合牌项（card=null，标记 isCombine）
+                // 调用方识别 isCombine 后切换为"选 2 张牌"模式
+                result.push({ card: null, convertedBy: skillId, isCombine: true });
+            } else {
+                // 单卡转换技：遍历候选牌逐个加入
+                let convertibleCards = [];
+                try {
+                    convertibleCards = instance.getConvertibleCards(player);
+                } catch (e) {
+                    continue;
+                }
+                for (const c of convertibleCards) {
+                    // 对双向转换技（fixedConvertTo === null），需用 getConvertTo(c) 判断该牌是否转 sha
+                    let cardConvertTo = fixedConvertTo;
+                    if (fixedConvertTo === null) {
+                        try {
+                            cardConvertTo = instance.getConvertTo(c);
+                        } catch (e) {
+                            cardConvertTo = null;
+                        }
+                    }
+                    if (cardConvertTo !== 'sha') continue;
+                    // 去重：避免同一张牌被多个技能重复加入
+                    if (!result.find(x => x.card && x.card.id === c.id)) {
+                        result.push({ card: c, convertedBy: skillId });
+                    }
+                }
+            }
+        }
+
+        return result;
+    }
+
+    /**
+     * 获取玩家所有可用的闪牌（含转换牌）— 数据驱动，不硬编码技能 ID
+     *
+     * 与 getAvailableShaCards 对称，用于"需要打出/使用闪"的场景（杀响应等），
+     * 与客户端 getAvailableConverts('shan', player) + SKILL_CONVERT_MAP.shan 对应。
+     *
+     * @param {object} player
+     * @returns {Array<{card: Card, convertedBy: string|null}>}
+     *   - convertedBy=null 表示真闪
+     *   - convertedBy=<skillId> 表示转换闪（龙胆杀→闪）
+     */
+    getAvailableShanCards(player) {
+        if (!player) return [];
+        const result = [];
+
+        // 1. 真闪
+        for (const c of (player.handCards || [])) {
+            if (c.key === 'shan') {
+                result.push({ card: c, convertedBy: null });
+            }
+        }
+
+        // 2. 转换技：遍历所有 isConvert=true 的技能
+        const instanceMap = this._playerSkills.get(player.id);
+        if (!instanceMap) return result;
+
+        for (const [skillId, instance] of instanceMap.entries()) {
+            if (!instance.isConvert) continue;
+            if (typeof instance.getConvertibleCards !== 'function') continue;
+
             let convertibleCards = [];
             try {
                 convertibleCards = instance.getConvertibleCards(player);
@@ -961,14 +1144,66 @@ export class SkillRegistry {
             }
 
             for (const c of convertibleCards) {
-                // 用 getConvertTo(card) 检查该技能能否将这张牌转成杀
                 const convertTo = typeof instance.getConvertTo === 'function'
                     ? instance.getConvertTo(c)
                     : null;
-                if (convertTo === 'sha') {
-                    // 去重：避免同一张牌被多个技能重复加入
+                if (convertTo === 'shan') {
                     if (!result.find(x => x.card.id === c.id)) {
                         result.push({ card: c, convertedBy: skillId });
+                    }
+                }
+            }
+        }
+
+        return result;
+    }
+
+    /**
+     * 获取玩家所有可用的桃牌（含转换牌）— 数据驱动，不硬编码技能 ID
+     *
+     * 与 getAvailableShaCards 对称，用于"需要打出/使用桃"的场景（濒死求桃等），
+     * 与客户端 getAvailableConverts('tao', player) + SKILL_CONVERT_MAP.tao 对应。
+     *
+     * @param {object} player
+     * @param {object} [context] - 上下文（如 dyingPlayerId 用于急救友方判断）
+     * @returns {Array<{card: Card, convertedBy: string|null, useAs?: string}>}
+     *   - convertedBy=null 表示真桃
+     *   - convertedBy=<skillId> 表示转换桃（急救红牌→桃）
+     *   - useAs 表示转换后的使用类型（如 'tao'）
+     */
+    getAvailableTaoCards(player, context = {}) {
+        if (!player) return [];
+        const result = [];
+
+        // 1. 真桃
+        for (const c of (player.handCards || [])) {
+            if (c.key === 'tao') {
+                result.push({ card: c, convertedBy: null });
+            }
+        }
+
+        // 2. 转换技：遍历所有 isConvert=true 的技能
+        const instanceMap = this._playerSkills.get(player.id);
+        if (!instanceMap) return result;
+
+        for (const [skillId, instance] of instanceMap.entries()) {
+            if (!instance.isConvert) continue;
+            if (typeof instance.getConvertibleCards !== 'function') continue;
+
+            let convertibleCards = [];
+            try {
+                convertibleCards = instance.getConvertibleCards(player);
+            } catch (e) {
+                continue;
+            }
+
+            for (const c of convertibleCards) {
+                const convertTo = typeof instance.getConvertTo === 'function'
+                    ? instance.getConvertTo(c)
+                    : null;
+                if (convertTo === 'tao') {
+                    if (!result.find(x => x.card.id === c.id)) {
+                        result.push({ card: c, convertedBy: skillId, useAs: 'tao' });
                     }
                 }
             }

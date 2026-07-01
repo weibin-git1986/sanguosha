@@ -103,7 +103,13 @@ function makeEngine(opts = {}) {
         ),
         hasElementDamage: opts.hasElementDamage || vi.fn((p) =>
             p?.handCards?.some(c => ['huosha', 'leisha', 'icesha', 'huogong'].includes(c.key) || (c.element && c.element !== 'normal'))
-        )
+        ),
+        // v4: aiBrain mock（用于 aiSelectTarget 阵营判定）
+        aiBrain: opts.aiBrain || {
+            isEnemy: (p1, p2) => p1.faction !== p2.faction,
+            getAllies: (p) => e.players.filter(x => !x.isDead && x.faction === p.faction),
+            getEnemies: (p) => e.players.filter(x => !x.isDead && x.faction !== p.faction)
+        }
     };
     e.skillRegistry = new SkillRegistry(e);
     e.skillRegistry.bootstrap((registry) => {
@@ -350,25 +356,38 @@ describe('LianhuanSkill - AI 决策', () => {
         expect(result.reason).toBe('has_trick_for_chain');
     });
 
-    it('aiSelectTarget → 包含自己（铁索连环可以对自己使用）', () => {
+    it('aiSelectTarget → 优先竖置敌人（v4：返回单个 Player）', () => {
         const e = skill.engine;
-        // 场景：只有一个未连环敌对 → 应该返回 [敌对, 自己]
-        const e1 = makePlayer('e1', { chained: false, faction: 'wei' });
+        // 场景：1 个未连环敌对 → 优先选竖置敌人（返回单个 Player）
+        const e1 = makePlayer('e1', { chained: false, faction: 'wei', hp: 3 });
         e.players = [player, e1];
         const result = skill.aiSelectTarget(player, [], {}, {});
-        expect(result).toHaveLength(2);
-        expect(result[0].id).toBe('e1');
-        expect(result[1].id).toBe('p1');  // 包含自己
+        // v4：返回单个 Player（与 BaseSkill 接口一致），优先竖置敌人
+        expect(result).not.toBeNull();
+        expect(result.id).toBe('e1');
     });
 
-    it('aiSelectTarget → 无未连环敌对 → 纯对自己', () => {
+    it('aiSelectTarget → 无竖置敌人 + 自己横置 → 解除自己横置', () => {
         const e = skill.engine;
-        // 所有敌对都已连环
+        // 场景：所有敌对都已连环（无竖置敌人），自己已横置 → 解除自己横置
         const e1 = makePlayer('e1', { chained: true, faction: 'wei' });
+        player.chained = true;  // 自己已横置
         e.players = [player, e1];
         const result = skill.aiSelectTarget(player, [], {}, {});
-        expect(result).toHaveLength(1);
-        expect(result[0].id).toBe('p1');
+        // v4：次选横置队友/自己，优先解除自己的横置
+        expect(result).not.toBeNull();
+        expect(result.id).toBe('p1');
+    });
+
+    it('aiSelectTarget → 无竖置敌人 + 无横置队友 → 返回 null', () => {
+        const e = skill.engine;
+        // 场景：所有敌对都已连环，自己未横置 → 无可选目标
+        const e1 = makePlayer('e1', { chained: true, faction: 'wei' });
+        player.chained = false;
+        e.players = [player, e1];
+        const result = skill.aiSelectTarget(player, [], {}, {});
+        // v4：兜底返回 null
+        expect(result).toBeNull();
     });
 
     it('使用分支 → validTargets 包含自己（铁索连环可以对自己使用）', async () => {
@@ -399,16 +418,16 @@ describe('LianhuanSkill - AI 决策', () => {
         expect(result).toBe(player.handCards[0]);
     });
 
-    it('aiSelectTarget → 返回前 2 个未连环的敌对角色', () => {
+    it('aiSelectTarget → 多个竖置敌人 → 选 hp 最低的（v4：返回单个 Player）', () => {
         const e = skill.engine;
-        const e1 = makePlayer('e1', { chained: false, faction: 'wei' });
-        const e2 = makePlayer('e2', { chained: false, faction: 'wei' });
-        const e3 = makePlayer('e3', { chained: true, faction: 'wei' });
+        const e1 = makePlayer('e1', { chained: false, faction: 'wei', hp: 4 });
+        const e2 = makePlayer('e2', { chained: false, faction: 'wei', hp: 2 });
+        const e3 = makePlayer('e3', { chained: true, faction: 'wei', hp: 1 });
         e.players = [player, e1, e2, e3];
         const result = skill.aiSelectTarget(player, [], {}, {});
-        expect(result).toHaveLength(2);
-        expect(result[0].id).toBe('e1');
-        expect(result[1].id).toBe('e2');
+        // v4：优先竖置敌人，选 hp 最低的（e2 hp=2）
+        expect(result).not.toBeNull();
+        expect(result.id).toBe('e2');
     });
 });
 

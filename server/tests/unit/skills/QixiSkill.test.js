@@ -288,7 +288,9 @@ describe('QixiSkill - AI 决策（aiShouldActivate / aiSelectCard / aiSelectTarg
         skill = new QixiSkill(QIXI_META, e);
     });
 
-    it('aiShouldActivate: 有黑色牌 → 发动（have_black_card）', () => {
+    it('aiShouldActivate: 有黑色牌 + 有可拆目标 → 发动（have_black_card）', () => {
+        const enemy = makePlayer('p2', { handCards: [makeCard()] });
+        e.players = [enemy];
         const player = makePlayer('p1', { handCards: [makeCard({ suit: 'spade' })] });
         const result = skill.aiShouldActivate(player, {}, {});
         expect(result.activate).toBe(true);

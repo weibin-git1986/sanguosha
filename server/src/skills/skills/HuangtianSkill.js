@@ -174,6 +174,49 @@ export class HuangtianSkill extends BaseSkill {
         const players = this.engine?.players || [];
         return players.find(p => !p.isDead && p.role === 'lord' && p.heroKey === 'zhangjiao') || null;
     }
+
+    /**
+     * AI 是否应该发动黄天（v4 新增）
+     *
+     * 用户硬约束：其他群势力触发黄天，需判断主公是不是跟自己同一派
+     * 判断逻辑：
+     *   1. player 不能是主公（主公张角自己不能发动黄天）
+     *   2. player 必须是群势力（与其他群势力同派）
+     *   3. 场上必须有张角主公（群势力主公）存活 — 即"主公是否群势力"判断
+     *   4. 本阶段未用过
+     *   5. 必须有闪/闪电可交
+     *
+     * @param {Player} player - 当前 AI 玩家（其他群势力角色）
+     * @returns {{ activate: boolean, reason?: string }}
+     */
+    aiShouldActivate(player, context, gameState) {
+        if (!player || player.isDead) {
+            return { activate: false, reason: 'dead' };
+        }
+        // 1. 主公不能发动黄天
+        if (player.role === 'lord') {
+            return { activate: false, reason: 'is_lord_self' };
+        }
+        // 2. 必须是群势力
+        if (player.faction !== 'qun') {
+            return { activate: false, reason: 'not_qun' };
+        }
+        // 3. 场上必须有张角主公（群势力主公）存活 — "主公是否群势力"判断
+        const lord = this._findZhangjiao();
+        if (!lord || lord.isDead) {
+            return { activate: false, reason: 'no_qun_lord' };
+        }
+        // 4. 本阶段未用过
+        if (player.markers.huangtian?.used) {
+            return { activate: false, reason: 'used_this_phase' };
+        }
+        // 5. 必须有闪/闪电可交
+        const giftCards = player.handCards.filter(c => c.key === 'shan' || c.key === 'shandian');
+        if (giftCards.length === 0) {
+            return { activate: false, reason: 'no_gift_card' };
+        }
+        return { activate: true, reason: 'qun_lord_present' };
+    }
 }
 
 /**

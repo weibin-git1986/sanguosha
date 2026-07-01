@@ -85,7 +85,17 @@ export class BaseSkill {
             revealBehavior: meta.revealBehavior || 'prompt',
             triggers: Array.isArray(meta.triggers) ? [...meta.triggers] : [],
             description: meta.description || '',
-            limit: meta.limit || null
+            limit: meta.limit || null,
+            // ===== AI 权重字段（v4 新增，与 shared/skills.js 对齐）=====
+            // 注意：baseValue 优先从 SKILL_BASE_VALUES 取（action_weights.js），
+            //       meta.baseValue 仅作 fallback（旧死代码值，不消费）
+            effectCategory: meta.effectCategory || null,
+            baseValue: meta.baseValue ?? 0,
+            riskLevel: meta.riskLevel ?? 1,
+            priority: meta.priority ?? 3,
+            identityMultipliers: meta.identityMultipliers || {
+                lord: 1.0, loyalist: 1.0, rebel: 1.0, traitor: 1.0
+            }
         });
         this.engine = engine;
         // 复杂 per-target 数据存这里（不在 markers 中）
@@ -103,6 +113,12 @@ export class BaseSkill {
     get description() { return this.meta.description; }
     get limit() { return this.meta.limit; }
     get targetType() { return this.meta.targetType; }
+    // ===== AI 权重字段 getter（v4 新增）=====
+    get effectCategory() { return this.meta.effectCategory; }
+    get baseValue() { return this.meta.baseValue; }
+    get riskLevel() { return this.meta.riskLevel; }
+    get priority() { return this.meta.priority; }
+    get identityMultipliers() { return this.meta.identityMultipliers; }
 
     // ==================== 生命周期钩子 ====================
 
@@ -337,6 +353,101 @@ export class BaseSkill {
     }
 
     // ============================================
+    // AI 权重计算钩子（v4 新增）
+    // ============================================
+    // 这两个钩子由 ActionWeightCalculator / ActionDecisionEngine 消费，
+    // 用于支持多目标多效果（如仁德给牌+自己回血）和复杂技能自定义评估（如乱武/焚城）。
+    // ============================================
+
+    /**
+     * 返回技能的效果列表（用于 AI 权重计算）
+     *
+     * 默认实现：根据 meta.effectCategory 从 EFFECT_CATEGORY_REGISTRY 生成单效果。
+     * 技能类可重写以支持多目标多效果。
+     *
+     * @param {Player} player - 发动者
+     * @param {object} context - 决策上下文（含 target、amount 等）
+     * @returns {Array<{type: string, amount: number, target: Player, controlSubtype?: string}>}
+     *          效果列表，type ∈ {'heal','damage','draw','discard','control','fixed'}
+     *          control 类需提供 controlSubtype（见 CONTROL_SUBTYPE_VALUES）
+     *
+     * @example 仁德重写示例（多目标多效果）
+     * getEffects(player, context) {
+     *     return [
+     *         { type: 'draw', amount: 2, target: context.target },  // 队友获2张牌
+     *         { type: 'heal', amount: 1, target: player }           // 自己回1血
+     *     ];
+     * }
+     */
+    getEffects(player, context = {}) {
+        // 默认返回空数组，交由 ActionWeightCalculator._getDefaultEffects
+        // 按 meta.effectCategory 从 EFFECT_CATEGORY_REGISTRY 查询正确的 effectType/amount
+        // （修复：原实现固定返回 heal，与 effectCategory 语义不符）
+        return [];
+    }
+
+    /**
+     * 自定义评估函数（用于乱武/焚城等复杂限定技）
+     *
+     * 技能类可重写以覆盖默认权重计算。
+     * ActionDecisionEngine 会优先调用此方法，返回非 null 则直接用作权重。
+     *
+     * @param {Player} player - 发动者
+     * @param {object} context - 决策上下文
+     * @param {object} calculator - ActionWeightCalculator 实例（可调用其辅助方法）
+     * @returns {number|null} 权重分数（EVU），返回 null 表示用默认计算
+     *
+     * @example 乱武重写示例
+     * customEvaluate(player, context, calculator) {
+     *     const enemies = calculator.engine.aiBrain.getEnemies(player);
+     *     let value = 0;
+     *     for (const e of enemies) {
+     *         const hasSha = e.handCards.some(c => c.key === 'sha');
+     *         value += hasSha ? 1.0 : 2.4;  // 出杀消耗牌 or 失1血
+     *     }
+     *     return value > 4.0 ? value + 5.0 : 0;
+     * }
+     */
+    customEvaluate(player, context, calculator) {
+        return null; // 默认返回 null，表示用默认计算
+    }
+
+    // ============================================
+    // AI 决策辅助方法（供子类复用，避免重复造轮子）
+    // ============================================
+
+    /**
+     * 检查当前是否可以使用杀（供武圣/龙胆/激将等"无杀时转换"技能复用）
+     * 包含三重前置检查：
+     *   1. 攻击范围内有有效目标
+     *   2. 未达杀次数上限
+     *   3. 手牌中无杀（有杀时不需要转换）
+     * @param {Player} player - 当前玩家
+     * @returns {{ canUse: boolean, reason: string }}
+     */
+    _canUseShaNow(player) {
+        const engine = this.engine;
+        if (!engine) return { canUse: false, reason: 'no_engine' };
+
+        // 1. 有有效杀目标（攻击范围内有其他玩家）
+        const hasValidTarget = (engine.players || []).some(p =>
+            p.id !== player.id && !p.isDead && engine.isInAttackRange?.(player, p)
+        );
+        if (!hasValidTarget) return { canUse: false, reason: 'no_valid_sha_target' };
+
+        // 2. 未达杀次数上限
+        const shaCount = engine.shaCount?.get(player.id) || 0;
+        const shaLimit = engine.getShaLimit?.(player) || 1;
+        if (shaCount >= shaLimit) return { canUse: false, reason: 'sha_limit_reached' };
+
+        // 3. 手牌中无杀（有杀时不需要转换）
+        const hasSha = (player.handCards || []).some(c => c.key === 'sha');
+        if (hasSha) return { canUse: false, reason: 'already_has_sha' };
+
+        return { canUse: true, reason: 'ok' };
+    }
+
+    // ============================================
     // 卡牌转换协议（2026-06-10 设计 / 2026-06-11 方案 D 升级）
     // ============================================
     // 适用技能：可将"某种卡牌"转换为"另一种卡牌使用"的技能
@@ -418,6 +529,41 @@ export class BaseSkill {
      */
     getConvertibleGroups(player) {
         return this.getConvertibleCards(player).map(c => [c]);
+    }
+
+    /**
+     * 询问是否可以转化牌（2026-07-01 新增接口）
+     *
+     * 用于"需要打出/使用某牌"的场景快速判断是否有可转化的源牌（含合牌）。
+     * - 单卡转换技：getConvertibleCards(player).length > 0
+     * - 合牌技：getConvertibleGroups(player).length > 0（或手牌数 >= 最小消耗）
+     *
+     * 默认实现：基于 getConvertibleCards 判断（单卡转换技直接复用）
+     * 合牌技子类应重写为基于 getConvertibleGroups 判断。
+     *
+     * @param {object} player - 当前玩家
+     * @returns {boolean} 是否有可转化的源牌
+     */
+    canConvertCards(player) {
+        return this.getConvertibleCards(player).length > 0;
+    }
+
+    /**
+     * 由一张牌在其余手牌中匹配可组合的牌（2026-07-01 新增接口）
+     *
+     * 用于合牌技：玩家/AI 选了第一张牌后，查找可与之组合成合牌的其他手牌。
+     * - 单卡转换技：返回 []（不需要匹配，单卡即可转化）
+     * - 丈八蛇矛：返回 player.handCards 中除 card 外的所有牌（任意 2 张可合）
+     * - 乱击：返回同花色的其他手牌
+     *
+     * 默认实现：返回 []（单卡转换技不需要匹配）
+     *
+     * @param {object} player - 当前玩家
+     * @param {object} card - 玩家选定的第一张牌
+     * @returns {Array<object>} 可与之组合的其他手牌列表
+     */
+    findMatchCards(player, card) {
+        return [];
     }
 
     /**

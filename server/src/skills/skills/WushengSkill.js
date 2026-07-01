@@ -223,6 +223,11 @@ export class WushengSkill extends ActiveSkill {
         if (convertible.length === 0) {
             return { activate: false, reason: 'no_red_cards' };
         }
+        // 迁移自 AIBrain.decideWusheng：杀使用前置条件（复用 BaseSkill._canUseShaNow）
+        const shaCheck = this._canUseShaNow(player);
+        if (!shaCheck.canUse) {
+            return { activate: false, reason: shaCheck.reason };
+        }
         return { activate: true, reason: 'have_red_cards' };
     }
 

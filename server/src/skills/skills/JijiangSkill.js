@@ -111,6 +111,49 @@ export class JijiangSkill extends BaseSkill {
     }
 
     /**
+     * AI 是否应该发动激将（v4 新增）
+     *
+     * 用户硬约束：被触发的 AI 玩家需判断主公是不是跟自己同一派
+     * 判断逻辑：
+     *   1. player 必须是刘备主公+蜀势力（即"主公是否蜀势力"判断）
+     *   2. 场上必须有其他蜀势力角色可响应
+     *   3. 至少有一个 helper 能提供杀（手牌有杀 / 龙胆闪当杀 / 武圣红牌当杀）
+     *
+     * 注：激将触发 askingForSha 时点，由 GameEngine 路由到本类的 onAskingForSha。
+     *     aiShouldActivate 在 ActionDecisionEngine 收集候选时被调用（虽激将为触发型，
+     *     本方法主要作为文档化的判断逻辑 + 未来扩展点）。
+     *
+     * @param {Player} player - 当前 AI 玩家（刘备主公）
+     * @returns {{ activate: boolean, reason?: string }}
+     */
+    aiShouldActivate(player, context, gameState) {
+        if (!player || player.isDead) {
+            return { activate: false, reason: 'dead' };
+        }
+        // 1. 必须是刘备主公+蜀势力
+        if (!this._isValidLord(player)) {
+            return { activate: false, reason: 'not_valid_lord' };
+        }
+        // 2. 场上必须有其他蜀势力角色可响应
+        const shuHelpers = this._findShuHelpers(player);
+        if (shuHelpers.length === 0) {
+            return { activate: false, reason: 'no_shu_helpers' };
+        }
+        // 3. 至少有一个 helper 能提供杀
+        const canProvideSha = shuHelpers.some(h => this._canProvideSha(h));
+        if (!canProvideSha) {
+            return { activate: false, reason: 'no_helper_with_sha' };
+        }
+        // 4. 迁移自 AIBrain.decideJijiang：杀使用前置条件（复用 BaseSkill._canUseShaNow）
+        //    有有效杀目标 + 未达杀次数 + 手牌无杀（有杀时不需要激将）
+        const shaCheck = this._canUseShaNow(player);
+        if (!shaCheck.canUse) {
+            return { activate: false, reason: shaCheck.reason };
+        }
+        return { activate: true, reason: 'shu_lord_with_helpers' };
+    }
+
+    /**
      * 检查玩家是否是刘备主公 + 蜀势力
      */
     _isValidLord(player) {

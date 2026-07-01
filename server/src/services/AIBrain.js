@@ -1,5 +1,6 @@
 import { Player } from '../models/Player.js';
 import { Card } from '../models/Deck.js';
+import { ActionDecisionEngine } from './ActionDecisionEngine.js';
 
 export class AIBrain {
     constructor(gameEngine) {
@@ -7,6 +8,15 @@ export class AIBrain {
         this.decisionTimeout = 5000;
         this.aggressionLevel = 0.5;
         this.riskTolerance = 0.3;
+        // v4: 智能决策引擎（卡牌+技能统一权重）
+        this.actionDecisionEngine = new ActionDecisionEngine(gameEngine);
+        // 反向挂载：ActionWeightCalculator / ActionDecisionEngine 通过 engine.aiBrain
+        // 访问 isEnemy/getAllies/getEnemies，必须确保 engine.aiBrain 可用
+        // （AIGameRunner 内部用 aiBrains Map 按 playerId 索引多实例，但所有实例
+        //   的阵营判定逻辑相同，都委托给 GameEngine.gameMode，挂任一实例均可）
+        if (!gameEngine.aiBrain) {
+            gameEngine.aiBrain = this;
+        }
     }
 
     async makeDecision(player, decisionType, context = {}) {
@@ -30,12 +40,23 @@ export class AIBrain {
         }
     }
 
-    decideUseCard(player, context) {
+    async decideUseCard(player, context) {
         const handCards = player.handCards;
         if (handCards.length === 0) {
             return { action: 'pass' };
         }
 
+        // v4: 优先调用智能决策引擎（统一权重）
+        try {
+            const smart = await this.actionDecisionEngine.selectBestCard(player, context);
+            if (smart && smart.action === 'useCard') {
+                return smart;
+            }
+        } catch (err) {
+            console.warn('[AIBrain] 智能卡牌决策失败，回退硬编码顺序:', err?.message || err);
+        }
+
+        // 回退：原硬编码顺序（向后兼容）
         const pureProfitDecision = this.tryUsePureProfitCard(player);
         if (pureProfitDecision) return pureProfitDecision;
 
@@ -45,7 +66,18 @@ export class AIBrain {
         return { action: 'pass' };
     }
 
-    decideUseSkill(player, context) {
+    async decideUseSkill(player, context) {
+        // v4: 优先调用智能决策引擎（统一权重）
+        try {
+            const smart = await this.actionDecisionEngine.selectBestSkill(player, context);
+            if (smart && smart.action === 'useSkill') {
+                return smart;
+            }
+        } catch (err) {
+            console.warn('[AIBrain] 智能技能决策失败，回退表驱动:', err?.message || err);
+        }
+
+        // 回退：原表驱动 decide${SkillName}（向后兼容）
         const skills = player.skills || [];
         const skillNames = skills.map(s => typeof s === 'string' ? s : s.name);
 
@@ -668,305 +700,9 @@ export class AIBrain {
         };
     }
 
-    decideTuxi(player) {
-        // 2026-06-28 用户指示：更激进策略（敌人大于等于1才发动）
-        // - 移除旧的 enemyHandCount < 3 限制（太保守）
-        // - 至少有 1 个有效目标（有手牌的敌人）才发动
-        const validTargets = this.getTuxiTargets(player);
-        if (validTargets.length === 0) return null;
-
-        const targets = validTargets.slice(0, Math.min(2, validTargets.length));
-        return { action: 'useSkill', skillId: 'tuxi', targetIds: targets.map(t => t.id) };
-    }
-
-    decideLuoyi(player) {
-        if (player.handCards.length < 2) return null;
-        const hasStrongAttack = player.handCards.some(c =>
-            c.key === 'sha' || c.key === 'juedou' || c.key === 'nanman'
-        );
-        if (hasStrongAttack) {
-            return { action: 'useSkill', skillId: 'luoyi', targetIds: [] };
-        }
-        return null;
-    }
-
-    decideRende(player) {
-        const allies = this.getAllies(player);
-        if (allies.length === 0) return null;
-        if (player.handCards.length < 2) return null;
-
-        allies.sort((a, b) => {
-            const hpDiffA = a.maxHp - a.hp;
-            const hpDiffB = b.maxHp - b.hp;
-            if (hpDiffA !== hpDiffB) return hpDiffB - hpDiffA;
-            return a.handCards.length - b.handCards.length;
-        });
-
-        return { action: 'useSkill', skillId: 'rende', targetIds: [allies[0].id] };
-    }
-
-    decideZhiheng(player) {
-        if (player.handCards.length < 2) return null;
-
-        let multiplier = 1.0;
-        if (player.handCards.length >= 4) multiplier *= 1.5;
-
-        if (multiplier >= 1.0) {
-            return { action: 'useSkill', skillId: 'zhiheng', targetIds: [] };
-        }
-        return null;
-    }
-
-    decideFanjian(player) {
-        const enemies = this.getEnemies(player);
-        if (enemies.length === 0 || player.handCards.length === 0) return null;
-
-        enemies.sort((a, b) => {
-            if (a.hp !== b.hp) return a.hp - b.hp;
-            return a.handCards.length - b.handCards.length;
-        });
-
-        return { action: 'useSkill', skillId: 'fanjian', targetIds: [enemies[0].id] };
-    }
-
-    decideLijian(player) {
-        const maleEnemies = this.getEnemies(player).filter(p => p.gender === 'male');
-        if (maleEnemies.length < 2 || player.handCards.length === 0) return null;
-
-        maleEnemies.sort((a, b) => b.handCards.length - a.handCards.length);
-        const target1 = maleEnemies[0];
-        const target2 = maleEnemies[1];
-
-        return { action: 'useSkill', skillId: 'lijian', targetIds: [target1.id, target2.id] };
-    }
-
-    decideQingnang(player) {
-        if (player.handCards.length === 0) return null;
-
-        const injuredAllies = this.getAllies(player).filter(p => p.hp < p.maxHp).concat([player]).filter(p => p.hp < p.maxHp);
-        if (injuredAllies.length === 0) return null;
-
-        injuredAllies.sort((a, b) => a.hp - b.hp);
-        return { action: 'useSkill', skillId: 'qingnang', targetIds: [injuredAllies[0].id] };
-    }
-
-    decideGuose(player) {
-        const hasHandDiamond = player.handCards.some(c => c.suit === 'diamond');
-        const hasEquipDiamond = Object.values(player.equipments || {}).some(e => e !== null && e.suit === 'diamond');
-        if (!hasHandDiamond && !hasEquipDiamond) return null;
-
-        const enemies = this.getEnemies(player).filter(p =>
-            !(p.judgeCards && p.judgeCards.some(j => j.key === 'lebusishu'))
-        );
-        if (enemies.length === 0) return null;
-
-        enemies.sort((a, b) => b.handCards.length - a.handCards.length);
-        return { action: 'useSkill', skillId: 'guose', targetIds: [enemies[0].id] };
-    }
-
-    decideKurou(player) {
-        if (player.hp <= 2) return null;
-        if (player.hp === 3) {
-            const hasTao = player.handCards.some(c => c.key === 'tao');
-            if (!hasTao) return null;
-        }
-        return { action: 'useSkill', skillId: 'kurou', targetIds: [] };
-    }
-
-    decideJieyin(player) {
-        if (player.handCards.length < 2 || player.hp < 2) return null;
-
-        const injuredMaleAllies = this.getAllies(player).filter(p =>
-            p.gender === 'male' && p.hp < p.maxHp
-        );
-        if (injuredMaleAllies.length === 0) return null;
-
-        injuredMaleAllies.sort((a, b) => a.hp - b.hp);
-        return { action: 'useSkill', skillId: 'jieyin', targetIds: [injuredMaleAllies[0].id] };
-    }
-
-    decideJijiang(player) {
-        const validTargets = this.getValidShaTargets(player);
-        if (validTargets.length === 0) return null;
-
-        const shaCount = this.gameEngine.shaCount.get(player.id) || 0;
-        const shaLimit = this.gameEngine.getShaLimit ? this.gameEngine.getShaLimit(player) : 1;
-        if (shaCount >= shaLimit) return null;
-
-        const hasSha = player.handCards.some(c => c.key === 'sha');
-        if (hasSha) return null;
-
-        const shuAllies = this.getAllies(player).filter(p =>
-            (p.faction === 'shu' || (p.hero?.faction === 'shu'))
-        );
-        if (shuAllies.length === 0) return null;
-
-        const target = this.selectBestAttackTarget(player, validTargets);
-        if (target) {
-            return { action: 'useSkill', skillId: 'jijiang', targetIds: [target.id] };
-        }
-        return null;
-    }
-
-    decideWusheng(player) {
-        const validTargets = this.getValidShaTargets(player);
-        if (validTargets.length === 0) return null;
-
-        const shaCount = this.gameEngine.shaCount.get(player.id) || 0;
-        const shaLimit = this.gameEngine.getShaLimit ? this.gameEngine.getShaLimit(player) : 1;
-        if (shaCount >= shaLimit) return null;
-
-        const hasSha = player.handCards.some(c => c.key === 'sha');
-        if (hasSha) return null;
-
-        const redCards = player.handCards.filter(c =>
-            c.suit === 'heart' || c.suit === 'diamond'
-        );
-        if (redCards.length === 0) return null;
-
-        const target = this.selectBestAttackTarget(player, validTargets);
-        if (target) {
-            return { action: 'useSkill', skillId: 'wusheng', targetIds: [target.id] };
-        }
-        return null;
-    }
-
-    decideLongdan(player) {
-        const validTargets = this.getValidShaTargets(player);
-        if (validTargets.length === 0) return null;
-
-        const shaCount = this.gameEngine.shaCount.get(player.id) || 0;
-        const shaLimit = this.gameEngine.getShaLimit ? this.gameEngine.getShaLimit(player) : 1;
-        if (shaCount >= shaLimit) return null;
-
-        const hasSha = player.handCards.some(c => c.key === 'sha');
-        if (hasSha) return null;
-
-        const shanCards = player.handCards.filter(c => c.key === 'shan');
-        if (shanCards.length === 0) return null;
-
-        const target = this.selectBestAttackTarget(player, validTargets);
-        if (target) {
-            return { action: 'useSkill', skillId: 'longdan', targetIds: [target.id] };
-        }
-        return null;
-    }
-
-    decideQixi(player) {
-        const enemies = this.getEnemies(player);
-        const validTargets = enemies.filter(p =>
-            p.handCards.length > 0 || p.equipments?.weapon || p.equipments?.armor || 
-            p.equipments?.horseMinus || p.equipments?.horsePlus ||
-            (p.judgeCards && p.judgeCards.length > 0)
-        );
-        if (validTargets.length === 0) return null;
-
-        const hasBlackCards = player.handCards.some(c =>
-            c.suit === 'spade' || c.suit === 'club'
-        );
-        if (!hasBlackCards) return null;
-
-        const target = this.findBestGuoheTarget(player);
-        if (target) {
-            return { action: 'useSkill', skillId: 'qixi', targetIds: [target.id] };
-        }
-        return null;
-    }
-
-    decideLianhuan(player) {
-        const enemies = this.getEnemies(player);
-        const unchainedEnemies = enemies.filter(p => !p.chained);
-        if (unchainedEnemies.length < 2) return null;
-
-        const hasFireDamage = player.handCards.some(c => 
-            c.element === 'fire' || c.key === 'juedou'
-        );
-        let multiplier = hasFireDamage ? 1.8 : 0.5;
-
-        if (multiplier >= 0.8) {
-            const targets = unchainedEnemies.slice(0, 2);
-            return { action: 'useSkill', skillId: 'lianhuan', targetIds: targets.map(t => t.id) };
-        }
-        return null;
-    }
-
-    decideGuancheng(player) {
-        return { action: 'useSkill', skillId: 'guancheng', targetIds: [] };
-    }
-
-    decideWushuang(player) {
-        return null;
-    }
-
-    decideLeiji(player) {
-        const enemies = this.getEnemies(player);
-        if (enemies.length === 0) return null;
-
-        enemies.sort((a, b) => a.hp - b.hp);
-        return { action: 'useSkill', skillId: 'leiji', targetIds: [enemies[0].id] };
-    }
-
-    decideGuidao(player) {
-        return { action: 'useSkill', skillId: 'guidao', targetIds: [] };
-    }
-
-    decideFangtian(player) {
-        return null;
-    }
-
-    decideQingguo(player) {
-        const enemies = this.getEnemies(player);
-        if (enemies.length === 0) return null;
-
-        const hasClubs = player.handCards.some(c => c.suit === 'club');
-        if (!hasClubs) return null;
-
-        const target = this.selectBestAttackTarget(player, enemies);
-        if (target) {
-            return { action: 'useSkill', skillId: 'qingguo', targetIds: [target.id] };
-        }
-        return null;
-    }
-
-    decidePangu(player) {
-        return null;
-    }
-
-    decidePili(player) {
-        return null;
-    }
-
-    decideKuishen(player) {
-        return null;
-    }
-
-    decideBeifa(player) {
-        return null;
-    }
-
-    decideDuanliang(player) {
-        return null;
-    }
-
-    decideJuece(player) {
-        return null;
-    }
-
-    decideLiuli(player) {
-        return null;
-    }
-
-    decideMingshi(player) {
-        return null;
-    }
-
-    decideYinzhi(player) {
-        return null;
-    }
-
-    decideTianji(player) {
-        return null;
-    }
+    // 17 个 decide* 硬编码方法已迁移到对应技能类的 aiShouldActivate / aiSelectTarget / customEvaluate
+    // 迁移清单：tuxi/luoyi/rende/zhiheng/fanjian/lijian/qingnang/guose/jieyin/jijiang/wusheng/longdan/qixi/lianhuan/leiji/guidao
+    // 删除日期：2026-07-01
 
     getValidShaTargets(player) {
         const targets = [];

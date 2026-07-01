@@ -485,19 +485,39 @@ export class ImmediateTrickSystem {
 
     /**
      * 借刀：让 targetA 对 targetB 使用【杀】
-     * AI 自动选第一张杀；人类弹窗 emit('response_required', 'sha')
+     *
+     * 2026-07-01 P3C 升级：支持转换技（武圣红牌→杀、龙胆闪→杀、丈八蛇矛合牌→杀等）
+     * - AI：复用 getAIResponse('sha')（已支持转换技和合牌）
+     * - 人类：解析 response 中的 convertedBy 和 cardIds 字段
+     * - 合牌：处理 2 张源牌的情况
+     *
      * @returns {Object} { used: boolean, card?, convertedBy? }
      */
     async _promptAndPlayJiedaoSha(targetA, player, targetB) {
         const e = this.engine;
         const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
 
-        let shaCard = null;
-        let convertedBy = null;
+        let shaCard = null;           // 单卡模式下的杀牌（真杀或单卡转换）
+        let convertedBy = null;       // 转换技能 ID
+        let combineCards = null;      // 合牌模式下的 2 张源牌（丈八蛇矛）
 
         if (targetA.isAI) {
-            // AI：找到第一张杀（不查转换——借刀借的是真杀，不走技能转换）
-            shaCard = targetA.handCards.find(c => shaKeys.includes(c.key));
+            // AI：复用 getAIResponse('sha')（P1.3 重构后支持转换技和合牌）
+            const aiResp = e.getAIResponse(targetA, 'sha');
+            if (aiResp && aiResp.response === 'sha' && !aiResp.pass) {
+                if (aiResp.cardIds && aiResp.cardIds.length >= 2) {
+                    // 合牌模式（丈八蛇矛）
+                    combineCards = aiResp.cardIds
+                        .map(id => targetA.handCards.find(c => c.id === id))
+                        .filter(Boolean);
+                    if (combineCards.length < 2) combineCards = null;
+                    convertedBy = aiResp.convertedBy || null;
+                } else if (aiResp.cardId) {
+                    // 单卡模式（真杀或单卡转换）
+                    shaCard = targetA.handCards.find(c => c.id === aiResp.cardId);
+                    convertedBy = aiResp.convertedBy || null;
+                }
+            }
         } else {
             // 人类：弹窗让 targetA 选牌或放弃
             e.emit('response_required', {
@@ -510,10 +530,71 @@ export class ImmediateTrickSystem {
             });
             const response = await e.waitForResponse(targetA.id, 'sha', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
             if ((response.response === 'play' || response.response === 'sha') && response.cardId) {
+                // 单卡模式
                 shaCard = targetA.handCards.find(c => c.id === response.cardId);
+                convertedBy = response.convertedBy || null;
+            } else if ((response.response === 'play' || response.response === 'sha') && response.cardIds && response.cardIds.length >= 2) {
+                // 合牌模式（丈八蛇矛）
+                combineCards = response.cardIds
+                    .map(id => targetA.handCards.find(c => c.id === id))
+                    .filter(Boolean);
+                if (combineCards.length < 2) combineCards = null;
+                convertedBy = response.convertedBy || null;
             }
         }
 
+        // 合牌模式：构造虚拟杀
+        if (combineCards && combineCards.length >= 2) {
+            const virtualSha = {
+                key: 'sha',
+                name: '杀',
+                type: 'basic',
+                suit: 'special',
+                rank: 0,
+                id: 'jiedao_combine_sha_' + Date.now(),
+                isConvertedCard: true,
+                convertedBy,
+                convertedCards: combineCards.map(c => ({
+                    id: c.id, key: c.key, name: c.name, suit: c.suit, rank: c.rank
+                }))
+            };
+
+            // 从手牌移除 2 张源牌并弃置
+            for (const card of combineCards) {
+                targetA.handCards = targetA.handCards.filter(c => c.id !== card.id);
+            }
+            await e.discardCards(combineCards, targetA, 'use');
+
+            const skillName = convertedBy ? (e.skillRegistry?.getPlayerSkill?.(targetA, convertedBy)?.name || convertedBy) : null;
+            if (skillName) {
+                e.log(`${e.getPlayerLogName(targetA)} 发动【${skillName}】，将${combineCards.map(c => c.name).join('+')}当【杀】使用（借刀杀人）`, 'skill', {
+                    playerId: targetA.id, skillId: convertedBy, useAs: 'sha'
+                });
+            }
+            e.emit('card_played', {
+                playerId: targetA.id,
+                cardId: null,
+                card: virtualSha,
+                targets: [targetB.id],
+                useAs: 'sha',
+                convertedBy: convertedBy || undefined,
+                effectiveCardName: '杀',
+                actionType: ACTION_TYPES.USE,
+                gameState: e.getGameState()
+            });
+            e.log(`${e.getPlayerLogName(targetA)} 对 ${e.getPlayerLogName(targetB)} 使用【杀】（借刀杀人）`, 'card');
+
+            await e.executeSha(targetA, targetB, {
+                skipShaCount: true,
+                skipJiuConsume: true,
+                card: virtualSha,
+                viaJiedao: true
+            }, virtualSha);
+
+            return { used: true, card: virtualSha, convertedBy };
+        }
+
+        // 单卡模式
         if (!shaCard) {
             return { used: false };
         }
@@ -531,7 +612,14 @@ export class ImmediateTrickSystem {
             actionType: ACTION_TYPES.USE,
             gameState: e.getGameState()
         });
-        e.log(`${e.getPlayerLogName(targetA)} 对 ${e.getPlayerLogName(targetB)} 使用【杀】（借刀杀人）`, 'card');
+        if (convertedBy) {
+            const skillName = e.skillRegistry?.getPlayerSkill?.(targetA, convertedBy)?.name || convertedBy;
+            e.log(`${e.getPlayerLogName(targetA)} 发动【${skillName}】，将【${shaCard.name}】当【杀】使用（借刀杀人）`, 'skill', {
+                playerId: targetA.id, skillId: convertedBy, useAs: 'sha'
+            });
+        } else {
+            e.log(`${e.getPlayerLogName(targetA)} 对 ${e.getPlayerLogName(targetB)} 使用【杀】（借刀杀人）`, 'card');
+        }
 
         // 调用 executeSha 走完整的"使用杀流程"：杀使用时点 + 闪响应（targetB 走 executeShanResponse）+ 杀抵消后时点 + 伤害
         // skipShaCount=true 避免受 attacker.shaCount 限制（借刀是强制的）

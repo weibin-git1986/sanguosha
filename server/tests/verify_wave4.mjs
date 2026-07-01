@@ -33,7 +33,7 @@ function assert(cond, msg) {
   const fakePlayer = {
     id: 'p1',
     name: 'Test',
-    skills: ['wushuang', 'fangtian', 'pangu', 'pili'],  // 这些原 decide 函数都 return null
+    skills: ['leiji'],  // leiji 保留有效硬编码（有效触发技，未迁移）
     handCards: [{ id: 'c1', key: 'sha' }],
     isDead: false
   };
@@ -48,7 +48,7 @@ function assert(cond, msg) {
   }
   assert(useSkillCount > 0, `S-3: decideGenericSkill 兜底生效（100次中有 ${useSkillCount} 次 useSkill）`);
 
-  // 验证表驱动循环能正确分派到 decideWushuang 等函数
+  // 验证表驱动循环能正确分派到 decideLeiji 等保留的函数
   const decision2 = brain.decideUseSkill(fakePlayer, {});
   assert(decision2 !== null, 'S-3: 表驱动循环能返回决策对象或 null');
 }

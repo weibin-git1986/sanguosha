@@ -207,13 +207,41 @@ export class LiuliSkill extends BaseSkill {
     }
 
     /**
-     * AI 选择目标
-     * 策略：选 hp 最少的攻击范围内其他角色（已过滤）
+     * AI 选择目标（v4：用户硬约束 — 优先转移给非队友，无目标才给队友）
+     *
+     * 策略：
+     *  1. 优先：非队友（敌人）中 hp 最低的（最大化击杀概率）
+     *  2. 次选：队友中 hp 最高的（最小化队友死亡概率）
+     *  3. 兜底：null（不转移，自己承受杀）
+     *
+     * @param {Player} player - 大乔（发动者）
+     * @param {Player[]} candidates - 攻击范围内的其他角色（已过滤）
+     * @returns {Player|null} 单个目标玩家，null = 不转移
      */
     aiSelectTarget(player, candidates, context, gameState) {
         if (!candidates || candidates.length === 0) return null;
-        const sorted = [...candidates].sort((a, b) => a.hp - b.hp);
-        return sorted[0];
+        const e = this.engine;
+        if (!e?.aiBrain) {
+            // 兜底：无 aiBrain 时按原逻辑选 hp 最低
+            const sorted = [...candidates].sort((a, b) => a.hp - b.hp);
+            return sorted[0];
+        }
+        const aiBrain = e.aiBrain;
+
+        // 1. 优先：非队友（敌人）中 hp 最低的
+        const enemies = candidates.filter(p => aiBrain.isEnemy(player, p));
+        if (enemies.length > 0) {
+            return enemies.sort((a, b) => a.hp - b.hp)[0];
+        }
+
+        // 2. 次选：队友中 hp 最高的（最能扛）
+        const allies = candidates.filter(p => !aiBrain.isEnemy(player, p));
+        if (allies.length > 0) {
+            return allies.sort((a, b) => b.hp - a.hp)[0];
+        }
+
+        // 3. 兜底：null（不转移）
+        return null;
     }
 
     /**

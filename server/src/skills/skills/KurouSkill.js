@@ -133,6 +133,49 @@ export class KurouSkill extends ActiveSkill {
     aiSelectTarget(player, candidates, context, gameState) {
         return null;
     }
+
+    /**
+     * 自定义评估函数（v4：评估苦肉的净收益 + 战略价值）
+     *
+     * 基础净收益：
+     * - 摸2张牌 = +2.0 EVU（2 × CARD_VALUE_UNIT）
+     * - 失去1点体力 = -2.0 EVU（1 × HP_TO_CARD_RATE）
+     * - 基础净收益 = 0
+     *
+     * 战略价值加成（手牌资源转化的灵活性）：
+     * - 手牌少时（< 2 张）：+1.0（急需补牌，摸牌价值提升）
+     * - 血量健康时（hp >= 4）：+0.5（失血代价相对较低）
+     * - 有桃保险时：+0.5（可回血，降低失血风险）
+     *
+     * 返回 0.5~2.0 的正收益，配合风险阈值（riskLevel=4，阈值 1.5），
+     * 使苦肉在手牌紧张或血量健康时能正常触发。
+     *
+     * 注意：aiShouldActivate 已拦截 hp ≤ 2 及 hp=3 无桃的情况，
+     * 此函数仅在 hp ≥ 3（或有桃）时被调用。
+     *
+     * @param {Player} player - 发动者
+     * @param {object} context - 决策上下文
+     * @param {object} calculator - ActionWeightCalculator 实例
+     * @returns {number} 净收益权重（EVU），>0 表示建议发动
+     */
+    customEvaluate(player, context, calculator) {
+        const HP_VALUE = 2.0;       // 1 HP = 2.0 EVU
+        const CARD_VALUE = 1.0;     // 1 Card = 1.0 EVU
+
+        // 基础净收益：摸2牌 - 失1血 = 0
+        const baseNetValue = 2 * CARD_VALUE - 1 * HP_VALUE;
+
+        // 战略价值加成
+        let strategicBonus = 0;
+        const handCount = player.handCards?.length || 0;
+        if (handCount < 2) strategicBonus += 1.0;       // 手牌紧张，急需补牌
+        if (player.hp >= 4) strategicBonus += 0.5;       // 血量健康，失血代价低
+        const hasTao = (player.handCards || []).some(c => c.key === 'tao');
+        if (hasTao) strategicBonus += 0.5;               // 有桃保险
+
+        const totalValue = baseNetValue + strategicBonus;
+        return totalValue > 0 ? totalValue : 0;
+    }
 }
 
 /**

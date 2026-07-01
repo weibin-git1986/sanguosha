@@ -225,6 +225,12 @@ export class LongdanSkill extends ActiveSkill {
         if (convertible.length === 0) {
             return { activate: false, reason: 'no_sha_or_shan' };
         }
+        // 迁移自 AIBrain.decideLongdan：杀使用前置条件（复用 BaseSkill._canUseShaNow）
+        // 注：龙胆杀闪互转，"无杀时才用闪转杀"场景适用；"杀转闪"在响应时使用，不走 aiShouldActivate
+        const shaCheck = this._canUseShaNow(player);
+        if (!shaCheck.canUse) {
+            return { activate: false, reason: shaCheck.reason };
+        }
         return { activate: true, reason: 'have_sha_or_shan' };
     }
 

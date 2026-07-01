@@ -140,6 +140,25 @@ export class LuanjiSkill extends ActiveSkill {
         return 'wanjian';
     }
 
+    /**
+     * 询问是否可以转化牌（新增接口）
+     * 乱击：存在至少 1 组同花色对子即可转化
+     */
+    canConvertCards(player) {
+        return this.getConvertibleGroups(player).length > 0;
+    }
+
+    /**
+     * 由一张牌在其余手牌中匹配可组合的牌（新增接口）
+     * 乱击：返回同花色的其他手牌
+     */
+    findMatchCards(player, card) {
+        if (!player || !player.handCards || !card) return [];
+        const suit = this._getSuitName(card);
+        if (!suit) return [];
+        return player.handCards.filter(c => c.id !== card.id && this._getSuitName(c) === suit);
+    }
+
     /** 工具：获取花色名（兼容 string 或 {name} 两种格式） */
     _getSuitName(card) {
         if (!card || !card.suit) return null;
@@ -306,6 +325,9 @@ export class LuanjiSkill extends ActiveSkill {
      * - 没有同花色对子 → 不发动
      * - 至少 2 个其他角色（万箭齐发需要多个目标） → 发动
      * - 否则 → 不发动
+     *
+     * 注意：实际是否发动由 ActionDecisionEngine 通过 customEvaluate 的净收益决定
+     * （乱击 riskLevel=1，无阈值，净收益>0 即可用 — 用户硬约束）
      */
     aiShouldActivate(player, context, gameState) {
         const convertibleCards = this.getConvertibleCards(player);
@@ -318,6 +340,87 @@ export class LuanjiSkill extends ActiveSkill {
             return { activate: false, reason: 'not_enough_targets' };
         }
         return { activate: true, reason: 'have_pair_and_targets' };
+    }
+
+    /**
+     * 自定义评估函数（v4：专门评估乱击的 AOE 净收益）
+     *
+     * 评估逻辑（基于官方规则）：
+     * - 乱击消耗2张同花色手牌，当【万箭齐发】使用
+     * - 万箭齐发：所有其他角色需出闪，否则受1点伤害
+     *
+     * 净收益计算：
+     * - 自身消耗2张手牌 = -2.0 EVU（CARD_VALUE × 2）
+     * - 对每个其他角色：
+     *   - 有闪：消耗1张闪 = 1.0 EVU 损失
+     *   - 无闪：受1点伤害 = 2.0 EVU 损失（hp≤2 时×1.5 低血加成）
+     * - 敌人损失为正收益（自己净赚）
+     * - 友军损失为负收益（自己净亏）
+     *
+     * 简化说明：
+     * - 不考虑龙胆杀当闪（极少见，且杀当闪会消耗攻击资源，二级效果复杂）
+     * - 不考虑八卦阵（装备技，概率较低）
+     *
+     * 风险阈值：乱击 riskLevel=1，无阈值，净收益>0 即可用（用户硬约束）
+     *
+     * @param {Player} player - 发动者
+     * @param {object} context - 决策上下文
+     * @param {object} calculator - ActionWeightCalculator 实例
+     * @returns {number} 净收益权重（EVU），≤0 返回 0（不建议发动）
+     */
+    customEvaluate(player, context, calculator) {
+        const aiBrain = this.engine?.aiBrain;
+        if (!aiBrain) return 0;
+
+        const others = this.engine.players.filter(p => !p.isDead && p.id !== player.id);
+        if (others.length === 0) return 0;
+
+        const HP_VALUE = 2.0;       // 1 HP = 2.0 EVU（HP_TO_CARD_RATE）
+        const CARD_VALUE = 1.0;     // 1 Card = 1.0 EVU
+        const LOW_HP_THRESHOLD = 2;
+        const LOW_HP_MULT = 1.5;
+        const SELF_COST = 2.0;      // 乱击消耗2张手牌
+
+        // 自身消耗2张手牌（负收益）
+        let netValue = -SELF_COST;
+
+        for (const p of others) {
+            const isEnemy = aiBrain.isEnemy(player, p);
+            const hasShan = this._playerHasShan(p);
+
+            // 计算该角色的损失值（EVU，正数）
+            let lossValue;
+            if (hasShan) {
+                // 出闪消耗1张闪
+                lossValue = CARD_VALUE;
+            } else {
+                // 无闪受1点伤害（考虑低血加成）
+                lossValue = HP_VALUE * (p.hp <= LOW_HP_THRESHOLD ? LOW_HP_MULT : 1.0);
+            }
+
+            // 敌人损失为正收益，友军损失为负收益
+            netValue += isEnemy ? lossValue : -lossValue;
+        }
+
+        return netValue > 0 ? netValue : 0;
+    }
+
+    /**
+     * 检查玩家是否有闪可用（含简单转换：龙胆杀当闪）
+     * 简化判断，不考虑八卦阵（装备技）
+     * @param {Player} player
+     * @returns {boolean}
+     */
+    _playerHasShan(player) {
+        if (!player.handCards) return false;
+        // 直接有闪
+        if (player.handCards.some(c => c.key === 'shan')) return true;
+        // 龙胆：杀当闪
+        if (player.skillInstances?.has('longdan')) {
+            const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
+            if (player.handCards.some(c => shaKeys.includes(c.key))) return true;
+        }
+        return false;
     }
 
     /**

@@ -162,6 +162,51 @@ export class FangzhuSkill extends ActiveSkill {
         if (validTargets.length === 0) return { activate: false, reason: 'no_targets' };
         return { activate: true, reason: 'fangzhu_smart' };
     }
+
+    /**
+     * AI 选择放逐目标（v4 新增）
+     *
+     * 用户硬约束：放逐筛选的目标是正面的敌人让他们翻到背面，背面的队友让他们翻到正面
+     *
+     * 选择优先级：
+     *   1. 优先：正面（flipped=false）的敌人 → 翻到背面（失去摸牌+出牌，5.0 EVU）
+     *      选血量最少的正面敌人（最易击杀）
+     *   2. 次选：背面（flipped=true）的队友 → 翻到正面（恢复摸牌+出牌，5.0 EVU）
+     *      选血量最少的背面队友（最需要恢复出牌能力自保）
+     *   3. 兜底：无合适目标返回 null（让 ActionDecisionEngine 走通用兜底）
+     *
+     * 注：放逐还会让目标摸 lostHp 张牌（补偿），但目标选择按翻面效果最大化。
+     *
+     * @param {Player} player - 当前 AI 玩家（曹丕）
+     * @param {Player[]} candidates - 候选目标列表（已过滤存活 + 非自己）
+     * @returns {Player|null} 单个目标
+     */
+    aiSelectTarget(player, candidates, context, gameState) {
+        if (!candidates || candidates.length === 0) return null;
+        const e = this.engine;
+        if (!e?.isEnemy) return null;
+
+        // 1. 优先：正面敌人翻背面（flipped=false 的敌人）
+        const uprightEnemies = candidates.filter(p =>
+            e.isEnemy(player, p) && !p.flipped
+        );
+        if (uprightEnemies.length > 0) {
+            // 选血量最少的正面敌人（补刀优先）
+            return uprightEnemies.sort((a, b) => a.hp - b.hp)[0];
+        }
+
+        // 2. 次选：背面队友翻正面（flipped=true 的队友）
+        const flippedAllies = candidates.filter(p =>
+            !e.isEnemy(player, p) && p.flipped
+        );
+        if (flippedAllies.length > 0) {
+            // 选血量最少的背面队友（最需要恢复出牌能力自保）
+            return flippedAllies.sort((a, b) => a.hp - b.hp)[0];
+        }
+
+        // 3. 兜底：无合适目标
+        return null;
+    }
 }
 
 export const FANGZHU_META = {

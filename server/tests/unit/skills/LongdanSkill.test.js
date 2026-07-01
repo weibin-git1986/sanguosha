@@ -186,10 +186,14 @@ describe('LongdanSkill - AI 决策', () => {
         expect(skill.aiShouldActivate(player, {}, {}).activate).toBe(false);
     });
 
-    it('aiShouldActivate: 有 sha/shan → 发动', () => {
-        const e = makeEngine();
+    it('aiShouldActivate: 有闪 + 无杀 + 有杀目标 + 未达杀次数 → 发动', () => {
+        const enemy = makePlayer('p2', { handCards: [makeCard()] });
+        const e = makeEngine({ players: [enemy] });
+        e.shaCount = new Map([['p1', 0]]);
+        e.getShaLimit = () => 1;
+        e.isInAttackRange = () => true;
         const skill = new LongdanSkill(LONGDAN_META, e);
-        const player = makePlayer('p1', { handCards: [makeCard({ key: 'sha' })] });
+        const player = makePlayer('p1', { handCards: [makeCard({ key: 'shan' })] });
         expect(skill.aiShouldActivate(player, {}, {}).activate).toBe(true);
     });
 });

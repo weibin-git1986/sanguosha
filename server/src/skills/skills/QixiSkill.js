@@ -180,7 +180,18 @@ export class QixiSkill extends ActiveSkill {
         if (convertibleCards.length === 0) {
             return { activate: false, reason: 'no_black_card' };
         }
-        // 默认发动（黑色牌用过河拆桥对敌对角色通常有利）
+        // 迁移自 AIBrain.decideQixi：有可拆目标（敌人中有手牌/装备/判定牌的角色）
+        const players = (gameState?.players) || (this.engine?.players) || [];
+        const hasDismantleTarget = players.some(p =>
+            !p.isDead && p.id !== player.id &&
+            ((p.handCards && p.handCards.length > 0) ||
+             (p.equipments && (p.equipments.weapon || p.equipments.armor ||
+              p.equipments.horseMinus || p.equipments.horsePlus)) ||
+             (p.judgeCards && p.judgeCards.length > 0))
+        );
+        if (!hasDismantleTarget) {
+            return { activate: false, reason: 'no_dismantle_target' };
+        }
         return { activate: true, reason: 'have_black_card' };
     }
 

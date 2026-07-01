@@ -165,7 +165,62 @@ export class ShaUseSystem {
                 return { success: true, dodged: true, forceHit: true };
             }
 
-            if (afterShaCtx.continueSha && afterShaCtx.continueShaCardId) {
+            if (afterShaCtx.continueSha && afterShaCtx.continueShaIsCombine && afterShaCtx.continueShaCardIds) {
+                // 2026-07-01 青龙偃月刀合牌续杀（丈八蛇矛 2 张手牌当杀）
+                const continueCardIds = afterShaCtx.continueShaCardIds;
+                if (continueCardIds.length >= 2) {
+                    const continueCards = continueCardIds
+                        .map(id => attacker.handCards.find(c => c.id === id))
+                        .filter(Boolean);
+                    if (continueCards.length >= 2) {
+                        const convertedBy = afterShaCtx.continueShaConvertedBy || null;
+                        const skillInstance = convertedBy ? e.skillRegistry?.getPlayerSkill(attacker, convertedBy) : null;
+                        const skillName = skillInstance?.name || convertedBy || '合牌';
+
+                        e.log(`${e.getPlayerLogName(attacker)} 发动【青龙偃月刀】+【${skillName}】继续出杀！`, 'skill');
+                        e.emit('equip_effect', { playerId: attacker.id, equip: '青龙偃月刀', message: '青龙偃月刀：合牌续杀' });
+
+                        if (convertedBy) {
+                            e.log(`${e.getPlayerLogName(attacker)} 发动【${skillName}】，将${continueCards.map(c => Utils.formatCard(c)).join('+')}当【杀】使用`, 'skill', {
+                                playerId: attacker.id, skillId: convertedBy, useAs: 'sha'
+                            });
+                            e.emit('skill_activated', {
+                                playerId: attacker.id, skillId: convertedBy, skillName,
+                                cardIds: continueCards.map(c => c.id), useAs: 'sha'
+                            });
+                        }
+
+                        // 构造虚拟杀（合牌）
+                        const virtualSha = {
+                            key: 'sha',
+                            name: '杀',
+                            type: 'basic',
+                            suit: 'special',
+                            rank: 0,
+                            id: 'qinglong_combine_sha_' + Date.now(),
+                            isConvertedCard: true,
+                            convertedBy,
+                            convertedCards: continueCards.map(c => ({
+                                id: c.id, key: c.key, name: c.name, suit: c.suit, rank: c.rank
+                            }))
+                        };
+
+                        // 从手牌中移除 2 张源牌并弃置
+                        for (const card of continueCards) {
+                            attacker.handCards = attacker.handCards.filter(c => c.id !== card.id);
+                        }
+                        await e.discardCards(continueCards, attacker, 'use');
+
+                        // 续杀走完整杀结算流程
+                        await e.executeSha(attacker, target, {
+                            skipShaCount: true,
+                            skipJiuConsume: true,
+                            element: 'normal',
+                            cardColor: null
+                        }, virtualSha);
+                    }
+                }
+            } else if (afterShaCtx.continueSha && afterShaCtx.continueShaCardId) {
                 // 青龙偃月刀继续出杀 — 走完整杀结算流程（修复：原仅 useCardFromHand 不触发杀结算）
                 const continueCard = attacker.handCards.find(c => c.id === afterShaCtx.continueShaCardId);
                 if (continueCard) {

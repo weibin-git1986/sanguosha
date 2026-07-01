@@ -185,13 +185,113 @@ export class FenchengSkill extends ActiveSkill {
 
     /**
      * AI 决策：限定技默认发动（关键控场）
+     *
+     * 注意：实际是否发动由 ActionDecisionEngine 通过 customEvaluate 的净收益
+     * + riskLevel=4 阈值（5.0 EVU）双重过滤决定。这里只做基础可用性检查。
+     *
      * @returns {{ activate: boolean, reason?: string }}
      */
     aiShouldActivate(player, context, gameState) {
         if (player.isDead) return { activate: false, reason: 'dead' };
-        const others = (gameState?.players || []).filter(p => !p.isDead && p.id !== player.id);
+        const others = (gameState?.players || this.engine?.players || []).filter(p => !p.isDead && p.id !== player.id);
         if (others.length === 0) return { activate: false, reason: 'no_targets' };
         return { activate: true, reason: 'fencheng_smart' };
+    }
+
+    /**
+     * 自定义评估函数（v4：专门评估焚城的 AOE 净收益）
+     *
+     * 评估逻辑（基于官方规则）：
+     * - 焚城令所有其他角色依次选择：弃X张手牌 或 受2点火焰伤害
+     * - X = 上一个选择弃置的角色弃置的牌数 + 1（首个角色 X=1）
+     * - 选择受伤害 → lastDiscardCount 重置为 0
+     * - 选择弃牌 → lastDiscardCount = 该角色实际弃牌数
+     *
+     * AI 选择策略（损失最小化）：
+     * - 弃X张损失 = X × 1.0 EVU（CARD_VALUE_UNIT）
+     * - 受2火伤损失 = 2 × 2.0 EVU × (低血?1.5:1.0)（HP_TO_CARD_RATE + HP_CRITICAL_MULTIPLIER）
+     * - 取较小值作为该角色的实际损失
+     * - 若手牌不足 minDiscard → 必受2火伤
+     *
+     * 净收益计算：
+     * - 敌人损失为正收益（自己净赚）
+     * - 友军损失为负收益（自己净亏）
+     * - 自身不参与焚城，无影响
+     *
+     * 风险阈值：焚城 riskLevel=4，需 ≥5.0 EVU 才会被 ActionDecisionEngine 通过
+     *
+     * @param {Player} player - 发动者
+     * @param {object} context - 决策上下文
+     * @param {object} calculator - ActionWeightCalculator 实例
+     * @returns {number} 净收益权重（EVU），≤0 返回 0（不建议发动）
+     */
+    customEvaluate(player, context, calculator) {
+        const aiBrain = this.engine?.aiBrain;
+        if (!aiBrain) return 0;
+
+        // 按行动顺序遍历其他角色（与 onActivateSkill 一致）
+        const others = this._getOrderedOthers(player);
+        if (others.length === 0) return 0;
+
+        const HP_VALUE = 2.0;       // 1 HP = 2.0 EVU（HP_TO_CARD_RATE）
+        const CARD_VALUE = 1.0;     // 1 Card = 1.0 EVU
+        const LOW_HP_THRESHOLD = 2;
+        const LOW_HP_MULT = 1.5;
+        const FIRE_DAMAGE = 2;      // 焚城火伤2点
+
+        let netValue = 0;
+        let lastDiscardCount = 0;
+
+        for (const p of others) {
+            const minDiscard = lastDiscardCount + 1;
+            const handCount = p.handCards?.length || 0;
+            const canDiscard = handCount >= minDiscard;
+
+            // 该角色的损失值（EVU，正数）
+            let lossValue;
+            if (!canDiscard) {
+                // 手牌不足 → 必受2火伤
+                lossValue = FIRE_DAMAGE * HP_VALUE * (p.hp <= LOW_HP_THRESHOLD ? LOW_HP_MULT : 1.0);
+                lastDiscardCount = 0;  // 受伤重置 X
+            } else {
+                // 可选择：弃X张 vs 受2火伤，AI 取损失较小者
+                const discardLoss = minDiscard * CARD_VALUE;
+                const damageLoss = FIRE_DAMAGE * HP_VALUE * (p.hp <= LOW_HP_THRESHOLD ? LOW_HP_MULT : 1.0);
+                if (discardLoss <= damageLoss) {
+                    lossValue = discardLoss;
+                    lastDiscardCount = minDiscard;
+                } else {
+                    lossValue = damageLoss;
+                    lastDiscardCount = 0;  // 选择受伤害，重置 X
+                }
+            }
+
+            // 敌人损失为正收益，友军损失为负收益
+            const isEnemy = aiBrain.isEnemy(player, p);
+            netValue += isEnemy ? lossValue : -lossValue;
+        }
+
+        return netValue > 0 ? netValue : 0;
+    }
+
+    /**
+     * 按行动顺序获取其他存活角色（与 onActivateSkill 一致）
+     * @param {Player} player - 发动者
+     * @returns {Player[]}
+     */
+    _getOrderedOthers(player) {
+        const e = this.engine;
+        if (!e?.players) return [];
+        const currentIndex = e.players.findIndex(p => p.id === player.id);
+        if (currentIndex === -1) return [];
+        const ordered = [];
+        for (let i = 1; i < e.players.length; i++) {
+            const idx = (currentIndex + i) % e.players.length;
+            if (!e.players[idx].isDead) {
+                ordered.push(e.players[idx]);
+            }
+        }
+        return ordered;
     }
 }
 

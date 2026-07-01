@@ -776,7 +776,10 @@ const SKILL_DATABASE = {
         maxUses: null,
         limit: null,
         baseValue: 65,
-        riskLevel: 3,
+        // v4: riskLevel 从 3 降为 1（用户硬约束：乱击 AOE 净收益>0 即可用）
+        // 乱击是普通转换技（消耗2张同花色手牌当万箭齐发），非限定技，
+        // 风险等级应与万箭齐发一致（riskLevel=1，无阈值），由 customEvaluate 净收益决定
+        riskLevel: 1,
         priority: 3,
         identityMultipliers: { lord: 1.0, loyalist: 1.0, rebel: 1.4, traitor: 1.0 },
         revealBehavior: 'prompt',

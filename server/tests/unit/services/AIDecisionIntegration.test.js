@@ -1,0 +1,397 @@
+/**
+ * AIDecisionIntegration.test.js
+ *
+ * AI 智能决策框架集成测试（S10）：
+ * 验证 ActionDecisionEngine (L3) 与真实技能实例 (L2) 的端到端集成：
+ * 1. 乱武 customEvaluate + 风险阈值过滤（riskLevel=4，阈值 5.0）
+ * 2. 乱击 customEvaluate + 低风险无阈值（riskLevel=1）
+ * 3. 连环 aiSelectTarget 阵营判定（竖置敌人优先）
+ * 4. 流离 aiSelectTarget 阵营判定（非队友优先）
+ * 5. 增益/减益技能阵营过滤（增益→己方，减益→敌方）
+ *
+ * 与 S9 单元测试的区别：
+ *   S9 用 mock skillInstances 测试 ActionDecisionEngine 的调度逻辑
+ *   S10 用真实 SkillRegistry + 真实技能类测试端到端行为
+ *
+ * 设计依据：.trae/documents/AI智能决策框架设计方案.md v4
+ */
+
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { ActionDecisionEngine } from '../../../src/services/ActionDecisionEngine.js';
+import { SkillRegistry } from '../../../src/skills/SkillRegistry.js';
+import { LianhuanSkill, LIANHUAN_META } from '../../../src/skills/skills/LianhuanSkill.js';
+import { LiuliSkill, LIULI_META } from '../../../src/skills/skills/LiuliSkill.js';
+import { LuanwuSkill, LUANWU_META } from '../../../src/skills/skills/LuanwuSkill.js';
+import { LuanjiSkill, LUANJI_META } from '../../../src/skills/skills/LuanjiSkill.js';
+
+// ==================== 测试辅助 ====================
+function makePlayer(id, opts = {}) {
+    return {
+        id,
+        name: opts.name || `P${id}`,
+        isAI: true,
+        isDead: opts.isDead || false,
+        hp: opts.hp ?? 4,
+        maxHp: opts.maxHp ?? opts.hp ?? 4,
+        handCards: opts.handCards || [],
+        equipments: opts.equipments || { weapon: null, armor: null, horseMinus: null, horsePlus: null },
+        faction: opts.faction || 'wei',
+        role: opts.role || 'loyalist',
+        team: opts.team || opts.faction || 'wei',
+        chained: opts.chained ?? false,
+        skills: opts.skills || [],
+        markers: opts.markers || {},
+        skillInstances: opts.skillInstances || new Map(),
+        hasSkill(skillId) {
+            return this.skills?.includes(skillId) || this.skillInstances?.has(skillId);
+        }
+    };
+}
+
+function makeCard(opts = {}) {
+    return {
+        key: opts.key || 'sha',
+        name: opts.name || '杀',
+        id: opts.id || `card_${Math.random().toString(36).slice(2, 10)}`,
+        suit: opts.suit || 'spade',
+        rank: opts.rank || 1,
+        toJSON: () => ({ key: opts.key || 'sha', name: opts.name || '杀', id: opts.id, suit: opts.suit, rank: opts.rank }),
+        ...opts
+    };
+}
+
+/**
+ * 构造带真实 SkillRegistry 的 engine
+ */
+function makeEngineWithRegistry(players, skillClasses = []) {
+    const e = {
+        players,
+        gameState: { phase: 'play' },
+        hasUsedSkillThisTurn: () => false,
+        shaCount: new Map(),
+        getShaLimit: () => 1,
+        checkSkillLimit: () => ({ allowed: true }),
+        log: vi.fn(),
+        emit: vi.fn(),
+        getPlayerLogName: (p) => p.name || p.id,
+        getCurrentPlayer: () => e.players[0],
+        isAlly: (p1, p2) => p1.faction === p2.faction,
+        isEnemy: (p1, p2) => p1.faction !== p2.faction,
+    };
+    // aiBrain（阵营判定）
+    e.aiBrain = {
+        isEnemy: (p1, p2) => p1.faction !== p2.faction,
+        getAllies: (p) => e.players.filter(x => !x.isDead && x.faction === p.faction),
+        getEnemies: (p) => e.players.filter(x => !x.isDead && x.faction !== p.faction)
+    };
+    // 真实 SkillRegistry
+    e.skillRegistry = new SkillRegistry(e);
+    e.skillRegistry.bootstrap((registry) => {
+        for (const [meta, cls] of skillClasses) {
+            registry.registerSkillClass(meta, cls);
+        }
+    });
+    return e;
+}
+
+// ==================== 1. 乱武 customEvaluate 集成 ====================
+describe('AI 决策集成 - 乱武 customEvaluate + 风险阈值', () => {
+    it('3 敌人(1有杀/2无杀) → 净收益 5.0 > 阈值 5.0 → 入选', async () => {
+        const player = makePlayer('p1', { faction: 'wei', skills: ['乱武'] });
+        // 3 敌人：1 有杀，2 无杀
+        const enemy1 = makePlayer('e1', { faction: 'shu', hp: 4, handCards: [makeCard({ key: 'sha' })] });
+        const enemy2 = makePlayer('e2', { faction: 'shu', hp: 4, handCards: [] });
+        const enemy3 = makePlayer('e3', { faction: 'shu', hp: 4, handCards: [] });
+        const engine = makeEngineWithRegistry([player, enemy1, enemy2, enemy3], [
+            [LUANWU_META, LuanwuSkill]
+        ]);
+        engine.skillRegistry.attachToPlayer(player, ['luanwu']);
+
+        const decider = new ActionDecisionEngine(engine);
+        const result = await decider.selectBestSkill(player, {});
+
+        expect(result).not.toBeNull();
+        expect(result.action).toBe('useSkill');
+        expect(result.skillId).toBe('luanwu');
+        // 净收益：有杀者消耗1牌(1.0) + 无杀者2人失1血(2*2.0=4.0) = 5.0（敌人均为正收益）
+        expect(result.weight).toBe(5.0);
+    });
+
+    it('3 友军(1有杀/2无杀) → 净收益 -5.0 → 被过滤', async () => {
+        const player = makePlayer('p1', { faction: 'wei', skills: ['乱武'] });
+        // 3 友军（同阵营）：1 有杀，2 无杀
+        const ally1 = makePlayer('a1', { faction: 'wei', hp: 4, handCards: [makeCard({ key: 'sha' })] });
+        const ally2 = makePlayer('a2', { faction: 'wei', hp: 4, handCards: [] });
+        const ally3 = makePlayer('a3', { faction: 'wei', hp: 4, handCards: [] });
+        const engine = makeEngineWithRegistry([player, ally1, ally2, ally3], [
+            [LUANWU_META, LuanwuSkill]
+        ]);
+        engine.skillRegistry.attachToPlayer(player, ['luanwu']);
+
+        const decider = new ActionDecisionEngine(engine);
+        const result = await decider.selectBestSkill(player, {});
+
+        // 净收益：友军损失为负 → -5.0 → customEvaluate 返回 0（≤0）→ 不入选
+        expect(result).toBeNull();
+    });
+
+    it('2 敌人无杀 + 1 友军有杀 → 净收益 2*2.0 - 1.0 = 3.0 > 阈值 1.5 → 入选', async () => {
+        const player = makePlayer('p1', { faction: 'wei', skills: ['乱武'] });
+        const enemy1 = makePlayer('e1', { faction: 'shu', hp: 4, handCards: [] });
+        const enemy2 = makePlayer('e2', { faction: 'shu', hp: 4, handCards: [] });
+        const ally1 = makePlayer('a1', { faction: 'wei', hp: 4, handCards: [makeCard({ key: 'sha' })] });
+        const engine = makeEngineWithRegistry([player, enemy1, enemy2, ally1], [
+            [LUANWU_META, LuanwuSkill]
+        ]);
+        engine.skillRegistry.attachToPlayer(player, ['luanwu']);
+
+        const decider = new ActionDecisionEngine(engine);
+        const result = await decider.selectBestSkill(player, {});
+
+        // 净收益：2 敌人无杀(2*2.0=4.0) - 1 友军有杀(1.0) = 3.0 > 1.5 阈值 → 入选
+        expect(result).not.toBeNull();
+        expect(result.skillId).toBe('luanwu');
+        expect(result.weight).toBe(3.0);
+    });
+});
+
+// ==================== 2. 乱击 customEvaluate 集成 ====================
+describe('AI 决策集成 - 乱击 customEvaluate（低风险无阈值）', () => {
+    it('3 敌人(1有闪/2无闪) + 2同花色牌 → 净收益 > 0 → 入选', async () => {
+        const player = makePlayer('p1', {
+            faction: 'wei',
+            skills: ['乱击'],
+            handCards: [
+                makeCard({ key: 'sha', suit: 'heart', id: 'c1' }),
+                makeCard({ key: 'sha', suit: 'heart', id: 'c2' })
+            ]
+        });
+        const enemy1 = makePlayer('e1', { faction: 'shu', hp: 4, handCards: [makeCard({ key: 'shan' })] });
+        const enemy2 = makePlayer('e2', { faction: 'shu', hp: 4, handCards: [] });
+        const enemy3 = makePlayer('e3', { faction: 'shu', hp: 4, handCards: [] });
+        const engine = makeEngineWithRegistry([player, enemy1, enemy2, enemy3], [
+            [LUANJI_META, LuanjiSkill]
+        ]);
+        engine.skillRegistry.attachToPlayer(player, ['luanji']);
+
+        const decider = new ActionDecisionEngine(engine);
+        const result = await decider.selectBestSkill(player, {});
+
+        expect(result).not.toBeNull();
+        expect(result.skillId).toBe('luanji');
+        // 净收益：-2.0(自身消耗2牌) + 1.0(有闪者消耗) + 2*2.0(无闪者失血) = 3.0
+        expect(result.weight).toBe(3.0);
+    });
+
+    it('2 敌人有闪 + 1 友军无闪 → 净收益 -2.0 + 2*1.0 - 2.0 = -2.0 → 被过滤', async () => {
+        const player = makePlayer('p1', {
+            faction: 'wei',
+            skills: ['乱击'],
+            handCards: [
+                makeCard({ key: 'sha', suit: 'heart', id: 'c1' }),
+                makeCard({ key: 'sha', suit: 'heart', id: 'c2' })
+            ]
+        });
+        const enemy1 = makePlayer('e1', { faction: 'shu', hp: 4, handCards: [makeCard({ key: 'shan' })] });
+        const enemy2 = makePlayer('e2', { faction: 'shu', hp: 4, handCards: [makeCard({ key: 'shan' })] });
+        const ally1 = makePlayer('a1', { faction: 'wei', hp: 4, handCards: [] });
+        const engine = makeEngineWithRegistry([player, enemy1, enemy2, ally1], [
+            [LUANJI_META, LuanjiSkill]
+        ]);
+        engine.skillRegistry.attachToPlayer(player, ['luanji']);
+
+        const decider = new ActionDecisionEngine(engine);
+        const result = await decider.selectBestSkill(player, {});
+
+        // 净收益：-2.0(自身消耗) + 2*1.0(敌人有闪) - 2.0(友军无闪失血) = -2.0 → customEvaluate 返回 0
+        expect(result).toBeNull();
+    });
+});
+
+// ==================== 3. 连环 aiSelectTarget 集成 ====================
+describe('AI 决策集成 - 连环 aiSelectTarget 阵营判定', () => {
+    it('优先竖置敌人（chained=false）', () => {
+        const player = makePlayer('p1', { faction: 'wei', skills: ['连环'] });
+        const verticalEnemy = makePlayer('e1', { faction: 'shu', chained: false, hp: 4 });
+        const chainedAlly = makePlayer('a1', { faction: 'wei', chained: true, hp: 4 });
+        const engine = makeEngineWithRegistry([player, verticalEnemy, chainedAlly], [
+            [LIANHUAN_META, LianhuanSkill]
+        ]);
+        engine.skillRegistry.attachToPlayer(player, ['lianhuan']);
+        const skill = engine.skillRegistry.getPlayerSkill(player, 'lianhuan');
+
+        const candidates = engine.players.filter(p => !p.isDead);
+        const target = skill.aiSelectTarget(player, candidates, {}, engine.gameState);
+
+        expect(target).not.toBeNull();
+        expect(target.id).toBe('e1');  // 竖置敌人
+    });
+
+    it('无竖置敌人 + 自己横置 → 解除自己横置', () => {
+        const player = makePlayer('p1', { faction: 'wei', chained: true, skills: ['连环'] });
+        const chainedAlly = makePlayer('a1', { faction: 'wei', chained: true, hp: 4 });
+        const engine = makeEngineWithRegistry([player, chainedAlly], [
+            [LIANHUAN_META, LianhuanSkill]
+        ]);
+        engine.skillRegistry.attachToPlayer(player, ['lianhuan']);
+        const skill = engine.skillRegistry.getPlayerSkill(player, 'lianhuan');
+
+        const candidates = engine.players.filter(p => !p.isDead);
+        const target = skill.aiSelectTarget(player, candidates, {}, engine.gameState);
+
+        expect(target).not.toBeNull();
+        expect(target.id).toBe('p1');  // 自己（解除横置）
+    });
+
+    it('无竖置敌人 + 无横置队友 → 返回 null', () => {
+        const player = makePlayer('p1', { faction: 'wei', chained: false, skills: ['连环'] });
+        const chainedAlly = makePlayer('a1', { faction: 'wei', chained: false, hp: 4 });
+        const engine = makeEngineWithRegistry([player, chainedAlly], [
+            [LIANHUAN_META, LianhuanSkill]
+        ]);
+        engine.skillRegistry.attachToPlayer(player, ['lianhuan']);
+        const skill = engine.skillRegistry.getPlayerSkill(player, 'lianhuan');
+
+        const candidates = engine.players.filter(p => !p.isDead);
+        const target = skill.aiSelectTarget(player, candidates, {}, engine.gameState);
+
+        expect(target).toBeNull();
+    });
+});
+
+// ==================== 4. 流离 aiSelectTarget 集成 ====================
+describe('AI 决策集成 - 流离 aiSelectTarget 阵营判定', () => {
+    it('优先非队友（敌人）中 hp 最低的', () => {
+        const player = makePlayer('p1', { faction: 'wei', skills: ['流离'] });
+        const enemy1 = makePlayer('e1', { faction: 'shu', hp: 4 });
+        const enemy2 = makePlayer('e2', { faction: 'shu', hp: 2 });
+        const ally = makePlayer('a1', { faction: 'wei', hp: 1 });
+        const engine = makeEngineWithRegistry([player, enemy1, enemy2, ally], [
+            [LIULI_META, LiuliSkill]
+        ]);
+        engine.skillRegistry.attachToPlayer(player, ['liuli']);
+        const skill = engine.skillRegistry.getPlayerSkill(player, 'liuli');
+
+        const candidates = [enemy1, enemy2, ally];
+        const target = skill.aiSelectTarget(player, candidates, {}, {});
+
+        expect(target).not.toBeNull();
+        expect(target.id).toBe('e2');  // 敌人中 hp 最低
+    });
+
+    it('无敌人 → 次选队友中 hp 最高的', () => {
+        const player = makePlayer('p1', { faction: 'wei', skills: ['流离'] });
+        const ally1 = makePlayer('a1', { faction: 'wei', hp: 2 });
+        const ally2 = makePlayer('a2', { faction: 'wei', hp: 4 });
+        const engine = makeEngineWithRegistry([player, ally1, ally2], [
+            [LIULI_META, LiuliSkill]
+        ]);
+        engine.skillRegistry.attachToPlayer(player, ['liuli']);
+        const skill = engine.skillRegistry.getPlayerSkill(player, 'liuli');
+
+        const candidates = [ally1, ally2];
+        const target = skill.aiSelectTarget(player, candidates, {}, {});
+
+        expect(target).not.toBeNull();
+        expect(target.id).toBe('a2');  // 队友中 hp 最高
+    });
+});
+
+// ==================== 5. 阵营过滤集成（ActionDecisionEngine 端到端）====================
+describe('AI 决策集成 - 增益/减益阵营过滤（端到端）', () => {
+    it('增益技能（buff_hp）目标筛选 → 只选己方', async () => {
+        // 用 customEvaluate 返回固定权重，验证目标筛选只选己方
+        const player = makePlayer('p1', { faction: 'wei' });
+        const ally = makePlayer('a1', { faction: 'wei', hp: 2 });
+        const enemy = makePlayer('e1', { faction: 'shu', hp: 2 });
+        const engine = makeEngineWithRegistry([player, ally, enemy], []);
+        // 手动注册一个 mock 增益技能
+        engine.skillRegistry.registerSkillClass({
+            id: 'test_heal', name: '测试治疗', effectCategory: 'buff_hp',
+            riskLevel: 1, priority: 3, targetType: 'other', triggers: ['onActivateSkill']
+        });
+        engine.skillRegistry.attachToPlayer(player, ['test_heal']);
+        // 覆盖 aiShouldActivate + customEvaluate
+        const skillInstance = engine.skillRegistry.getPlayerSkill(player, 'test_heal');
+        skillInstance.aiShouldActivate = () => ({ activate: true });
+        skillInstance.customEvaluate = () => 5.0;
+        let capturedCandidates;
+        skillInstance.aiSelectTarget = (p, candidates) => {
+            capturedCandidates = candidates;
+            return candidates[0];
+        };
+
+        const decider = new ActionDecisionEngine(engine);
+        await decider.selectBestSkill(player, {});
+
+        expect(capturedCandidates).toContain(ally);
+        expect(capturedCandidates).not.toContain(enemy);
+    });
+
+    it('减益技能（debuff_hp）目标筛选 → 只选敌人', async () => {
+        const player = makePlayer('p1', { faction: 'wei' });
+        const ally = makePlayer('a1', { faction: 'wei' });
+        const enemy = makePlayer('e1', { faction: 'shu' });
+        const engine = makeEngineWithRegistry([player, ally, enemy], []);
+        engine.skillRegistry.registerSkillClass({
+            id: 'test_damage', name: '测试伤害', effectCategory: 'debuff_hp',
+            riskLevel: 1, priority: 3, targetType: 'other', triggers: ['onActivateSkill']
+        });
+        engine.skillRegistry.attachToPlayer(player, ['test_damage']);
+        const skillInstance = engine.skillRegistry.getPlayerSkill(player, 'test_damage');
+        skillInstance.aiShouldActivate = () => ({ activate: true });
+        skillInstance.customEvaluate = () => 5.0;
+        let capturedCandidates;
+        skillInstance.aiSelectTarget = (p, candidates) => {
+            capturedCandidates = candidates;
+            return candidates[0];
+        };
+
+        const decider = new ActionDecisionEngine(engine);
+        await decider.selectBestSkill(player, {});
+
+        expect(capturedCandidates).toContain(enemy);
+        expect(capturedCandidates).not.toContain(player);
+        expect(capturedCandidates).not.toContain(ally);
+    });
+});
+
+// ==================== 6. customEvaluate 返回值与风险阈值协调 ====================
+describe('AI 决策集成 - customEvaluate 与风险阈值协调', () => {
+    it('乱武 riskLevel=4：净收益=5.0 刚好等于阈值 → 入选', async () => {
+        const player = makePlayer('p1', { faction: 'wei', skills: ['乱武'] });
+        // 2 敌人无杀 + 1 敌人有杀：净收益 = 2*2.0 + 1.0 = 5.0
+        const enemy1 = makePlayer('e1', { faction: 'shu', hp: 4, handCards: [] });
+        const enemy2 = makePlayer('e2', { faction: 'shu', hp: 4, handCards: [] });
+        const enemy3 = makePlayer('e3', { faction: 'shu', hp: 4, handCards: [makeCard({ key: 'sha' })] });
+        const engine = makeEngineWithRegistry([player, enemy1, enemy2, enemy3], [
+            [LUANWU_META, LuanwuSkill]
+        ]);
+        engine.skillRegistry.attachToPlayer(player, ['luanwu']);
+
+        const decider = new ActionDecisionEngine(engine);
+        const result = await decider.selectBestSkill(player, {});
+
+        // 净收益 5.0 >= 阈值 5.0 → 入选
+        expect(result).not.toBeNull();
+        expect(result.weight).toBe(5.0);
+    });
+
+    it('乱武 riskLevel=4：净收益=4.0 > 阈值 1.5 → 入选（新阈值设计）', async () => {
+        const player = makePlayer('p1', { faction: 'wei', skills: ['乱武'] });
+        // 2 敌人无杀：净收益 = 2*2.0 = 4.0 > 1.5 阈值 → 入选
+        const enemy1 = makePlayer('e1', { faction: 'shu', hp: 4, handCards: [] });
+        const enemy2 = makePlayer('e2', { faction: 'shu', hp: 4, handCards: [] });
+        const engine = makeEngineWithRegistry([player, enemy1, enemy2], [
+            [LUANWU_META, LuanwuSkill]
+        ]);
+        engine.skillRegistry.attachToPlayer(player, ['luanwu']);
+
+        const decider = new ActionDecisionEngine(engine);
+        const result = await decider.selectBestSkill(player, {});
+
+        // 净收益 4.0 > 阈值 1.5 → 入选
+        expect(result).not.toBeNull();
+        expect(result.weight).toBe(4.0);
+    });
+});

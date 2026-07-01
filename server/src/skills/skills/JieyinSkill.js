@@ -263,6 +263,8 @@ export class JieyinSkill extends ActiveSkill {
      */
     aiShouldActivate(player, context, gameState) {
         if (player.handCards.length < 2) return { activate: false, reason: 'not_enough_hand' };
+        // 迁移自 AIBrain.decideJieyin：自己 HP≥2 才发动（避免自损进濒死）
+        if (player.hp < 2) return { activate: false, reason: 'hp_too_low' };
         const selfWounded = player.hp < player.maxHp;
         const woundedMaleAllies = (gameState.players || []).filter(p =>
             !p.isDead && p.id !== player.id && p.gender === 'male' && p.hp < p.maxHp

@@ -337,25 +337,50 @@ export class LianhuanSkill extends ActiveSkill {
     }
 
     /**
-     * AI 选择目标（2026-06-11 补正：包含自己，铁索连环可以对自己使用）
-     *  - 优先选未连环的敌对角色（前 2 个）
-     *  - 如果没有足够敌对，回退到"对自己+ 1 个敌对"或"纯自己"
+     * AI 选择目标（v4：用户硬约束 — 优先竖置敌人，次选横置队友/自己）
+     *
+     * 策略：
+     *  1. 优先：竖置的敌人（chained=false 的敌人）→ 横置他们以传导伤害
+     *     - 选 hp 最低的敌人（更容易被传导伤害击杀）
+     *  2. 次选：横置的队友/自己（chained=true）→ 解除横置以停止传导
+     *     - 优先解除自己的横置，其次解除 hp 最低的队友
+     *  3. 兜底：null（不选目标）
+     *
+     * 注意：ActionDecisionEngine 期望 aiSelectTarget 返回单个 Player（与 BaseSkill 接口一致）。
+     * 连环实际可选 1-2 名角色，AI 决策时选1个最优目标；
+     * 如需选2个目标，可在 onActivateSkill 流程中通过 ctx.additionalData 补充。
+     *
+     * @returns {Player|null} 单个目标玩家，null = 不选目标
      */
     aiSelectTarget(player, candidates, context, gameState) {
         const e = this.engine;
+        if (!e?.aiBrain) return null;
+        const aiBrain = e.aiBrain;
         const allTargets = (candidates?.length > 0 ? candidates : e.players).filter(p => !p.isDead);
+        if (allTargets.length === 0) return null;
 
-        // 1. 优先：2 个未连环的敌对
-        const enemies = allTargets.filter(p => p.id !== player.id && !p.chained);
-        if (enemies.length >= 2) {
-            return enemies.slice(0, 2);
+        // 1. 优先：竖置的敌人（chained=false 的敌人，横置他们以传导伤害）
+        const verticalEnemies = allTargets.filter(p =>
+            p.id !== player.id && aiBrain.isEnemy(player, p) && !p.chained
+        );
+        if (verticalEnemies.length > 0) {
+            // 选 hp 最低的敌人（更容易被传导伤害击杀）
+            return verticalEnemies.sort((a, b) => a.hp - b.hp)[0];
         }
-        // 2. 次选：1 个未连环敌对 + 自己
-        if (enemies.length === 1) {
-            return [enemies[0], player];
+
+        // 2. 次选：横置的队友/自己（chained=true，解除他们的横置以停止传导）
+        const chainedAllies = allTargets.filter(p =>
+            (p.id === player.id || !aiBrain.isEnemy(player, p)) && p.chained
+        );
+        if (chainedAllies.length > 0) {
+            // 优先解除自己的横置，其次解除 hp 最低的队友
+            const self = chainedAllies.find(p => p.id === player.id);
+            if (self) return self;
+            return chainedAllies.sort((a, b) => a.hp - b.hp)[0];
         }
-        // 3. 兜底：对自己（横置/重置自己）
-        return [player];
+
+        // 3. 兜底：null（不选目标）
+        return null;
     }
 }
 

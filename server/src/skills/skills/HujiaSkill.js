@@ -107,6 +107,43 @@ export class HujiaSkill extends BaseSkill {
     }
 
     /**
+     * AI 是否应该发动护驾（v4 新增）
+     *
+     * 用户硬约束：被触发的 AI 玩家需判断主公是不是跟自己同一派
+     * 判断逻辑：
+     *   1. player 必须是曹操主公+魏势力（即"主公是否魏势力"判断）
+     *   2. 场上必须有其他魏势力角色可响应
+     *   3. 至少有一个 helper 能提供闪（手牌有闪 / 龙胆杀当闪）
+     *
+     * 注：护驾触发 askingForShan 时点，由 GameEngine 路由到本类的 onAskingForShan。
+     *     aiShouldActivate 在 ActionDecisionEngine 收集候选时被调用（虽护驾为触发型，
+     *     本方法主要作为文档化的判断逻辑 + 未来扩展点）。
+     *
+     * @param {Player} player - 当前 AI 玩家（曹操主公）
+     * @returns {{ activate: boolean, reason?: string }}
+     */
+    aiShouldActivate(player, context, gameState) {
+        if (!player || player.isDead) {
+            return { activate: false, reason: 'dead' };
+        }
+        // 1. 必须是曹操主公+魏势力
+        if (!this._isValidLord(player)) {
+            return { activate: false, reason: 'not_valid_lord' };
+        }
+        // 2. 场上必须有其他魏势力角色可响应
+        const weiHelpers = this._findWeiHelpers(player);
+        if (weiHelpers.length === 0) {
+            return { activate: false, reason: 'no_wei_helpers' };
+        }
+        // 3. 至少有一个 helper 能提供闪
+        const canProvideShan = weiHelpers.some(h => this._canProvideShan(h));
+        if (!canProvideShan) {
+            return { activate: false, reason: 'no_helper_with_shan' };
+        }
+        return { activate: true, reason: 'wei_lord_with_helpers' };
+    }
+
+    /**
      * 检查玩家是否是曹操主公 + 魏势力
      */
     _isValidLord(player) {
