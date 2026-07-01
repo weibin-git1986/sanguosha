@@ -1247,12 +1247,14 @@ class NetworkGameMixin {
                     }
                 });
             } else if (responseType === 'qinglong_continue') {
-                const { availableCards } = data;
+                const { availableCards, maxPick } = data;
                 const qlMsg = reason || '青龙偃月刀：是否继续出杀？';
                 this.game.showOnlineResponseDialog(buildDialogOptions({
                     title: '青龙偃月刀',
                     reason: qlMsg,
-                    message: qlMsg
+                    message: qlMsg,
+                    maxPick: maxPick || 1,
+                    availableCards: availableCards || null
                 }));
             } else if (responseType === 'qilin_discard') {
                 const { availableHorses } = data;

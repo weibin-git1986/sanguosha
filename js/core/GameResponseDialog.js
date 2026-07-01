@@ -411,6 +411,65 @@ class GameResponseDialog {
         return cards;
     }
 
+    /**
+     * 合牌出杀弹窗（丈八蛇矛：2 张手牌当杀）
+     *
+     * 用于：
+     * - 借刀杀人 responseType='sha' 无单卡可用时
+     * - 青龙偃月刀续杀 responseType='qinglong_continue' 合牌模式
+     *
+     * 发送协议：sendResponse('sha', null, { cardIds: [id1, id2], convertedBy: 'zhangba' })
+     *
+     * @param {object} g - Game 实例
+     * @param {string} responseType - 响应类型
+     * @param {object} localPlayer - 本地玩家
+     * @param {number} timeout - 超时时间
+     * @param {string} title - 弹窗标题
+     * @param {string} message - 提示信息
+     */
+    _showCombineShaDialog(g, responseType, localPlayer, timeout, title, message) {
+        const handCards = localPlayer.handCards || [];
+        if (handCards.length < 2) {
+            g.log(`你的手牌不足两张，无法发动【丈八蛇矛】`, 'system');
+            if (g.networkAdapter) {
+                g.networkAdapter.sendResponse('pass', null);
+            }
+            return;
+        }
+
+        if (g.onlineUI) {
+            g.onlineUI.startResponseTimer(timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30));
+        }
+
+        g.openMultiCardSelectDialog(
+            title || '丈八蛇矛',
+            message || '请选择两张手牌当【杀】使用（丈八蛇矛）',
+            handCards,
+            2,
+            (result) => {
+                if (g.onlineUI) {
+                    g.onlineUI.stopResponseTimer();
+                }
+                if (result.confirmed && result.cards && result.cards.length === 2) {
+                    const cardNames = result.cards.map(c => `【${c.name || c.key}】`).join('+');
+                    g.log(`你发动【丈八蛇矛】将${cardNames}当【杀】使用`, 'skill');
+                    if (g.networkAdapter) {
+                        g.networkAdapter.sendResponse('sha', null, {
+                            cardIds: result.cards.map(c => c.id),
+                            convertedBy: 'zhangba'
+                        });
+                    }
+                    g.animateResponseCard({ key: 'sha', name: '杀' }, localPlayer);
+                } else {
+                    g.log(`你选择不响应`, 'system');
+                    if (g.networkAdapter) {
+                        g.networkAdapter.sendResponse('pass', null);
+                    }
+                }
+            }
+        );
+    }
+
     selectResponseCard(cardEl, card) {
         if (typeof soundManager !== 'undefined') soundManager.playSelect();
 
@@ -632,6 +691,14 @@ class GameResponseDialog {
                 // 杀响应：复用共用接口 getAvailableConverts('sha', player) 获取转换规则
                 // 与 shan/qinglong_continue 分支使用完全一致的统一架构，避免硬编码技能 ID
                 cards = this._collectResponseCardsWithConverts('sha', localPlayer);
+                // 合牌检测：无单卡可用 + 装备丈八蛇矛 + 手牌>=2 → 走多选弹窗
+                if (cards.length === 0) {
+                    const hasZhangba = localPlayer.equips && localPlayer.equips.weapon &&
+                        localPlayer.equips.weapon.key === 'zhangba';
+                    if (hasZhangba && (localPlayer.handCards || []).length >= 2) {
+                        return this._showCombineShaDialog(g, responseType, localPlayer, timeout, title || '出杀', reason);
+                    }
+                }
                 break;
             case 'tao':
                 // 桃 响应：真桃 + 酒诗(酒当桃自救) + 急救(红色非桃当桃，回合外)
@@ -734,6 +801,10 @@ class GameResponseDialog {
                 // 青龙偃月刀续杀：复用 'sha' 的转换规则（武圣红牌/龙胆闪/丈八蛇矛合牌）
                 // 与 sha/shan 分支使用完全一致的统一架构
                 cards = this._collectResponseCardsWithConverts('sha', localPlayer);
+                // 合牌检测：服务端 maxPick > 1 表示合牌模式（仅丈八蛇矛）
+                if (options.maxPick > 1 && cards.length === 0) {
+                    return this._showCombineShaDialog(g, responseType, localPlayer, timeout, '青龙偃月刀', '请选择两张手牌当【杀】续杀（丈八蛇矛）');
+                }
                 break;
             case 'discard':
                 cards = localPlayer.handCards.slice();
