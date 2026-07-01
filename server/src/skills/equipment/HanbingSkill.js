@@ -91,11 +91,14 @@ export class HanbingSkill extends EquipmentSkill {
 
         if (!useHanbing) return;
 
-        // 随机弃 2 张目标牌（与原内联代码完全等价）
+        // 修复 P0：原随机弃目标 2 张牌，改为按价值最高弃置（优先弃对方关键牌）
+        // targetCards 结构：[{ card, zone }]，需提取 card 做价值排序
+        const sortedByValue = [...targetCards].sort((a, b) => {
+            return this.evaluateCardValue(b.card, target, null) - this.evaluateCardValue(a.card, target, null);
+        });
+        const toDiscard = sortedByValue.slice(0, 2);
         const discarded = [];
-        for (let i = 0; i < 2 && targetCards.length > 0; i++) {
-            const idx = Math.floor(Math.random() * targetCards.length);
-            const cardInfo = targetCards.splice(idx, 1)[0];
+        for (const cardInfo of toDiscard) {
             await e.removeCardFromTarget(target, cardInfo);
             discarded.push(cardInfo.card.toJSON ? cardInfo.card.toJSON() : cardInfo.card);
         }

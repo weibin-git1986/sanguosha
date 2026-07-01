@@ -267,8 +267,10 @@ describe('法恩 (faen) - 完整发动流程（翻面 + 横置）', () => {
 
 // ==================== 5. AI 决策 ====================
 describe('法恩 (faen) - AI 决策', () => {
-    it('默认发动（有 affected）', async () => {
+    it('默认发动（有 affected 且为友军）', async () => {
         const e = makeEngine();
+        // 修复 P0 后法恩需检查目标是否友军，mock aiBrain.isTeammate 返回 true
+        e.aiBrain = { isTeammate: () => true, isEnemy: () => false };
         const chenqun = makePlayer('p1', { skills: ['法恩'] });
         e.players.push(chenqun);
 
@@ -276,6 +278,18 @@ describe('法恩 (faen) - AI 决策', () => {
         const result = await skill.aiShouldActivate(chenqun, { player: { id: 'p2' } }, e);
         expect(result.activate).toBe(true);
         expect(result.reason).toContain('faen');
+    });
+
+    it('目标是敌人时不发动（P0 修复）', async () => {
+        const e = makeEngine();
+        e.aiBrain = { isTeammate: () => false, isEnemy: () => true };
+        const chenqun = makePlayer('p1', { skills: ['法恩'] });
+        e.players.push(chenqun);
+
+        const skill = new FaenSkill(FAEN_META, e);
+        const result = await skill.aiShouldActivate(chenqun, { player: { id: 'p2' } }, e);
+        expect(result.activate).toBe(false);
+        expect(result.reason).toBe('target_is_enemy');
     });
 
     it('陈群死亡时返回 activate=false', async () => {

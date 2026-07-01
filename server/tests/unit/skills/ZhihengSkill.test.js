@@ -301,12 +301,14 @@ describe('ZhihengSkill - AI 决策', () => {
         expect(result.reason).toBe('normal');
     });
 
-    it('aiSelectCard: 弃所有手牌', () => {
+    it('aiSelectCard: 手牌≤2时弃价值最低的1张', () => {
         const c1 = makeCard({ id: 'c1' });
         const c2 = makeCard({ id: 'c2' });
         const player = makePlayer('p1', { handCards: [c1, c2] });
         const result = skill.aiSelectCard(player, [c1, c2], {}, {});
-        expect(result).toEqual([c1, c2]);
+        // 修复 P0：手牌≤2时只弃价值最低的1张（保留关键牌）
+        expect(result.length).toBe(1);
+        expect(result[0].id).toBe('c1');
     });
 
     it('aiSelectTarget: 制衡无目标 → 返回 null', () => {

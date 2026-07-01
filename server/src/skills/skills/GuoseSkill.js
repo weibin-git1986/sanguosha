@@ -271,8 +271,10 @@ export class GuoseSkill extends ActiveSkill {
             return { activate: false, reason: 'no_diamond_card' };
         }
         const e = this.engine;
+        // 修复 P0：原变量名 enemies 但未过滤敌我，可能把乐不思蜀放给友军
         const enemies = e.players.filter(p =>
             !p.isDead && p.id !== player.id &&
+            this.isEnemy(player, p) &&
             !(p.judgeCards && p.judgeCards.some(j => j.key === 'lebusishu'))
         );
         if (enemies.length === 0) {
@@ -282,20 +284,25 @@ export class GuoseSkill extends ActiveSkill {
     }
 
     /**
-     * AI 选择卡牌（默认第一张可转换的方块牌）
+     * AI 选择卡牌（选价值最低的方块牌）
      */
     aiSelectCard(player, candidates, context, gameState) {
         const convertibleCards = this.getConvertibleCards(player);
-        return convertibleCards[0] || null;
+        if (convertibleCards.length === 0) return null;
+        // 修复 P2：原取第一张，改为选价值最低的
+        const lowest = this.pickLowestValueCards(convertibleCards, player, 1, gameState);
+        return lowest[0] || convertibleCards[0];
     }
 
     /**
-     * AI 选择目标（没有乐不思蜀的敌对角色中手牌最多的）
+     * AI 选择目标（没有乐不思蜀的敌人中手牌最多的）
      */
     aiSelectTarget(player, candidates, context, gameState) {
         const e = this.engine;
+        // 修复 P0：原未过滤敌我，可能选友军
         const enemies = (candidates?.length > 0 ? candidates : e.players).filter(p =>
             !p.isDead && p.id !== player.id &&
+            this.isEnemy(player, p) &&
             !(p.judgeCards && p.judgeCards.some(j => j.key === 'lebusishu'))
         );
         if (enemies.length === 0) return null;

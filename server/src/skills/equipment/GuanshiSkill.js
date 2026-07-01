@@ -81,13 +81,8 @@ export class GuanshiSkill extends EquipmentSkill {
 
         if (!useGuanshi) return;
 
-        // 随机弃 2 张手牌
-        const handCardsCopy = [...handCards];
-        const luoyingCards = [];
-        for (let i = 0; i < 2 && handCardsCopy.length > 0; i++) {
-            const idx = Math.floor(Math.random() * handCardsCopy.length);
-            luoyingCards.push(handCardsCopy.splice(idx, 1)[0]);
-        }
+        // 修复 P0：原随机弃 2 张手牌，改为按价值最低弃置（避免弃掉闪/桃等关键牌）
+        const luoyingCards = this.pickLowestValueCards(handCards, player, 2);
         const discarded = luoyingCards.map(c => c.toJSON ? c.toJSON() : c);
         for (const c of luoyingCards) {
             await e.discardCard(player, c, { reason: 'guanshi' });

@@ -74,6 +74,8 @@ export class JieyinSkill extends ActiveSkill {
 
         // 3. 守卫：自己或至少一名已受伤男性队友存在
         const selfWounded = self.hp < self.maxHp;
+        // 修复 P0：原 woundedMaleAllies 未过滤敌我，AI 路径可能治疗敌方男性
+        // 人类玩家路径：保留全部受伤男性（玩家可自选）；AI 路径在 aiPick 中过滤
         const woundedMaleAllies = e.players.filter(p =>
             !p.isDead && p.id !== self.id && p.gender === 'male' && p.hp < p.maxHp
         );
@@ -124,10 +126,12 @@ export class JieyinSkill extends ActiveSkill {
                     },
                     pickFrom: 'target',  // 修复（2026-06-29）：'player' 非有效值，应为 'target'
                     aiPick: () => {
-                        // AI 选 hp 最少者
-                        const candidates = selfWounded
+                        // AI 选 hp 最少者（修复 P0：过滤敌我，仅治疗友军/自己）
+                        const allCandidates = selfWounded
                             ? [self, ...woundedMaleAllies]
                             : woundedMaleAllies;
+                        const candidates = allCandidates.filter(c => this.isAlly(self, c));
+                        if (candidates.length === 0) return { used: false };
                         const minHp = Math.min(...candidates.map(c => c.hp));
                         const picked = candidates.find(c => c.hp === minHp);
                         return { used: true, targetId: picked.id };
@@ -266,8 +270,10 @@ export class JieyinSkill extends ActiveSkill {
         // 迁移自 AIBrain.decideJieyin：自己 HP≥2 才发动（避免自损进濒死）
         if (player.hp < 2) return { activate: false, reason: 'hp_too_low' };
         const selfWounded = player.hp < player.maxHp;
+        // 修复 P0：原 woundedMaleAllies 未过滤敌我，可能治疗敌方男性
         const woundedMaleAllies = (gameState.players || []).filter(p =>
-            !p.isDead && p.id !== player.id && p.gender === 'male' && p.hp < p.maxHp
+            !p.isDead && p.id !== player.id && p.gender === 'male' && p.hp < p.maxHp &&
+            this.isAlly(player, p)
         );
         if (!selfWounded && woundedMaleAllies.length === 0) {
             return { activate: false, reason: 'no_target' };

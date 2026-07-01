@@ -317,8 +317,9 @@ export class MiejiSkill extends ActiveSkill {
             return { activate: false, reason: 'no_black_trick' };
         }
         const e = this.engine;
+        // 修复 P0：原未过滤敌我，可能让友军弃牌
         const targets = e.players.filter(p =>
-            !p.isDead && p.id !== player.id && this._playerHasAnyCard(p)
+            !p.isDead && p.id !== player.id && this.isEnemy(player, p) && this._playerHasAnyCard(p)
         );
         if (targets.length === 0) {
             return { activate: false, reason: 'no_target' };

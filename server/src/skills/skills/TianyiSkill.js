@@ -105,8 +105,17 @@ export class TianyiSkill extends ActiveSkill {
             // 修复（2026-06-29）：emitData 中 candidates 应为 availableTargets（与客户端对齐）
             const target = await e.requestPlayerChoice(player, 'tianyi_target', {
                 aiChoice: () => {
-                    // AI 策略：选手牌数接近的玩家（拼点更可能赢）+ 血量低的优先
-                    return { target: otherPlayers[0] };
+                    // 修复 P0：原取 otherPlayers[0]，未过滤敌我
+                    // AI 策略：优先选敌人中手牌数最少且血量最低的（拼点更可能赢 + 击杀收益）
+                    const enemies = otherPlayers.filter(p => this.isEnemy(player, p));
+                    if (enemies.length === 0) return { target: null };
+                    const sorted = [...enemies].sort((a, b) => {
+                        // 手牌少优先（拼点更可能赢）+ 血量低优先
+                        const handDiff = (a.handCards?.length || 0) - (b.handCards?.length || 0);
+                        if (handDiff !== 0) return handDiff;
+                        return a.hp - b.hp;
+                    });
+                    return { target: sorted[0] };
                 },
                 emitData: {
                     reason: '请选择拼点目标',

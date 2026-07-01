@@ -98,7 +98,11 @@ export class FaenSkill extends ActiveSkill {
         if (!ctx?.player) {
             return { activate: false, reason: 'no_target' };
         }
-        // 法恩默认是给予队友摸牌，AI 决策交给上层
+        // 修复 P0：原永远 true，未检查目标是否队友
+        // 法恩触发场景通常是角色被翻面/横置，若目标是敌人则不应给其摸牌
+        if (!this.isAlly(player, ctx.player)) {
+            return { activate: false, reason: 'target_is_enemy' };
+        }
         return { activate: true, reason: 'faen_smart' };
     }
 }

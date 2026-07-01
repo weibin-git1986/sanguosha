@@ -187,9 +187,9 @@ export class TuxiSkill extends ActiveSkill {
      * 2026-06-28 用户指示：更激进策略（敌人大于等于1才发动）
      */
     aiShouldActivate(player, context, gameState) {
-        // 提取有效目标
+        // 提取有效目标：有手牌的敌人（修复 P0：原未过滤敌我，可能偷友军牌）
         const validTargets = (gameState?.players || this.engine.players).filter(p =>
-            !p.isDead && p.id !== player.id && p.handCards.length > 0
+            !p.isDead && p.id !== player.id && p.handCards.length > 0 && this.isEnemy(player, p)
         );
         const decision = this._decideTuxiForAI(player, validTargets);
         return decision

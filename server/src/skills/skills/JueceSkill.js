@@ -84,9 +84,11 @@ export class JueceSkill extends ActiveSkill {
             extraEmitData: { availableTargets: lostCardTargets.map(p => ({ id: p.id, name: p.name })) },
             pickFrom: 'target',
             aiPick: () => {
-                // AI 选 hp 最少者（最大化收益）
-                const minHp = Math.min(...lostCardTargets.map(p => p.hp));
-                const picked = lostCardTargets.find(p => p.hp === minHp);
+                // AI 选 hp 最少者（修复 P0：仅对敌人发动，避免误伤队友）
+                const enemies = lostCardTargets.filter(p => this.isEnemy(self, p));
+                if (enemies.length === 0) return { used: false };
+                const minHp = Math.min(...enemies.map(p => p.hp));
+                const picked = enemies.find(p => p.hp === minHp);
                 return { used: true, targetId: picked.id };
             }
         });
@@ -120,8 +122,10 @@ export class JueceSkill extends ActiveSkill {
      * @returns {{ activate: boolean, reason?: string }}
      */
     aiShouldActivate(player, context, gameState) {
+        // 修复 P0：原未过滤敌我，可能对失去过牌的队友造成伤害
         const lostCardTargets = (gameState.players || []).filter(p =>
-            !p.isDead && p.id !== player.id && (p.lostCardsThisTurn || 0) > 0
+            !p.isDead && p.id !== player.id && (p.lostCardsThisTurn || 0) > 0 &&
+            this.isEnemy(player, p)
         );
         if (lostCardTargets.length === 0) {
             return { activate: false, reason: 'no_target' };

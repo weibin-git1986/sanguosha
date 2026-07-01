@@ -99,10 +99,13 @@ export class LeijiSkill extends ActiveSkill {
                 extraEmitData: { availableTargets: leijiTargets.map(p => ({ id: p.id, name: p.name })) },
                 pickFrom: 'target',
                 aiPick: () => {
-                    // AI 策略：优先选敌人
-                    const enemies = leijiTargets.filter(p => !e.isTeammate(self.id, p.id));
+                    // 修复 P0：原用 Math.random() 随机选，与注释"敌人优先"不符
+                    // 策略：敌人优先，敌人为空时选 hp 最低的友军（25%概率可能劈到自己，保留自保能力）
+                    const enemies = leijiTargets.filter(p => this.isEnemy(self, p));
                     const pool = enemies.length > 0 ? enemies : leijiTargets;
-                    return { used: true, targetId: pool[Math.floor(Math.random() * pool.length)].id };
+                    // 选 hp 最低者（最大化击杀收益 / 最小化友军误伤）
+                    const sorted = [...pool].sort((a, b) => a.hp - b.hp);
+                    return { used: true, targetId: sorted[0].id };
                 }
             });
             if (leijiResp.used && leijiResp.targetId) {

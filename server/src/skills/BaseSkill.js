@@ -585,6 +585,144 @@ export class BaseSkill {
         return null;
     }
 
+    // ============================================
+    // AI 辅助方法（v4 新增，供技能类复用）
+    // ============================================
+    // 统一封装阵营判定和卡牌价值评估，避免各技能类重复实现。
+    // 包装 AIBrain 已有基础设施，单点修改即可影响所有技能类。
+    // ============================================
+
+    /**
+     * 判断 target 是否为 player 的敌人
+     * 包装 AIBrain.isEnemy，供技能类统一调用
+     * @param {Player} player - 发动者
+     * @param {Player} target - 待判断目标
+     * @returns {boolean}
+     */
+    isEnemy(player, target) {
+        const aiBrain = this.engine?.aiBrain;
+        if (!aiBrain || typeof aiBrain.isEnemy !== 'function') {
+            // 兜底：无 aiBrain 时按 id 判断（非自己即敌人）
+            return player.id !== target?.id;
+        }
+        return aiBrain.isEnemy(player, target);
+    }
+
+    /**
+     * 判断 target 是否为 player 的友军（含自己）
+     * 包装 AIBrain.isTeammate，供技能类统一调用
+     * @param {Player} player - 发动者
+     * @param {Player} target - 待判断目标
+     * @returns {boolean}
+     */
+    isAlly(player, target) {
+        const aiBrain = this.engine?.aiBrain;
+        if (!aiBrain || typeof aiBrain.isTeammate !== 'function') {
+            // 兜底：无 aiBrain 时按 id 判断（自己是友军）
+            return player.id === target?.id;
+        }
+        return aiBrain.isTeammate(player, target);
+    }
+
+    /**
+     * 评估卡牌价值（EVU 制，1 血 = 2 牌 = 2 EVU）
+     *
+     * 当前为框架实现（简单分值表），后续需按"净收益换算"思路细化：
+     * - 基本牌：杀/闪/桃/酒，依据出牌阶段、血量、已有数量动态调整
+     * - 锦囊牌：按"消耗1张-收益N张+伤害/控制换算"计算净收益
+     * - 装备牌：基础价值高（牌组中数量少）+ 技能联动加成
+     *
+     * 价值尺度参考：
+     * - 1 张牌 = 1 EVU
+     * - 1 点伤害 = 2 EVU
+     * - 1 点回血 = 2 EVU（仅非满血时）
+     *
+     * @param {Card} card - 卡牌对象
+     * @param {Player} player - 持有者（用于血量/手牌数/装备联动判断）
+     * @param {object} [gameState] - 场面状态（可选，用于动态调整）
+     * @returns {number} 卡牌价值（EVU）
+     */
+    evaluateCardValue(card, player, gameState) {
+        if (!card) return 0;
+        const key = card.key || card.name;
+        if (!key) return 1;
+
+        // 框架实现：简单分值表（后续细化）
+        // 价值从低到高：重复防御牌 < 满血桃 < 普通锦囊 < 装备 < 关键防御牌
+        const VALUE_TABLE = {
+            // 基本牌
+            sha: 2.0,           // 首杀价值高（框架值，后续按出牌阶段动态调整）
+            shan: 1.5,          // 留1张防御（框架值，后续按已有数量递减）
+            tao: player?.hp < player?.maxHp ? 2.5 : 0.3,  // 非满血高价值
+            jiu: player?.hp <= 2 ? 2.5 : 1.0,
+            huosha: 2.3,        // 火杀（属性克制加成）
+            leisha: 2.3,        // 雷杀
+            // 非延时锦囊
+            wuzhong: 1.5,       // 无中生有：净收益1张
+            shunshou: 1.2,      // 顺手牵羊：消耗1获得1+额外价值
+            guohe: 1.0,         // 过河拆桥：消耗1拆1（净收益0但削弱对方）
+            juedou: 1.0,        // 决斗：最大2EVU伤害
+            nanman: 1.0,        // 南蛮入侵：AOE（后续按敌我数动态调整）
+            wanjian: 1.0,       // 万箭齐发：AOE
+            taoyuan: 0.8,       // 桃园结义：AOE回血
+            wugu: 0.8,          // 五谷丰登：AOE摸牌
+            wuxie: 1.5,         // 无懈可击：关键时刻抵消
+            jiedao: 1.0,        // 借刀杀人
+            huogong: 1.0,       // 火攻
+            tiesuo: 0.6,        // 铁索连环（无属性配合时价值低）
+            // 延时锦囊
+            lebusishu: 1.5,     // 乐不思蜀
+            bingliang: 1.5,     // 兵粮寸断
+            shandian: 0.5,      // 闪电
+            // 装备牌（基础价值高，后续加技能联动加成）
+            zhangba: 2.5, qinglong: 2.3, guanshi: 2.0, gudingdao: 2.0,
+            qilin: 2.0, cixiong: 2.0, zhuque: 2.2, zhuge: 2.5,
+            fangtian: 2.0, bagua: 2.5, tengjia: 2.5, renwang: 2.2,
+            qinggang: 2.0, baiyin: 2.2,
+            horsePlus: 1.5, horseMinus: 1.5,
+        };
+
+        let value = VALUE_TABLE[key];
+        if (value === undefined) {
+            // 装备牌通用兜底
+            if (card.type === 'equip') value = 2.0;
+            else value = 1.0;
+        }
+
+        return value;
+    }
+
+    /**
+     * 从候选牌中选出价值最低的 N 张（用于弃牌/给牌/转换牌场景）
+     * @param {Card[]} candidates - 候选牌列表
+     * @param {Player} player - 持有者
+     * @param {number} count - 需要选出的数量
+     * @param {object} [gameState] - 场面状态
+     * @returns {Card[]} 价值最低的 N 张牌（升序排列）
+     */
+    pickLowestValueCards(candidates, player, count, gameState) {
+        if (!candidates || candidates.length === 0 || count <= 0) return [];
+        const sorted = [...candidates].sort((a, b) => {
+            return this.evaluateCardValue(a, player, gameState) - this.evaluateCardValue(b, player, gameState);
+        });
+        return sorted.slice(0, Math.min(count, sorted.length));
+    }
+
+    /**
+     * 从候选牌中选出价值最高的 N 张（用于拆对方牌/弃对方牌场景）
+     * @param {Card[]} candidates - 候选牌列表
+     * @param {number} count - 需要选出的数量
+     * @returns {Card[]} 价值最高的 N 张牌（降序排列）
+     */
+    pickHighestValueCards(candidates, count) {
+        if (!candidates || candidates.length === 0 || count <= 0) return [];
+        const player = null; // 拆对方牌时不考虑对方手牌数等动态因素
+        const sorted = [...candidates].sort((a, b) => {
+            return this.evaluateCardValue(b, player, null) - this.evaluateCardValue(a, player, null);
+        });
+        return sorted.slice(0, Math.min(count, sorted.length));
+    }
+
     // ==================== 序列化 ====================
 
     toJSON() {

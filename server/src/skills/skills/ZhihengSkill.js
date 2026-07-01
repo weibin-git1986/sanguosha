@@ -212,10 +212,29 @@ export class ZhihengSkill extends ActiveSkill {
     }
 
     /**
-     * AI 选择卡牌（弃所有手牌，旧逻辑兜底）
+     * AI 选择卡牌（修复 P0：原弃所有手牌，改为保留高价值牌，弃价值最低的牌）
+     *
+     * 策略：保留桃/无懈/闪等关键防御牌，弃置价值较低的牌
+     * 数量：弃置手牌数的一半（向下取整，至少1张），保留一半
+     * 特殊：手牌≤2时不弃（制衡至少需要弃1张才有意义，但手牌少时保留更安全）
      */
     aiSelectCard(player, candidates, context, gameState) {
-        return player.handCards.slice();
+        const handCards = player.handCards || [];
+        if (handCards.length === 0) return [];
+
+        // 按价值升序排序
+        const sorted = [...handCards].sort((a, b) => {
+            return this.evaluateCardValue(a, player, gameState) - this.evaluateCardValue(b, player, gameState);
+        });
+
+        // 弃置数量：手牌数的一半（向下取整，至少1张，最多手牌数-1）
+        // 手牌≤2时不弃（保留），手牌3-4弃1张，手牌5-6弃2张，以此类推
+        if (handCards.length <= 2) {
+            // 手牌少时只弃最低价值的1张（制衡需弃至少1张才能摸）
+            return [sorted[0]];
+        }
+        const discardCount = Math.max(1, Math.floor(handCards.length / 2));
+        return sorted.slice(0, discardCount);
     }
 
     /**

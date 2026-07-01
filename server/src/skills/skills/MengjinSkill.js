@@ -121,14 +121,14 @@ export class MengjinSkill extends ActiveSkill {
                 return { fallback: true };
             },
             aiChoice: () => {
-                // AI 策略：手牌优先（手牌价值更高）→ 但实际是放弃对方的手牌，AI 倾向弃装备（更稳）
+                // 修复 P0：原随机选，改为按价值最高选（弃对方关键牌）
+                // 优先弃装备（更稳），装备内按价值最高，无装备则弃手牌中价值最高
                 const equipCards = allCards.filter(c =>
                     EQUIP_SLOTS.some(slot => target.equipments?.[slot]?.id === c.id)
                 );
-                if (equipCards.length > 0) {
-                    return { card: equipCards[Math.floor(Math.random() * equipCards.length)] };
-                }
-                return { card: allCards[Math.floor(Math.random() * allCards.length)] };
+                const candidates = equipCards.length > 0 ? equipCards : allCards;
+                const highest = this.pickHighestValueCards(candidates, 1);
+                return { card: highest[0] || candidates[0] };
             }
         });
         if (!pickResult?.card) return;

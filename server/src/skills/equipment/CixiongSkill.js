@@ -106,7 +106,11 @@ export class CixiongSkill extends EquipmentSkill {
                 responseType: 'cixiong_discard',
                 reason: '雌雄双股剑效果：请选择一张手牌弃置',
                 extraEmitData: { handCardIds: targetHandCards.map(c => c.id) },
-                aiDecide: async () => ({ card: targetHandCards[Math.floor(Math.random() * targetHandCards.length)] })
+                aiDecide: async () => {
+                    // 修复 P0：原随机选一张，改为选价值最低的（目标自己弃牌，保留高价值牌）
+                    const lowest = this.pickLowestValueCards(targetHandCards, target, 1);
+                    return { card: lowest[0] || targetHandCards[0] };
+                }
             });
             let discardCard = pickResp.cardId ? targetHandCards.find(c => c.id === pickResp.cardId) : null;
             if (!discardCard) discardCard = targetHandCards[0];

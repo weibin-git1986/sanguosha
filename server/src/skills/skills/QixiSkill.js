@@ -180,10 +180,11 @@ export class QixiSkill extends ActiveSkill {
         if (convertibleCards.length === 0) {
             return { activate: false, reason: 'no_black_card' };
         }
-        // 迁移自 AIBrain.decideQixi：有可拆目标（敌人中有手牌/装备/判定牌的角色）
+        // 修复 P0：原有可拆目标检查未过滤敌我，可能拆友军牌
         const players = (gameState?.players) || (this.engine?.players) || [];
         const hasDismantleTarget = players.some(p =>
             !p.isDead && p.id !== player.id &&
+            this.isEnemy(player, p) &&
             ((p.handCards && p.handCards.length > 0) ||
              (p.equipments && (p.equipments.weapon || p.equipments.armor ||
               p.equipments.horseMinus || p.equipments.horsePlus)) ||
@@ -196,20 +197,25 @@ export class QixiSkill extends ActiveSkill {
     }
 
     /**
-     * AI 选择卡牌（选第一张可转换的牌）
+     * AI 选择卡牌（选价值最低的黑色牌）
      */
     aiSelectCard(player, candidates, context, gameState) {
         const convertibleCards = this.getConvertibleCards(player);
-        return convertibleCards[0] || null;
+        if (convertibleCards.length === 0) return null;
+        // 修复 P2：原取第一张，改为选价值最低的
+        const lowest = this.pickLowestValueCards(convertibleCards, player, 1, gameState);
+        return lowest[0] || convertibleCards[0];
     }
 
     /**
-     * AI 选择目标（按手牌数降序选敌对角色）
+     * AI 选择目标（按手牌数降序选敌人）
      */
     aiSelectTarget(player, candidates, context, gameState) {
         if (!candidates || candidates.length === 0) return null;
-        // 选手牌最多的敌对角色
-        const sorted = [...candidates].sort((a, b) => (b.handCards?.length || 0) - (a.handCards?.length || 0));
+        // 修复 P0：原未过滤敌我，可能选友军
+        const enemies = candidates.filter(p => this.isEnemy(player, p));
+        if (enemies.length === 0) return null;
+        const sorted = [...enemies].sort((a, b) => (b.handCards?.length || 0) - (a.handCards?.length || 0));
         return sorted[0];
     }
 }
