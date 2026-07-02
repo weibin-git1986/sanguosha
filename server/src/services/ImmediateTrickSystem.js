@@ -81,8 +81,19 @@ export class ImmediateTrickSystem {
             },
             aiDecide: async () => {
                 await e.aiWait(800, 400, 400);
-                // P39 修复：available[i] 是 CardQueryService.getTargetCards 返回的包装对象 { card, cardId, zone, slot }
-                // 必须返回 .card（真 Card 对象）才能让 requestResponse 读出 decision.card.id
+                // 使用通用辅助函数：拆对方 1 张牌，选价值最高（dismantle 场景）
+                const registry = e.skillRegistry;
+                if (registry && typeof registry.pickBestCardsForAction === 'function') {
+                    const best = registry.pickBestCardsForAction(available, {
+                        target,
+                        scenario: 'dismantle',
+                        count: 1,
+                        pick: 'high',
+                        context: { evaluator: player, gameState: e.getGameState() }
+                    });
+                    return { card: best[0]?.card || available[0].card };
+                }
+                // 兜底：随机选
                 return { card: available[Math.floor(Math.random() * available.length)].card };
             }
         });
@@ -127,8 +138,21 @@ export class ImmediateTrickSystem {
             },
             aiDecide: async () => {
                 await e.aiWait(800, 400, 400);
-                // P39 修复：available[i] 是 CardQueryService.getTargetCards 返回的包装对象 { card, cardId, zone, slot }
-                // 必须返回 .card（真 Card 对象）才能让 requestResponse 读出 decision.card.id
+                // 使用通用辅助函数：获取对方 1 张牌，选价值最高（take 场景）
+                // 自动考虑持有者 + 获取者的技能修饰器
+                const registry = e.skillRegistry;
+                if (registry && typeof registry.pickBestCardsForAction === 'function') {
+                    const best = registry.pickBestCardsForAction(available, {
+                        target,
+                        taker: player,
+                        scenario: 'take',
+                        count: 1,
+                        pick: 'high',
+                        context: { evaluator: player, gameState: e.getGameState() }
+                    });
+                    return { card: best[0]?.card || available[0].card };
+                }
+                // 兜底：随机选
                 return { card: available[Math.floor(Math.random() * available.length)].card };
             }
         });
@@ -342,22 +366,22 @@ export class ImmediateTrickSystem {
 
             let selectedCard = null;
 
-            const cardValues = {
-                'sha': 3, 'shan': 2, 'juedou': 3, 'nanman': 3, 'wanjian': 3,
-                'wugu': 2, 'taoyuan': 2, 'guohe': 2, 'shunshou': 3, 'wuxie': 4,
-                'lebusishu': 2, 'bingliang': 2, 'shandian': 1, 'huogong': 2, 'jiedao': 2
-            };
+            // 使用统一卡牌价值评估系统：五谷丰登选牌走 pickBestCardsForAction
+            // 走玩家自己的技能修饰器（self_use 场景），如关羽选红牌有武圣加成
             const pickBestCard = () => {
-                let bestCard = revealedCards[0];
-                let bestValue = 0;
-                for (const card of revealedCards) {
-                    const value = cardValues[card.key] || 1;
-                    if (value > bestValue) {
-                        bestValue = value;
-                        bestCard = card;
-                    }
+                const registry = e.skillRegistry;
+                if (registry && typeof registry.pickBestCardsForAction === 'function' && revealedCards.length > 0) {
+                    const best = registry.pickBestCardsForAction(revealedCards, {
+                        target: player,
+                        scenario: 'self_use',
+                        count: 1,
+                        pick: 'high',
+                        context: { evaluator: player, gameState: e.getGameState() }
+                    });
+                    return best[0] || revealedCards[0];
                 }
-                return bestCard;
+                // 兜底：取第一张
+                return revealedCards[0];
             };
 
             const wuguResp = await e.requestResponse(player, {

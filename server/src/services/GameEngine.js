@@ -3013,14 +3013,15 @@ export class GameEngine extends EventEmitter {
             } else if (pickFrom === 'targets' && availTargets.length > 0) {
                 result.targetIds = availTargets.map(t => t.id || t);
             } else if (pickFrom === 'card' && availCards.length > 0) {
-                const idx = Math.floor(Math.random() * availCards.length);
-                const c = availCards[idx];
+                // 使用统一卡牌价值评估系统：选价值最高的 1 张
+                // 走 player 自己的技能修饰器（self_use 场景）
+                const c = this._pickAvailCardForAI(player, availCards, 1)[0];
                 result.cardId = c.cardId || c.id || c;
             } else if (pickFrom === 'cards' && availCards.length > 0) {
-                // 合牌模式：选 maxPick 张牌
-                const idx = Math.floor(Math.random() * availCards.length);
-                const c = availCards[idx];
-                result.cardIds = [c.cardId || c.id || c];
+                // 合牌模式：选 maxPick 张价值最高的牌
+                const maxPick = extraEmitData.maxPick || 1;
+                const picked = this._pickAvailCardForAI(player, availCards, maxPick);
+                result.cardIds = picked.map(c => c.cardId || c.id || c);
             }
             return result;
         }
@@ -3072,6 +3073,41 @@ export class GameEngine extends EventEmitter {
             result.cardIds = resp.cardIds || (resp.cardId ? [resp.cardId] : null);
         }
         return result;
+    }
+
+    /**
+     * AI 通用卡牌选择辅助方法（askAndPick 内部调用）
+     *
+     * 优先走统一卡牌价值评估系统（SkillRegistry.pickBestCardsForAction），
+     * 无 registry 或 availCards 格式不支持时退化为随机选。
+     *
+     * @param {Player} player - AI 玩家
+     * @param {Array} availCards - 候选牌（Card 对象或 {cardId, ...} 包装）
+     * @param {number} count - 选出数量
+     * @returns {Array} 排序后的前 N 张牌（与输入格式一致）
+     */
+    _pickAvailCardForAI(player, availCards, count) {
+        if (!availCards || availCards.length === 0 || count <= 0) return [];
+        const registry = this.skillRegistry;
+        if (registry && typeof registry.pickBestCardsForAction === 'function') {
+            // 检测格式：纯 Card 对象（有 key 字段）或 {cardId, ...} 包装
+            const isCardObj = availCards.length > 0 && availCards[0].key;
+            if (isCardObj) {
+                const ctx = { evaluator: player, scenario: 'self_use', gameState: this.getGameState?.() };
+                return registry.pickBestCardsForAction(availCards, {
+                    target: player,
+                    scenario: 'self_use',
+                    count,
+                    pick: 'high',
+                    context: ctx
+                });
+            }
+            // {cardId, ...} 包装格式：无法评估价值，按原顺序取前 N 张
+            return availCards.slice(0, Math.min(count, availCards.length));
+        }
+        // 兜底：随机选
+        const shuffled = [...availCards].sort(() => Math.random() - 0.5);
+        return shuffled.slice(0, Math.min(count, shuffled.length));
     }
 
     /**

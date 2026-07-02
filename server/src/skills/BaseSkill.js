@@ -693,34 +693,266 @@ export class BaseSkill {
     }
 
     /**
-     * 从候选牌中选出价值最低的 N 张（用于弃牌/给牌/转换牌场景）
-     * @param {Card[]} candidates - 候选牌列表
-     * @param {Player} player - 持有者
-     * @param {number} count - 需要选出的数量
-     * @param {object} [gameState] - 场面状态
-     * @returns {Card[]} 价值最低的 N 张牌（升序排列）
+     * 评估未展示手牌的默认价值
+     *
+     * 当对方手牌未展示时（如过河拆桥/顺手牵羊的目标手牌），
+     * 不能假设知道卡牌内容，应以统一的默认值计算。
+     *
+     * 默认 1.0 EVU（1 张牌 = 1 EVU 基准），子类可重写以提供更精细的默认值。
+     *
+     * @param {Card} card - 卡牌对象（可能仅知 id，不知 key）
+     * @returns {number} 默认价值（EVU）
      */
-    pickLowestValueCards(candidates, player, count, gameState) {
-        if (!candidates || candidates.length === 0 || count <= 0) return [];
+    evaluateCardValueHidden(card) {
+        if (!card) return 0;
+        // 未展示手牌：统一默认值，不假设知道卡牌内容
+        return 1.0;
+    }
+
+    /**
+     * 获取卡牌价值修饰器（钩子方法，供技能类重写）
+     *
+     * 技能类可重写此方法，根据技能效果、游戏阶段、场景和目标返回修饰器，
+     * 用于调整卡牌的实际价值。多个技能的修饰器会叠加应用。
+     *
+     * 修饰器格式：{ type: 'add'|'multiply', value: number, reason: string }
+     * - add: 在基础价值上加减（如观星增强藤甲 +1.0）
+     * - multiply: 在基础价值上乘以因子（如苦肉增强连弩 ×1.5）
+     *
+     * 应用顺序：先所有 add，再所有 multiply
+     *
+     * @param {Card} card - 卡牌对象
+     * @param {Player} owner - 牌的持有者（决定走谁的技能修饰器）
+     * @param {object} [context] - 评估上下文
+     *   @param {string} [context.phase] - 当前阶段（'play'/'discard'/'draw'/'judge'等）
+     *   @param {string} [context.scenario] - 场景类型：
+     *        'self_discard'   - 自己弃牌（弃牌阶段/制衡/苦肉等）
+     *        'self_keep'      - 自己保留（默认场景）
+     *        'self_use'       - 自己使用（出牌阶段打牌）
+     *        'give_to_target' - 给牌给目标（仁德/节义等）
+     *        'take_from_target'- 从目标获取（顺手牵羊/突袭等）
+     *        'dismantle_from_target' - 拆目标牌（过河拆桥/寒冰剑等）
+     *   @param {Player} [context.target] - 相关目标玩家（给牌时的接收方、拆牌时的被拆方）
+     *   @param {Player} [context.evaluator] - 发起评估的玩家（如刘备仁德时 evaluator=刘备）
+     *   @param {Card[]} [context.existingCards] - 持有者已有的同类牌（用于多张递减，如多张闪）
+     *   @param {object} [context.gameState] - 场面状态（players/phase 等）
+     * @returns {Array<{type: 'add'|'multiply', value: number, reason: string}>} 修饰器列表
+     *
+     * @example 苦肉增强连弩（黄盖+连弩联动）
+     * getCardValueModifiers(card, owner, context) {
+     *     if (card.key === 'zhuge') {
+     *         return [{ type: 'multiply', value: 1.5, reason: 'kurou_zhuge_combo' }];
+     *     }
+     *     return [];
+     * }
+     *
+     * @example 关羽武圣：仁德给关羽时红牌价值更高（可转化为杀）
+     * // 在 WushengSkill 中重写
+     * getCardValueModifiers(card, owner, context) {
+     *     if (context?.scenario === 'give_to_target' && context?.target === owner) {
+     *         if (card.color === 'red') {
+     *             return [{ type: 'add', value: 1.0, reason: 'wusheng_red_card_value' }];
+     *         }
+     *     }
+     *     return [];
+     * }
+     *
+     * @example 鬼道：给司马懿黑牌价值更高（可用于改判）
+     * // 在 GuidaoSkill 中重写
+     * getCardValueModifiers(card, owner, context) {
+     *     if (context?.scenario === 'give_to_target' && context?.target === owner) {
+     *         if (card.color === 'black') {
+     *             return [{ type: 'add', value: 0.8, reason: 'guidao_black_card_value' }];
+     *         }
+     *     }
+     *     return [];
+     * }
+     *
+     * @example 观星：弃牌阶段减少弃牌权重（尽量保留手牌）
+     * getCardValueModifiers(card, owner, context) {
+     *     if (context?.scenario === 'self_discard' && context?.phase === 'discard') {
+     *         return [{ type: 'add', value: -0.3, reason: 'guanxing_keep_hand' }];
+     *     }
+     *     return [];
+     * }
+     */
+    getCardValueModifiers(card, owner, context) {
+        return []; // 默认无修饰
+    }
+
+    /**
+     * 评估卡牌价值（带技能/环境修饰器）
+     *
+     * 流程：
+     * 1. 调用 evaluateCardValue 获取基础价值
+     * 2. 通过 SkillRegistry 收集玩家所有技能的修饰器
+     * 3. 按顺序应用修饰器（先 add 后 multiply）
+     *
+     * @param {Card} card - 卡牌对象
+     * @param {Player} owner - 牌的持有者（决定走谁的技能修饰器）
+     * @param {object} [context] - 评估上下文（见 getCardValueModifiers 的参数说明）
+     * @returns {number} 最终卡牌价值（EVU）
+     */
+    evaluateCardValueWithModifiers(card, owner, context) {
+        const registry = this.engine?.skillRegistry;
+        if (!registry || typeof registry.evaluateCardWithModifiers !== 'function') {
+            return this.evaluateCardValue(card, owner, context?.gameState || context);
+        }
+        return registry.evaluateCardWithModifiers(card, owner, context);
+    }
+
+    /**
+     * 评估给目标玩家的卡牌价值（用于仁德/节义等给牌场景）— 薄转发到 SkillRegistry
+     *
+     * @param {Card} card - 卡牌对象
+     * @param {Player} target - 接收方（走 target 的技能修饰器）
+     * @param {object} [context] - 评估上下文
+     * @returns {number} 卡牌对目标的价值（EVU）
+     */
+    evaluateCardForTarget(card, target, context) {
+        const registry = this.engine?.skillRegistry;
+        if (!registry || typeof registry.evaluateCardForTarget !== 'function') {
+            return this.evaluateCardValue(card, target, context?.gameState || context);
+        }
+        return registry.evaluateCardForTarget(card, target, context);
+    }
+
+    /**
+     * 通用卡牌智能选择辅助函数
+     *
+     * 统一处理卡牌价值排序，支持弃置/获取/给牌等场景：
+     * - dismantle（弃置对方牌）：只走持有者（target）的技能修饰器，选价值最高弃置
+     * - take（获取对方牌）：同时考虑持有者（target）和获取者（taker）的技能修饰器，取最大价值
+     * - self_discard（自己弃牌）：走自己的技能修饰器，选价值最低弃置
+     * - give_to_target（给牌）：走接收方的技能修饰器
+     *
+     * 未展示的手牌（handHidden=true 或 zone='hand'）用默认值计算，不走修饰器。
+     *
+     * @param {Card[]|Array<{card, zone, slot}>} candidates - 候选牌列表
+     *        支持两种格式：纯 Card[] 或带元数据的对象数组（自动识别）
+     * @param {object} options - 选项
+     * @param {Player} [options.target] - 牌的持有者（被拆/被获取方）
+     * @param {Player} [options.taker] - 获取者（仅 take 场景需要）
+     * @param {string} [options.scenario='dismantle'] - 场景类型（dismantle/take/self_discard/give_to_target）
+     * @param {number} [options.count=1] - 选出数量
+     * @param {'high'|'low'} [options.pick='high'] - 选最高还是最低价值
+     * @param {boolean} [options.handHidden=false] - 是否未展示手牌（true 则用默认值，不走修饰器）
+     * @param {object} [options.context] - 额外评估上下文（evaluator/gameState 等）
+     * @returns {Card[]|Array<{card, zone, slot}>} 排序后的卡牌列表（前 N 张，格式与输入一致）
+     *
+     * @example 猛进弃对方装备（dismantle 场景）
+     * const best = this.pickBestCardsForAction(equipCards, {
+     *     target, scenario: 'dismantle', count: 1, pick: 'high',
+     *     context: { evaluator: source, gameState: e.getGameState() }
+     * });
+     *
+     * @example 反馈获取对方牌（take 场景，自动考虑 taker 修饰器）
+     * const best = this.pickBestCardsForAction(allCards, {
+     *     target: source, taker: self, scenario: 'take', count: 1, pick: 'high',
+     *     context: { evaluator: self, gameState: e.getGameState() }
+     * });
+     *
+     * @example 寒冰剑弃对方牌（带 zone 信息的包装格式）
+     * const best = this.pickBestCardsForAction(targetCards, {
+     *     target, scenario: 'dismantle', count: 2, pick: 'high',
+     *     context: { evaluator: player, gameState: e.getGameState() }
+     * });
+     */
+    pickBestCardsForAction(candidates, options = {}) {
+        const registry = this.engine?.skillRegistry;
+        if (!registry || typeof registry.pickBestCardsForAction !== 'function') {
+            // 兜底：无 registry 时按基础价值排序
+            return this._pickCardsFallback(candidates, options);
+        }
+        return registry.pickBestCardsForAction(candidates, options);
+    }
+
+    /**
+     * 无 registry 时的兜底排序（按基础价值，无修饰器）
+     * @private
+     */
+    _pickCardsFallback(candidates, options = {}) {
+        if (!candidates || candidates.length === 0) return [];
+        const { count = 1, pick = 'high' } = options;
+        const isWrapped = candidates.length > 0 && candidates[0].card;
         const sorted = [...candidates].sort((a, b) => {
-            return this.evaluateCardValue(a, player, gameState) - this.evaluateCardValue(b, player, gameState);
+            const cardA = isWrapped ? a.card : a;
+            const cardB = isWrapped ? b.card : b;
+            const valueA = this.evaluateCardValue(cardA, null, null);
+            const valueB = this.evaluateCardValue(cardB, null, null);
+            return pick === 'high' ? valueB - valueA : valueA - valueB;
         });
         return sorted.slice(0, Math.min(count, sorted.length));
     }
 
     /**
-     * 从候选牌中选出价值最高的 N 张（用于拆对方牌/弃对方牌场景）
+     * 从候选牌中选出价值最低的 N 张（用于自己弃牌/制衡/苦肉等场景）
+     *
+     * 包装 pickBestCardsForAction（self_discard 场景，走自己修饰器，选最低价值）。
+     *
      * @param {Card[]} candidates - 候选牌列表
+     * @param {Player} player - 持有者
      * @param {number} count - 需要选出的数量
-     * @returns {Card[]} 价值最高的 N 张牌（降序排列）
+     * @param {object} [context] - 评估上下文
+     * @returns {Card[]} 价值最低的 N 张牌（升序排列）
      */
-    pickHighestValueCards(candidates, count) {
-        if (!candidates || candidates.length === 0 || count <= 0) return [];
-        const player = null; // 拆对方牌时不考虑对方手牌数等动态因素
-        const sorted = [...candidates].sort((a, b) => {
-            return this.evaluateCardValue(b, player, null) - this.evaluateCardValue(a, player, null);
+    pickLowestValueCards(candidates, player, count, context) {
+        return this.pickBestCardsForAction(candidates, {
+            target: player,
+            scenario: 'self_discard',
+            count,
+            pick: 'low',
+            context
         });
-        return sorted.slice(0, Math.min(count, sorted.length));
+    }
+
+    /**
+     * 从候选牌中选出价值最高的 N 张（用于拆对方牌/弃对方牌场景）
+     *
+     * 包装 pickBestCardsForAction（dismantle 场景，走持有者修饰器，选最高价值）。
+     *
+     * @param {Card[]|Array<{card, zone, slot}>} candidates - 候选牌列表
+     * @param {number} count - 需要选出的数量
+     * @param {object} [options] - 选项
+     * @param {boolean} [options.handHidden=false] - 是否为未展示的手牌
+     * @param {Player} [options.owner] - 牌的持有者（展示牌场景下走持有者修饰器）
+     * @param {object} [options.context] - 评估上下文
+     * @param {Player} [options.taker] - 获取者（传入则切换为 take 场景）
+     * @returns {Card[]|Array<{card, zone, slot}>} 价值最高的 N 张牌（降序排列）
+     */
+    pickHighestValueCards(candidates, count, options = {}) {
+        const { handHidden = false, owner = null, context = null, taker = null } = options;
+        const scenario = taker ? 'take' : 'dismantle';
+        return this.pickBestCardsForAction(candidates, {
+            target: owner,
+            taker,
+            scenario,
+            count,
+            pick: 'high',
+            handHidden,
+            context
+        });
+    }
+
+    /**
+     * 从候选牌中为指定目标选出价值最低的 N 张（用于给牌场景）
+     *
+     * 包装 pickBestCardsForAction（give_to_target 场景，走接收方修饰器，选最低价值）。
+     *
+     * @param {Card[]} candidates - 候选牌列表
+     * @param {Player} target - 接收方
+     * @param {number} count - 需要选出的数量
+     * @param {object} [context] - 评估上下文
+     * @returns {Card[]} 对目标价值最低的 N 张牌（升序排列）
+     */
+    pickLowestValueCardsForTarget(candidates, target, count, context) {
+        return this.pickBestCardsForAction(candidates, {
+            target,
+            scenario: 'give_to_target',
+            count,
+            pick: 'low',
+            context
+        });
     }
 
     // ==================== 序列化 ====================

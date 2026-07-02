@@ -279,22 +279,14 @@ export class ZhangbaSkill extends EquipmentSkill {
     aiSelectCard(player, candidates, context, gameState) {
         if (!player.handCards || player.handCards.length < 2) return null;
 
-        const getCardValue = (card) => {
-            // 装备牌：最低价值（不影响战力）
-            if (card.type === 'equipment') return 10;
-            // 杀变种：中低价值（进攻牌）
-            if (['sha', 'huosha', 'leisha', 'bing_sha'].includes(card.key)) return 20;
-            // 进攻类锦囊：中等价值
-            if (['huogong', 'nanman', 'wanjian', 'jiedao', 'shunshou', 'guohe'].includes(card.key)) return 30;
-            // 防御/救命牌：高价值（强烈避免消耗）
-            if (['shan', 'tao', 'wuxie', 'jiu'].includes(card.key)) return 100;
-            // 默认：中等
-            return 40;
-        };
-
-        // 按价值升序排序，取前 2 张
-        const sorted = [...player.handCards].sort((a, b) => getCardValue(a) - getCardValue(b));
-        return [sorted[0], sorted[1]];
+        // 使用统一卡牌价值评估系统：选价值最低的 2 张手牌当杀
+        // 走 pickLowestValueCards（self_discard 场景），技能修饰器可生效
+        // （如苦肉+连弩联动时连弩价值提升，不会被选中消耗）
+        return this.pickLowestValueCards(player.handCards, player, 2, {
+            evaluator: player,
+            scenario: 'self_discard',
+            gameState
+        });
     }
 }
 

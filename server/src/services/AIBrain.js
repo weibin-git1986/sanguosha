@@ -1027,13 +1027,13 @@ export class AIGameRunner {
         for (const card of trickCards) {
             if (player.handCards.length <= player.hp) break;
 
-            const baseValue = {
-                'nanman': 85, 'wanjian': 85, 'juedou': 70, 'guohe': 60, 'shunshou': 60,
-                'lebusishu': 60, 'bingliang': 60, 'tiesuo': 50, 'taoyuan': 50, 'wugu': 50, 'huogong': 60,
-                'jiedao': 45
-            };
-
-            let cardValue = baseValue[card.key] || 40;
+            // 使用统一卡牌价值评估系统获取基础价值（EVU 尺度）
+            // 走玩家自己的技能修饰器（self_use 场景）
+            const registry = this.gameEngine?.skillRegistry;
+            const ctx = { evaluator: player, scenario: 'self_use', gameState: this.gameEngine?.getGameState?.() };
+            const cardValue = registry && typeof registry.evaluateCardWithModifiers === 'function'
+                ? registry.evaluateCardWithModifiers(card, player, ctx)
+                : 1.0; // 兜底默认 1 EVU
             let multiplier = 0.8;
 
             if (card.key === 'nanman' || card.key === 'wanjian') {
@@ -1080,6 +1080,7 @@ export class AIGameRunner {
                 continue;
             }
 
+            // 反浪费阈值：multiplier >= 0.7 时打出（即收益不低于基础价值 70%）
             const finalValue = cardValue * multiplier;
             if (finalValue >= cardValue * 0.7) {
                 try {

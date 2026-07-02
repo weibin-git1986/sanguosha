@@ -107,6 +107,8 @@ export class SkillRegistry {
         this._playerSkills = new Map();
         // 时点索引: timing → Set<skillId>（该时点订阅的技能 ID）
         this._timingIndex = new Map();
+        // 默认卡牌价值评估器（玩家无技能实例时兜底，无修饰器）
+        this._defaultCardEvaluator = new BaseSkill({ id: '__default_card_evaluator__' }, engine);
     }
 
     // ==================== 注册技能类 ====================
@@ -793,6 +795,230 @@ export class SkillRegistry {
             return null;
         }
         return instance.aiSelectCard(player, candidates, context, gameState);
+    }
+
+    // ==================== 卡牌价值修饰器协调 ====================
+
+    /**
+     * 收集玩家所有技能的卡牌价值修饰器
+     *
+     * 遍历玩家身上的所有技能实例，调用每个技能的 getCardValueModifiers 方法，
+     * 收集所有修饰器并合并返回。支持多个技能同时作用。
+     *
+     * 调用方：BaseSkill.evaluateCardValueWithModifiers
+     *
+     * @param {Player} player - 持有者（决定走谁的技能修饰器）
+     * @param {Card} card - 卡牌对象
+     * @param {object} [context] - 评估上下文（见 BaseSkill.getCardValueModifiers 的参数说明）
+     * @returns {Array<{type: 'add'|'multiply', value: number, reason: string}>} 修饰器列表
+     */
+    collectCardValueModifiers(player, card, context) {
+        if (!player) return [];
+        const instanceMap = this._playerSkills.get(player.id);
+        if (!instanceMap) return [];
+
+        const allModifiers = [];
+        for (const [skillId, instance] of instanceMap.entries()) {
+            if (typeof instance.getCardValueModifiers !== 'function') continue;
+            // 装备技能需检查是否装备
+            if (instance.source === SKILL_SOURCES.EQUIPMENT) {
+                if (typeof instance.isEquipped === 'function' && !instance.isEquipped(player)) {
+                    continue;
+                }
+            }
+            try {
+                const mods = instance.getCardValueModifiers(card, player, context);
+                if (Array.isArray(mods) && mods.length > 0) {
+                    allModifiers.push(...mods);
+                }
+            } catch (e) {
+                console.error(`[SkillRegistry] ${skillId}.getCardValueModifiers failed:`, e);
+            }
+        }
+        return allModifiers;
+    }
+
+    /**
+     * 评估卡牌价值（带技能/环境修饰器）— 核心实现
+     *
+     * 流程：
+     * 1. 用默认评估器获取基础价值（BaseSkill.evaluateCardValue 分值表）
+     * 2. 收集玩家所有技能的修饰器（collectCardValueModifiers）
+     * 3. 按顺序应用修饰器（先 add 后 multiply）
+     *
+     * BaseSkill.evaluateCardValueWithModifiers 为薄转发，方便技能类用 this. 调用。
+     *
+     * @param {Card} card - 卡牌对象
+     * @param {Player} player - 持有者（走该玩家的技能修饰器）
+     * @param {object} [context] - 评估上下文（见 BaseSkill.getCardValueModifiers 的参数说明）
+     * @returns {number} 最终卡牌价值（EVU）
+     */
+    evaluateCardWithModifiers(card, player, context) {
+        if (!card || !player) return 0;
+        const ctx = this._normalizeContext(context);
+        const baseValue = this._defaultCardEvaluator.evaluateCardValue(card, player, ctx.gameState);
+
+        const modifiers = this.collectCardValueModifiers(player, card, ctx);
+        if (!modifiers || modifiers.length === 0) {
+            return baseValue;
+        }
+
+        // 按类型分组应用：先所有 add，再所有 multiply
+        let value = baseValue;
+        for (const mod of modifiers) {
+            if (mod.type === 'add') value += mod.value;
+        }
+        for (const mod of modifiers) {
+            if (mod.type === 'multiply') value *= mod.value;
+        }
+        return value;
+    }
+
+    /**
+     * 评估目标玩家的卡牌价值（用于过河拆桥/顺手牵羊等选对方牌场景）
+     *
+     * 装备/判定区的牌是展示的，走持有者修饰器（用实际价值 + 技能加成）；
+     * 手牌未展示，用默认值计算（不假设知道卡牌内容，不走修饰器）。
+     *
+     * @param {Card} card - 卡牌对象
+     * @param {string} zone - 卡牌所在区域（'hand' / 'equip' / 'judge'）
+     * @param {Player} targetOwner - 牌的持有者
+     * @param {object} [context] - 评估上下文（见 BaseSkill.getCardValueModifiers 的参数说明）
+     * @returns {number} 卡牌价值（EVU）
+     */
+    evaluateTargetCardValue(card, zone, targetOwner, context) {
+        if (!card) return 0;
+        // 手牌未展示，用默认值计算（不走修饰器）
+        if (zone === 'hand') {
+            return this._defaultCardEvaluator.evaluateCardValueHidden(card);
+        }
+        // 装备/判定区的牌是展示的，走持有者修饰器
+        const ctx = context ? { ...context, scenario: context.scenario || 'dismantle_from_target' }
+                            : { scenario: 'dismantle_from_target' };
+        return this.evaluateCardWithModifiers(card, targetOwner, ctx);
+    }
+
+    /**
+     * 评估给目标玩家的卡牌价值（用于仁德/节义等给牌场景）
+     *
+     * 走接收方的技能修饰器。例如：
+     * - 给关羽红牌时，武圣会让红牌价值 +1.0
+     * - 给司马懿黑牌时，鬼道会让黑牌价值 +0.8
+     *
+     * @param {Card} card - 卡牌对象
+     * @param {Player} target - 接收方（走 target 的技能修饰器）
+     * @param {object} [context] - 评估上下文，可含 evaluator（给牌者）、gameState 等
+     * @returns {number} 卡牌对目标的价值（EVU）
+     */
+    evaluateCardForTarget(card, target, context) {
+        if (!card || !target) return 0;
+        const ctx = context ? { ...context, scenario: context.scenario || 'give_to_target', target }
+                            : { scenario: 'give_to_target', target };
+        return this.evaluateCardWithModifiers(card, target, ctx);
+    }
+
+    /**
+     * 通用卡牌智能选择 — 核心实现
+     *
+     * 统一处理卡牌价值排序，支持弃置/获取/给牌等场景：
+     * - dismantle（弃置对方牌）：只走持有者（target）的技能修饰器，选价值最高弃置
+     * - take（获取对方牌）：同时考虑持有者（target）和获取者（taker）的技能修饰器，取最大价值
+     * - self_discard（自己弃牌）：走自己的技能修饰器，选价值最低弃置
+     * - give_to_target（给牌）：走接收方的技能修饰器
+     *
+     * 未展示的手牌（handHidden=true 或 zone='hand'）用默认值计算，不走修饰器。
+     *
+     * BaseSkill.pickBestCardsForAction 为薄转发，方便技能类用 this. 调用。
+     *
+     * @param {Card[]|Array<{card, zone, slot}>} candidates - 候选牌列表
+     *        支持两种格式：纯 Card[] 或带元数据的对象数组（自动识别）
+     * @param {object} options - 选项
+     * @param {Player} [options.target] - 牌的持有者（被拆/被获取方）
+     * @param {Player} [options.taker] - 获取者（仅 take 场景需要）
+     * @param {string} [options.scenario='dismantle'] - 场景类型（dismantle/take/self_discard/give_to_target）
+     * @param {number} [options.count=1] - 选出数量
+     * @param {'high'|'low'} [options.pick='high'] - 选最高还是最低价值
+     * @param {boolean} [options.handHidden=false] - 是否未展示手牌（true 则用默认值，不走修饰器）
+     * @param {object} [options.context] - 额外评估上下文（evaluator/gameState 等）
+     * @returns {Card[]|Array<{card, zone, slot}>} 排序后的卡牌列表（前 N 张，格式与输入一致）
+     */
+    pickBestCardsForAction(candidates, options = {}) {
+        if (!candidates || candidates.length === 0) return [];
+        const {
+            target = null,
+            taker = null,
+            scenario = 'dismantle',
+            count = 1,
+            pick = 'high',
+            handHidden = false,
+            context = null
+        } = options;
+
+        const ctx = this._normalizeContext(context);
+
+        // 检测候选格式：纯 Card[] 或 [{card, zone, ...}]
+        const isWrapped = candidates.length > 0 && candidates[0].card;
+
+        const sorted = [...candidates].sort((a, b) => {
+            const cardA = isWrapped ? a.card : a;
+            const cardB = isWrapped ? b.card : b;
+            const zoneA = isWrapped ? a.zone : null;
+            const zoneB = isWrapped ? b.zone : null;
+
+            const valueA = this._evaluateCardForAction(cardA, zoneA, target, taker, scenario, handHidden, ctx);
+            const valueB = this._evaluateCardForAction(cardB, zoneB, target, taker, scenario, handHidden, ctx);
+            return pick === 'high' ? valueB - valueA : valueA - valueB;
+        });
+
+        return sorted.slice(0, Math.min(count, sorted.length));
+    }
+
+    /**
+     * 评估卡牌在动作场景下的价值（内部辅助方法）
+     * @private
+     */
+    _evaluateCardForAction(card, zone, holder, taker, scenario, handHidden, ctx) {
+        // 未展示手牌：用默认值，不走修饰器
+        if (handHidden || zone === 'hand') {
+            return this._defaultCardEvaluator.evaluateCardValueHidden(card);
+        }
+
+        // 弃置/自己弃牌场景：只走持有者修饰器
+        if (scenario === 'dismantle' || scenario === 'self_discard') {
+            return this.evaluateCardWithModifiers(card, holder, { ...ctx, scenario });
+        }
+
+        // 获取场景：走持有者 + 获取者修饰器，取最大值
+        // （持有者角度 = 拆掉对方的收益；获取者角度 = 拿到手的收益）
+        if (scenario === 'take') {
+            const valueFromHolder = this.evaluateCardWithModifiers(card, holder, { ...ctx, scenario: 'dismantle_from_target', target: holder });
+            const valueFromTaker = taker
+                ? this.evaluateCardWithModifiers(card, taker, { ...ctx, scenario: 'self_use', target: taker })
+                : this._defaultCardEvaluator.evaluateCardValue(card, holder, ctx.gameState);
+            return Math.max(valueFromHolder, valueFromTaker);
+        }
+
+        // 给牌场景：走接收方修饰器
+        if (scenario === 'give_to_target') {
+            return this.evaluateCardForTarget(card, holder, ctx);
+        }
+
+        // 默认：走持有者修饰器
+        return this.evaluateCardWithModifiers(card, holder, ctx);
+    }
+
+    /**
+     * 规范化 context（兼容旧式 gameState 参数）
+     * 若传入的是 gameState（无 scenario/phase/target 等字段），包装为 { gameState }
+     * @private
+     */
+    _normalizeContext(context) {
+        if (!context) return {};
+        if (context.scenario || context.phase || context.target || context.gameState
+            || context.evaluator || context.existingCards) {
+            return context;
+        }
+        return { gameState: context };
     }
 
     // ==================== 生命周期路由 ====================

@@ -108,7 +108,12 @@ export class CixiongSkill extends EquipmentSkill {
                 extraEmitData: { handCardIds: targetHandCards.map(c => c.id) },
                 aiDecide: async () => {
                     // 修复 P0：原随机选一张，改为选价值最低的（目标自己弃牌，保留高价值牌）
-                    const lowest = this.pickLowestValueCards(targetHandCards, target, 1);
+                    // 走目标的技能修饰器（self_discard 场景）
+                    const lowest = this.pickLowestValueCards(targetHandCards, target, 1, {
+                        evaluator: target,
+                        scenario: 'self_discard',
+                        gameState: this.engine?.getGameState?.()
+                    });
                     return { card: lowest[0] || targetHandCards[0] };
                 }
             });

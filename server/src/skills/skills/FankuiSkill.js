@@ -91,17 +91,25 @@ export class FankuiSkill extends ActiveSkill {
         // 4. 选 source 一张牌
         const pickResult = await e.requestPlayerChoice(self, 'fankui_select', {
             aiChoice: () => {
-                // AI 策略：手牌优先（选价值最低的），装备兜底
-                // 返回结构与 parseResponse 一致：{ card, cardType, equipSlot }
-                if (sourceHandCards.length > 0) {
-                    const sorted = [...sourceHandCards].sort((a, b) => {
-                        const typeOrder = { basic: 0, trick: 1, equip: 2 };
-                        return (typeOrder[a.type] || 0) - (typeOrder[b.type] || 0);
-                    });
-                    return { card: sorted[0], cardType: 'hand', equipSlot: null };
+                // 使用通用辅助函数：获取对方 1 张牌，选价值最高（take 场景）
+                // 自动考虑持有者 + 获取者的技能修饰器
+                const allSourceCards = [...sourceHandCards, ...sourceEquipEntries.map(([, eq]) => eq)];
+                const best = this.pickBestCardsForAction(allSourceCards, {
+                    target: source,
+                    taker: self,
+                    scenario: 'take',
+                    count: 1,
+                    pick: 'high',
+                    context: { evaluator: self, gameState: this.engine?.getGameState?.() }
+                });
+                const card = best[0] || allSourceCards[0];
+                if (!card) return { card: null };
+                // 判断是手牌还是装备
+                const equipEntry = sourceEquipEntries.find(([, eq]) => eq.id === card.id);
+                if (equipEntry) {
+                    return { card, cardType: 'equip', equipSlot: equipEntry[0] };
                 }
-                const [slot, equip] = sourceEquipEntries[0];
-                return { card: equip, cardType: 'equip', equipSlot: slot };
+                return { card, cardType: 'hand', equipSlot: null };
             },
             emitData: {
                 reason: `发动【反馈】，请选择获取${source.name}的哪张牌`,

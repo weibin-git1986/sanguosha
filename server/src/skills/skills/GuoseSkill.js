@@ -290,7 +290,12 @@ export class GuoseSkill extends ActiveSkill {
         const convertibleCards = this.getConvertibleCards(player);
         if (convertibleCards.length === 0) return null;
         // 修复 P2：原取第一张，改为选价值最低的
-        const lowest = this.pickLowestValueCards(convertibleCards, player, 1, gameState);
+        // 走 player 的技能修饰器（self_discard 场景：把方块牌当乐不思蜀使用，相当于消耗这张牌）
+        const lowest = this.pickLowestValueCards(convertibleCards, player, 1, {
+            evaluator: player,
+            scenario: 'self_discard',
+            gameState
+        });
         return lowest[0] || convertibleCards[0];
     }
 

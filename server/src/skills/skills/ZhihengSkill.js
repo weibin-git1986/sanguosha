@@ -222,19 +222,27 @@ export class ZhihengSkill extends ActiveSkill {
         const handCards = player.handCards || [];
         if (handCards.length === 0) return [];
 
-        // 按价值升序排序
-        const sorted = [...handCards].sort((a, b) => {
-            return this.evaluateCardValue(a, player, gameState) - this.evaluateCardValue(b, player, gameState);
-        });
-
         // 弃置数量：手牌数的一半（向下取整，至少1张，最多手牌数-1）
         // 手牌≤2时不弃（保留），手牌3-4弃1张，手牌5-6弃2张，以此类推
         if (handCards.length <= 2) {
             // 手牌少时只弃最低价值的1张（制衡需弃至少1张才能摸）
-            return [sorted[0]];
+            return this.pickLowestValueCards(handCards, player, 1, {
+                evaluator: player,
+                scenario: 'self_discard',
+                phase: 'play',
+                gameState
+            });
         }
         const discardCount = Math.max(1, Math.floor(handCards.length / 2));
-        return sorted.slice(0, discardCount);
+        // 使用统一卡牌价值评估系统：选价值最低的 discardCount 张
+        // 走 pickLowestValueCards（self_discard 场景），技能修饰器可生效
+        // （如苦肉+连弩联动时连弩价值提升，不会被制衡消耗）
+        return this.pickLowestValueCards(handCards, player, discardCount, {
+            evaluator: player,
+            scenario: 'self_discard',
+            phase: 'play',
+            gameState
+        });
     }
 
     /**

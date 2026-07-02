@@ -91,12 +91,15 @@ export class HanbingSkill extends EquipmentSkill {
 
         if (!useHanbing) return;
 
-        // 修复 P0：原随机弃目标 2 张牌，改为按价值最高弃置（优先弃对方关键牌）
-        // targetCards 结构：[{ card, zone }]，需提取 card 做价值排序
-        const sortedByValue = [...targetCards].sort((a, b) => {
-            return this.evaluateCardValue(b.card, target, null) - this.evaluateCardValue(a.card, target, null);
+        // 使用通用辅助函数：弃置对方 2 张牌，选价值最高
+        // 装备走持有者修饰器，手牌未展示用默认值（通用函数自动处理）
+        const toDiscard = this.pickBestCardsForAction(targetCards, {
+            target,
+            scenario: 'dismantle',
+            count: 2,
+            pick: 'high',
+            context: { evaluator: player, gameState: e.getGameState?.() }
         });
-        const toDiscard = sortedByValue.slice(0, 2);
         const discarded = [];
         for (const cardInfo of toDiscard) {
             await e.removeCardFromTarget(target, cardInfo);

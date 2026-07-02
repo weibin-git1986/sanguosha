@@ -121,14 +121,16 @@ export class MengjinSkill extends ActiveSkill {
                 return { fallback: true };
             },
             aiChoice: () => {
-                // 修复 P0：原随机选，改为按价值最高选（弃对方关键牌）
-                // 优先弃装备（更稳），装备内按价值最高，无装备则弃手牌中价值最高
-                const equipCards = allCards.filter(c =>
-                    EQUIP_SLOTS.some(slot => target.equipments?.[slot]?.id === c.id)
-                );
-                const candidates = equipCards.length > 0 ? equipCards : allCards;
-                const highest = this.pickHighestValueCards(candidates, 1);
-                return { card: highest[0] || candidates[0] };
+                // 使用通用辅助函数：弃置对方 1 张牌，选价值最高
+                // 装备走持有者修饰器，手牌未展示用默认值（通用函数自动处理）
+                const best = this.pickBestCardsForAction(allCards, {
+                    target,
+                    scenario: 'dismantle',
+                    count: 1,
+                    pick: 'high',
+                    context: { evaluator: source, gameState: this.engine?.getGameState?.() }
+                });
+                return { card: best[0] || allCards[0] };
             }
         });
         if (!pickResult?.card) return;
