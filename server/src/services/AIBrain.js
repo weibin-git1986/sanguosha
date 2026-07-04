@@ -201,9 +201,16 @@ export class AIBrain {
         const handCards = [...player.handCards];
         const toDiscard = [];
 
+        // 统一走 SkillRegistry.evaluateCardWithModifiers（self_discard 场景，用 keepFit）
+        const registry = this.gameEngine?.skillRegistry;
+        const evalCtx = { scenario: 'self_discard', phase: 'discard' };
         const sortedCards = handCards.sort((a, b) => {
-            const valueA = this.getCardValue(a, player);
-            const valueB = this.getCardValue(b, player);
+            const valueA = registry && registry.evaluateCardWithModifiers
+                ? registry.evaluateCardWithModifiers(a, player, evalCtx)
+                : (a.type === 'equip' ? 2.0 : 1.0);
+            const valueB = registry && registry.evaluateCardWithModifiers
+                ? registry.evaluateCardWithModifiers(b, player, evalCtx)
+                : (b.type === 'equip' ? 2.0 : 1.0);
             return valueA - valueB;
         });
 
@@ -816,44 +823,6 @@ export class AIBrain {
         return !this.isEnemy(player1, player2);
     }
 
-    getCardValue(card, player) {
-        let value = 0;
-        switch (card.key) {
-            case 'sha':
-                value = 80;
-                break;
-            case 'shan':
-                value = 75;
-                break;
-            case 'tao':
-                value = player.hp < player.maxHp ? 90 : 30;
-                break;
-            case 'jiu':
-                value = player.hp <= 2 ? 85 : 20;
-                break;
-            case 'wuzhong':
-                value = 95;
-                break;
-            case 'nanman':
-            case 'wanjian':
-                value = 85;
-                break;
-            case 'juedou':
-                value = 70;
-                break;
-            case 'guohe':
-            case 'shunshou':
-                value = 60;
-                break;
-            default:
-                value = 40;
-        }
-        if (card.type === 'equip') {
-            value += 50;
-        }
-        return value;
-    }
-
     getAllies(player) {
         return this.gameEngine.players.filter(p =>
             !p.isDead && p.id !== player.id && !this.isEnemy(player, p)
@@ -878,13 +847,22 @@ export class AIBrain {
 }
 
 export class AIGameRunner {
-    constructor(gameEngine, aiBrains = new Map()) {
+    /**
+     * @param {object} gameEngine - GameEngine 引用
+     * @param {Map} aiBrains - playerId → AIBrain 映射（可选）
+     * @param {object} options - 配置项
+     *   - fastMode {boolean} - 快速模式：禁用所有决策延时（用于测试/批量模拟）
+     *   - turnDelay/cardDelay/phaseDelay {number} - 自定义延时（ms），默认 1000/1500/800
+     */
+    constructor(gameEngine, aiBrains = new Map(), options = {}) {
         this.gameEngine = gameEngine;
         this.aiBrains = aiBrains;
         this.isRunning = false;
-        this.turnDelay = 1000;
-        this.cardDelay = 1500;
-        this.phaseDelay = 800;
+        // fastMode：测试/批量模拟时禁用所有延时，由 delay() 统一短路
+        this.fastMode = !!options.fastMode;
+        this.turnDelay = options.turnDelay ?? 1000;
+        this.cardDelay = options.cardDelay ?? 1500;
+        this.phaseDelay = options.phaseDelay ?? 800;
     }
 
     registerAI(playerId, aiBrain) {
@@ -953,7 +931,7 @@ export class AIGameRunner {
 
                             const skillDecision = await aiBrain.makeDecision(player, 'useSkill');
                             if (skillDecision?.action === 'useSkill') {
-                                const result = await this.gameEngine.useSkill(player.id, skillDecision.skillId, skillDecision.targetIds);
+                                const result = await this.gameEngine.activateSkill(skillDecision.skillId, player.id, skillDecision.targetIds);
                                 if (result?.success) {
                                     playCount++;
                                     await this.delay(this.cardDelay);
@@ -963,6 +941,28 @@ export class AIGameRunner {
 
                             const cardDecision = await aiBrain.makeDecision(player, 'useCard');
                             if (cardDecision?.action === 'useCard') {
+                                // 前置组合查找：选出最优牌后、执行前，检查是否有前置牌需先出
+                                // 例如：选中杀 → 查找手牌中是否有酒 → 有酒先出酒 → 再出杀
+                                const selectedCard = player.handCards.find(c => c.id === cardDecision.cardId);
+                                const registry = this.gameEngine.skillRegistry;
+                                if (selectedCard && registry && typeof registry.findPrePlayCards === 'function') {
+                                    const prePlayCards = registry.findPrePlayCards(player, selectedCard, {
+                                        enemies: aiBrain.getEnemies(player),
+                                        allies: aiBrain.getAllies(player),
+                                        gameState: this.gameEngine.getGameState()
+                                    });
+                                    if (prePlayCards.length > 0) {
+                                        // 先出第一张前置牌（如酒），不递归查找（避免无限循环）
+                                        // 前置牌出完后，下一轮循环会重新决策，原选中的牌（杀）仍会被选中
+                                        const preCard = prePlayCards[0].card;
+                                        const preResult = await this.gameEngine.useCard(player.id, preCard.id, []);
+                                        if (preResult?.success) {
+                                            playCount++;
+                                            await this.delay(this.cardDelay);
+                                            continue;  // 回到循环顶部，下一轮会重新决策（此时酒已出，杀仍会被选中）
+                                        }
+                                    }
+                                }
                                 const result = await this.gameEngine.useCard(player.id, cardDecision.cardId, cardDecision.targetIds);
                                 if (result?.success) {
                                     playCount++;
@@ -1108,6 +1108,8 @@ export class AIGameRunner {
     }
 
     delay(ms) {
+        // fastMode 统一短路：所有 turnDelay/cardDelay/phaseDelay 都走这里，无需逐处修改
+        if (this.fastMode) return Promise.resolve();
         return new Promise(resolve => setTimeout(resolve, ms));
     }
 }

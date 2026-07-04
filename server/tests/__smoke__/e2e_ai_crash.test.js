@@ -60,7 +60,7 @@ describe('E2E AI 完整对局冒烟', () => {
         // 等待 startTurn 异步完成
         await new Promise(r => setTimeout(r, 100));
 
-        const aiRunner = new AIGameRunner(engine);
+        const aiRunner = new AIGameRunner(engine, new Map(), { fastMode: true });
         const errors = [];
         const maxTurns = 5;
 
@@ -79,7 +79,6 @@ describe('E2E AI 完整对局冒烟', () => {
             }
         }
 
-        // 期望：无任何崩溃
         if (errors.length > 0) {
             console.error('[smoke] 捕获到崩溃：', JSON.stringify(errors, null, 2));
         }
@@ -92,7 +91,7 @@ describe('E2E AI 完整对局冒烟', () => {
         autoSelectHero(engine);
         await new Promise(r => setTimeout(r, 100));
 
-        const aiRunner = new AIGameRunner(engine);
+        const aiRunner = new AIGameRunner(engine, new Map(), { fastMode: true });
         const errors = [];
         const maxTurns = 9; // 3 玩家 × 3 回合
 
@@ -115,5 +114,5 @@ describe('E2E AI 完整对局冒烟', () => {
             console.error('[smoke] 捕获到崩溃：', JSON.stringify(errors, null, 2));
         }
         expect(errors.length).toBe(0);
-    }, 90000);
+    }, 60000);
 });

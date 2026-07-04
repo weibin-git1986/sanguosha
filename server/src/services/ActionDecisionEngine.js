@@ -22,6 +22,7 @@
  */
 
 import { ActionWeightCalculator, ACTION_WEIGHT_CONFIG } from './ActionWeightCalculator.js';
+import { SHA_KEYS } from '../skills/BaseSkill.js';
 
 export class ActionDecisionEngine {
     /**
@@ -145,8 +146,14 @@ export class ActionDecisionEngine {
             // 跳过无法使用的卡
             if (!this._isCardUsable(player, card, context)) continue;
 
-            // 选最优目标（如有）
+            // 选最优目标（合法性过滤已在 _selectBestCardTarget 内完成）
             const target = await this._selectBestCardTarget(player, card, context);
+
+            // 合法性验证：需要目标的卡牌若无法选到合法目标，跳过（避免无效决策）
+            // needTarget===false / equip 的卡牌不需要目标，target=null 是正常的
+            if (card.needTarget !== false && card.type !== 'equip' && !target) {
+                continue;
+            }
 
             // 目标筛选器：增益→己方，减益→敌方（用户硬约束）
             if (target) {
@@ -223,44 +230,105 @@ export class ActionDecisionEngine {
 
     // ==================== 目标选择 ====================
 
+    /**
+     * 选最优卡牌目标
+     *
+     * 三层处理：
+     * 1. 合法性过滤（复用现有基础设施，不重复造轮子）：
+     *    a. GameEngine.getValidTargets → 距离合法性（杀范围/顺手牵羊/兵粮寸断距离=1/奇才无视距离）
+     *    b. SkillRegistry.canBeTargetedByCard → 技能合法性（帷幕/空城等过滤）
+     * 2. 阵营过滤：filterTargetsByEffect（增益→己方，减益→敌方）
+     * 3. 价值排序：evaluateCardValueForTarget（target_rules 表驱动）
+     *
+     * 无目标卡牌（needTarget===false / equip）：返回 null
+     * 铁索连环（双目标）/ 借刀杀人（需武器）：走专用逻辑
+     */
     async _selectBestCardTarget(player, card, context) {
         const aiBrain = this.engine.aiBrain;
         if (!aiBrain) return null;
 
-        // 根据卡牌类型选目标
-        const candidates = this.engine.players.filter(p =>
-            !p.isDead && p.id !== player.id
-        );
+        // 无目标卡牌：用卡牌自身元数据判断，不硬编码卡牌清单
+        // needTarget===false 涵盖 wuzhong/tao/jiu/taoyuan/wugu/nanman/wanjian/shandian/wuxie/shan
+        if (card.needTarget === false || card.type === 'equip') {
+            return null;
+        }
 
-        if (card.key === 'sha' || card.key === 'juedou' || card.key === 'huogong') {
-            // 攻击牌：选敌人
-            const enemies = candidates.filter(t => aiBrain.isEnemy(player, t));
-            return this._selectBestAttackTarget(player, enemies);
-        }
-        if (card.key === 'guohe' || card.key === 'shunshou' || card.key === 'lebusishu' || card.key === 'bingliang') {
-            // 控制牌：选敌人
-            const enemies = candidates.filter(t => aiBrain.isEnemy(player, t));
-            return enemies[0] || null;
-        }
+        // 铁索连环是双目标卡牌，走专用逻辑（无距离限制）
         if (card.key === 'tiesuo') {
-            // 铁索连环：优先竖置敌人，次选横置队友/自己
+            const candidates = this.engine.players.filter(p =>
+                !p.isDead && p.id !== player.id
+            );
             return this._selectTiesuoTarget(player, candidates);
         }
-        if (card.key === 'jiedao') {
-            // 借刀：选有装备的敌人
-            const enemies = candidates.filter(t =>
-                aiBrain.isEnemy(player, t) && t.equipments?.weapon
-            );
-            return enemies[0] || null;
-        }
-        // 无目标卡牌（wuzhong/tao/jiu/equip/taoyuan/wugu/nanman/wanjian）
-        return null;
-    }
 
-    _selectBestAttackTarget(player, enemies) {
-        if (!enemies || enemies.length === 0) return null;
-        // 优先血量最低的敌人（补刀）
-        return enemies.sort((a, b) => a.hp - b.hp)[0];
+        // 借刀杀人需选有武器的目标，走专用逻辑（武器是硬性前置条件，不是价值排序）
+        if (card.key === 'jiedao') {
+            const candidates = this.engine.players.filter(p =>
+                !p.isDead && p.id !== player.id && p.equipments?.weapon
+            );
+            return candidates[0] || null;
+        }
+
+        // ===== 单目标卡牌：先合法性过滤，再价值排序 =====
+        const registry = this.engine.skillRegistry;
+
+        // 合法性过滤层 1：复用 GameEngine.getValidTargets（距离合法性）
+        // getValidTargets 内部处理：杀/火杀/雷杀攻击范围、顺手牵羊/兵粮寸断距离=1、奇才 noDistanceLimit
+        const validTargets = (typeof this.engine.getValidTargets === 'function')
+            ? this.engine.getValidTargets(player.id, card.key, card)
+            : [];
+        if (validTargets.length === 0) return null;  // 无距离合法目标
+        const validTargetIds = new Set(validTargets.map(t => t.id));
+
+        // 候选池：距离合法的玩家
+        let candidates = this.engine.players.filter(p =>
+            !p.isDead && p.id !== player.id && validTargetIds.has(p.id)
+        );
+        if (candidates.length === 0) return null;
+
+        // 合法性过滤层 2：复用 SkillRegistry.canBeTargetedByCard（技能合法性）
+        // 过滤帷幕/空城等锁定技保护的目标，避免决策层选出会被执行层拒绝的目标
+        if (registry && typeof registry.canBeTargetedByCard === 'function') {
+            candidates = candidates.filter(t => {
+                try {
+                    return registry.canBeTargetedByCard(t, card.key, card, { source: player });
+                } catch (e) {
+                    // 检查失败保守保留该目标（不因钩子异常误杀合法目标）
+                    return true;
+                }
+            });
+        }
+        if (candidates.length === 0) return null;  // 距离合法但被技能过滤
+
+        // 短路：只有 1 个合法目标时直接返回，无需评估
+        if (candidates.length === 1) return candidates[0];
+
+        // 价值排序：在合法候选池上选最优
+        if (!registry || typeof registry.evaluateCardValueForTarget !== 'function') {
+            // 兜底：无 registry 时选第一个敌人
+            const enemies = candidates.filter(t => aiBrain.isEnemy(player, t));
+            return enemies[0] || candidates[0];
+        }
+
+        const ctx = {
+            evaluator: player,
+            gameState: this.engine.getGameState?.()
+        };
+        let bestTarget = null;
+        let bestValue = -Infinity;
+        for (const target of candidates) {
+            try {
+                const value = registry.evaluateCardValueForTarget(card, player, target, ctx);
+                if (value > bestValue) {
+                    bestValue = value;
+                    bestTarget = target;
+                }
+            } catch (e) {
+                // 单个目标评估失败不阻塞，跳过该目标
+                console.warn(`[ActionDecisionEngine] evaluateCardValueForTarget failed for ${card.key} → ${target.id}:`, e?.message || e);
+            }
+        }
+        return bestTarget;
     }
 
     _selectTiesuoTarget(player, candidates) {
@@ -312,12 +380,19 @@ export class ActionDecisionEngine {
     }
 
     _isCardUsable(player, card, context) {
-        // 杀次数检查
-        if (card.key === 'sha') {
-            const shaCount = this.engine.shaCount?.get(player.id) || 0;
-            const shaLimit = this.engine.getShaLimit ? this.engine.getShaLimit(player) : 1;
-            if (shaCount >= shaLimit) return false;
+        // 响应牌（闪/无懈可击）不能在出牌阶段主动使用
+        if (card.usageType === 'response') return false;
+        // 杀次数检查：复用 GameEngine.getAvailableShaCount 统一入口
+        // 官方规则：sha/huosha/leisha/bing_sha 共享同一杀次数配额（用 SHA_KEYS 判断）
+        // getAvailableShaCount = max(0, getShaLimit - getCurrentShaCount)，已含咆哮/诸葛连弩等修饰
+        if (SHA_KEYS.includes(card.key)) {
+            const available = this.engine.getAvailableShaCount
+                ? this.engine.getAvailableShaCount(player)
+                : Math.max(0, (this.engine.getShaLimit?.(player) ?? 1) - (this.engine.shaCount?.get(player.id) || 0));
+            if (available <= 0) return false;
         }
+        // 注意：前置组合查找（prePlayDependencies）不在此处检查
+        // 前置组合是"出牌顺序优化"，不是"出牌资格过滤"，应在 AI 出牌循环中处理
         return true;
     }
 

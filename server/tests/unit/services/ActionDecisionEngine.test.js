@@ -32,12 +32,26 @@ function makePlayer(id, opts = {}) {
 }
 
 function makeCard(opts = {}) {
+    // 卡牌目标元数据查找表（测试 fixture，镜像 CARD_TEMPLATES 的 needTarget 字段）
+    const CARD_NEED_TARGET = {
+        sha: true, huosha: true, leisha: true, bing_sha: true,
+        tao: false, jiu: false, wuzhong: false,
+        taoyuan: false, wugu: false, nanman: false, wanjian: false,
+        shandian: false, shan: false, wuxie: false,
+        guohe: true, shunshou: true, juedou: true,
+        tiesuo: true, jiedao: true, huogong: true,
+        lebusishu: true, bingliang: true,
+    };
+    const key = opts.key || 'sha';
     return {
-        key: opts.key || 'sha',
+        key,
         name: opts.name || '杀',
         id: opts.id || `card_${Math.random().toString(36).slice(2, 10)}`,
         suit: opts.suit || 'spade',
         rank: opts.rank || 1,
+        type: opts.type || 'basic',
+        usageType: opts.usageType || 'target',
+        needTarget: opts.needTarget ?? CARD_NEED_TARGET[key] ?? true,
         ...opts
     };
 }
@@ -64,6 +78,12 @@ function makeEngine(opts = {}) {
         hasUsedSkillThisTurn: () => false,
         shaCount: new Map(),
         getShaLimit: () => 1,
+        // 合法性验证基础设施：mock 版本（不模拟距离/技能过滤，返回所有非死亡非自己玩家）
+        getValidTargets: (playerId, cardKey, card) => {
+            return e.players
+                .filter(p => !p.isDead && p.id !== playerId)
+                .map(p => ({ id: p.id, name: p.name, distance: 1 }));
+        },
         skillRegistry: {
             _metaCache: new Map(),
             getActiveSkills: () => opts.activeSkills || [],
@@ -72,7 +92,9 @@ function makeEngine(opts = {}) {
                 return { activate: true };
             },
             getPlayerSkill: (player, skillId) => opts.skillInstances?.[skillId] || null,
-            canUseSkill: () => opts.canUseSkill !== false
+            canUseSkill: () => opts.canUseSkill !== false,
+            // 合法性验证基础设施：mock 版本（不模拟技能过滤，全部放行）
+            canBeTargetedByCard: () => true
         }
     };
     // 注册 meta
