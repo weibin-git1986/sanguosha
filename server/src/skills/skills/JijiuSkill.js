@@ -37,7 +37,7 @@ export class JijiuSkill extends ActiveSkill {
         super({
             ...meta,
             source: SKILL_SOURCES.HERO,
-            behavior: SKILL_BEHAVIORS.ACTIVE,
+            behavior: SKILL_BEHAVIORS.TRIGGER,  // 触发技：濒死时点触发，非出牌阶段主动发动
             triggers: ['onDyingAskCard']  // 统一设计方案 B：与酒诗共用濒死救援卡时点
         }, engine);
 
@@ -72,7 +72,7 @@ export class JijiuSkill extends ActiveSkill {
     getConvertibleCards(player) {
         if (!player) return [];
         const handCards = player.handCards || [];
-        const equipCards = player.equips ? Object.values(player.equips).filter(e => e) : [];
+        const equipCards = player.equipments ? Object.values(player.equipments).filter(e => e) : [];
         return [...handCards, ...equipCards].filter(c => this.canConvert(c, player));
     }
 
@@ -161,8 +161,8 @@ export class JijiuSkill extends ActiveSkill {
             if (!pickResult.used || !pickResult.cardId) return;
             // 从手牌 + 装备牌中查找选中牌（参考国色技能 GuoseSkill 的模式）
             const handCard = (player.handCards || []).find(c => c.id === pickResult.cardId);
-            const equipCard = !handCard && player.equips
-                ? Object.values(player.equips).find(c => c && c.id === pickResult.cardId)
+            const equipCard = !handCard && player.equipments
+                ? Object.values(player.equipments).find(c => c && c.id === pickResult.cardId)
                 : null;
             selectedCard = handCard || equipCard;
             // 二次校验：选的牌必须是可转换的红色牌
@@ -281,7 +281,7 @@ export const JIJIU_META = {
     name: '急救',
     source: SKILL_SOURCES.HERO,
     type: 'active',
-    behavior: SKILL_BEHAVIORS.ACTIVE,
+    behavior: SKILL_BEHAVIORS.TRIGGER,  // 触发技：濒死时点触发，非出牌阶段主动发动
     targetType: 'dying_player',
     triggers: ['onDyingAskCard'],  // 统一设计方案 B：与酒诗共用濒死救援卡时点
     revealBehavior: 'prompt',

@@ -271,6 +271,27 @@ export class Player {
         return range;
     }
 
+    /**
+     * 检查玩家是否装备了指定装备
+     *
+     * 支持两种查询方式：
+     * 1. 按槽位：hasEquipment('weapon') / hasEquipment('armor') / hasEquipment('horseMinus') / hasEquipment('horsePlus')
+     * 2. 按卡牌 key：hasEquipment('zhuge') / hasEquipment('renwang') / hasEquipment('tengjia') 等
+     *
+     * @param {string} key - 装备槽位名 或 装备卡牌 key
+     * @returns {boolean}
+     */
+    hasEquipment(key) {
+        if (!this.equipments || !key) return false;
+        // 按槽位查询
+        if (key in this.equipments) return Boolean(this.equipments[key]);
+        // 按卡牌 key 查询
+        for (const slot of Object.values(this.equipments)) {
+            if (slot && slot.key === key) return true;
+        }
+        return false;
+    }
+
     hasSkill(skillId) {
         return this.skills.some(s => {
             if (typeof s === 'string') {

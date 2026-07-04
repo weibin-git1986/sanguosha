@@ -78,9 +78,15 @@ export class BiyueSkill extends ActiveSkill {
 
     /**
      * AI 决策（默认：闭月几乎无 AI 决策空间，总是可以发动）
+     *
+     * 修复：闭月只在 turnEndBefore 时点发动（engine.phase='end'）。
+     * 出牌阶段（engine.phase='play'）的技能候选收集不应返回闭月，
+     * 否则 AI 会在 play 阶段循环发动闭月（activateSkill 无 handler 默认 success）。
      */
     aiShouldActivate(player, context, gameState) {
-        // 闭月总是可以发动（无前置条件，无限制）
+        if (this.engine?.phase === 'play') {
+            return { activate: false, reason: 'not_in_play_phase' };
+        }
         return { activate: true, reason: 'free_card' };
     }
 }

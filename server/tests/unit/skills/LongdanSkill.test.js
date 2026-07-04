@@ -36,6 +36,8 @@ function makeEngine(opts = {}) {
         skillMigration: opts.skillMigration || { longdan: false },
         askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         requestPlayerChoice: opts.requestPlayerChoice || opts.skillExecutor?.requestPlayerChoice || vi.fn().mockResolvedValue({}),
+        useCard: opts.useCard || vi.fn().mockResolvedValue({ success: true }),
+        isInAttackRange: opts.isInAttackRange || vi.fn().mockReturnValue(true),
         log: vi.fn(), emit: vi.fn(), checkAndRevealForSkill: vi.fn(),
         getPlayerLogName: vi.fn((p) => p.name || p.id)
     };
@@ -105,13 +107,14 @@ describe('LongdanSkill - 卡牌转换协议 4 接口', () => {
 });
 
 describe('LongdanSkill - onActivateSkill 时点逻辑', () => {
-    let e, player, ctx, shaCard, shanCard, taoCard;
+    let e, player, enemy, ctx, shaCard, shanCard, taoCard;
     beforeEach(() => {
         shaCard = makeCard({ key: 'sha', name: '♠杀', id: 's1' });
         shanCard = makeCard({ key: 'shan', name: '♥闪', id: 'sh1' });
         taoCard = makeCard({ key: 'tao', name: '♥桃', id: 't1' });
         player = makePlayer('p1', { name: '赵云', handCards: [shaCard, shanCard, taoCard] });
-        e = makeEngine({ players: [player] });
+        enemy = makePlayer('p2', { name: '敌人', handCards: [] });
+        e = makeEngine({ players: [player, enemy] });
         ctx = { player, skillId: 'longdan', additionalData: {} };
     });
 
@@ -130,51 +133,75 @@ describe('LongdanSkill - onActivateSkill 时点逻辑', () => {
     it('玩家取消发动 → 不转换', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new LongdanSkill(LONGDAN_META, e).onActivateSkill(ctx, player);
-        expect(e.emit).not.toHaveBeenCalledWith('card_conversion', expect.anything());
+        expect(e.useCard).not.toHaveBeenCalled();
     });
 
-    it('**杀当闪**：选 sha → asCard 虚拟 shan', async () => {
+    it('**杀当闪**：出牌阶段不支持（杀→闪是响应时打出）→ cancelled', async () => {
         ctx.additionalData = { cardId: 's1' };
+        ctx.targets = [enemy];
         await new LongdanSkill(LONGDAN_META, e).onActivateSkill(ctx, player);
-        expect(e.emit).toHaveBeenCalledWith('card_conversion', expect.objectContaining({
-            playerId: 'p1', fromSkill: 'longdan', sourceCardId: 's1', sourceKey: 'sha',
-            asCard: expect.objectContaining({ key: 'shan', isVirtual: true, fromSkill: 'longdan' })
-        }));
+        expect(ctx.cancelled).toBe(true);
+        expect(ctx.cancelReason).toBe('sha_to_shan_not_playable');
+        expect(e.useCard).not.toHaveBeenCalled();
     });
 
-    it('**闪当杀**：选 shan → asCard 虚拟 sha', async () => {
+    it('**闪当杀**：选 shan → 调用 useCard 完成完整执行', async () => {
         ctx.additionalData = { cardId: 'sh1' };
+        ctx.targets = [enemy];
         await new LongdanSkill(LONGDAN_META, e).onActivateSkill(ctx, player);
-        expect(e.emit).toHaveBeenCalledWith('card_conversion', expect.objectContaining({
-            playerId: 'p1', fromSkill: 'longdan', sourceCardId: 'sh1', sourceKey: 'shan',
-            asCard: expect.objectContaining({ key: 'sha', isVirtual: true, fromSkill: 'longdan' })
-        }));
+        expect(e.useCard).toHaveBeenCalledWith('p1', 'sh1', ['p2'], {
+            useAs: 'sha',
+            convertedBy: 'longdan'
+        });
     });
 
-    it('**asCard 虚拟卡**：不修改原 card.key', async () => {
-        ctx.additionalData = { cardId: 's1' };
+    it('**不修改原 card.key**：useCard 统一入口处理转换', async () => {
+        ctx.additionalData = { cardId: 'sh1' };
+        ctx.targets = [enemy];
         await new LongdanSkill(LONGDAN_META, e).onActivateSkill(ctx, player);
-        // 原 shaCard.key 仍是 'sha'，未被修改
-        expect(shaCard.key).toBe('sha');
+        // 原 shanCard.key 仍是 'shan'，未被修改
+        expect(shanCard.key).toBe('shan');
     });
 
     it('P47：**暗双将亮将** 发动时不再调用（由 activateSkill 入口统一处理）', async () => {
-        ctx.additionalData = { cardId: 's1' };
+        ctx.additionalData = { cardId: 'sh1' };
+        ctx.targets = [enemy];
         await new LongdanSkill(LONGDAN_META, e).onActivateSkill(ctx, player);
         // P47：checkAndRevealForSkill 已由 activateSkill 入口统一处理，skill 类内不再调用
         expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
-    it('**选牌**：ctx.additionalData.cardId 已指定 → 跳过 requestCard', async () => {
-        ctx.additionalData = { cardId: 's1' };
+    it('**选牌+选目标**：ctx.additionalData.cardId 和 ctx.targets 均已指定 → 跳过 requestPlayerChoice', async () => {
+        ctx.additionalData = { cardId: 'sh1' };
+        ctx.targets = [enemy];
         await new LongdanSkill(LONGDAN_META, e).onActivateSkill(ctx, player);
         expect(e.requestPlayerChoice).not.toHaveBeenCalled();
     });
 
-    it('**选牌**：未指定 cardId → 调用 requestCard', async () => {
-        e.requestPlayerChoice = vi.fn().mockResolvedValue({ card: shaCard });
+    it('**选牌**：未指定 cardId → 调用 requestPlayerChoice', async () => {
+        e.requestPlayerChoice = vi.fn().mockResolvedValue({ card: shanCard });
+        ctx.targets = [enemy];
         await new LongdanSkill(LONGDAN_META, e).onActivateSkill(ctx, player);
         expect(e.requestPlayerChoice).toHaveBeenCalled();
+    });
+
+    it('**useCard 失败** → ctx.cancelled', async () => {
+        e.useCard = vi.fn().mockResolvedValue({ success: false, error: 'test_error' });
+        ctx.additionalData = { cardId: 'sh1' };
+        ctx.targets = [enemy];
+        await new LongdanSkill(LONGDAN_META, e).onActivateSkill(ctx, player);
+        expect(ctx.cancelled).toBe(true);
+        expect(ctx.cancelReason).toBe('test_error');
+    });
+
+    it('**设置 ctx.result**：useCard 成功后设置结果', async () => {
+        ctx.additionalData = { cardId: 'sh1' };
+        ctx.targets = [enemy];
+        await new LongdanSkill(LONGDAN_META, e).onActivateSkill(ctx, player);
+        expect(ctx.result).toEqual(expect.objectContaining({
+            success: true, triggered: true,
+            sourceCardId: 'sh1', targetKey: 'sha', isVirtual: true
+        }));
     });
 });
 
@@ -199,17 +226,19 @@ describe('LongdanSkill - AI 决策', () => {
 });
 
 describe('LongdanSkill - 与 SkillRegistry 集成', () => {
-    it('端到端：dispatchTiming("onActivateSkill") 触发杀当闪', async () => {
-        const shaCard = makeCard({ key: 'sha', id: 's1' });
-        const player = makePlayer('p1', { handCards: [shaCard] });
-        const e = makeEngine({ players: [player], skillMigration: { longdan: true } });
+    it('端到端：dispatchTiming("onActivateSkill") 触发闪当杀', async () => {
+        const shanCard = makeCard({ key: 'shan', id: 'sh1' });
+        const player = makePlayer('p1', { handCards: [shanCard] });
+        const enemy = makePlayer('p2', { handCards: [] });
+        const e = makeEngine({ players: [player, enemy], skillMigration: { longdan: true } });
         e.skillRegistry.attachToPlayer(player, ['longdan']);
-        const ctx = { player, skillId: 'longdan', additionalData: { cardId: 's1' } };
+        const ctx = { player, skillId: 'longdan', additionalData: { cardId: 'sh1' }, targets: [enemy] };
         await e.skillRegistry.dispatchTiming('onActivateSkill', ctx, player);
         expect(e.askSkillUse).toHaveBeenCalled();
-        expect(e.emit).toHaveBeenCalledWith('card_conversion', expect.objectContaining({
-            fromSkill: 'longdan', sourceKey: 'sha', asCard: expect.objectContaining({ key: 'shan' })
-        }));
+        expect(e.useCard).toHaveBeenCalledWith('p1', 'sh1', ['p2'], {
+            useAs: 'sha',
+            convertedBy: 'longdan'
+        });
         // P47：checkAndRevealForSkill 已由 activateSkill 入口统一处理，skill 类内不再调用
         expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });

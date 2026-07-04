@@ -94,18 +94,18 @@ export class WushengSkill extends ActiveSkill {
 
     /**
      * 玩家主动发动武圣（主动当杀使用）
-     * 完美复刻 QixiSkill.onActivateSkill 模式
+     *
+     * 复用 useCard 统一入口完成：手牌消耗 + 转换日志 + 杀效果执行 + 次数追踪，
+     * 与 QixiSkill.onActivateSkill 调用 executeGuohe 的模式一致（完整执行，非仅声明转换）。
      */
     async onActivateSkill(ctx, player) {
         if (ctx.skillId !== 'wusheng') return;
 
         const e = this.engine;
 
-        // 1. 限次检查（武圣无限制）
-        // 不限次，跳过
-
-        // 2. 检查源牌（红色手牌 + 装备）
-        const convertibleCards = this.getConvertibleCards(player);
+        // 1. 检查源牌（出牌阶段仅转换手牌，useCard 统一入口仅支持手牌查找）
+        const allConvertible = this.getConvertibleCards(player);
+        const convertibleCards = allConvertible.filter(c => (player.handCards || []).includes(c));
         if (convertibleCards.length === 0) {
             e.log(`${e.getPlayerLogName(player)} 没有可作为【杀】的红色牌`, 'skill', {
                 playerId: player.id,
@@ -117,7 +117,7 @@ export class WushengSkill extends ActiveSkill {
             return;
         }
 
-        // 3. 询问发动
+        // 2. 询问发动
         // P47 修复：客户端已收集参数并确认发动时，跳过 askSkillUse
         let useWusheng = true;
         if (!ctx.additionalData?.confirmed) {
@@ -134,14 +134,14 @@ export class WushengSkill extends ActiveSkill {
             return;
         }
 
-        // 5. 选牌（ctx.additionalData.cardId 已有 → 跳过；否则 requestCard）
+        // 3. 选牌（ctx.additionalData.cardId 已有 → 跳过；否则 requestPlayerChoice）
         let sourceCard = null;
         if (ctx.additionalData && ctx.additionalData.cardId) {
             sourceCard = convertibleCards.find(c => c.id === ctx.additionalData.cardId);
         }
         if (!sourceCard) {
             const cardResult = await e.requestPlayerChoice(player, 'wusheng_card', {
-                aiChoice: () => ({ card: convertibleCards[0] }),
+                aiChoice: () => ({ card: this.aiSelectCard(player, convertibleCards) }),
                 emitData: {
                     reason: '发动【武圣】，请选择一张红色牌作为【杀】使用',
                     options: convertibleCards.map(c => c.id),
@@ -156,7 +156,7 @@ export class WushengSkill extends ActiveSkill {
                     return { card: convertibleCards[0] };
                 }
             });
-            sourceCard = cardResult.card;
+            sourceCard = cardResult?.card;
         }
         if (!sourceCard) {
             ctx.cancelled = true;
@@ -164,51 +164,71 @@ export class WushengSkill extends ActiveSkill {
             return;
         }
 
-        // 6. **asCard 虚拟卡**：不修改原 card.key
-        //    原 card 保留原 key/name/suit/rank
-        //    生成虚拟的 "asSha" 卡，type='trick'，key='sha'，suit/rank 沿用原 card
-        const asCard = {
-            key: 'sha',
-            name: '杀',
-            type: 'trick',
-            suit: typeof sourceCard.suit === 'object' ? sourceCard.suit.name : sourceCard.suit,
-            rank: sourceCard.rank,
-            id: `wusheng_sha_${sourceCard.id}_${Date.now()}`,
-            isVirtual: true,
-            fromSkill: 'wusheng',
-            originalCard: sourceCard,
-            toJSON() {
-                return {
-                    key: this.key, name: this.name, type: this.type,
-                    suit: this.suit, rank: this.rank, id: this.id,
-                    isVirtual: true, fromSkill: 'wusheng',
-                    originalCardId: sourceCard.id
-                };
+        // 4. 选目标（杀的目标：攻击范围内的其他角色）
+        let target = ctx.targets?.[0];
+        if (!target) {
+            const validTargets = e.players.filter(p =>
+                !p.isDead && p.id !== player.id && e.isInAttackRange(player, p)
+            );
+            if (validTargets.length === 0) {
+                e.log(`${e.getPlayerLogName(player)} 攻击范围内没有可使用【杀】的目标`, 'skill', {
+                    playerId: player.id, skill: 'wusheng', cancelled: true
+                });
+                ctx.cancelled = true;
+                ctx.cancelReason = 'no_valid_target';
+                return;
             }
-        };
+            const targetResult = await e.requestPlayerChoice(player, 'wusheng_target', {
+                aiChoice: () => {
+                    const enemies = validTargets.filter(p => this.isEnemy(player, p));
+                    if (enemies.length === 0) return null;
+                    return { target: enemies.sort((a, b) => a.hp - b.hp)[0] };
+                },
+                emitData: {
+                    reason: '发动【武圣】，请选择【杀】的目标',
+                    availableTargets: validTargets.map(p => ({ id: p.id, name: p.name })),
+                    sourcePlayerId: player.id
+                },
+                parseResponse: (resp) => {
+                    const targetId = resp.targetId || resp.extraData?.targetId;
+                    if (targetId) {
+                        const t = validTargets.find(p => p.id === targetId);
+                        if (t) return { target: t };
+                    }
+                    return { target: validTargets[0] };
+                }
+            });
+            target = targetResult?.target;
+        }
+        if (!target) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_target_selected';
+            return;
+        }
 
-        // 7. log + emit
-        e.log(`${e.getPlayerLogName(player)} 发动【武圣】，将${this._suitName(asCard.suit)}${asCard.rank}当【杀】使用`, 'skill', {
-            playerId: player.id,
-            skill: 'wusheng',
-            sourceCardId: sourceCard.id,
-            asCardId: asCard.id,
-            isVirtual: true
+        // 5. 复用 useCard 统一入口：消耗源牌 + 转换日志 + 执行杀效果 + 次数追踪
+        //    useCard 内部：手牌查找 → useAs 转换日志 → useCardFromHand 消耗 → executeCardEffect 执行杀
+        const useResult = await e.useCard(player.id, sourceCard.id, [target.id], {
+            useAs: 'sha',
+            convertedBy: 'wusheng'
         });
-        // P45 修复：不再直接 emit skill_activated，改由 GameEngine.activateSkill 统一 emit
+
+        if (!useResult || useResult.success === false) {
+            ctx.cancelled = true;
+            ctx.cancelReason = useResult?.error || 'useCard_failed';
+            return;
+        }
+
+        // 6. 设置结果（useCard 已处理日志/emit，此处仅传结果给 activateSkill）
         ctx.result = {
             success: true,
             triggered: true,
             sourceCardId: sourceCard.id,
-            asCardId: asCard.id,
-            isVirtual: true
+            asCardId: sourceCard.id,
+            targetId: target.id,
+            isVirtual: true,
+            useCardResult: useResult
         };
-        e.emit('card_conversion', {
-            playerId: player.id,
-            fromSkill: 'wusheng',
-            sourceCardId: sourceCard.id,
-            asCard: asCard.toJSON()
-        });
     }
 
     _suitName(suit) {

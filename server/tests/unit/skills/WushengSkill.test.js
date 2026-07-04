@@ -36,6 +36,8 @@ function makeEngine(opts = {}) {
         skillMigration: opts.skillMigration || { wusheng: false },
         askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         requestPlayerChoice: opts.requestPlayerChoice || opts.skillExecutor?.requestPlayerChoice || vi.fn().mockResolvedValue({}),
+        useCard: opts.useCard || vi.fn().mockResolvedValue({ success: true }),
+        isInAttackRange: opts.isInAttackRange || vi.fn().mockReturnValue(true),
         log: vi.fn(), emit: vi.fn(), checkAndRevealForSkill: vi.fn(),
         getPlayerLogName: vi.fn((p) => p.name || p.id)
     };
@@ -106,12 +108,13 @@ describe('WushengSkill - 卡牌转换协议 4 接口', () => {
 });
 
 describe('WushengSkill - onActivateSkill 时点逻辑', () => {
-    let e, player, ctx, heartCard, spadeCard;
+    let e, player, enemy, ctx, heartCard, spadeCard;
     beforeEach(() => {
-        heartCard = makeCard({ suit: 'heart', name: '♥桃', id: 'h1' });
-        spadeCard = makeCard({ suit: 'spade', name: '♠杀', id: 's1' });
+        heartCard = makeCard({ key: 'tao', suit: 'heart', name: '♥桃', id: 'h1' });
+        spadeCard = makeCard({ key: 'sha', suit: 'spade', name: '♠杀', id: 's1' });
         player = makePlayer('p1', { name: '关羽', handCards: [heartCard, spadeCard] });
-        e = makeEngine({ players: [player] });
+        enemy = makePlayer('p2', { name: '敌人', handCards: [] });
+        e = makeEngine({ players: [player, enemy] });
         ctx = { player, skillId: 'wusheng', additionalData: {} };
     });
 
@@ -130,45 +133,65 @@ describe('WushengSkill - onActivateSkill 时点逻辑', () => {
     it('玩家取消发动 → 不转换', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new WushengSkill(WUSHENG_META, e).onActivateSkill(ctx, player);
-        expect(e.requestPlayerChoice).not.toHaveBeenCalled();
-        expect(e.emit).not.toHaveBeenCalledWith('card_conversion', expect.anything());
+        expect(e.useCard).not.toHaveBeenCalled();
     });
 
-    it('**选牌**：ctx.additionalData.cardId 已指定 → 跳过 requestCard', async () => {
+    it('**选牌+选目标**：ctx.additionalData.cardId 和 ctx.targets 均已指定 → 跳过 requestPlayerChoice', async () => {
         ctx.additionalData = { cardId: 'h1' };
+        ctx.targets = [enemy];
         await new WushengSkill(WUSHENG_META, e).onActivateSkill(ctx, player);
         expect(e.requestPlayerChoice).not.toHaveBeenCalled();
     });
 
-    it('**选牌**：未指定 cardId → 调用 requestCard', async () => {
+    it('**选牌**：未指定 cardId → 调用 requestPlayerChoice', async () => {
         e.requestPlayerChoice = vi.fn().mockResolvedValue({ card: heartCard });
+        ctx.targets = [enemy];
         await new WushengSkill(WUSHENG_META, e).onActivateSkill(ctx, player);
         expect(e.requestPlayerChoice).toHaveBeenCalled();
     });
 
-    it('**asCard 虚拟卡**：生成虚拟 sha 卡（不修改原 card.key）', async () => {
+    it('**红色牌当杀**：选 heart → 调用 useCard 完成完整执行', async () => {
         ctx.additionalData = { cardId: 'h1' };
+        ctx.targets = [enemy];
         await new WushengSkill(WUSHENG_META, e).onActivateSkill(ctx, player);
-        // 原 heartCard.key 仍是 heart 卡的 key，不被修改
-        expect(heartCard.key).toBe('sha');  // 默认是 'sha'，未改
-        // emit card_conversion
-        expect(e.emit).toHaveBeenCalledWith('card_conversion', expect.objectContaining({
-            playerId: 'p1', fromSkill: 'wusheng', sourceCardId: 'h1',
-            asCard: expect.objectContaining({ key: 'sha', isVirtual: true, fromSkill: 'wusheng' })
-        }));
+        expect(e.useCard).toHaveBeenCalledWith('p1', 'h1', ['p2'], {
+            useAs: 'sha',
+            convertedBy: 'wusheng'
+        });
+    });
+
+    it('**不修改原 card.key**：useCard 统一入口处理转换', async () => {
+        ctx.additionalData = { cardId: 'h1' };
+        ctx.targets = [enemy];
+        await new WushengSkill(WUSHENG_META, e).onActivateSkill(ctx, player);
+        // 原 heartCard.key 仍是 'tao'，未被修改
+        expect(heartCard.key).toBe('tao');
     });
 
     it('P47：发动时不再调用 checkAndRevealForSkill（已由 activateSkill 入口统一处理）', async () => {
         ctx.additionalData = { cardId: 'h1' };
+        ctx.targets = [enemy];
         await new WushengSkill(WUSHENG_META, e).onActivateSkill(ctx, player);
         expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
-    it('**设置 ctx.result + emit card_conversion**：发动时同步', async () => {
+    it('**useCard 失败** → ctx.cancelled', async () => {
+        e.useCard = vi.fn().mockResolvedValue({ success: false, error: 'test_error' });
         ctx.additionalData = { cardId: 'h1' };
+        ctx.targets = [enemy];
         await new WushengSkill(WUSHENG_META, e).onActivateSkill(ctx, player);
-        // P45 修复：不再直接 emit skill_activated，改为设置 ctx.result
-        expect(ctx.result).toEqual(expect.objectContaining({ success: true, sourceCardId: 'h1', isVirtual: true }));
+        expect(ctx.cancelled).toBe(true);
+        expect(ctx.cancelReason).toBe('test_error');
+    });
+
+    it('**设置 ctx.result**：useCard 成功后设置结果', async () => {
+        ctx.additionalData = { cardId: 'h1' };
+        ctx.targets = [enemy];
+        await new WushengSkill(WUSHENG_META, e).onActivateSkill(ctx, player);
+        expect(ctx.result).toEqual(expect.objectContaining({
+            success: true, triggered: true,
+            sourceCardId: 'h1', isVirtual: true
+        }));
     });
 });
 
@@ -194,16 +217,18 @@ describe('WushengSkill - AI 决策', () => {
 
 describe('WushengSkill - 与 SkillRegistry 集成', () => {
     it('端到端：dispatchTiming("onActivateSkill") 触发完整流程', async () => {
-        const heartCard = makeCard({ suit: 'heart', id: 'h1' });
+        const heartCard = makeCard({ key: 'tao', suit: 'heart', id: 'h1' });
         const player = makePlayer('p1', { handCards: [heartCard] });
-        const e = makeEngine({ players: [player], skillMigration: { wusheng: true } });
+        const enemy = makePlayer('p2', { handCards: [] });
+        const e = makeEngine({ players: [player, enemy], skillMigration: { wusheng: true } });
         e.skillRegistry.attachToPlayer(player, ['wusheng']);
-        const ctx = { player, skillId: 'wusheng', additionalData: { cardId: 'h1' } };
+        const ctx = { player, skillId: 'wusheng', additionalData: { cardId: 'h1' }, targets: [enemy] };
         await e.skillRegistry.dispatchTiming('onActivateSkill', ctx, player);
         expect(e.askSkillUse).toHaveBeenCalled();
-        expect(e.emit).toHaveBeenCalledWith('card_conversion', expect.objectContaining({
-            fromSkill: 'wusheng', sourceCardId: 'h1'
-        }));
+        expect(e.useCard).toHaveBeenCalledWith('p1', 'h1', ['p2'], {
+            useAs: 'sha',
+            convertedBy: 'wusheng'
+        });
         // P47：checkAndRevealForSkill 已由 activateSkill 入口统一处理，skill 类内不再调用
         expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });

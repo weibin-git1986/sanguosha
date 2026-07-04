@@ -92,15 +92,20 @@ export class LongdanSkill extends ActiveSkill {
     }
 
     /**
-     * 玩家主动发动龙胆（主动当杀/当闪使用）
+     * 玩家主动发动龙胆（主动当杀使用）
+     *
+     * 出牌阶段仅处理 闪→杀（杀→闪是响应时打出，由 ShaResponseSystem 处理，不走本时点）。
+     * 复用 useCard 统一入口完成：手牌消耗 + 转换日志 + 杀效果执行 + 次数追踪，
+     * 与 QixiSkill.onActivateSkill 调用 executeGuohe 的模式一致（完整执行，非仅声明转换）。
      */
     async onActivateSkill(ctx, player) {
         if (ctx.skillId !== 'longdan') return;
 
         const e = this.engine;
 
-        // 1. 检查源牌
-        const convertibleCards = this.getConvertibleCards(player);
+        // 1. 检查源牌（出牌阶段仅转换手牌，useCard 统一入口仅支持手牌查找）
+        const allConvertible = this.getConvertibleCards(player);
+        const convertibleCards = allConvertible.filter(c => (player.handCards || []).includes(c));
         if (convertibleCards.length === 0) {
             e.log(`${e.getPlayerLogName(player)} 没有可转换的【杀】或【闪】`, 'skill', {
                 playerId: player.id,
@@ -119,7 +124,7 @@ export class LongdanSkill extends ActiveSkill {
             useLongdan = await e.askSkillUse(player, {
                 responseType: 'longdan',
                 skillName: '龙胆',
-                reason: '是否发动【龙胆】将【杀】当【闪】或【闪】当【杀】使用？',
+                reason: '是否发动【龙胆】将【闪】当【杀】使用？',
                 additionalData: { convertibleCount: convertibleCards.length }
             });
         }
@@ -129,16 +134,16 @@ export class LongdanSkill extends ActiveSkill {
             return;
         }
 
-        // 4. 选牌（ctx.additionalData.cardId 已有 → 跳过；否则 requestCard）
+        // 3. 选牌（ctx.additionalData.cardId 已有 → 跳过；否则 requestPlayerChoice）
         let sourceCard = null;
         if (ctx.additionalData && ctx.additionalData.cardId) {
             sourceCard = convertibleCards.find(c => c.id === ctx.additionalData.cardId);
         }
         if (!sourceCard) {
             const cardResult = await e.requestPlayerChoice(player, 'longdan_card', {
-                aiChoice: () => ({ card: convertibleCards[0] }),
+                aiChoice: () => ({ card: this.aiSelectCard(player, convertibleCards) }),
                 emitData: {
-                    reason: '发动【龙胆】，请选择一张【杀】或【闪】',
+                    reason: '发动【龙胆】，请选择一张【闪】当【杀】使用',
                     options: convertibleCards.map(c => ({ id: c.id, name: c.name, key: c.key })),
                     sourcePlayerId: player.id
                 },
@@ -151,7 +156,7 @@ export class LongdanSkill extends ActiveSkill {
                     return { card: convertibleCards[0] };
                 }
             });
-            sourceCard = cardResult.card;
+            sourceCard = cardResult?.card;
         }
         if (!sourceCard) {
             ctx.cancelled = true;
@@ -159,62 +164,80 @@ export class LongdanSkill extends ActiveSkill {
             return;
         }
 
-        // 5. 计算转换目标
+        // 4. 出牌阶段仅处理 闪→杀（杀→闪是响应时打出，不走 onActivateSkill）
         const targetKey = CONVERT_MAP[sourceCard.key];
-        if (!targetKey) {
+        if (targetKey !== 'sha') {
             ctx.cancelled = true;
-            ctx.cancelReason = 'invalid_card';
+            ctx.cancelReason = 'sha_to_shan_not_playable';
             return;
         }
 
-        // 6. **asCard 虚拟卡**：不修改原 card.key
-        const asCard = {
-            key: targetKey,
-            name: targetKey === 'sha' ? '杀' : '闪',
-            type: 'trick',
-            suit: typeof sourceCard.suit === 'object' ? sourceCard.suit.name : sourceCard.suit,
-            rank: sourceCard.rank,
-            id: `longdan_${targetKey}_${sourceCard.id}_${Date.now()}`,
-            isVirtual: true,
-            fromSkill: 'longdan',
-            originalCard: sourceCard,
-            toJSON() {
-                return {
-                    key: this.key, name: this.name, type: this.type,
-                    suit: this.suit, rank: this.rank, id: this.id,
-                    isVirtual: true, fromSkill: 'longdan',
-                    originalCardId: sourceCard.id
-                };
+        // 5. 选目标（杀的目标：攻击范围内的其他角色）
+        let target = ctx.targets?.[0];
+        if (!target) {
+            const validTargets = e.players.filter(p =>
+                !p.isDead && p.id !== player.id && e.isInAttackRange(player, p)
+            );
+            if (validTargets.length === 0) {
+                e.log(`${e.getPlayerLogName(player)} 攻击范围内没有可使用【杀】的目标`, 'skill', {
+                    playerId: player.id, skill: 'longdan', cancelled: true
+                });
+                ctx.cancelled = true;
+                ctx.cancelReason = 'no_valid_target';
+                return;
             }
-        };
+            const targetResult = await e.requestPlayerChoice(player, 'longdan_target', {
+                aiChoice: () => {
+                    const enemies = validTargets.filter(p => this.isEnemy(player, p));
+                    if (enemies.length === 0) return null;
+                    return { target: enemies.sort((a, b) => a.hp - b.hp)[0] };
+                },
+                emitData: {
+                    reason: '发动【龙胆】，请选择【杀】的目标',
+                    availableTargets: validTargets.map(p => ({ id: p.id, name: p.name })),
+                    sourcePlayerId: player.id
+                },
+                parseResponse: (resp) => {
+                    const targetId = resp.targetId || resp.extraData?.targetId;
+                    if (targetId) {
+                        const t = validTargets.find(p => p.id === targetId);
+                        if (t) return { target: t };
+                    }
+                    return { target: validTargets[0] };
+                }
+            });
+            target = targetResult?.target;
+        }
+        if (!target) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'no_target_selected';
+            return;
+        }
 
-        // 7. log + emit
-        e.log(`${e.getPlayerLogName(player)} 发动【龙胆】，将【${sourceCard.name}】当【${asCard.name}】使用`, 'skill', {
-            playerId: player.id,
-            skill: 'longdan',
-            sourceCardId: sourceCard.id,
-            sourceKey: sourceCard.key,
-            asCardId: asCard.id,
-            targetKey,
-            isVirtual: true
+        // 6. 复用 useCard 统一入口：消耗源牌 + 转换日志 + 执行杀效果 + 次数追踪
+        //    useCard 内部：手牌查找 → useAs 转换日志 → useCardFromHand 消耗 → executeCardEffect 执行杀
+        const useResult = await e.useCard(player.id, sourceCard.id, [target.id], {
+            useAs: 'sha',
+            convertedBy: 'longdan'
         });
-        // P45 修复：不再直接 emit skill_activated，改由 GameEngine.activateSkill 统一 emit
+
+        if (!useResult || useResult.success === false) {
+            ctx.cancelled = true;
+            ctx.cancelReason = useResult?.error || 'useCard_failed';
+            return;
+        }
+
+        // 7. 设置结果（useCard 已处理日志/emit，此处仅传结果给 activateSkill）
         ctx.result = {
             success: true,
             triggered: true,
             sourceCardId: sourceCard.id,
             sourceKey: sourceCard.key,
-            asCardId: asCard.id,
-            targetKey,
-            isVirtual: true
+            targetKey: 'sha',
+            targetId: target.id,
+            isVirtual: true,
+            useCardResult: useResult
         };
-        e.emit('card_conversion', {
-            playerId: player.id,
-            fromSkill: 'longdan',
-            sourceCardId: sourceCard.id,
-            sourceKey: sourceCard.key,
-            asCard: asCard.toJSON()
-        });
     }
 
     /**
@@ -235,11 +258,30 @@ export class LongdanSkill extends ActiveSkill {
     }
 
     /**
-     * AI 选源牌
+     * AI 选源牌：出牌阶段优先选闪（闪→杀），不选杀（杀→闪是响应时使用）
      */
     aiSelectCard(player, candidateCards, context, gameState) {
-        const convertible = this.getConvertibleCards(player);
-        return convertible[0] || null;
+        const cards = candidateCards && candidateCards.length > 0
+            ? candidateCards
+            : this.getConvertibleCards(player);
+        // 出牌阶段仅转换手牌
+        const handCards = (cards || []).filter(c => (player.handCards || []).includes(c));
+        // 优先选闪（闪→杀），不选杀（杀→闪在出牌阶段无意义）
+        const shanCard = handCards.find(c => c.key === 'shan');
+        return shanCard || handCards[0] || null;
+    }
+
+    /**
+     * AI 选目标：攻击范围内血量最低的敌人
+     */
+    aiSelectTarget(player, candidates, context, gameState) {
+        if (!candidates || candidates.length === 0) return null;
+        const e = this.engine;
+        const enemies = candidates.filter(p =>
+            !p.isDead && this.isEnemy(player, p) && e.isInAttackRange?.(player, p)
+        );
+        if (enemies.length === 0) return null;
+        return enemies.sort((a, b) => a.hp - b.hp)[0];
     }
 }
 

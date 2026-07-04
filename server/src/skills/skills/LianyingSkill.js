@@ -38,7 +38,7 @@ export class LianyingSkill extends ActiveSkill {
         super({
             ...meta,
             source: SKILL_SOURCES.HERO,
-            behavior: SKILL_BEHAVIORS.ACTIVE,
+            behavior: SKILL_BEHAVIORS.TRIGGER,  // 触发技：失去最后手牌时触发，非出牌阶段主动发动
             triggers: ['cardLost_after']  // 失去手牌后时点
         }, engine);
     }
@@ -124,7 +124,7 @@ export const LIANYING_META = {
     name: '连营',
     source: SKILL_SOURCES.HERO,
     type: 'active',
-    behavior: SKILL_BEHAVIORS.ACTIVE,
+    behavior: SKILL_BEHAVIORS.TRIGGER,  // 触发技：失去最后手牌时触发，非出牌阶段主动发动
     targetType: null,
     triggers: ['cardLost_after'],
     revealBehavior: 'prompt',
