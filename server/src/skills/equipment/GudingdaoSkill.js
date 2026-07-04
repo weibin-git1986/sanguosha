@@ -37,7 +37,7 @@
  * - DamageSystem.dealDamageAsync 中的古锭刀分支（已在 P25 批次 1 迁移完成）
  */
 
-import { EquipmentSkill, SKILL_SOURCES, SKILL_TYPES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { EquipmentSkill, SKILL_SOURCES, SKILL_TYPES, SKILL_BEHAVIORS, SHA_KEYS } from '../BaseSkill.js';
 
 export class GudingdaoSkill extends EquipmentSkill {
     constructor(meta, engine) {
@@ -71,7 +71,7 @@ export class GudingdaoSkill extends EquipmentSkill {
         if (!ctx.card) return;
 
         // 仅【杀】（含火杀/雷杀/冰杀）的伤害才触发
-        const isSha = ['sha', 'huosha', 'leisha', 'bing_sha'].includes(ctx.card.key);
+        const isSha = SHA_KEYS.includes(ctx.card.key);
         if (!isSha) return;
 
         // 目标必须有手牌 = 0

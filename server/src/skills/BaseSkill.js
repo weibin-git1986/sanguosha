@@ -24,6 +24,48 @@
  * 3. 若技能包含对应时点的方法，则调用
  */
 
+// ===== 加载 shared/card_values.js（卡牌维度配置表，IIFE 格式）=====
+import { readFileSync as __readFileSync } from 'fs';
+import { fileURLToPath as __fileURLToPath } from 'url';
+import { dirname as __dirname, join as __join } from 'path';
+import vm from 'vm';
+
+const __bsFilename = __fileURLToPath(import.meta.url);
+const __bsDirname = __dirname(__bsFilename);
+
+function __loadCardValuesData(relativePath) {
+    const filePath = __join(__bsDirname, relativePath);
+    const content = __readFileSync(filePath, 'utf-8');
+    const sandbox = Object.create(null);
+    sandbox.window = sandbox;
+    const context = vm.createContext(sandbox);
+    vm.runInContext(content, context, {
+        filename: filePath,
+        timeout: 1000,
+        displayErrors: true
+    });
+    return sandbox;
+}
+
+const __sharedCardValues = __loadCardValuesData('../../../shared/card_values.js');
+const CARD_TABLE = __sharedCardValues.CARD_TABLE || {};
+const CLAMP_PRESETS = __sharedCardValues.CLAMP_PRESETS || {};
+// 导出 CLAMP_PRESETS 供 SkillRegistry 等模块使用（前置组合查找的阈值判断等）
+export { CLAMP_PRESETS };
+
+// ===== 加载 shared/card_keys.js（卡牌 key 常量，IIFE 格式）=====
+// 统一"杀"合集定义，避免 86+ 处硬编码 ['sha', 'huosha', 'leisha', 'bing_sha']
+const __sharedCardKeys = __loadCardValuesData('../../../shared/card_keys.js');
+const SHA_KEYS = Object.freeze(__sharedCardKeys.SHA_KEYS || ['sha', 'huosha', 'leisha', 'bing_sha']);
+const SHA_KEYS_SET = __sharedCardKeys.SHA_KEYS_SET || new Set(SHA_KEYS);
+const isShaCard = __sharedCardKeys.isShaCard || function (card) {
+    if (!card) return false;
+    const key = typeof card === 'string' ? card : card.key;
+    return SHA_KEYS_SET.has(key);
+};
+// 导出供所有服务端模块复用（禁止再硬编码杀清单）
+export { SHA_KEYS, SHA_KEYS_SET, isShaCard };
+
 export const SKILL_SOURCES = Object.freeze({
     HERO: 'hero',                    // 武将技能
     EQUIPMENT: 'equipment',          // 装备技能（武器/防具/坐骑）
@@ -625,71 +667,70 @@ export class BaseSkill {
     }
 
     /**
-     * 评估卡牌价值（EVU 制，1 血 = 2 牌 = 2 EVU）
+     * 评估卡牌基础价值（3 核心维度，从 shared/card_values.js 取值）
      *
-     * 当前为框架实现（简单分值表），后续需按"净收益换算"思路细化：
-     * - 基本牌：杀/闪/桃/酒，依据出牌阶段、血量、已有数量动态调整
-     * - 锦囊牌：按"消耗1张-收益N张+伤害/控制换算"计算净收益
-     * - 装备牌：基础价值高（牌组中数量少）+ 技能联动加成
+     * 返回结构化对象，供 SkillRegistry.evaluateCardWithModifiers 按新公式计算：
+     *   最终价值 = effectValue × (baseFit + Σ bonus)，先加法 → 再 clampMin → 最后 clampMax
      *
-     * 价值尺度参考：
-     * - 1 张牌 = 1 EVU
-     * - 1 点伤害 = 2 EVU
-     * - 1 点回血 = 2 EVU（仅非满血时）
+     * 3 个维度：
+     * - effectValue: 效果值（固定 EVU，1 血 = 2 牌 = 2.0 EVU）
+     * - playFit: 基础适用度（出牌场景系数）
+     * - keepFit: 基础留存度（留牌/弃牌场景系数）
+     *
+     * 动态调整（hp/手牌数/场上局势/技能联动）不在基础价值中体现，
+     * 由 getCardValueModifiers 钩子 + context_rules（阶段 2）负责。
      *
      * @param {Card} card - 卡牌对象
-     * @param {Player} player - 持有者（用于血量/手牌数/装备联动判断）
-     * @param {object} [gameState] - 场面状态（可选，用于动态调整）
-     * @returns {number} 卡牌价值（EVU）
+     * @param {Player} [player] - 持有者（保留参数兼容旧调用，基础价值不依赖）
+     * @param {object} [gameState] - 场面状态（保留参数兼容旧调用，基础价值不依赖）
+     * @returns {{effectValue: number, playFit: number, keepFit: number}} 卡牌基础维度
      */
     evaluateCardValue(card, player, gameState) {
-        if (!card) return 0;
+        if (!card) return { effectValue: 0, playFit: 0, keepFit: 0 };
         const key = card.key || card.name;
-        if (!key) return 1;
+        if (!key) return { ...CARD_TABLE._default };
 
-        // 框架实现：简单分值表（后续细化）
-        // 价值从低到高：重复防御牌 < 满血桃 < 普通锦囊 < 装备 < 关键防御牌
-        const VALUE_TABLE = {
-            // 基本牌
-            sha: 2.0,           // 首杀价值高（框架值，后续按出牌阶段动态调整）
-            shan: 1.5,          // 留1张防御（框架值，后续按已有数量递减）
-            tao: player?.hp < player?.maxHp ? 2.5 : 0.3,  // 非满血高价值
-            jiu: player?.hp <= 2 ? 2.5 : 1.0,
-            huosha: 2.3,        // 火杀（属性克制加成）
-            leisha: 2.3,        // 雷杀
-            // 非延时锦囊
-            wuzhong: 1.5,       // 无中生有：净收益1张
-            shunshou: 1.2,      // 顺手牵羊：消耗1获得1+额外价值
-            guohe: 1.0,         // 过河拆桥：消耗1拆1（净收益0但削弱对方）
-            juedou: 1.0,        // 决斗：最大2EVU伤害
-            nanman: 1.0,        // 南蛮入侵：AOE（后续按敌我数动态调整）
-            wanjian: 1.0,       // 万箭齐发：AOE
-            taoyuan: 0.8,       // 桃园结义：AOE回血
-            wugu: 0.8,          // 五谷丰登：AOE摸牌
-            wuxie: 1.5,         // 无懈可击：关键时刻抵消
-            jiedao: 1.0,        // 借刀杀人
-            huogong: 1.0,       // 火攻
-            tiesuo: 0.6,        // 铁索连环（无属性配合时价值低）
-            // 延时锦囊
-            lebusishu: 1.5,     // 乐不思蜀
-            bingliang: 1.5,     // 兵粮寸断
-            shandian: 0.5,      // 闪电
-            // 装备牌（基础价值高，后续加技能联动加成）
-            zhangba: 2.5, qinglong: 2.3, guanshi: 2.0, gudingdao: 2.0,
-            qilin: 2.0, cixiong: 2.0, zhuque: 2.2, zhuge: 2.5,
-            fangtian: 2.0, bagua: 2.5, tengjia: 2.5, renwang: 2.2,
-            qinggang: 2.0, baiyin: 2.2,
-            horsePlus: 1.5, horseMinus: 1.5,
-        };
-
-        let value = VALUE_TABLE[key];
-        if (value === undefined) {
-            // 装备牌通用兜底
-            if (card.type === 'equip') value = 2.0;
-            else value = 1.0;
+        const entry = CARD_TABLE[key];
+        if (entry) {
+            return {
+                effectValue: entry.effectValue,
+                playFit: entry.playFit,
+                keepFit: entry.keepFit,
+                isDelayTrick: entry.isDelayTrick || false
+            };
         }
 
-        return value;
+        // 装备牌通用兜底（CARD_TABLE 未定义的装备）
+        if (card.type === 'equip') {
+            return { effectValue: 1.5, playFit: 2.0, keepFit: 0.3, isDelayTrick: false };
+        }
+
+        // 默认兜底
+        return { ...CARD_TABLE._default };
+    }
+
+    /**
+     * 获取卡牌的前置组合声明
+     *
+     * 从 CARD_TABLE 读取 prePlayDependencies 字段，声明"出此牌之前应先出什么牌"。
+     * 子类可重写以提供技能定制的前置组合。
+     *
+     * 触发时机：AI 选出价值最高的牌（如杀）后、实际执行前，
+     *           调用此方法检查是否有前置牌（如酒），有则先出前置牌。
+     *
+     * @param {object} card - 卡牌对象
+     * @returns {object|null} 前置组合声明，null 表示无前置组合
+     *   {
+     *     prePlay: ['jiu', ...],            // 前置牌 key 列表
+     *     reason: 'sha_synergy_jiu'         // 组合原因（用于日志）
+     *   }
+     */
+    getPrePlayDependencies(card) {
+        if (!card) return null;
+        const key = card.key || card.name;
+        if (!key) return null;
+        const entry = CARD_TABLE[key];
+        return entry?.prePlayDependencies || null;
     }
 
     /**
@@ -715,33 +756,41 @@ export class BaseSkill {
      * 技能类可重写此方法，根据技能效果、游戏阶段、场景和目标返回修饰器，
      * 用于调整卡牌的实际价值。多个技能的修饰器会叠加应用。
      *
-     * 修饰器格式：{ type: 'add'|'multiply', value: number, reason: string }
-     * - add: 在基础价值上加减（如观星增强藤甲 +1.0）
-     * - multiply: 在基础价值上乘以因子（如苦肉增强连弩 ×1.5）
+     * 新格式（v2，加法 + clamp 提权）：
+     *   { playBonus?: number, keepBonus?: number, clampMin?: number, clampMax?: number, reason: string }
+     * - playBonus: 出牌场景加成（加到 playFit）
+     * - keepBonus: 留牌场景加成（加到 keepFit）
+     * - clampMin: 最小值提权（最终系数不低于此值，多个修饰器取最大值）
+     * - clampMax: 最大值钳制（最终系数不高于此值，多个修饰器取最小值）
      *
-     * 应用顺序：先所有 add，再所有 multiply
+     * 应用公式：最终价值 = effectValue × (baseFit + Σ bonus)
+     * 应用顺序：先加法（baseFit + Σ bonus）→ 再 clampMin → 最后 clampMax
+     *
+     * 建议使用 CLAMP_PRESETS 宏定义变量设置 clamp：
+     *   CLAMP_PRESETS.MUST_PLAY(3.0) / STRONGLY_RECOMMEND(2.5) / ENSURE_MEDIUM(1.5)
+     *   CLAMP_PRESETS.AVOID(0.3) / BAN(0.1)
      *
      * @param {Card} card - 卡牌对象
      * @param {Player} owner - 牌的持有者（决定走谁的技能修饰器）
      * @param {object} [context] - 评估上下文
      *   @param {string} [context.phase] - 当前阶段（'play'/'discard'/'draw'/'judge'等）
      *   @param {string} [context.scenario] - 场景类型：
-     *        'self_discard'   - 自己弃牌（弃牌阶段/制衡/苦肉等）
-     *        'self_keep'      - 自己保留（默认场景）
-     *        'self_use'       - 自己使用（出牌阶段打牌）
-     *        'give_to_target' - 给牌给目标（仁德/节义等）
-     *        'take_from_target'- 从目标获取（顺手牵羊/突袭等）
-     *        'dismantle_from_target' - 拆目标牌（过河拆桥/寒冰剑等）
+     *        'self_discard'   - 自己弃牌（弃牌阶段/制衡/苦肉等）→ 用 keepBonus
+     *        'self_keep'      - 自己保留（默认场景）→ 用 keepBonus
+     *        'self_use'       - 自己使用（出牌阶段打牌）→ 用 playBonus
+     *        'give_to_target' - 给牌给目标（仁德/节义等）→ 用 playBonus（接收方角度）
+     *        'take_from_target'- 从目标获取（顺手牵羊/突袭等）→ 用 playBonus
+     *        'dismantle_from_target' - 拆目标牌（过河拆桥/寒冰剑等）→ 用 playBonus（持有者角度）
      *   @param {Player} [context.target] - 相关目标玩家（给牌时的接收方、拆牌时的被拆方）
      *   @param {Player} [context.evaluator] - 发起评估的玩家（如刘备仁德时 evaluator=刘备）
      *   @param {Card[]} [context.existingCards] - 持有者已有的同类牌（用于多张递减，如多张闪）
      *   @param {object} [context.gameState] - 场面状态（players/phase 等）
-     * @returns {Array<{type: 'add'|'multiply', value: number, reason: string}>} 修饰器列表
+     * @returns {Array<{playBonus?: number, keepBonus?: number, clampMin?: number, clampMax?: number, reason: string}>} 修饰器列表
      *
-     * @example 苦肉增强连弩（黄盖+连弩联动）
+     * @example 苦肉增强连弩（黄盖+连弩联动，clampMin 提权）
      * getCardValueModifiers(card, owner, context) {
      *     if (card.key === 'zhuge') {
-     *         return [{ type: 'multiply', value: 1.5, reason: 'kurou_zhuge_combo' }];
+     *         return [{ playBonus: 1.0, clampMin: CLAMP_PRESETS.STRONGLY_RECOMMEND, reason: 'kurou_zhuge_combo' }];
      *     }
      *     return [];
      * }
@@ -751,7 +800,7 @@ export class BaseSkill {
      * getCardValueModifiers(card, owner, context) {
      *     if (context?.scenario === 'give_to_target' && context?.target === owner) {
      *         if (card.color === 'red') {
-     *             return [{ type: 'add', value: 1.0, reason: 'wusheng_red_card_value' }];
+     *             return [{ playBonus: 1.0, reason: 'wusheng_red_card_value' }];
      *         }
      *     }
      *     return [];
@@ -762,7 +811,7 @@ export class BaseSkill {
      * getCardValueModifiers(card, owner, context) {
      *     if (context?.scenario === 'give_to_target' && context?.target === owner) {
      *         if (card.color === 'black') {
-     *             return [{ type: 'add', value: 0.8, reason: 'guidao_black_card_value' }];
+     *             return [{ playBonus: 0.8, reason: 'guidao_black_card_value' }];
      *         }
      *     }
      *     return [];
@@ -771,7 +820,7 @@ export class BaseSkill {
      * @example 观星：弃牌阶段减少弃牌权重（尽量保留手牌）
      * getCardValueModifiers(card, owner, context) {
      *     if (context?.scenario === 'self_discard' && context?.phase === 'discard') {
-     *         return [{ type: 'add', value: -0.3, reason: 'guanxing_keep_hand' }];
+     *         return [{ keepBonus: 0.3, reason: 'guanxing_keep_hand' }];
      *     }
      *     return [];
      * }
@@ -781,12 +830,48 @@ export class BaseSkill {
     }
 
     /**
+     * 获取场上局势修饰器（钩子方法，供技能类重写）
+     *
+     * 与全局 CONTEXT_RULES 并行的技能定制层。技能可基于 gameState 定制局势调整，
+     * 例如：鬼道技能看到判定区有黑桃牌时提升黑牌价值。
+     *
+     * 返回格式与 getCardValueModifiers 一致：
+     *   { playBonus?, keepBonus?, clampMin?, clampMax?, reason }
+     *
+     * @param {Card} card - 卡牌对象
+     * @param {Player} owner - 牌的持有者
+     * @param {object} [context] - 评估上下文（含 gameState/scenario 等）
+     * @returns {Array<{playBonus?: number, keepBonus?: number, clampMin?: number, clampMax?: number, reason: string}>} 修饰器列表
+     */
+    getContextModifier(card, owner, context) {
+        return []; // 默认无修饰
+    }
+
+    /**
+     * 获取目标价值修饰器（钩子方法，供技能类重写）
+     *
+     * 与全局 TARGET_RULES 并行的技能定制层。技能可基于目标定制价值调整，
+     * 例如：武圣技能对关羽给红牌时提升红牌价值（可转化为杀）。
+     *
+     * 返回格式与 getCardValueModifiers 一致：
+     *   { playBonus?, keepBonus?, clampMin?, clampMax?, reason }
+     *
+     * @param {Card} card - 使用的卡牌对象
+     * @param {Player} target - 目标玩家
+     * @param {object} [context] - 评估上下文（含 owner/gameState 等）
+     * @returns {Array<{playBonus?: number, keepBonus?: number, clampMin?: number, clampMax?: number, reason: string}>} 修饰器列表
+     */
+    getTargetModifier(card, target, context) {
+        return []; // 默认无修饰
+    }
+
+    /**
      * 评估卡牌价值（带技能/环境修饰器）
      *
      * 流程：
-     * 1. 调用 evaluateCardValue 获取基础价值
+     * 1. 调用 evaluateCardValue 获取基础维度 {effectValue, playFit, keepFit}
      * 2. 通过 SkillRegistry 收集玩家所有技能的修饰器
-     * 3. 按顺序应用修饰器（先 add 后 multiply）
+     * 3. 应用新公式：effectValue × (baseFit + Σ bonus)，先加法 → clampMin → clampMax
      *
      * @param {Card} card - 卡牌对象
      * @param {Player} owner - 牌的持有者（决定走谁的技能修饰器）
@@ -796,7 +881,9 @@ export class BaseSkill {
     evaluateCardValueWithModifiers(card, owner, context) {
         const registry = this.engine?.skillRegistry;
         if (!registry || typeof registry.evaluateCardWithModifiers !== 'function') {
-            return this.evaluateCardValue(card, owner, context?.gameState || context);
+            // 兜底：无 registry 时用基础维度按出牌场景计算
+            const base = this.evaluateCardValue(card, owner, context?.gameState || context);
+            return base.effectValue * base.playFit;
         }
         return registry.evaluateCardWithModifiers(card, owner, context);
     }
@@ -809,12 +896,40 @@ export class BaseSkill {
      * @param {object} [context] - 评估上下文
      * @returns {number} 卡牌对目标的价值（EVU）
      */
-    evaluateCardForTarget(card, target, context) {
+    evaluateCardForGive(card, target, context) {
         const registry = this.engine?.skillRegistry;
-        if (!registry || typeof registry.evaluateCardForTarget !== 'function') {
-            return this.evaluateCardValue(card, target, context?.gameState || context);
+        if (!registry || typeof registry.evaluateCardForGive !== 'function') {
+            // 兜底：无 registry 时用基础维度按出牌场景计算
+            const base = this.evaluateCardValue(card, target, context?.gameState || context);
+            return base.effectValue * base.playFit;
         }
-        return registry.evaluateCardForTarget(card, target, context);
+        return registry.evaluateCardForGive(card, target, context);
+    }
+
+    /**
+     * 评估卡牌针对特定目标的价值（用于选目标场景）— 薄转发到 SkillRegistry
+     *
+     * 在基础价值上叠加目标价值修饰器（TARGET_RULES + 技能钩子 getTargetModifier）。
+     * 与 evaluateCardValueWithModifiers 并行，独立计算目标增量。
+     *
+     * @param {Card} card - 使用的卡牌对象
+     * @param {Player} target - 目标玩家
+     * @param {object} [context] - 评估上下文（含 gameState 等，会自动注入 owner=player）
+     * @returns {number} 卡牌对目标的价值（EVU）
+     */
+    evaluateCardValueForTarget(card, target, context) {
+        const registry = this.engine?.skillRegistry;
+        // 注意：此方法签名是 (card, target, context)，SkillRegistry 需要的是 (card, player, target, context)
+        // 这里 this 是技能实例（owner），但选目标场景的 owner 是卡牌使用者，需从 context 传入
+        // 简化：调用方应直接用 registry.evaluateCardValueForTarget(card, player, target, context)
+        // 此薄转发仅为兼容旧调用习惯，owner 从 context.owner 取，无则用 target 兜底
+        const player = context?.owner || context?.evaluator || target;
+        if (!registry || typeof registry.evaluateCardValueForTarget !== 'function') {
+            // 兜底：无 registry 时用基础维度按出牌场景计算
+            const base = this.evaluateCardValue(card, player, context?.gameState || context);
+            return base.effectValue * base.playFit;
+        }
+        return registry.evaluateCardValueForTarget(card, player, target, context);
     }
 
     /**
@@ -873,13 +988,19 @@ export class BaseSkill {
      */
     _pickCardsFallback(candidates, options = {}) {
         if (!candidates || candidates.length === 0) return [];
-        const { count = 1, pick = 'high' } = options;
+        const { count = 1, pick = 'high', scenario = 'dismantle' } = options;
+        const isKeepScenario = scenario === 'self_discard' || scenario === 'self_keep';
         const isWrapped = candidates.length > 0 && candidates[0].card;
         const sorted = [...candidates].sort((a, b) => {
             const cardA = isWrapped ? a.card : a;
             const cardB = isWrapped ? b.card : b;
-            const valueA = this.evaluateCardValue(cardA, null, null);
-            const valueB = this.evaluateCardValue(cardB, null, null);
+            const baseA = this.evaluateCardValue(cardA, null, null);
+            const baseB = this.evaluateCardValue(cardB, null, null);
+            // 兜底按场景选择 playFit 或 keepFit
+            const fitA = isKeepScenario ? baseA.keepFit : baseA.playFit;
+            const fitB = isKeepScenario ? baseB.keepFit : baseB.playFit;
+            const valueA = baseA.effectValue * fitA;
+            const valueB = baseB.effectValue * fitB;
             return pick === 'high' ? valueB - valueA : valueA - valueB;
         });
         return sorted.slice(0, Math.min(count, sorted.length));

@@ -17,6 +17,7 @@
 
 import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
 import { ACTION_TYPES } from './GameEngine.js';
+import { SHA_KEYS } from '../skills/BaseSkill.js';
 
 export class ShanResponseSystem {
     constructor(engine) {
@@ -190,7 +191,7 @@ export class ShanResponseSystem {
                 const shanCard = player.handCards.find(c => c.id === aiResp.cardId);
                 if (shanCard) {
                     const isConverted = aiResp.convertedBy && shanCard.key !== 'shan';
-                    const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
+                    const shaKeys = SHA_KEYS;
                     const isLongdanSha = aiResp.convertedBy === 'longdan' && shaKeys.includes(shanCard.key);
                     const isActuallyConverted = isConverted && !(isConverted && shaKeys.includes(shanCard.key) && isLongdanSha);
                     if (isActuallyConverted) {
@@ -229,7 +230,7 @@ export class ShanResponseSystem {
 
         const resp = await e.waitForResponse(player.id, 'shan', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
         if (resp.response === 'shan' || resp.response === 'use' || resp.response === 'play') {
-            const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
+            const shaKeys = SHA_KEYS;
             let shanCard = resp.cardId ? player.handCards.find(c => c.id === resp.cardId) : null;
             if (!shanCard) {
                 shanCard = player.handCards.find(c => c.key === 'shan');

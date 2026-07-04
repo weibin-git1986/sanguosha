@@ -20,6 +20,7 @@
 import { Utils } from '../utils/Utils.js';
 import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
 import { ACTION_TYPES } from './GameEngine.js';
+import { SHA_KEYS } from '../skills/BaseSkill.js';
 
 // 火攻展示花色用（与 GameEngine.js 内部 SUIT_NAMES/SUIT_NAMES_CN 保持一致）
 const SUIT_NAMES = {
@@ -519,7 +520,7 @@ export class ImmediateTrickSystem {
      */
     async _promptAndPlayJiedaoSha(targetA, player, targetB) {
         const e = this.engine;
-        const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
+        const shaKeys = SHA_KEYS;
 
         let shaCard = null;           // 单卡模式下的杀牌（真杀或单卡转换）
         let convertedBy = null;       // 转换技能 ID

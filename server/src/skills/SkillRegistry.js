@@ -29,7 +29,9 @@ import {
     SKILL_SOURCES,
     SKILL_TYPES,
     SKILL_BEHAVIORS,
-    createSkillByType
+    createSkillByType,
+    CLAMP_PRESETS,
+    SHA_KEYS
 } from './BaseSkill.js';
 
 // ===== v4: 加载 shared 元数据用于自动合并 AI 权重字段 =====
@@ -61,6 +63,9 @@ function __loadSharedData(relativePath) {
 
 const __sharedSkillsData = __loadSharedData('../../../shared/skills.js');
 const __sharedActionWeights = __loadSharedData('../../../shared/action_weights.js');
+const __sharedContextRules = __loadSharedData('../../../shared/context_rules.js');
+const __sharedCardSynergy = __loadSharedData('../../../shared/card_synergy.js');
+const __sharedTargetRules = __loadSharedData('../../../shared/target_rules.js');
 // shared/skills.js 在 window 分支下把数据挂到 window.SharedSkills（嵌套对象），
 // shared/action_weights.js 在 window 分支下把各常量直接挂到 window.xxx，
 // 因此需兼容两种结构：优先取顶层，否则从 SharedSkills 嵌套对象取
@@ -70,6 +75,50 @@ const SHARED_SKILL_DATABASE = __sharedSkillsData.SKILL_DATABASE
 const SHARED_SKILL_BASE_VALUES = __sharedActionWeights.SKILL_BASE_VALUES
     || __sharedActionWeights.ACTION_WEIGHT_CONFIG?.SKILL_BASE_VALUES
     || {};
+// 阶段 2：加载 3 个 shared 配置表
+const CONTEXT_RULES = __sharedContextRules.CONTEXT_RULES || [];
+const CARD_SYNERGY_TABLE = __sharedCardSynergy.CARD_SYNERGY_TABLE || [];
+const TARGET_RULES = __sharedTargetRules.TARGET_RULES || [];
+
+// 按 cardKey 建索引（通配 '*' 规则单独存放，每次查询都需检查）
+const CONTEXT_RULES_INDEX = (() => {
+    const index = new Map();  // cardKey → rule[]
+    const wildcard = [];       // cardKey === '*' 的规则
+    for (const rule of CONTEXT_RULES) {
+        if (rule.cardKey === '*') wildcard.push(rule);
+        else {
+            if (!index.has(rule.cardKey)) index.set(rule.cardKey, []);
+            index.get(rule.cardKey).push(rule);
+        }
+    }
+    return { index, wildcard };
+})();
+
+const CARD_SYNERGY_INDEX = (() => {
+    const index = new Map();     // cardKey → rule[]
+    const wildcard = [];          // cardKey === '*' 的规则
+    for (const rule of CARD_SYNERGY_TABLE) {
+        if (rule.cardKey === '*') wildcard.push(rule);
+        else {
+            if (!index.has(rule.cardKey)) index.set(rule.cardKey, []);
+            index.get(rule.cardKey).push(rule);
+        }
+    }
+    return { index, wildcard };
+})();
+
+const TARGET_RULES_INDEX = (() => {
+    const index = new Map();     // cardKey → rule[]
+    const wildcard = [];          // cardKey === '*' 的规则
+    for (const rule of TARGET_RULES) {
+        if (rule.cardKey === '*') wildcard.push(rule);
+        else {
+            if (!index.has(rule.cardKey)) index.set(rule.cardKey, []);
+            index.get(rule.cardKey).push(rule);
+        }
+    }
+    return { index, wildcard };
+})();
 
 /**
  * 合并 AI 权重字段：从 shared/skills.js 补充 effectCategory/riskLevel/priority/identityMultipliers，
@@ -805,12 +854,15 @@ export class SkillRegistry {
      * 遍历玩家身上的所有技能实例，调用每个技能的 getCardValueModifiers 方法，
      * 收集所有修饰器并合并返回。支持多个技能同时作用。
      *
+     * 修饰器格式（v2，加法 + clamp 提权）：
+     *   { playBonus?: number, keepBonus?: number, clampMin?: number, clampMax?: number, reason: string }
+     *
      * 调用方：BaseSkill.evaluateCardValueWithModifiers
      *
      * @param {Player} player - 持有者（决定走谁的技能修饰器）
      * @param {Card} card - 卡牌对象
      * @param {object} [context] - 评估上下文（见 BaseSkill.getCardValueModifiers 的参数说明）
-     * @returns {Array<{type: 'add'|'multiply', value: number, reason: string}>} 修饰器列表
+     * @returns {Array<{playBonus?: number, keepBonus?: number, clampMin?: number, clampMax?: number, reason: string}>} 修饰器列表
      */
     collectCardValueModifiers(player, card, context) {
         if (!player) return [];
@@ -839,12 +891,193 @@ export class SkillRegistry {
     }
 
     /**
+     * 收集场上局势修饰器（全局规则 + 技能钩子）
+     *
+     * 两个来源并行，统一格式：
+     * 1. 全局 CONTEXT_RULES（shared/context_rules.js）—— 纯数据规则
+     * 2. 技能钩子 getContextModifier（技能定制局势调整）
+     *
+     * @param {Player} player - 持有者
+     * @param {Card} card - 卡牌对象
+     * @param {object} [context] - 评估上下文（含 gameState）
+     * @returns {Array<{playBonus?: number, keepBonus?: number, clampMin?: number, clampMax?: number, reason: string}>} 修饰器列表
+     */
+    collectContextRuleModifiers(player, card, context) {
+        if (!player || !card) return [];
+        const ctx = context && (context.scenario || context.phase || context.target || context.gameState
+            || context.evaluator || context.existingCards) ? context : { gameState: context };
+        const gameState = ctx.gameState;
+        const allModifiers = [];
+
+        // 1. 全局 CONTEXT_RULES（按 cardKey 索引查询 + 通配规则）
+        const cardRules = CONTEXT_RULES_INDEX.index.get(card.key);
+        const rules = cardRules ? [...cardRules, ...CONTEXT_RULES_INDEX.wildcard] : CONTEXT_RULES_INDEX.wildcard;
+        if (rules.length > 0) {
+            const ctxWithCard = { ...ctx, card };
+            for (const rule of rules) {
+                try {
+                    if (rule.condition && !rule.condition(gameState, player, ctxWithCard)) continue;
+                    const mod = rule.modifier ? rule.modifier(gameState, player, ctxWithCard) : null;
+                    if (mod) allModifiers.push(mod);
+                } catch (e) {
+                    console.error(`[SkillRegistry] CONTEXT_RULE ${rule.id} failed:`, e);
+                }
+            }
+        }
+
+        // 2. 技能钩子 getContextModifier
+        const instanceMap = this._playerSkills.get(player.id);
+        if (instanceMap) {
+            for (const [skillId, instance] of instanceMap.entries()) {
+                if (typeof instance.getContextModifier !== 'function') continue;
+                if (instance.source === SKILL_SOURCES.EQUIPMENT) {
+                    if (typeof instance.isEquipped === 'function' && !instance.isEquipped(player)) {
+                        continue;
+                    }
+                }
+                try {
+                    const mods = instance.getContextModifier(card, player, ctx);
+                    if (Array.isArray(mods) && mods.length > 0) {
+                        allModifiers.push(...mods);
+                    }
+                } catch (e) {
+                    console.error(`[SkillRegistry] ${skillId}.getContextModifier failed:`, e);
+                }
+            }
+        }
+
+        return allModifiers;
+    }
+
+    /**
+     * 收集卡牌关联度修饰器（全局规则）
+     *
+     * 来源：全局 CARD_SYNERGY_TABLE（shared/card_synergy.js）
+     * 根据 owner 手牌中关联牌的存在情况调整价值
+     *
+     * @param {Player} player - 持有者
+     * @param {Card} card - 卡牌对象
+     * @param {object} [context] - 评估上下文
+     * @returns {Array<{playBonus?: number, keepBonus?: number, clampMin?: number, clampMax?: number, reason: string}>} 修饰器列表
+     */
+    collectSynergyModifiers(player, card, context) {
+        if (!player || !card) return [];
+        const ctx = context && (context.scenario || context.phase || context.target || context.gameState
+            || context.evaluator || context.existingCards) ? context : { gameState: context };
+        const allModifiers = [];
+
+        // 按 cardKey 索引查询 + 通配规则
+        const cardRules = CARD_SYNERGY_INDEX.index.get(card.key);
+        const rules = cardRules ? [...cardRules, ...CARD_SYNERGY_INDEX.wildcard] : CARD_SYNERGY_INDEX.wildcard;
+        if (rules.length === 0) return allModifiers;
+
+        const ctxWithCard = { ...ctx, card };
+        const handCards = player.handCards;
+
+        for (const rule of rules) {
+            try {
+                // 检查关联牌是否在手牌中
+                if (Array.isArray(rule.synergyWith) && rule.synergyWith.length > 0) {
+                    let hasSynergy = false;
+                    for (const skey of rule.synergyWith) {
+                        if (handCards && handCards.some(c => c.key === skey)) {
+                            hasSynergy = true;
+                            break;
+                        }
+                    }
+                    if (!hasSynergy) continue;
+                }
+                // 额外条件
+                if (rule.condition && !rule.condition(player, ctxWithCard)) continue;
+                const mod = rule.modifier ? rule.modifier(player, ctxWithCard) : null;
+                if (mod) allModifiers.push(mod);
+            } catch (e) {
+                console.error(`[SkillRegistry] SYNERGY ${rule.id} failed:`, e);
+            }
+        }
+
+        return allModifiers;
+    }
+
+    /**
+     * 收集目标价值修饰器（全局规则 + 技能钩子）
+     *
+     * 两个来源并行，统一格式：
+     * 1. 全局 TARGET_RULES（shared/target_rules.js）—— 纯数据规则
+     * 2. 技能钩子 getTargetModifier（技能定制目标价值调整）
+     *
+     * @param {Card} card - 使用的卡牌对象
+     * @param {Player} target - 目标玩家
+     * @param {object} [context] - 评估上下文（含 owner/gameState）
+     * @returns {Array<{playBonus?: number, keepBonus?: number, clampMin?: number, clampMax?: number, reason: string}>} 修饰器列表
+     */
+    collectTargetModifiers(card, target, context) {
+        if (!card || !target) return [];
+        const ctx = context && (context.scenario || context.phase || context.target || context.gameState
+            || context.evaluator || context.existingCards || context.owner) ? context : { gameState: context };
+        const gameState = ctx.gameState;
+        const allModifiers = [];
+
+        // 1. 全局 TARGET_RULES（按 cardKey 索引查询 + 通配规则）
+        const cardRules = TARGET_RULES_INDEX.index.get(card.key);
+        const rules = cardRules ? [...cardRules, ...TARGET_RULES_INDEX.wildcard] : TARGET_RULES_INDEX.wildcard;
+        if (rules && rules.length > 0) {
+            const ctxWithCard = { ...ctx, card };
+            for (const rule of rules) {
+                try {
+                    if (rule.condition && !rule.condition(target, gameState, ctxWithCard)) continue;
+                    const mod = rule.modifier ? rule.modifier(target, gameState, ctxWithCard) : null;
+                    if (mod) allModifiers.push(mod);
+                } catch (e) {
+                    console.error(`[SkillRegistry] TARGET_RULE ${rule.id} failed:`, e);
+                }
+            }
+        }
+
+        // 2. 技能钩子 getTargetModifier（走 owner 的技能）
+        const owner = ctx.owner;
+        if (owner) {
+            const instanceMap = this._playerSkills.get(owner.id);
+            if (instanceMap) {
+                for (const [skillId, instance] of instanceMap.entries()) {
+                    if (typeof instance.getTargetModifier !== 'function') continue;
+                    if (instance.source === SKILL_SOURCES.EQUIPMENT) {
+                        if (typeof instance.isEquipped === 'function' && !instance.isEquipped(owner)) {
+                            continue;
+                        }
+                    }
+                    try {
+                        const mods = instance.getTargetModifier(card, target, ctx);
+                        if (Array.isArray(mods) && mods.length > 0) {
+                            allModifiers.push(...mods);
+                        }
+                    } catch (e) {
+                        console.error(`[SkillRegistry] ${skillId}.getTargetModifier failed:`, e);
+                    }
+                }
+            }
+        }
+
+        return allModifiers;
+    }
+
+    /**
      * 评估卡牌价值（带技能/环境修饰器）— 核心实现
      *
+     * 新公式（v2，加法 + clamp 提权）：
+     *   最终价值 = effectValue × (baseFit + Σ bonus)，先加法 → 再 clampMin → 最后 clampMax
+     *
      * 流程：
-     * 1. 用默认评估器获取基础价值（BaseSkill.evaluateCardValue 分值表）
-     * 2. 收集玩家所有技能的修饰器（collectCardValueModifiers）
-     * 3. 按顺序应用修饰器（先 add 后 multiply）
+     * 1. 用默认评估器获取基础维度 {effectValue, playFit, keepFit}
+     * 2. 根据 scenario 选择 baseFit（keep 场景用 keepFit，其他用 playFit）
+     * 3. 收集所有修饰器来源（统一格式，统一合并）：
+     *    - 技能修饰器（collectCardValueModifiers）
+     *    - 场上局势（collectContextRuleModifiers，含全局规则 + 技能钩子）
+     *    - 卡牌关联度（collectSynergyModifiers）
+     * 4. 加法：baseFit + Σ(playBonus 或 keepBonus)
+     * 5. clampMin：取所有 clampMin 的最大值，提权最终系数
+     * 6. clampMax：取所有 clampMax 的最小值，钳制最终系数
+     * 7. 返回 effectValue × 最终系数
      *
      * BaseSkill.evaluateCardValueWithModifiers 为薄转发，方便技能类用 this. 调用。
      *
@@ -854,24 +1087,213 @@ export class SkillRegistry {
      * @returns {number} 最终卡牌价值（EVU）
      */
     evaluateCardWithModifiers(card, player, context) {
-        if (!card || !player) return 0;
+        return this._evaluateCardInternal(card, player, context).value;
+    }
+
+    /**
+     * 评估卡牌的适用度/留存度系数（finalFit，不含 effectValue）
+     *
+     * 用于前置组合查找等需要直接比较系数档位的场景。
+     * scenario='self_use' 返回 playFit，scenario='self_keep' 返回 keepFit。
+     *
+     * @param {Card} card - 卡牌对象
+     * @param {Player} player - 持有者
+     * @param {object} [context] - 评估上下文（含 scenario 等）
+     * @returns {number} finalFit 系数（已含修饰器调整 + clamp）
+     */
+    evaluateCardFit(card, player, context) {
+        return this._evaluateCardInternal(card, player, context).finalFit;
+    }
+
+    /**
+     * 卡牌价值评估内部方法（返回 finalFit 和 value）
+     *
+     * evaluateCardWithModifiers / evaluateCardFit 的共同实现，
+     * 避免逻辑重复。
+     *
+     * @returns {{ finalFit: number, value: number }}
+     */
+    _evaluateCardInternal(card, player, context) {
+        if (!card || !player) return { finalFit: 0, value: 0 };
         const ctx = this._normalizeContext(context);
-        const baseValue = this._defaultCardEvaluator.evaluateCardValue(card, player, ctx.gameState);
+        const base = this._defaultCardEvaluator.evaluateCardValue(card, player, ctx.gameState);
 
-        const modifiers = this.collectCardValueModifiers(player, card, ctx);
-        if (!modifiers || modifiers.length === 0) {
-            return baseValue;
+        // 根据 scenario 选择基础系数
+        // self_play（响应打出）与 self_discard/self_keep 逻辑一致：选保留价值最低的消费打出
+        const isKeepScenario = ctx.scenario === 'self_discard' || ctx.scenario === 'self_keep' || ctx.scenario === 'self_play';
+        // baseFit：保留/弃牌/响应场景用 keepFit（衡量手牌保留价值），其他用 playFit
+        const baseFit = isKeepScenario ? base.keepFit : base.playFit;
+
+        // 收集所有修饰器来源（统一格式，统一合并）
+        const cardMods = this.collectCardValueModifiers(player, card, ctx);
+        const ctxMods = this.collectContextRuleModifiers(player, card, ctx);
+        const synMods = this.collectSynergyModifiers(player, card, ctx);
+        const modifiers = [...cardMods, ...ctxMods, ...synMods];
+
+        if (modifiers.length === 0) {
+            return { finalFit: baseFit, value: base.effectValue * baseFit };
         }
 
-        // 按类型分组应用：先所有 add，再所有 multiply
-        let value = baseValue;
+        // 加法：baseFit + Σ(keepBonus 或 playBonus)
+        let bonus = 0;
+        let clampMin = -Infinity;
+        let clampMax = Infinity;
+
         for (const mod of modifiers) {
-            if (mod.type === 'add') value += mod.value;
+            if (isKeepScenario) {
+                if (typeof mod.keepBonus === 'number') bonus += mod.keepBonus;
+            } else {
+                if (typeof mod.playBonus === 'number') bonus += mod.playBonus;
+            }
+            // clampMin 取最大值（提权）
+            if (typeof mod.clampMin === 'number') {
+                clampMin = Math.max(clampMin, mod.clampMin);
+            }
+            // clampMax 取最小值（钳制）
+            if (typeof mod.clampMax === 'number') {
+                clampMax = Math.min(clampMax, mod.clampMax);
+            }
         }
-        for (const mod of modifiers) {
-            if (mod.type === 'multiply') value *= mod.value;
+
+        let finalFit = baseFit + bonus;
+        // clampMin（提权：最终系数不低于此值）
+        if (clampMin !== -Infinity) {
+            finalFit = Math.max(finalFit, clampMin);
         }
-        return value;
+        // clampMax（钳制：最终系数不高于此值）
+        if (clampMax !== Infinity) {
+            finalFit = Math.min(finalFit, clampMax);
+        }
+
+        return { finalFit, value: base.effectValue * finalFit };
+    }
+
+    /**
+     * 评估卡牌针对特定目标的价值（用于选目标场景）
+     *
+     * 在基础价值上叠加目标价值修饰器（TARGET_RULES + 技能钩子 getTargetModifier）。
+     * 与 evaluateCardWithModifiers 并行，独立计算目标增量。
+     *
+     * @param {Card} card - 使用的卡牌对象
+     * @param {Player} player - 使用者（决定走谁的技能 getTargetModifier）
+     * @param {Player} target - 目标玩家
+     * @param {object} [context] - 评估上下文（含 gameState 等）
+     * @returns {number} 卡牌对目标的价值（EVU）
+     */
+    evaluateCardValueForTarget(card, player, target, context) {
+        if (!card || !player || !target) return 0;
+        const ctx = this._normalizeContext(context);
+        // 注入 owner 到 context（供 collectTargetModifiers 走 owner 的技能钩子）
+        const ctxWithOwner = { ...ctx, owner: player };
+
+        // 基础价值（持有者角度，出牌场景）
+        const base = this._defaultCardEvaluator.evaluateCardValue(card, player, ctx.gameState);
+        const baseFit = base.playFit;
+
+        // 收集目标价值修饰器
+        const targetMods = this.collectTargetModifiers(card, target, ctxWithOwner);
+
+        // 同时收集持有者自身的技能/局势/关联度修饰器（保持与 evaluateCardWithModifiers 一致）
+        const ownerMods = [
+            ...this.collectCardValueModifiers(player, card, ctxWithOwner),
+            ...this.collectContextRuleModifiers(player, card, ctxWithOwner),
+            ...this.collectSynergyModifiers(player, card, ctxWithOwner)
+        ];
+
+        const allMods = [...ownerMods, ...targetMods];
+        if (allMods.length === 0) {
+            return base.effectValue * baseFit;
+        }
+
+        // 目标价值场景固定用 playBonus（选目标是为了出牌）
+        let bonus = 0;
+        let clampMin = -Infinity;
+        let clampMax = Infinity;
+
+        for (const mod of allMods) {
+            if (typeof mod.playBonus === 'number') bonus += mod.playBonus;
+            if (typeof mod.clampMin === 'number') {
+                clampMin = Math.max(clampMin, mod.clampMin);
+            }
+            if (typeof mod.clampMax === 'number') {
+                clampMax = Math.min(clampMax, mod.clampMax);
+            }
+        }
+
+        let finalFit = baseFit + bonus;
+        if (clampMin !== -Infinity) {
+            finalFit = Math.max(finalFit, clampMin);
+        }
+        if (clampMax !== Infinity) {
+            finalFit = Math.min(finalFit, clampMax);
+        }
+
+        return base.effectValue * finalFit;
+    }
+
+    /**
+     * 查找卡牌的前置组合牌
+     *
+     * 从 CARD_TABLE.prePlayDependencies 读取前置组合声明（prePlay 字段），
+     * 在玩家手牌中按 prePlay 数组顺序查找匹配的前置牌。
+     *
+     * 阈值过滤：前置牌需同时满足
+     *   - 适用度（playFit）≥ ENSURE_MEDIUM（至少中等，值得出）
+     *   - 留存度（keepFit）< STRONGLY_RECOMMEND（低于建议留存档，不值得留）
+     * 不满足则跳过该前置牌，AI 按原顺序执行。
+     *
+     * 性能优化：playFit 走完整评估（需动态判断能否出杀等），keepFit 用 CARD_TABLE
+     * 基础值（前置牌的 keepFit 不受 context_rules 影响）。
+     *
+     * 排序：按 prePlay 数组顺序返回（表内声明顺序即为优先级，不在代码中重排）。
+     *
+     * 触发时机：AI 选出价值最高的牌（如杀）后、实际执行前调用。
+     * 若返回非空数组，AI 应先出数组中的前置牌（如酒），再出原选中的牌。
+     *
+     * @param {Player} player - 出牌玩家
+     * @param {Card} card - AI 选中的待出卡牌
+     * @param {object} options - 可选参数
+     *   - enemies: 敌方玩家列表（由 AIBrain 注入，供 context_rules 判断敌友）
+     *   - allies: 友方玩家列表（由 AIBrain 注入，供 context_rules 判断敌友）
+     *   - gameState: 游戏状态快照（供 context_rules 判断局势）
+     * @returns {Array<{card: Card, reason: string}>} 需要先出的前置牌列表，空数组表示无前置
+     */
+    findPrePlayCards(player, card, options = {}) {
+        if (!player || !card) return [];
+        const deps = this._defaultCardEvaluator.getPrePlayDependencies(card);
+        if (!deps || !Array.isArray(deps.prePlay) || deps.prePlay.length === 0) {
+            return [];
+        }
+        // 阈值：适用度≥中等，留存度<建议留存档（比中档高一档）
+        const PLAY_FIT_MIN = CLAMP_PRESETS.ENSURE_MEDIUM;        // 1.5
+        const KEEP_FIT_MAX = CLAMP_PRESETS.STRONGLY_RECOMMEND;   // 2.5
+
+        // 构建评估 context（注入 enemies/allies/gameState 供 context_rules 使用）
+        const evalContext = {
+            scenario: 'self_use',
+            enemies: options.enemies,
+            allies: options.allies,
+            gameState: options.gameState
+        };
+
+        // 按 prePlay 数组顺序查找手牌中匹配的牌
+        const result = [];
+        for (const preKey of deps.prePlay) {
+            for (const handCard of player.handCards) {
+                const cardKey = handCard.key || handCard.name;
+                if (cardKey !== preKey) continue;
+                // 评估前置牌的适用度（动态，走完整修饰器收集）
+                const playFit = this.evaluateCardFit(handCard, player, evalContext);
+                // 留存度用 CARD_TABLE 基础值（性能优化，前置牌 keepFit 不受局势规则影响）
+                const baseEntry = this._defaultCardEvaluator.evaluateCardValue(handCard, player, null);
+                const keepFit = baseEntry?.keepFit ?? 1.0;
+                if (playFit >= PLAY_FIT_MIN && keepFit < KEEP_FIT_MAX) {
+                    result.push({ card: handCard, reason: deps.reason || 'pre_play_dependency' });
+                }
+                break;  // 每个 preKey 只取第一张匹配的牌
+            }
+        }
+        return result;
     }
 
     /**
@@ -910,7 +1332,7 @@ export class SkillRegistry {
      * @param {object} [context] - 评估上下文，可含 evaluator（给牌者）、gameState 等
      * @returns {number} 卡牌对目标的价值（EVU）
      */
-    evaluateCardForTarget(card, target, context) {
+    evaluateCardForGive(card, target, context) {
         if (!card || !target) return 0;
         const ctx = context ? { ...context, scenario: context.scenario || 'give_to_target', target }
                             : { scenario: 'give_to_target', target };
@@ -920,11 +1342,12 @@ export class SkillRegistry {
     /**
      * 通用卡牌智能选择 — 核心实现
      *
-     * 统一处理卡牌价值排序，支持弃置/获取/给牌等场景：
+     * 统一处理卡牌价值排序，支持弃置/获取/给牌/响应等场景：
      * - dismantle（弃置对方牌）：只走持有者（target）的技能修饰器，选价值最高弃置
      * - take（获取对方牌）：同时考虑持有者（target）和获取者（taker）的技能修饰器，取最大价值
      * - self_discard（自己弃牌）：走自己的技能修饰器，选价值最低弃置
      * - give_to_target（给牌）：走接收方的技能修饰器
+     * - self_play（自己响应）：走自己的技能修饰器，用于卡牌响应（respond）场景的卡牌选择
      *
      * 未展示的手牌（handHidden=true 或 zone='hand'）用默认值计算，不走修饰器。
      *
@@ -935,7 +1358,7 @@ export class SkillRegistry {
      * @param {object} options - 选项
      * @param {Player} [options.target] - 牌的持有者（被拆/被获取方）
      * @param {Player} [options.taker] - 获取者（仅 take 场景需要）
-     * @param {string} [options.scenario='dismantle'] - 场景类型（dismantle/take/self_discard/give_to_target）
+     * @param {string} [options.scenario='dismantle'] - 场景类型（dismantle/take/self_discard/give_to_target/self_play）
      * @param {number} [options.count=1] - 选出数量
      * @param {'high'|'low'} [options.pick='high'] - 选最高还是最低价值
      * @param {boolean} [options.handHidden=false] - 是否未展示手牌（true 则用默认值，不走修饰器）
@@ -944,17 +1367,32 @@ export class SkillRegistry {
      */
     pickBestCardsForAction(candidates, options = {}) {
         if (!candidates || candidates.length === 0) return [];
+        // self_play 场景默认 pick='low'：响应打出时选价值最低的牌打出，保留价值高的手牌
+        const defaultPick = options.scenario === 'self_play' ? 'low' : 'high';
         const {
             target = null,
             taker = null,
             scenario = 'dismantle',
             count = 1,
-            pick = 'high',
+            pick = defaultPick,
             handHidden = false,
             context = null
         } = options;
 
         const ctx = this._normalizeContext(context);
+
+        // ===== 阵营感知：dismantle/take 场景根据使用者与目标的阵营关系自动切换 pick =====
+        // 队友 → pick='low'（选最低价值，避免伤友；配合判定区负面牌价值反转可优先拆除）
+        // 敌人 → pick='high'（选最高价值，最大化削弱）
+        // 注意：价值反转在 _evaluateCardForAction 内部完成，此处只负责 pick 方向
+        let effectivePick = pick;
+        if ((scenario === 'dismantle' || scenario === 'take') && target && ctx.evaluator) {
+            const aiBrain = this.engine?.aiBrain;
+            if (aiBrain && typeof aiBrain.isEnemy === 'function') {
+                const isEnemy = aiBrain.isEnemy(ctx.evaluator, target);
+                effectivePick = isEnemy ? 'high' : 'low';
+            }
+        }
 
         // 检测候选格式：纯 Card[] 或 [{card, zone, ...}]
         const isWrapped = candidates.length > 0 && candidates[0].card;
@@ -967,7 +1405,7 @@ export class SkillRegistry {
 
             const valueA = this._evaluateCardForAction(cardA, zoneA, target, taker, scenario, handHidden, ctx);
             const valueB = this._evaluateCardForAction(cardB, zoneB, target, taker, scenario, handHidden, ctx);
-            return pick === 'high' ? valueB - valueA : valueA - valueB;
+            return effectivePick === 'high' ? valueB - valueA : valueA - valueB;
         });
 
         return sorted.slice(0, Math.min(count, sorted.length));
@@ -975,36 +1413,64 @@ export class SkillRegistry {
 
     /**
      * 评估卡牌在动作场景下的价值（内部辅助方法）
+     *
+     * 价值反转规则（所有场景统一执行，不区分场景）：
+     * - 延时类锦囊（isDelayTrick=true）在判定区（zone='judge'）时，价值取负
+     * - 语义：乐不思蜀在手牌里=正价值（对使用者有益），在判定区=负价值（对持有者有害）
+     * - 配合 pickBestCardsForAction 的阵营感知 pick 切换：
+     *   * 拆队友的乐不思蜀：负价值 + pick=low → 选中（优先拆除）
+     *   * 拆队友的装备：正价值 + pick=low → 不选（避免伤友）
+     *   * 拆敌人的乐不思蜀：负价值 + pick=high → 不选（不帮敌人）
+     *   * 拆敌人的装备：正价值 + pick=high → 选中（削弱敌人）
+     *
      * @private
      */
     _evaluateCardForAction(card, zone, holder, taker, scenario, handHidden, ctx) {
+        let value;
+
         // 未展示手牌：用默认值，不走修饰器
         if (handHidden || zone === 'hand') {
-            return this._defaultCardEvaluator.evaluateCardValueHidden(card);
-        }
-
-        // 弃置/自己弃牌场景：只走持有者修饰器
-        if (scenario === 'dismantle' || scenario === 'self_discard') {
-            return this.evaluateCardWithModifiers(card, holder, { ...ctx, scenario });
-        }
-
-        // 获取场景：走持有者 + 获取者修饰器，取最大值
-        // （持有者角度 = 拆掉对方的收益；获取者角度 = 拿到手的收益）
-        if (scenario === 'take') {
+            value = this._defaultCardEvaluator.evaluateCardValueHidden(card);
+        } else if (scenario === 'dismantle' || scenario === 'self_discard' || scenario === 'self_play') {
+            // 弃置/自己弃牌/自己响应场景：只走持有者修饰器
+            value = this.evaluateCardWithModifiers(card, holder, { ...ctx, scenario });
+        } else if (scenario === 'take') {
+            // 获取场景：走持有者 + 获取者修饰器，取最大值
+            // （持有者角度 = 拆掉对方的收益；获取者角度 = 拿到手的收益）
             const valueFromHolder = this.evaluateCardWithModifiers(card, holder, { ...ctx, scenario: 'dismantle_from_target', target: holder });
             const valueFromTaker = taker
                 ? this.evaluateCardWithModifiers(card, taker, { ...ctx, scenario: 'self_use', target: taker })
-                : this._defaultCardEvaluator.evaluateCardValue(card, holder, ctx.gameState);
-            return Math.max(valueFromHolder, valueFromTaker);
+                : (() => {
+                    // 兜底：无 taker 时用基础维度按出牌场景计算
+                    const base = this._defaultCardEvaluator.evaluateCardValue(card, holder, ctx.gameState);
+                    return base.effectValue * base.playFit;
+                })();
+            value = Math.max(valueFromHolder, valueFromTaker);
+        } else if (scenario === 'give_to_target') {
+            // 给牌场景：走接收方修饰器
+            value = this.evaluateCardForGive(card, holder, ctx);
+        } else {
+            // 默认：走持有者修饰器
+            value = this.evaluateCardWithModifiers(card, holder, ctx);
         }
 
-        // 给牌场景：走接收方修饰器
-        if (scenario === 'give_to_target') {
-            return this.evaluateCardForTarget(card, holder, ctx);
-        }
+        // 价值反转：所有场景统一执行，不区分场景
+        // 延时类锦囊在判定区时价值取负（正→负）
+        return this._maybeInvertDelayTrickValue(value, card, zone);
+    }
 
-        // 默认：走持有者修饰器
-        return this.evaluateCardWithModifiers(card, holder, ctx);
+    /**
+     * 延时类锦囊在判定区时价值反转（正→负）
+     * 复用 card_values.js 的 isDelayTrick 标记字段，不硬编码卡牌清单
+     * @private
+     */
+    _maybeInvertDelayTrickValue(value, card, zone) {
+        if (zone !== 'judge' || !card) return value;
+        const base = this._defaultCardEvaluator.evaluateCardValue(card, null, null);
+        if (base.isDelayTrick) {
+            return -value;
+        }
+        return value;
     }
 
     /**
@@ -1146,6 +1612,9 @@ export class SkillRegistry {
             const isActivatableType = instance.type === SKILL_TYPES.NORMAL
                 || instance.type === SKILL_TYPES.LIMITED;
             if (isActivatableType && instance.behavior === SKILL_BEHAVIORS.ACTIVE) {
+                // 只返回注册了 onActivateSkill 时点的技能（可在出牌阶段主动发动）
+                // trigger-only 技能（如闭月/集智/反馈等）只在特定时点触发，不应在出牌阶段主动发动
+                if (!instance.triggers.includes('onActivateSkill')) continue;
                 result.push({
                     id: skillId,
                     name: instance.meta.name || skillId,
@@ -1238,11 +1707,10 @@ export class SkillRegistry {
     getAvailableShaCards(player) {
         if (!player) return [];
         const result = [];
-        const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
 
         // 1. 真杀 + 杀变种
         for (const c of (player.handCards || [])) {
-            if (shaKeys.includes(c.key)) {
+            if (SHA_KEYS.includes(c.key)) {
                 result.push({ card: c, convertedBy: null });
             }
         }

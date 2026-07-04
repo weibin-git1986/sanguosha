@@ -26,7 +26,7 @@
  * - 客户端需补 limited 标识（限定技特殊 UI）
  */
 
-import { LimitedSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { LimitedSkill, SKILL_SOURCES, SKILL_BEHAVIORS, SHA_KEYS } from '../BaseSkill.js';
 import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class LuanwuSkill extends LimitedSkill {
@@ -143,8 +143,7 @@ export class LuanwuSkill extends LimitedSkill {
             }
 
             // 6.3 检查手牌是否有杀
-            const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
-            const shaCard = (p.handCards || []).find(c => shaKeys.includes(c.key));
+            const shaCard = (p.handCards || []).find(c => SHA_KEYS.includes(c.key));
             if (!shaCard) {
                 // **官方规则：无法如此做者失去1点体力（loseHpAsync，无来源）**
                 await e.loseHpAsync(p, 1);
@@ -269,7 +268,6 @@ export class LuanwuSkill extends LimitedSkill {
         const others = this.engine.players.filter(p => !p.isDead && p.id !== player.id);
         if (others.length === 0) return 0;
 
-        const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
         const HP_VALUE = 2.0;       // 1 HP = 2.0 EVU（HP_TO_CARD_RATE）
         const CARD_VALUE = 1.0;     // 1 Card = 1.0 EVU
         const LOW_HP_THRESHOLD = 2;
@@ -279,7 +277,7 @@ export class LuanwuSkill extends LimitedSkill {
 
         for (const p of others) {
             const isEnemy = aiBrain.isEnemy(player, p);
-            const hasSha = this._playerHasSha(p, shaKeys);
+            const hasSha = this._playerHasSha(p, SHA_KEYS);
 
             // 计算该角色的损失值（EVU，正数）
             let lossValue;

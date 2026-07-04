@@ -29,7 +29,7 @@
  * - 元数据已统一为 LORD 类型
  */
 
-import { BaseSkill, SKILL_SOURCES, SKILL_TYPES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { BaseSkill, SKILL_SOURCES, SKILL_TYPES, SKILL_BEHAVIORS, SHA_KEYS } from '../BaseSkill.js';
 import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class JijiangSkill extends BaseSkill {
@@ -177,10 +177,9 @@ export class JijiangSkill extends BaseSkill {
      * 检查 helper 是否能提供杀（手牌有杀 + 可转换的）
      */
     _canProvideSha(helper) {
-        const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
         const hand = helper.handCards || [];
         // 1. 直接有杀
-        if (hand.some(c => shaKeys.includes(c.key))) return true;
+        if (hand.some(c => SHA_KEYS.includes(c.key))) return true;
         // 2. 龙胆：闪可当杀
         if (helper.hasSkill?.('龙胆') || helper.skills?.includes('龙胆')) {
             if (hand.some(c => c.key === 'shan')) return true;
@@ -200,7 +199,6 @@ export class JijiangSkill extends BaseSkill {
      * @returns {Promise<{playSha: boolean, shaCard: Card|null, convertedBy: string|null}>}
      */
     async _askHelperForSha(helper, lord, ctx) {
-        const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
         const hasLongdan = helper.hasSkill?.('龙胆') || helper.skills?.includes('龙胆');
         const hasWusheng = helper.hasSkill?.('武圣') || helper.skills?.includes('武圣');
 
@@ -236,7 +234,7 @@ export class JijiangSkill extends BaseSkill {
         if (resp && (resp.response === 'sha' || resp.response === 'use' || resp.response === 'jijiang_sha')) {
             let shaCard = resp.cardId ? helper.handCards.find(c => c.id === resp.cardId) : null;
             let convertedBy = null;
-            if (!shaCard) shaCard = helper.handCards.find(c => shaKeys.includes(c.key));
+            if (!shaCard) shaCard = helper.handCards.find(c => SHA_KEYS.includes(c.key));
             if (!shaCard && hasLongdan) {
                 const shanCard = helper.handCards.find(c => c.key === 'shan');
                 if (shanCard) { shaCard = shanCard; convertedBy = 'longdan'; }

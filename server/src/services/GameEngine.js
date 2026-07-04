@@ -23,6 +23,7 @@ import { ChainStateSystem } from './ChainStateSystem.js';
 // 第 35 批 P34+P35 合并（2026-06-15）：死亡系统（濒死救援 + 死亡清理合并为单一类）
 import { DeathSystem } from './DeathSystem.js';
 import { SkillRegistry } from '../skills/SkillRegistry.js';
+import { SHA_KEYS, isShaCard } from '../skills/BaseSkill.js';
 import { SKILL_REGISTRY_BOOTSTRAP } from '../skills/bootstrap.js';
 import { Utils } from '../utils/Utils.js';
 import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
@@ -724,6 +725,13 @@ export class GameEngine extends EventEmitter {
                 rank: c.rank,
                 type: c.type
             })),
+            // 当前回合玩家状态快照（供 context_rules 判断"是否可用杀""是否已用酒"等）
+            // 仅记录当前回合玩家的数据，非当前回合玩家不受此约束
+            currentPlayer: {
+                id: this.getCurrentPlayer()?.id,
+                shaUsed: this.shaCount.get(this.getCurrentPlayer()?.id) || 0,
+                jiuUsed: this.jiuUsedPlayers.has(this.getCurrentPlayer()?.id) || false
+            },
             gameLog: this.gameLog
         };
 
@@ -1021,7 +1029,7 @@ export class GameEngine extends EventEmitter {
         if (!player || !player.handCards) return [];
         return player.handCards.filter(c => {
             if (!c) return false;
-            if (c.key === 'sha' || c.key === 'huosha' || c.key === 'leisha' || c.key === 'icesha' || c.key === 'bing_sha') {
+            if (SHA_KEYS.includes(c.key)) {
                 return true;
             }
             if (c.isVirtual && c.isSha) return true;
@@ -1215,8 +1223,7 @@ export class GameEngine extends EventEmitter {
 
     getShaTargetModifiers(player, card) {
         if (!card || !player) return [];
-        const isShaCard = ['sha', 'huosha', 'leisha', 'bing_sha'].includes(typeof card === 'string' ? card : card.key);
-        if (!isShaCard) return [];
+        if (!isShaCard(card)) return [];
 
         const modifiers = [];
 
@@ -1289,7 +1296,7 @@ export class GameEngine extends EventEmitter {
 
         // 使用统一流程获取杀的目标配置
         let ignoreDistance = false;
-        if (['sha', 'huosha', 'leisha', 'bing_sha'].includes(cardKey)) {
+        if (SHA_KEYS.includes(cardKey)) {
             const multiTargetConfig = this.getMultiTargetConfig(player, card);
             if (multiTargetConfig) {
                 ignoreDistance = multiTargetConfig.ignoreDistance;
@@ -1303,7 +1310,7 @@ export class GameEngine extends EventEmitter {
             const distance = this.calculateDistance(player, target);
             let isValid = true;
 
-            if (['sha', 'huosha', 'leisha', 'bing_sha'].includes(cardKey)) {
+            if (SHA_KEYS.includes(cardKey)) {
                 if (!this.isInAttackRange(player, target) && !ignoreDistance) isValid = false;
             } else if (cardKey === 'shunshou') {
                 if (!noDistanceLimit && distance !== 1) isValid = false;
@@ -1393,7 +1400,7 @@ export class GameEngine extends EventEmitter {
         //   - 兵粮寸断：距离必须为 1
         //   - 奇才技能：所有锦囊牌无视距离（getValidTargets 内部已处理 noDistanceLimit）
         // 复用 getValidTargets 逻辑，避免重复实现距离计算
-        const DISTANCE_CHECK_CARDS = ['sha', 'huosha', 'leisha', 'bing_sha', 'shunshou', 'bingliang'];
+        const DISTANCE_CHECK_CARDS = [...SHA_KEYS, 'shunshou', 'bingliang'];
         const effectiveKey = useAs || cardKey;
         if (!isVirtualCardUse && DISTANCE_CHECK_CARDS.includes(effectiveKey) && targets.length > 0) {
             const validTargets = this.getValidTargets(playerId, effectiveKey, card);
@@ -1560,7 +1567,7 @@ export class GameEngine extends EventEmitter {
         }
 
         // 使用统一流程设置杀的 additionalData 配置
-        if (['sha', 'huosha', 'leisha', 'bing_sha'].includes(cardKey)) {
+        if (SHA_KEYS.includes(cardKey)) {
             const multiTargetConfig = this.getMultiTargetConfig(player, card);
             if (multiTargetConfig) {
                 additionalData.multiTarget = targets.length > 1;
@@ -2713,7 +2720,7 @@ export class GameEngine extends EventEmitter {
 
         if (responseType === 'sha') {
             // 1. 优先用真杀
-            const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
+            const shaKeys = SHA_KEYS;
             const shaCard = player.handCards.find(c => shaKeys.includes(c.key));
             if (shaCard) {
                 return { playerId: player.id, response: 'sha', cardId: shaCard.id };

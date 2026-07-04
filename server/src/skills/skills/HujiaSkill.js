@@ -26,7 +26,7 @@
  * - 元数据已统一为 LORD 类型
  */
 
-import { BaseSkill, SKILL_SOURCES, SKILL_TYPES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { BaseSkill, SKILL_SOURCES, SKILL_TYPES, SKILL_BEHAVIORS, SHA_KEYS } from '../BaseSkill.js';
 import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class HujiaSkill extends BaseSkill {
@@ -173,8 +173,7 @@ export class HujiaSkill extends BaseSkill {
         if (hand.some(c => c.key === 'shan')) return true;
         // 2. 龙胆：杀可当闪
         if (helper.hasSkill?.('龙胆') || helper.skills?.includes('龙胆')) {
-            const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
-            if (hand.some(c => shaKeys.includes(c.key))) return true;
+            if (hand.some(c => SHA_KEYS.includes(c.key))) return true;
         }
         return false;
     }
@@ -184,7 +183,6 @@ export class HujiaSkill extends BaseSkill {
      * @returns {Promise<{playShan: boolean, shanCard: Card|null, convertedBy: string|null}>}
      */
     async _askHelperForShan(helper, lord, ctx) {
-        const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
         const hasLongdan = helper.hasSkill?.('龙胆') || helper.skills?.includes('龙胆');
 
         if (helper.isAI) {
@@ -192,7 +190,7 @@ export class HujiaSkill extends BaseSkill {
             const shanCard = helper.handCards.find(c => c.key === 'shan');
             let possibleCard = shanCard;
             if (!possibleCard && hasLongdan) {
-                const shaCard = helper.handCards.find(c => shaKeys.includes(c.key));
+                const shaCard = helper.handCards.find(c => SHA_KEYS.includes(c.key));
                 if (shaCard) possibleCard = shaCard;
             }
             if (possibleCard && (helper.handCards.length > 1 || helper.hp > 1)) {
@@ -227,7 +225,7 @@ export class HujiaSkill extends BaseSkill {
             let convertedBy = null;
             if (!shanCard) shanCard = helper.handCards.find(c => c.key === 'shan');
             if (!shanCard && hasLongdan) {
-                const longdanSha = helper.handCards.find(c => shaKeys.includes(c.key));
+                const longdanSha = helper.handCards.find(c => SHA_KEYS.includes(c.key));
                 if (longdanSha) {
                     shanCard = longdanSha;
                     convertedBy = 'longdan';

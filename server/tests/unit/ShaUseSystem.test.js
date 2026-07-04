@@ -18,6 +18,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ShaUseSystem } from '../../src/services/ShaUseSystem.js';
+import { SHA_KEYS } from '../../src/skills/BaseSkill.js';
 
 function makeCard({ key = 'sha', name = '杀', id = 'card_' + Math.random().toString(36).slice(2), color = null } = {}) {
     return { key, name, type: 'basic', id, color, toJSON() { return { key, name, type: 'basic', id, color }; } };
@@ -289,7 +290,7 @@ function makeEngine({
                     // P25 批次 3：模拟 QinglongSkill.onAfterShaDodged（attacker 视角）
                     // 真实实现：走 e.askAndPick(pickFrom: 'card', aiPick) 统一接口
                     if (!ctx.forceHit && player.equipments.weapon && player.equipments.weapon.key === 'qinglong' && !ctx.continueSha) {
-                        const shaCards = (player.handCards || []).filter(c => ['sha', 'huosha', 'leisha', 'bing_sha'].includes(c.key));
+                        const shaCards = (player.handCards || []).filter(c => SHA_KEYS.includes(c.key));
                         if (shaCards.length > 0) {
                             const qinglongResp = await gameEngine.askAndPick(player, {
                                 responseType: 'qinglong_continue',

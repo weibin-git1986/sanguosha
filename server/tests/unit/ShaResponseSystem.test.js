@@ -10,6 +10,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ShaResponseSystem } from '../../src/services/ShaResponseSystem.js';
+import { SHA_KEYS } from '../../src/skills/BaseSkill.js';
 
 function makeCard({ key = 'sha', name = '杀', id = 'card_' + Math.random().toString(36).slice(2) } = {}) {
     return { key, name, type: 'basic', id, toJSON() { return { key, name, type: 'basic', id }; } };
@@ -39,8 +40,7 @@ function makeEngine({ players = [] } = {}) {
 
         getAIResponse: (player, responseType) => {
             if (responseType === 'sha') {
-                const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
-                const shaCard = player.handCards.find(c => shaKeys.includes(c.key));
+                const shaCard = player.handCards.find(c => SHA_KEYS.includes(c.key));
                 if (shaCard) return { playerId: player.id, response: 'sha', cardId: shaCard.id };
                 return { playerId: player.id, response: 'pass', cardId: null };
             }

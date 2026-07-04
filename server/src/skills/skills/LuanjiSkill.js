@@ -31,7 +31,7 @@
  * - 客户端需补【同花色对子】过滤（v2:211 旧实现缺此过滤）
  */
 
-import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS, SHA_KEYS } from '../BaseSkill.js';
 import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class LuanjiSkill extends ActiveSkill {
@@ -417,8 +417,7 @@ export class LuanjiSkill extends ActiveSkill {
         if (player.handCards.some(c => c.key === 'shan')) return true;
         // 龙胆：杀当闪
         if (player.skillInstances?.has('longdan')) {
-            const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
-            if (player.handCards.some(c => shaKeys.includes(c.key))) return true;
+            if (player.handCards.some(c => SHA_KEYS.includes(c.key))) return true;
         }
         return false;
     }

@@ -15,6 +15,7 @@
 
 import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
 import { ACTION_TYPES } from './GameEngine.js';
+import { SHA_KEYS } from '../skills/BaseSkill.js';
 
 export class ShaResponseSystem {
     constructor(engine) {
@@ -176,7 +177,7 @@ export class ShaResponseSystem {
      */
     async _askHandSha(player, sourcePlayer, card, index, isAoe, extraReason) {
         const e = this.engine;
-        const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
+        const shaKeys = SHA_KEYS;
 
         if (player.isAI) {
             // AI 模式：复用 ShanResponseSystem 类似的查找逻辑

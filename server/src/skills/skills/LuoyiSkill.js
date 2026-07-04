@@ -28,19 +28,13 @@
  * - 客户端本次不动，文档记录后续批量修正
  */
 
-import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS, SHA_KEYS_SET } from '../BaseSkill.js';
 
 /**
  * 强攻牌 key 集合（用于手牌条件检查）
  * 与 AIBrain.decideLuoyi 的判断完全一致：sha / juedou / nanman
  */
 const STRONG_ATTACK_KEYS = new Set(['sha', 'juedou', 'nanman']);
-
-/**
- * 杀的所有变体 key 集合（用于摸牌阶段手牌条件）
- * 与 DrawPhaseSystem.handleTimingBeforeDrawPhase 的判断完全一致
- */
-const SHA_VARIANT_KEYS = new Set(['sha', 'huosha', 'leisha', 'bing_sha']);
 
 export class LuoyiSkill extends ActiveSkill {
     constructor(meta, engine) {
@@ -65,7 +59,7 @@ export class LuoyiSkill extends ActiveSkill {
         // 1. 手牌条件检查（与旧逻辑完全一致）
         //    - 手牌有【杀】（任意变体）或【决斗】→ 可以询问
         //    - 或玩家是 AI → 跳过手牌检查（AI 自动获得机会）
-        const hasSha = player.handCards.some(c => SHA_VARIANT_KEYS.has(c.key));
+        const hasSha = player.handCards.some(c => SHA_KEYS_SET.has(c.key));
         const hasJuedou = player.handCards.some(c => c.key === 'juedou');
         if (!hasSha && !hasJuedou && !player.isAI) {
             return; // 不满足条件，不询问
@@ -109,7 +103,7 @@ export class LuoyiSkill extends ActiveSkill {
      *   "摸牌阶段，你可以少摸一张牌，若如此做，本回合你使用【杀】或【决斗】造成的伤害+1"
      *
      * 限制条件（"仅作用于杀和决斗"）由本方法根据 ctx.card.key 自行判断
-     * 杀变体：sha / huosha / leisha / bing_sha（与 SHA_VARIANT_KEYS 一致）
+     * 杀变体：sha / huosha / leisha / bing_sha（与 SHA_KEYS_SET 一致）
      * 决斗：juedou
      *
      * @param {Player} player - 伤害来源
@@ -122,7 +116,7 @@ export class LuoyiSkill extends ActiveSkill {
         const cardKey = ctx?.card?.key;
         if (!cardKey) return 0;
         // 仅对【杀】（含变体）或【决斗】造成的伤害 +1
-        if (SHA_VARIANT_KEYS.has(cardKey) || cardKey === 'juedou') return 1;
+        if (SHA_KEYS_SET.has(cardKey) || cardKey === 'juedou') return 1;
         return 0;
     }
 
