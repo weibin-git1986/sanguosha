@@ -256,7 +256,7 @@ class SkillUsageValidator extends BaseValidator {
 
         switch (skill.name) {
             case '裸衣':
-                const hasSha = player.hand.some(c => ['sha', 'huosha', 'leisha', 'bing_sha'].includes(c.key));
+                const hasSha = player.hand.some(c => isShaCard(c));
                 const hasJuedou = player.hand.some(c => c.key === 'juedou');
                 if (!hasSha && !hasJuedou) {
                     this.log('裸衣需要有杀或决斗', 'error');

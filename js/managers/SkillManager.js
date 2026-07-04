@@ -623,7 +623,7 @@ class SkillManager {
             return null;
         }
 
-        const hasSha = player.hand.some(c => ['sha', 'huosha', 'leisha', 'bing_sha'].includes(c.key));
+        const hasSha = player.hand.some(c => isShaCard(c));
         const hasJuedou = player.hand.some(c => c.key === 'juedou');
 
         if (!hasSha && !hasJuedou) {
@@ -654,8 +654,7 @@ class SkillManager {
             return null;
         }
 
-        const shaTypes = ['sha', 'huosha', 'leisha', 'bing_sha'];
-        if (shaTypes.includes(cardType) || cardType === 'juedou') {
+        if (isShaCard(cardType) || cardType === 'juedou') {
             return { cancelled: true };
         }
 
@@ -872,7 +871,7 @@ class SkillManager {
         }
 
         if (needType === 'shan') {
-            const shaCards = player.hand.filter(c => ['sha', 'huosha', 'leisha', 'bing_sha'].includes(c.key));
+            const shaCards = player.hand.filter(c => isShaCard(c));
             if (shaCards.length === 0) {
                 return null;
             }
@@ -1385,7 +1384,7 @@ class SkillManager {
         }
 
         // 必须是使用【杀】
-        if (!card || !['sha', 'huosha', 'leisha', 'bing_sha'].includes(card.key)) {
+        if (!card || !isShaCard(card)) {
             return null;
         }
         
@@ -1823,7 +1822,7 @@ class SkillManager {
             }
             
             // 检查是否有【杀】
-            const shaCards = p.hand.filter(c => ['sha', 'huosha', 'leisha', 'bing_sha'].includes(c.key));
+            const shaCards = p.hand.filter(c => isShaCard(c));
             
             if (shaCards.length === 0) {
                 // 没有【杀】，失去1点体力

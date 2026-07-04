@@ -351,13 +351,12 @@ class Player {
      */
     _collectAvailableCards(responseType, context = {}) {
         const cards = [];
-        const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
         const hand = this.hand || this.handCards || [];
 
         // 1. 真牌
         if (responseType === 'sha') {
             for (const c of hand) {
-                if (shaKeys.includes(c.key)) cards.push(c);
+                if (SHA_KEYS.includes(c.key)) cards.push(c);
             }
         } else if (responseType === 'shan') {
             for (const c of hand) {
@@ -391,7 +390,7 @@ class Player {
 
                 if (rule.from === 'red_non_sha') {
                     // 武圣：红色非杀牌当杀
-                    const redAsSha = hand.filter(c => isRed(c) && !shaKeys.includes(c.key) && !cards.includes(c));
+                    const redAsSha = hand.filter(c => isRed(c) && !SHA_KEYS.includes(c.key) && !cards.includes(c));
                     for (const c of redAsSha) {
                         c._convertedBy = rule.skillId;
                         c._convertTo = 'sha';
@@ -407,7 +406,7 @@ class Player {
                     }
                 } else if (rule.from === 'sha' && responseType === 'shan') {
                     // 龙胆：杀当闪
-                    const shaAsShan = hand.filter(c => shaKeys.includes(c.key) && !cards.includes(c));
+                    const shaAsShan = hand.filter(c => SHA_KEYS.includes(c.key) && !cards.includes(c));
                     for (const c of shaAsShan) {
                         c._convertedBy = rule.skillId;
                         c._convertTo = 'shan';
@@ -447,18 +446,17 @@ class Player {
     _canConvertTo(responseType, card) {
         if (!card || typeof window === 'undefined' || !window.SKILL_CONVERT_MAP) return null;
         const rules = window.SKILL_CONVERT_MAP[responseType] || [];
-        const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
         const isRed = (c) => (typeof c.isRed === 'function' ? c.isRed() : (c.color === 'red' || (c.suit && (typeof c.suit === 'object' ? c.suit.color === 'red' : (c.suit === 'heart' || c.suit === 'diamond')))));
 
         for (const rule of rules) {
             if (rule.combine) continue;
             if (!this.hasSkill(rule.skillId)) continue;
             if (rule.from === 'red_non_sha' && responseType === 'sha') {
-                if (isRed(card) && !shaKeys.includes(card.key)) return rule;
+                if (isRed(card) && !SHA_KEYS.includes(card.key)) return rule;
             } else if (rule.from === 'shan' && responseType === 'sha') {
                 if (card.key === 'shan') return rule;
             } else if (rule.from === 'sha' && responseType === 'shan') {
-                if (shaKeys.includes(card.key)) return rule;
+                if (SHA_KEYS.includes(card.key)) return rule;
             } else if (rule.from === 'red_non_tao' && responseType === 'tao') {
                 if (isRed(card) && card.key !== 'tao') return rule;
             }
@@ -982,11 +980,9 @@ class Player {
 
         // 检查攻击方是否具有"无视防具"效果（青钢剑或天义胜利）
         // 注意：连环传导伤害不享受无视防具效果
-        const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
-        const isShaCard = card && shaKeys.includes(card.key);
         const sourceHasQinggang = source && source.equips && source.equips.weapon && source.equips.weapon.key === 'qinggang';
         const sourceHasTianyiArmor = source && source.tianyiActive && source.tianyiWon;
-        const ignoreArmor = (sourceHasQinggang || sourceHasTianyiArmor) && isShaCard && !isChainDamage;
+        const ignoreArmor = (sourceHasQinggang || sourceHasTianyiArmor) && isShaCard(card) && !isChainDamage;
 
         if (damageType === 'fire' && this.equips.armor && this.equips.armor.key === 'tengjia' && !ignoreArmor) {
             amount += 1;
@@ -1505,7 +1501,7 @@ class Player {
             }
         }
 
-        if (card && ['sha', 'huosha', 'leisha', 'bing_sha'].includes(card.key) && !this.isDead) {
+        if (card && SHA_KEYS.includes(card.key) && !this.isDead) {
             for (const p of game.players) {
                 if (p.isDead) continue;
                 const beige = p.skills.find(s => s.name === '悲歌');
@@ -1952,7 +1948,7 @@ class Player {
             }
             
             if (!useSkill && hasLuoyi && this.canUseSkill(hasLuoyi)) {
-                const hasSha = this.hand.some(c => ['sha', 'huosha', 'leisha', 'bing_sha'].includes(c.key));
+                const hasSha = this.hand.some(c => SHA_KEYS.includes(c.key));
                 const hasJuedou = this.hand.some(c => c.key === 'juedou');
                 const enemiesInRange = game.players.filter(p =>
                     p !== this && !p.isDead && !this.advancedAI.isAlly(game, p) &&
@@ -2510,7 +2506,7 @@ class Player {
                     if (!step3Success) {
                         step3Success = await this.aiUseTrickFallback(card, evaluation);
                     }
-                } else if (['sha', 'huosha', 'leisha', 'bing_sha'].includes(card.key)) {
+                } else if (SHA_KEYS.includes(card.key)) {
                     if (this.canUseSha()) {
                         let target = this.advancedAI.selectBestTarget(game, card, evaluation);
                         
@@ -2542,7 +2538,7 @@ class Player {
                 // 通过统一接口判断当前牌能否通过转换技当杀使用（武圣红牌/龙胆闪等）
                 const convertRule = this._canConvertTo('sha', card);
                 if (convertRule) {
-                    const hasSha = this.hand.some(c => ['sha', 'huosha', 'leisha', 'bing_sha'].includes(c.key));
+                    const hasSha = this.hand.some(c => SHA_KEYS.includes(c.key));
                     // 保留原 AI 策略：武圣仅在无真杀时用；龙胆在无真杀或已出过杀时用
                     const shouldUse = convertRule.skillId === 'longdan'
                         ? (!hasSha || this.shaCount >= 1) && this.canUseSha()
@@ -2633,7 +2629,7 @@ class Player {
                 await this.useCard(card, null);
                 return this.hand.length !== handCountBefore;
             }
-        } else if (['sha', 'huosha', 'leisha', 'bing_sha'].includes(card.key)) {
+        } else if (SHA_KEYS.includes(card.key)) {
             if (target) {
                 await this.aiUseSha(card, target);
                 return true;
@@ -3651,7 +3647,7 @@ class Player {
         if (skillId === 'jijiang') {
             const shuAllies = aliveAllies.filter(p => p.faction === 'shu');
             if (shuAllies.length === 0) multiplier *= 0.2;
-            const hasSha = this.hand.some(c => ['sha', 'huosha', 'leisha', 'bing_sha'].includes(c.key));
+            const hasSha = this.hand.some(c => SHA_KEYS.includes(c.key));
             if (hasSha) multiplier *= 0.5;
             const enemiesInRange = aliveEnemies.filter(p => Utils.isInAttackRange(game, this, p));
             if (enemiesInRange.length === 0) multiplier *= 0.3;
@@ -3724,12 +3720,12 @@ class Player {
         
         if (skillId === 'jiushi') {
             if (this.flipped) multiplier *= 0.1;
-            const hasSha = this.hand.some(c => ['sha', 'huosha', 'leisha', 'bing_sha'].includes(c.key));
+            const hasSha = this.hand.some(c => SHA_KEYS.includes(c.key));
             if (!hasSha || !this.canUseSha()) multiplier *= 0.2;
         }
         
         if (skillId === 'luoyi') {
-            const hasSha = this.hand.some(c => ['sha', 'huosha', 'leisha', 'bing_sha'].includes(c.key));
+            const hasSha = this.hand.some(c => SHA_KEYS.includes(c.key));
             const hasJuedou = this.hand.some(c => c.key === 'juedou');
             if (!hasSha && !hasJuedou) multiplier *= 0.1;
             const enemiesInRange = aliveEnemies.filter(p => Utils.isInAttackRange(game, this, p));
@@ -3832,7 +3828,7 @@ class Player {
         const shuAllies = this.advancedAI.getAllies(game).filter(p => p.faction === 'shu');
         if (shuAllies.length === 0) return false;
         
-        const hasSha = this.hand.some(c => ['sha', 'huosha', 'leisha', 'bing_sha'].includes(c.key));
+        const hasSha = this.hand.some(c => SHA_KEYS.includes(c.key));
         if (hasSha) return false;
         
         const enemiesInRange = game.players.filter(p => 
@@ -3846,7 +3842,7 @@ class Player {
         const target = this.advancedAI.selectBestTarget(game, { key: 'sha' }, evaluation);
         if (!target) return false;
         
-        const shaCard = this.hand.find(c => ['sha', 'huosha', 'leisha', 'bing_sha'].includes(c.key));
+        const shaCard = this.hand.find(c => SHA_KEYS.includes(c.key));
         if (shaCard) {
             await this.useCardFromHand(shaCard, game, { reason: 'use' });
             target.receiveSha(this, shaCard);
@@ -4311,7 +4307,7 @@ class Player {
         if (skill.used >= 1) return false;
         if (this.jiuUsedInPhase === this.currentPhase) return false;
         
-        const hasSha = this.hand.some(c => ['sha', 'huosha', 'leisha', 'bing_sha'].includes(c.key));
+        const hasSha = this.hand.some(c => SHA_KEYS.includes(c.key));
         if (!hasSha || !this.canUseSha()) return false;
         
         // 使用flip()方法翻面，以触发法恩等技能
@@ -4657,7 +4653,7 @@ class Player {
         }
 
         for (const player of orderedTargets) {
-            const sha = player.hand.find(c => ['sha', 'huosha', 'leisha', 'bing_sha'].includes(c.key));
+            const sha = player.hand.find(c => SHA_KEYS.includes(c.key));
             if (sha) {
                 const otherPlayers = game.players.filter(p => !p.isDead && p !== player);
                 if (otherPlayers.length > 0) {
@@ -5561,8 +5557,7 @@ class Player {
                         game.log('【青龙偃月刀】效果触发，可继续出杀！', 'skill');
                         game.showSkillEffect(this, '青龙偃月刀', { targets: [target], equipKey: '青龙偃月刀' });
 
-                        const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
-                        const availableShaCards = this.hand.filter(card => shaKeys.includes(card.key));
+                        const availableShaCards = this.hand.filter(card => SHA_KEYS.includes(card.key));
                         if (availableShaCards.length > 0) {
                             if (!this.isAI) {
                                 const result = await game.askForContinueSha(this, target);
@@ -5580,7 +5575,7 @@ class Player {
                                     }
                                 }
                             } else {
-                                const anotherSha = this.hand.find(card => shaKeys.includes(card.key));
+                                const anotherSha = this.hand.find(card => SHA_KEYS.includes(card.key));
                                 if (anotherSha && Math.random() > 0.3) {
                                     game.log(`${this.name} 发动【青龙偃月刀】继续使用【杀】`, 'skill');
                                     this.shaCount--;
@@ -6120,9 +6115,8 @@ class Player {
             
             const hasZhangba = currentResponder.equips.weapon && currentResponder.equips.weapon.key === 'zhangba';
             const canUseZhangba = hasZhangba && currentResponder.hand.length >= 2;
-            
-            const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
-            let availableShaCards = currentResponder.hand.filter(c => shaKeys.includes(c.key));
+
+            let availableShaCards = currentResponder.hand.filter(c => SHA_KEYS.includes(c.key));
             let sha1 = availableShaCards.length > 0 ? availableShaCards[0] : null;
             let sha2 = needTwoSha && availableShaCards.length >= 2 ? availableShaCards[1] : null;
             let usedZhangba = false;
@@ -6141,7 +6135,7 @@ class Player {
                 if (result.confirmed && result.card) {
                     const selectedCard = result.card;
 
-                    if (shaKeys.includes(selectedCard.key)) {
+                    if (SHA_KEYS.includes(selectedCard.key)) {
                         await currentResponder.loseHandAndTrigger(selectedCard, game);
                         await game.deck.discard(selectedCard, { type: 'player', player: currentResponder, from: 'hand' }, 'use');
                         game.log(`${currentResponder.name} 打出【${selectedCard.getFullName()}】`, 'system');
@@ -6173,7 +6167,7 @@ class Player {
                             if (result2.confirmed && result2.card) {
                                 const selectedCard2 = result2.card;
 
-                                if (shaKeys.includes(selectedCard2.key)) {
+                                if (SHA_KEYS.includes(selectedCard2.key)) {
                                     await currentResponder.loseHandAndTrigger(selectedCard2, game);
                                     await game.deck.discard(selectedCard2, { type: 'player', player: currentResponder, from: 'hand' }, 'use');
                                     game.log(`${currentResponder.name} 打出【${selectedCard2.getFullName()}】`, 'system');
@@ -6228,7 +6222,7 @@ class Player {
                     }
                 } else {
                     // AI 无真杀牌时，通过统一接口收集转换牌（武圣红牌/龙胆闪等）
-                    let alternativeCards = currentResponder._collectAvailableCards('sha').filter(c => !shaKeys.includes(c.key));
+                    let alternativeCards = currentResponder._collectAvailableCards('sha').filter(c => !SHA_KEYS.includes(c.key));
 
                     if (alternativeCards.length > 0) {
                         const card = alternativeCards[0];
@@ -6690,7 +6684,6 @@ class Player {
             }
 
             if (response.confirmed && response.card) {
-                const aoeShaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
                 let usedConversion = false;
                 let conversionSkillName = '';
                 let conversionMsg = '';

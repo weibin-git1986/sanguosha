@@ -318,12 +318,11 @@ class GameResponseDialog {
     _collectResponseCardsWithConverts(responseType, player, context = {}) {
         const cards = [];
         const hand = player.handCards || [];
-        const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
 
         // 1. 真牌
         if (responseType === 'sha') {
             for (const c of hand) {
-                if (shaKeys.includes(c.key)) cards.push(c);
+                if (isShaCard(c)) cards.push(c);
             }
         } else if (responseType === 'shan') {
             for (const c of hand) {
@@ -371,7 +370,7 @@ class GameResponseDialog {
 
                 if (rule.from === 'red_non_sha') {
                     // 武圣：红色非杀牌当杀
-                    const redAsSha = hand.filter(c => isRed(c) && !shaKeys.includes(c.key) && !cards.includes(c));
+                    const redAsSha = hand.filter(c => isRed(c) && !isShaCard(c) && !cards.includes(c));
                     for (const c of redAsSha) {
                         c._convertedBy = rule.skillId;
                         c._convertTo = 'sha';
@@ -387,7 +386,7 @@ class GameResponseDialog {
                     }
                 } else if (rule.from === 'sha' && responseType === 'shan') {
                     // 龙胆：杀当闪
-                    const shaAsShan = hand.filter(c => shaKeys.includes(c.key) && !cards.includes(c));
+                    const shaAsShan = hand.filter(c => isShaCard(c) && !cards.includes(c));
                     for (const c of shaAsShan) {
                         c._convertedBy = rule.skillId;
                         c._convertTo = 'shan';
@@ -1242,7 +1241,7 @@ class GameResponseDialog {
         // skipBagua参数用于避免在handleShaResponse中重复触发八卦阵
         if (!skipBagua && responseType === 'shan' && player.equips.armor && player.equips.armor.key === 'bagua') {
             const isAOE = sourceCard && (sourceCard.key === 'wanjian');
-            const isSha = sourceCard && ['sha', 'huosha', 'leisha', 'bing_sha'].includes(sourceCard.key);
+            const isSha = sourceCard && isShaCard(sourceCard.key);
 
             if (isAOE || isSha) {
                 let useBagua = false;
@@ -1325,9 +1324,8 @@ class GameResponseDialog {
 
         switch (responseType) {
             case 'shan':
-                const longdanShaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
                 if (longdanSkill) {
-                    cards = player.hand.filter(c => c.key === 'shan' || longdanShaKeys.includes(c.key));
+                    cards = player.hand.filter(c => c.key === 'shan' || isShaCard(c));
                 } else {
                     cards = player.hand.filter(c => c.key === 'shan');
                 }
@@ -1346,13 +1344,12 @@ class GameResponseDialog {
                 break;
 
             case 'sha':
-                const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
                 if (longdanSkill) {
-                    cards = player.hand.filter(c => shaKeys.includes(c.key) || c.key === 'shan');
+                    cards = player.hand.filter(c => isShaCard(c) || c.key === 'shan');
                 } else if (wushengSkill) {
-                    cards = player.hand.filter(c => shaKeys.includes(c.key) || (typeof c.isRed === 'function' ? c.isRed() : c.suit?.color === 'red'));
+                    cards = player.hand.filter(c => isShaCard(c) || (typeof c.isRed === 'function' ? c.isRed() : c.suit?.color === 'red'));
                 } else {
-                    cards = player.hand.filter(c => shaKeys.includes(c.key));
+                    cards = player.hand.filter(c => isShaCard(c));
                 }
                 title = '需要打出【杀】';
                 if (longdanSkill) {

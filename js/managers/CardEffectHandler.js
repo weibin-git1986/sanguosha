@@ -480,8 +480,7 @@ class CardEffectHandler {
             return { success: false };
         }
         
-        const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
-        const hasSha = targetA.hand.some(c => shaKeys.includes(c.key));
+        const hasSha = targetA.hand.some(c => isShaCard(c));
         
         let useSha = false;
         let shaCard = null;
@@ -491,7 +490,7 @@ class CardEffectHandler {
             if (hasSha) {
                 const result = await this.game.askForYesNo('借刀杀人', `是否对 ${targetB.name} 使用一张【杀】？\n（选择"否"则武器归 ${player.name}）`);
                 if (result) {
-                    const availableSha = targetA.hand.filter(c => shaKeys.includes(c.key));
+                    const availableSha = targetA.hand.filter(c => isShaCard(c));
                     const shaResult = await this.game.askForCardSelect('借刀杀人', '请选择使用的【杀】', availableSha);
                     if (shaResult.confirmed && shaResult.card) {
                         shaCard = shaResult.card;
@@ -502,7 +501,7 @@ class CardEffectHandler {
         } else {
             useSha = hasSha;
             if (useSha) {
-                shaCard = targetA.hand.find(c => shaKeys.includes(c.key));
+                shaCard = targetA.hand.find(c => isShaCard(c));
             }
         }
         

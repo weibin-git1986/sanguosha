@@ -368,7 +368,7 @@ class QianxiHandler extends PassiveSkillHandler {
             return { triggered: false, reason: 'noTarget' };
         }
 
-        if (card && !['sha', 'huosha', 'leisha', 'bing_sha'].includes(card.key)) {
+        if (card && !isShaCard(card)) {
             return { triggered: false, reason: 'notSha' };
         }
 

@@ -217,7 +217,7 @@ class AdvancedAI {
         const bestTarget = this.selectBestJuedouTarget(enemies);
         if (!bestTarget) return 0.1;
         
-        const hasSha = this.player.hand.some(c => ['sha', 'huosha', 'leisha', 'bing_sha'].includes(c.key));
+        const hasSha = this.player.hand.some(c => isShaCard(c));
         const hasJiu = this.player.hand.some(c => c.key === 'jiu');
         
         if (hasSha || hasJiu) {
@@ -893,7 +893,7 @@ class AdvancedAI {
         
         // 诸葛连弩特殊处理：有诸葛连弩时，杀的价值大幅提升
         const hasZhuge = this.player.equips.weapon && this.player.equips.weapon.key === 'zhuge';
-        if (hasZhuge && ['sha', 'huosha', 'leisha', 'bing_sha'].includes(card.key)) {
+        if (hasZhuge && isShaCard(card)) {
             // 有诸葛连弩时，杀的价值大幅提升（可以无限出杀）
             situationMultiplier *= 2.5;
         }
@@ -937,7 +937,7 @@ class AdvancedAI {
             const hasLianhuan = this.player.skills.some(s => s.name === '连环');
             
             if (hasWusheng && card.isRed() && card.key !== 'sha' && card.key !== 'huosha' && card.key !== 'leisha' && card.key !== 'bing_sha') {
-                const hasSha = this.player.hand.some(c => ['sha', 'huosha', 'leisha', 'bing_sha'].includes(c.key));
+                const hasSha = this.player.hand.some(c => isShaCard(c));
                 if (!hasSha) {
                     const enemiesInRange = aliveEnemies.filter(p => {
                         const dist = Utils.calculateDistance(game, this.player, p);
@@ -950,7 +950,7 @@ class AdvancedAI {
             }
             
             if (hasLongdan && card.key === 'shan') {
-                const hasSha = this.player.hand.some(c => ['sha', 'huosha', 'leisha', 'bing_sha'].includes(c.key));
+                const hasSha = this.player.hand.some(c => isShaCard(c));
                 const shaCount = this.player.shaCount || 0;
                 if (!hasSha || shaCount < 1) {
                     const enemiesInRange = aliveEnemies.filter(p => {

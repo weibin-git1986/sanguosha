@@ -5885,8 +5885,7 @@ class Game {
                         continue;
                     }
                     
-                    const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
-                    const shaCard = helper.hand.find(c => shaKeys.includes(c.key));
+                    const shaCard = helper.hand.find(c => isShaCard(c));
                     const wushengSkill = this.skillManager.getPlayerSkill(helper, 'wusheng');
                     const longdanSkill = this.skillManager.getPlayerSkill(helper, 'longdan');
 
@@ -7197,8 +7196,7 @@ class Game {
         
         if (response.confirmed && response.card) {
             const hasLongdan = target.skills.some(s => s.name === '龙胆');
-            const longdanShaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
-            const usedLongdan = hasLongdan && longdanShaKeys.includes(response.card.key);
+            const usedLongdan = hasLongdan && isShaCard(response.card);
             
             if (usedLongdan) {
                 this.log(`${target.name} 发动【龙胆】，将${response.card.getFullName ? response.card.getFullName() : `【${response.card.name}】`}当【闪】打出`, 'skill');
@@ -9942,7 +9940,7 @@ class Game {
             return;
         }
         
-        const isShaCard = ['sha', 'huosha', 'leisha', 'bing_sha'].includes(effectiveCard.key);
+        const isShaCard = SHA_KEYS.includes(effectiveCard.key);
         if (isShaCard) {
             if (!currentPlayer.canUseSha()) {
                 const reason = currentPlayer.getCannotUseShaReason();
@@ -10214,7 +10212,7 @@ class Game {
             
             if (isValid) {
                 const kongcheng = player.skills.find(s => s.name === '空城');
-                const isShaOrJuedou = ['sha', 'huosha', 'leisha', 'bing_sha', 'juedou'].includes(card.key);
+                const isShaOrJuedou = [...SHA_KEYS, 'juedou'].includes(card.key);
 
                 if (kongcheng && isShaOrJuedou && player.hand.length === 0 && player.canUseSkill(kongcheng)) {
                     isValid = false;
@@ -10403,7 +10401,7 @@ class Game {
     
     getShaTargetModifiers(player, card) {
         if (!card || !player) return [];
-        const isShaCard = ['sha', 'huosha', 'leisha', 'bing_sha'].includes(card.key);
+        const isShaCard = SHA_KEYS.includes(card.key);
         if (!isShaCard) return [];
 
         const modifiers = [];
@@ -10626,7 +10624,7 @@ class Game {
                 if (effectiveCard.key === 'huogong') {
                     additionalData.cardColor = this.huogongCardColor || null;
                 }
-                if (['sha', 'huosha', 'leisha', 'bing_sha'].includes(effectiveCard.key)) {
+                if (isShaCard(effectiveCard)) {
                     additionalData.element = effectiveCard.element || 'normal';
                     additionalData.cardColor = effectiveCard.color || null;
                 }
@@ -10676,7 +10674,7 @@ class Game {
 
                 this.broadcastAction({ type: 'useCard', cardId, targetIds, additionalData });
 
-                if (['sha', 'huosha', 'leisha', 'bing_sha'].includes(effectiveCard.key)) {
+                if (isShaCard(effectiveCard)) {
                     currentPlayer.shaCount++;
                 }
 
@@ -12976,8 +12974,7 @@ class Game {
                                 continue;
                             }
 
-                            const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
-                            const shaCard = helper.hand.find(c => shaKeys.includes(c.key));
+                            const shaCard = helper.hand.find(c => isShaCard(c));
                             const wushengSkill = this.skillManager.getPlayerSkill(helper, 'wusheng');
                             const longdanSkill = this.skillManager.getPlayerSkill(helper, 'longdan');
 
@@ -13127,8 +13124,7 @@ class Game {
             case 'shan':
                 card = player.findCard('shan');
                 if (!card && longdanSkill) {
-                    const longdanShaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
-                    card = player.hand.find(c => longdanShaKeys.includes(c.key));
+                    card = player.hand.find(c => isShaCard(c));
                 }
                 if (card) {
                     if (player.hp <= 1) {
@@ -13140,8 +13136,7 @@ class Game {
                 break;
 
             case 'sha':
-                const shaKeys = ['sha', 'huosha', 'leisha', 'bing_sha'];
-                card = player.hand.find(c => shaKeys.includes(c.key));
+                card = player.hand.find(c => isShaCard(c));
                 if (!card && longdanSkill) {
                     card = player.findCard('shan');
                 }

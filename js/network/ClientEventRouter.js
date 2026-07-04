@@ -266,7 +266,7 @@ class ClientEventRouter {
                             const idx = player.hand.findIndex(c => c && c.id === cardId);
                             if (idx !== -1) player.hand.splice(idx, 1);
                         }
-                        if (card && ['sha', 'huosha', 'leisha', 'bing_sha'].includes(data.useAs || card.key)) {
+                        if (card && SHA_KEYS.includes(data.useAs || card.key)) {
                             player.shaCount = (player.shaCount || 0) + 1;
                         }
                     }

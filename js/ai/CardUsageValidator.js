@@ -54,7 +54,7 @@ class CardUsageValidator extends BaseValidator {
                 }
             }
 
-            if (['sha', 'huosha', 'leisha', 'bing_sha'].includes(card.key)) {
+            if (isShaCard(card)) {
                 if (!player.canUseSha()) {
                     this.log('本回合已使用过杀，且不满足多次使用条件', 'error');
                     return { valid: false, reason: player.getCannotUseShaReason() || '无法使用杀', duration: performance.now() - startTime };
@@ -250,7 +250,7 @@ class CardUsageValidator extends BaseValidator {
         this.log('使用技能验证目标');
 
         const kongcheng = this.game.skillManager?.getPlayerSkill(target, 'kongcheng');
-        const isShaOrJuedou = ['sha', 'huosha', 'leisha', 'bing_sha', 'juedou'].includes(card.key);
+        const isShaOrJuedou = isShaCard(card) || card.key === 'juedou';
         if (kongcheng && isShaOrJuedou && target.hand.length === 0) {
             this.log('目标有空城且无手牌，不能成为杀/决斗目标', 'error');
             return { valid: false, reason: '目标有空城' };
