@@ -1,0 +1,181 @@
+/**
+ * 场上局势规则表（双端共享）
+ *
+ * 设计原则：
+ * - 基于 gameState 快照判断场上局势，返回卡牌价值修饰器
+ * - 修饰器格式与技能钩子一致：{ playBonus?, keepBonus?, clampMin?, clampMax?, reason }
+ * - 表中尽量用 playBonus/keepBonus，少用 clamp（clamp 主要留给技能钩子和前置依赖）
+ * - 当前回合玩家状态从 gameState.currentPlayer 读取（shaUsed/jiuUsed）
+ * - 敌友判断从 context.enemies/context.allies 读取（由 AIBrain 调用时注入）
+ *
+ * 规则结构：
+ *   {
+ *     id: 规则 ID,
+ *     cardKey: 适用卡牌 key（'sha'/'jiu'/'nanman' 等，或 '*' 表示通配）,
+ *     condition: (gameState, owner, context) => boolean,
+ *     modifier: (gameState, owner, context) => 修饰器对象,
+ *     priority: 优先级（数字越大越先匹配，默认 0）
+ *   }
+ *
+ * 应用方式：
+ * - 遍历所有规则，对每张卡牌收集所有满足 condition 的规则返回的修饰器
+ * - 多条规则修饰器叠加（加法累加，clamp 取最值）
+ * - 与技能修饰器并行收集，统一在 SkillRegistry.evaluateCardWithModifiers 中合并
+ *
+ * 敌友判断说明：
+ * - context.enemies: Player[] 敌方玩家列表（由 AIBrain.getEnemies 注入）
+ * - context.allies: Player[] 友方玩家列表（由 AIBrain.getAllies 注入）
+ * - 如果 context 中没有 enemies/allies（非 AI 场景），相关规则降级处理
+ */
+(function() {
+    'use strict';
+
+    // 引用 CLAMP_PRESETS（与 card_values.js 同源，此处重新定义避免循环依赖）
+    const CLAMP_PRESETS = Object.freeze({
+        MUST_PLAY: 3.0,
+        STRONGLY_RECOMMEND: 2.5,
+        ENSURE_MEDIUM: 1.5,
+        AVOID: 0.3,
+        BAN: 0.1
+    });
+
+    /**
+     * 场上局势规则表
+     *
+     * condition 参数说明：
+     * - gameState: GameEngine.getGameState() 返回的快照
+     *   - gameState.currentPlayer: { id, shaUsed, jiuUsed }（当前回合玩家状态）
+     *   - gameState.players: 所有玩家序列化状态
+     *   - gameState.phase: 当前阶段
+     * - owner: 卡牌持有者（真实 Player 对象）
+     * - context: 评估上下文
+     *   - context.scenario: 场景（'self_use'/'self_discard'/'self_keep' 等）
+     *   - context.card: 当前评估的卡牌对象
+     *   - context.enemies: 敌方玩家列表（由 AIBrain 注入，可能不存在）
+     *   - context.allies: 友方玩家列表（由 AIBrain 注入，可能不存在）
+     *
+     * 注意：shaUsed/jiuUsed 仅对当前回合玩家有意义，非当前回合玩家不受此约束
+     */
+    const CONTEXT_RULES = [
+        // ===== 酒+可击杀目标提权 =====
+        // 当前回合玩家有杀、能出杀、且有可击杀目标（1血敌人）时，酒价值提升
+        // "能出杀" = 未出过杀（或多杀能力可豁免）
+        // 注意：杀是总称，包含普通杀/火杀/雷杀
+        {
+            id: 'jiu_with_killable_target',
+            cardKey: 'jiu',
+            priority: 5,
+            condition: (gameState, owner, context) => {
+                if (!gameState?.currentPlayer || !owner) return false;
+                if (gameState.currentPlayer.id !== owner.id) return false;
+                // 检查能否出杀：未出过杀，或有多杀能力（诸葛连弩/咆哮等）
+                if (gameState.currentPlayer.shaUsed > 0) {
+                    const hasMultiSha = owner.hasEquipment?.('zhuge') ||
+                        owner.equipments?.weapon?.key === 'zhuge';
+                    if (!hasMultiSha) return false;
+                }
+                // 手牌有杀
+                const hasSha = owner.handCards.some(c => c.key === 'sha' || c.key === 'huosha' || c.key === 'leisha');
+                if (!hasSha) return false;
+                // 存在 1 血敌人
+                const enemies = context?.enemies;
+                if (enemies) {
+                    return enemies.some(p => !p.isDead && p.hp <= 1);
+                }
+                // 降级：无 enemies 时用 gameState.players 简单判断
+                return gameState.players.some(p =>
+                    p.id !== owner.id && !p.isDead && p.hp <= 1
+                );
+            },
+            modifier: () => ({ playBonus: 1.5, reason: 'jiu_with_killable_target' })
+        },
+
+        // ===== AOE 伤害类锦囊（考虑友军误伤）=====
+        // 敌方低血目标多于友军低血目标时，AOE 伤害锦囊提权
+        // 净收益 = 敌方低血(≤2)数 - 友军低血(≤2)数，>0 时按净收益提权
+        {
+            id: 'aoe_enemy_low_hp',
+            cardKey: '*',  // 通配，需在 condition 中精确判断卡牌
+            priority: 5,
+            condition: (gameState, owner, context) => {
+                if (!gameState || !owner || !context?.card) return false;
+                const cardKey = context.card.key;
+                if (cardKey !== 'nanman' && cardKey !== 'wanjian') return false;
+                const enemies = context?.enemies;
+                const allies = context?.allies;
+                if (enemies && allies) {
+                    const enemyLow = enemies.filter(p => !p.isDead && p.hp <= 2).length;
+                    const allyLow = allies.filter(p => !p.isDead && p.hp <= 2).length;
+                    return enemyLow > allyLow;
+                }
+                // 降级：无 enemies/allies 时只看敌方
+                return gameState.players.some(p =>
+                    p.id !== owner.id && !p.isDead && p.hp <= 2
+                );
+            },
+            modifier: (gameState, owner, context) => {
+                const enemies = context?.enemies;
+                const allies = context?.allies;
+                if (enemies && allies) {
+                    const enemyLow = enemies.filter(p => !p.isDead && p.hp <= 2).length;
+                    const allyLow = allies.filter(p => !p.isDead && p.hp <= 2).length;
+                    return { playBonus: enemyLow - allyLow, reason: 'aoe_enemy_low_hp' };
+                }
+                return { playBonus: 1.0, reason: 'aoe_enemy_low_hp' };
+            }
+        },
+
+        // ===== 桃的留存价值（分档）=====
+        // hp≤1 时留存价值更高（保命），hp≤2 时留存价值中等
+        {
+            id: 'tao_low_hp_keep',
+            cardKey: 'tao',
+            priority: 5,
+            condition: (gameState, owner, context) => {
+                if (!owner) return false;
+                return owner.hp <= 1;
+            },
+            modifier: () => ({ keepBonus: 1.5, reason: 'tao_critical_hp_keep' })
+        },
+        {
+            id: 'tao_low_hp_keep_2',
+            cardKey: 'tao',
+            priority: 4,
+            condition: (gameState, owner, context) => {
+                if (!owner) return false;
+                return owner.hp === 2;
+            },
+            modifier: () => ({ keepBonus: 1.0, reason: 'tao_low_hp_keep' })
+        },
+
+        // ===== 闪的留存价值（分档）=====
+        // hp≤1 时留存价值更高（保命），hp≤2 时留存价值中等
+        {
+            id: 'shan_critical_hp_keep',
+            cardKey: 'shan',
+            priority: 5,
+            condition: (gameState, owner, context) => {
+                if (!owner) return false;
+                return owner.hp <= 1;
+            },
+            modifier: () => ({ keepBonus: 1.2, reason: 'shan_critical_hp_keep' })
+        },
+        {
+            id: 'shan_low_hp_keep',
+            cardKey: 'shan',
+            priority: 3,
+            condition: (gameState, owner, context) => {
+                if (!owner) return false;
+                return owner.hp === 2;
+            },
+            modifier: () => ({ keepBonus: 0.8, reason: 'shan_low_hp_keep' })
+        }
+    ];
+
+    if (typeof module !== 'undefined' && module.exports) {
+        module.exports = { CONTEXT_RULES, CLAMP_PRESETS };
+    } else {
+        window.CONTEXT_RULES = CONTEXT_RULES;
+        window.CLAMP_PRESETS = CLAMP_PRESETS;
+    }
+})();

@@ -1,0 +1,152 @@
+/**
+ * 卡牌价值权重配置（双端共享）
+ *
+ * 设计依据：卡牌价值权重设计方案 v2（精简版）
+ *   - 3 个核心维度：效果值（固定）+ 适用度（动态）+ 留存度（动态）
+ *   - 适用度/留存度由 3 个来源调整：场上局势 + 技能适配度 + 卡牌关联度
+ *   - 调整方式：加法（baseFit + Σ bonus）
+ *   - 提权机制：clampMin（最大化）/ clampMax（最小化）
+ *
+ * 单位：EVU（1 HP = 2 Card = 2.0 EVU）
+ *
+ * 本文件为纯数据层，不含运行时状态依赖，可被服务端和单机端共同导入。
+ * 服务端：SkillRegistry.evaluateCardWithModifiers 消费
+ * 单机端：后续适配
+ */
+(function() {
+    'use strict';
+
+    /**
+     * 钳制机制宏定义（提权用）
+     *
+     * 技能重写 getCardValueModifiers 时建议引用宏，不直接写数值。
+     * 应用顺序：先 add 加法 → 再 clampMin 最大化 → 最后 clampMax 最小化
+     */
+    const CLAMP_PRESETS = Object.freeze({
+        MUST_PLAY: 3.0,            // 必须出：关键击杀/必胜组合
+        STRONGLY_RECOMMEND: 2.5,   // 强烈推荐：高收益联动
+        ENSURE_MEDIUM: 1.5,        // 至少中等：保底价值
+        AVOID: 0.3,                // 尽量不出：低收益
+        BAN: 0.1                   // 禁止出：无效牌/有害牌
+    });
+
+    /**
+     * 卡牌维度配置表（核心数据）
+     *
+     * 字段说明：
+     *   - effectValue : 卡牌效果值（固定，按净收益换算 EVU）
+     *   - playFit     : 基础适用度（出牌阶段使用适配，0.1-2.0）
+     *   - keepFit     : 基础留存度（留作手牌适配，0.1-2.0）
+     *   - prePlayDependencies : 前置组合声明（可选，声明"出我之前应先出什么牌"）
+     *       {
+     *         prePlay: ['jiu', ...],            // 前置牌 key 列表，AI 决定出此牌后会先在手牌中查找这些牌
+     *         reason: 'sha_synergy_jiu'         // 组合原因（用于日志）
+     *       }
+     *       触发流程：AI 选出价值最高的牌（如杀）→ 检查 prePlayDependencies →
+     *       在手牌中查找前置牌（如酒）→ 有则先出前置牌 → 再出原选中的牌
+     *
+     * 估值依据（1 血 = 2 EVU）：
+     *   - 杀：1 伤害 = 2 EVU，需对方无闪，期望 ≈ 1.0
+     *   - 闪：抵消 1 杀 = 2 EVU 损失，被动触发，期望 ≈ 1.0
+     *   - 桃：回 1 血 = 2 EVU，需受伤，期望 ≈ 1.5
+     *   - 无中生有：摸 2 - 消耗 1 = 净 +1 张 = 1.5 EVU
+     *   - 顺手牵羊：获得 1 张 + 对方 -1 张 = 1.2 EVU
+     *   - 过河拆桥：对方 -1 张，自己不获得 = 0.8 EVU
+     *   - 南蛮/万箭：AOE 对所有敌人，期望收益高 = 1.5 EVU
+     *   - 装备牌：持续效果，价值高（武器 2.0-2.5，防具 2.0-2.5，坐骑 1.5）
+     */
+    const CARD_TABLE = {
+        // ===== 基本牌 =====
+        sha:      {
+            effectValue: 1.0, playFit: 1.5, keepFit: 0.8,
+            // 前置组合：出杀前先查找手牌中是否有酒，有则先出酒（酒+杀=2伤害）
+            prePlayDependencies: {
+                prePlay: ['jiu'],
+                reason: 'sha_synergy_jiu'
+            }
+        },
+        huosha:   {
+            effectValue: 1.1, playFit: 1.5, keepFit: 0.8,   // 火杀：属性伤害可破藤甲
+            prePlayDependencies: {
+                prePlay: ['jiu'],
+                reason: 'huosha_synergy_jiu'
+            }
+        },
+        leisha:   {
+            effectValue: 1.1, playFit: 1.5, keepFit: 0.8,   // 雷杀：属性伤害
+            prePlayDependencies: {
+                prePlay: ['jiu'],
+                reason: 'leisha_synergy_jiu'
+            }
+        },
+        shan:     { effectValue: 1.0, playFit: 0.1, keepFit: 1.5 },   // 闪：出牌阶段不能用
+        tao:      { effectValue: 1.5, playFit: 1.3, keepFit: 1.8 },   // 桃：残血时高价值
+        jiu:      { effectValue: 1.1, playFit: 0.8, keepFit: 0.6 },   // 酒：配合杀使用，价值由组合查找自然提升
+
+        // ===== 即时锦囊 - 摸牌类 =====
+        wuzhong:  { effectValue: 1.5, playFit: 1.8, keepFit: 1.0 },   // 无中生有：摸2净+1
+
+        // ===== 即时锦囊 - 获取/弃置类 =====
+        shunshou: { effectValue: 1.2, playFit: 1.6, keepFit: 1.0 },   // 顺手牵羊：获得对方牌
+        guohe:    { effectValue: 0.8, playFit: 1.3, keepFit: 1.0 },   // 过河拆桥：拆对方牌
+
+        // ===== 即时锦囊 - 伤害类 =====
+        juedou:   { effectValue: 1.0, playFit: 1.2, keepFit: 0.8 },   // 决斗：有反噬风险
+        huogong:  { effectValue: 1.0, playFit: 1.2, keepFit: 0.8 },   // 火攻：需弃1张
+        jiedao:   { effectValue: 1.0, playFit: 1.2, keepFit: 0.8 },   // 借刀杀人
+
+        // ===== 即时锦囊 - AOE 类 =====
+        nanman:   { effectValue: 1.5, playFit: 1.5, keepFit: 0.7 },   // 南蛮入侵
+        wanjian:  { effectValue: 1.5, playFit: 1.5, keepFit: 0.7 },   // 万箭齐发
+
+        // ===== 即时锦囊 - 群体增益类 =====
+        wugu:     { effectValue: 0.5, playFit: 1.0, keepFit: 0.8 },   // 五谷丰登：双方都摸
+        taoyuan:  { effectValue: 0.8, playFit: 1.0, keepFit: 0.8 },   // 桃园结义：双方都回血
+
+        // ===== 即时锦囊 - 控制/特殊类 =====
+        tiesuo:   { effectValue: 0.5, playFit: 0.8, keepFit: 0.8 },   // 铁索连环：可重铸
+        wuxie:    { effectValue: 1.5, playFit: 0.2, keepFit: 1.8 },   // 无懈可击：防御关键牌
+
+        // ===== 延时锦囊 =====
+        // isDelayTrick: 标记为延时类锦囊，在判定区时价值反转（正→负）
+        // 用于 _evaluateCardForAction 的 dismantle/take 场景阵营感知
+        lebusishu:{ effectValue: 1.5, playFit: 1.5, keepFit: 1.2, isDelayTrick: true },   // 乐不思蜀：跳过出牌
+        bingliang:{ effectValue: 1.5, playFit: 1.5, keepFit: 1.2, isDelayTrick: true },   // 兵粮寸断：跳过摸牌
+        shandian: { effectValue: 0.3, playFit: 0.5, keepFit: 0.5, isDelayTrick: true },   // 闪电：随机性强，不留手牌
+
+        // ===== 武器装备 =====
+        zhuge:    { effectValue: 2.5, playFit: 2.0, keepFit: 0.3 },   // 诸葛连弩：多次出杀
+        qinglong: { effectValue: 2.3, playFit: 2.0, keepFit: 0.3 },   // 青龙偃月刀：续杀
+        zhangba:  { effectValue: 2.2, playFit: 2.0, keepFit: 0.3 },   // 丈八蛇矛：牌转化
+        guanshi:  { effectValue: 2.0, playFit: 2.0, keepFit: 0.3 },   // 贯石斧：强命中
+        qinggang: { effectValue: 1.8, playFit: 2.0, keepFit: 0.3 },   // 青钢剑：无视防具
+        cixiong:  { effectValue: 1.5, playFit: 2.0, keepFit: 0.3 },   // 雌雄双股剑
+        gudingdao:{ effectValue: 1.5, playFit: 2.0, keepFit: 0.3 },   // 古锭刀
+        qilin:    { effectValue: 1.5, playFit: 2.0, keepFit: 0.3 },   // 麒麟弓：击退坐骑
+        zhuque:   { effectValue: 1.8, playFit: 2.0, keepFit: 0.3 },   // 朱雀羽扇
+
+        // ===== 防具装备 =====
+        bagua:    { effectValue: 2.5, playFit: 2.0, keepFit: 0.3 },   // 八卦阵：防御强力
+        renwang:  { effectValue: 2.3, playFit: 2.0, keepFit: 0.3 },   // 仁王盾：抗黑杀
+        tengjia:  { effectValue: 2.0, playFit: 2.0, keepFit: 0.3 },   // 藤甲：抗南蛮/万箭/普通杀
+        baiyin:   { effectValue: 1.8, playFit: 2.0, keepFit: 0.8 },   // 白银狮子：回血+减伤，可留手牌作回血用
+
+        // ===== 坐骑装备 =====
+        horsePlus:  { effectValue: 1.5, playFit: 2.0, keepFit: 0.3 }, // +1马：防御距离
+        horseMinus: { effectValue: 1.5, playFit: 2.0, keepFit: 0.3 }, // -1马：进攻距离
+
+        // ===== 默认值（未在表中登记的卡牌）=====
+        _default: { effectValue: 1.0, playFit: 1.0, keepFit: 1.0 }
+    };
+
+    // 导出（兼容 Node.js 和浏览器环境）
+    if (typeof module !== 'undefined' && module.exports) {
+        module.exports = {
+            CLAMP_PRESETS,
+            CARD_TABLE
+        };
+    } else {
+        window.CLAMP_PRESETS = CLAMP_PRESETS;
+        window.CARD_TABLE = CARD_TABLE;
+    }
+})();

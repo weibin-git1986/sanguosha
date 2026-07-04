@@ -1,0 +1,403 @@
+/**
+ * 目标价值评估表（双端共享）
+ *
+ * 设计原则：
+ * - 同一张卡牌针对不同目标使用时有不同价值，此表定义基础目标价值增量
+ * - 修饰器格式与技能钩子/局势规则一致：{ playBonus?, keepBonus?, clampMin?, clampMax?, reason }
+ * - 表中尽量用 playBonus/keepBonus，少用 clamp
+ * - 技能定制（如武圣对关羽给红牌）由技能钩子 getTargetModifier 处理
+ *
+ * 规则结构：
+ *   {
+ *     id: 规则 ID,
+ *     cardKey: 使用的卡牌 key（'sha'/'shunshou'/'juedou' 等，'*' 表示通配）,
+ *     condition: (target, gameState, context) => boolean  目标是否满足条件,
+ *     modifier: (target, gameState, context) => 修饰器对象,
+ *     priority: 优先级（数字越大越先匹配，默认 0）
+ *   }
+ *
+ * 应用方式：
+ * - 调用 SkillRegistry.evaluateCardValueForTarget(card, player, target, context)
+ * - 遍历所有规则，对目标收集满足 condition 的修饰器（多条规则可叠加，playBonus 累加）
+ * - 与技能钩子 getTargetModifier 返回的修饰器统一合并
+ * - 返回的修饰器叠加到卡牌基础价值上（playBonus 角度）
+ *
+ * 注意：
+ * - 目标价值评估独立于持有者价值评估，不涉及 keepBonus
+ * - 多条规则同时适用时 playBonus 累加、clamp 取最值（不互斥）
+ * - context 含 owner（卡牌使用者）/ card / gameState 等字段
+ * - 杀是总称，包含普通杀(sha)、火杀(huosha)、雷杀(leisha)
+ */
+(function() {
+    'use strict';
+
+    const CLAMP_PRESETS = Object.freeze({
+        MUST_PLAY: 3.0,
+        STRONGLY_RECOMMEND: 2.5,
+        ENSURE_MEDIUM: 1.5,
+        AVOID: 0.3,
+        BAN: 0.1
+    });
+
+    // ===== 内部辅助：阵营判定（基于身份角色，简化版） =====
+    // 三国杀身份场：lord/loyalist 同阵营，rebel 反阵营，traitor 独立
+    // 此处不依赖 AIBrain（shared 文件无法访问服务端实例）
+    function isEnemy(owner, target) {
+        if (!owner || !target || owner.id === target.id) return false;
+        if (owner.role === 'rebel') return target.role !== 'rebel';
+        if (owner.role === 'traitor') return true;  // 内奸视所有人为潜在敌人
+        return target.role === 'rebel';  // 主公/忠臣
+    }
+
+    function isAlly(owner, target) {
+        if (!owner || !target || owner.id === target.id) return false;
+        if (owner.role === 'rebel') return target.role === 'rebel';
+        if (owner.role === 'traitor') return false;
+        return target.role === 'lord' || target.role === 'loyalist';
+    }
+
+    // 判断目标是否装备指定防具
+    function hasArmor(target, armorKey) {
+        return target?.equipments?.armor?.key === armorKey;
+    }
+
+    // 判断使用者是否装备青钢剑（青钢剑无视防具）
+    function ownerHasQinggang(context) {
+        const owner = context?.owner;
+        if (!owner) return false;
+        if (typeof owner.hasEquipment === 'function') return owner.hasEquipment('qinggang');
+        return owner.equipments?.weapon?.key === 'qinggang';
+    }
+
+    // 判断卡牌是否为黑色（spade/club）
+    function isBlackCard(card) {
+        return card && (card.suit === 'spade' || card.suit === 'club');
+    }
+
+    // 判断卡牌是否为杀类（普通杀/火杀/雷杀）
+    function isShaCard(card) {
+        const key = card?.key;
+        return key === 'sha' || key === 'huosha' || key === 'leisha';
+    }
+
+    // 计算装备数
+    function countEquipments(target) {
+        if (!target?.equipments) return 0;
+        return Object.values(target.equipments).filter(e => e).length;
+    }
+
+    // 判断判定区是否有乐不思蜀/兵粮寸断
+    function hasDelayJudge(target) {
+        if (!target?.judgeCards || target.judgeCards.length === 0) return false;
+        return target.judgeCards.some(c => c && (c.key === 'lebusishu' || c.key === 'bingliang'));
+    }
+
+    // 摸牌技能 ID 清单（用于兵粮寸断规则判断目标是否有摸牌技能）
+    // 这些技能在摸牌阶段或额外摸牌时生效，被兵粮寸断跳过摸牌阶段后损失更大
+    const DRAW_PHASE_SKILL_IDS = new Set([
+        'yingzi',  // 英姿：摸牌阶段多摸一张
+        'tuxi'     // 突袭：摸牌阶段改为从两名玩家手牌各摸一张
+    ]);
+
+    function hasDrawPhaseSkill(target) {
+        if (!target?.skills) return false;
+        return target.skills.some(s => {
+            if (typeof s === 'string') return DRAW_PHASE_SKILL_IDS.has(s);
+            return DRAW_PHASE_SKILL_IDS.has(s.id) || DRAW_PHASE_SKILL_IDS.has(s.name);
+        });
+    }
+
+    /**
+     * 目标价值规则表
+     *
+     * 参数说明：
+     * - target: 目标玩家
+     * - gameState: 游戏状态快照
+     * - context: 评估上下文（含 card/owner/gameState 等）
+     */
+    const TARGET_RULES = [
+        // ============================================
+        // ===== 杀类卡牌的目标价值 =====
+        // ============================================
+
+        // 杀对极低血量目标提权（hp≤1，可能直接击杀）
+        {
+            id: 'sha_target_low_hp_1',
+            cardKey: 'sha',
+            priority: 8,
+            condition: (target) => target && target.hp <= 1,
+            modifier: () => ({ playBonus: 1.5, reason: 'sha_target_low_hp_1' })
+        },
+        // 杀对低血量目标提权（hp=2，一击致命可能）
+        {
+            id: 'sha_target_low_hp_2',
+            cardKey: 'sha',
+            priority: 7,
+            condition: (target) => target && target.hp === 2,
+            modifier: () => ({ playBonus: 0.8, reason: 'sha_target_low_hp_2' })
+        },
+        // 杀对空手牌目标提权（无法闪避）
+        {
+            id: 'sha_target_no_hand',
+            cardKey: 'sha',
+            priority: 6,
+            condition: (target) => target && (!target.handCards || target.handCards.length === 0),
+            modifier: () => ({ playBonus: 1.0, reason: 'sha_target_no_hand' })
+        },
+
+        // 火杀对藤甲目标提权（藤甲受火杀伤害+1）
+        {
+            id: 'huosha_target_tengjia',
+            cardKey: 'huosha',
+            priority: 8,
+            condition: (target) => hasArmor(target, 'tengjia'),
+            modifier: () => ({ playBonus: 1.5, reason: 'huosha_target_tengjia' })
+        },
+
+        // 火攻对藤甲目标提权（火攻造成火焰伤害，藤甲+1）
+        {
+            id: 'huogao_target_tengjia',
+            cardKey: 'huogao',
+            priority: 8,
+            condition: (target) => hasArmor(target, 'tengjia'),
+            modifier: () => ({ playBonus: 1.5, reason: 'huogao_target_tengjia' })
+        },
+
+        // ============================================
+        // ===== 兵粮寸断的目标价值 =====
+        // ============================================
+
+        // 兵粮寸断对具备摸牌技能的目标提权（跳过摸牌阶段，损失更大）
+        {
+            id: 'bingliang_target_draw_skill',
+            cardKey: 'bingliang',
+            priority: 6,
+            condition: (target) => hasDrawPhaseSkill(target),
+            modifier: () => ({ playBonus: 1.0, reason: 'bingliang_target_draw_skill' })
+        },
+
+        // ============================================
+        // ===== 顺手牵羊的目标价值 =====
+        // ============================================
+
+        // 顺手牵羊对有装备的敌人提权（可获取装备）
+        {
+            id: 'shunshou_target_enemy_equip',
+            cardKey: 'shunshou',
+            priority: 6,
+            condition: (target, gameState, context) => {
+                if (!isEnemy(context?.owner, target)) return false;
+                return countEquipments(target) >= 1;
+            },
+            modifier: () => ({ playBonus: 0.8, reason: 'shunshou_target_enemy_equip' })
+        },
+        // 顺手牵羊对手牌1张的敌人提权（命中率高，使其空手）
+        {
+            id: 'shunshou_target_enemy_1_hand',
+            cardKey: 'shunshou',
+            priority: 7,
+            condition: (target, gameState, context) => {
+                if (!isEnemy(context?.owner, target)) return false;
+                return target?.handCards?.length === 1;
+            },
+            modifier: () => ({ playBonus: 1.0, reason: 'shunshou_target_enemy_1_hand' })
+        },
+        // 顺手牵羊对手牌2张的敌人提权（命中率高）
+        {
+            id: 'shunshou_target_enemy_2_hand',
+            cardKey: 'shunshou',
+            priority: 5,
+            condition: (target, gameState, context) => {
+                if (!isEnemy(context?.owner, target)) return false;
+                return target?.handCards?.length === 2;
+            },
+            modifier: () => ({ playBonus: 0.5, reason: 'shunshou_target_enemy_2_hand' })
+        },
+        // 顺手牵羊对判定区有乐不思蜀/兵粮寸断的队友提权（帮队友解除负面判定）
+        {
+            id: 'shunshou_target_ally_judge',
+            cardKey: 'shunshou',
+            priority: 8,
+            condition: (target, gameState, context) => {
+                if (!isAlly(context?.owner, target)) return false;
+                return hasDelayJudge(target);
+            },
+            modifier: () => ({ playBonus: 1.5, reason: 'shunshou_target_ally_judge' })
+        },
+
+        // ============================================
+        // ===== 过河拆桥的目标价值（与顺手牵羊对称） =====
+        // ============================================
+
+        // 过河拆桥对有装备的敌人提权
+        {
+            id: 'guohe_target_enemy_equip',
+            cardKey: 'guohe',
+            priority: 6,
+            condition: (target, gameState, context) => {
+                if (!isEnemy(context?.owner, target)) return false;
+                return countEquipments(target) >= 1;
+            },
+            modifier: () => ({ playBonus: 0.8, reason: 'guohe_target_enemy_equip' })
+        },
+        // 过河拆桥对手牌1张的敌人提权
+        {
+            id: 'guohe_target_enemy_1_hand',
+            cardKey: 'guohe',
+            priority: 7,
+            condition: (target, gameState, context) => {
+                if (!isEnemy(context?.owner, target)) return false;
+                return target?.handCards?.length === 1;
+            },
+            modifier: () => ({ playBonus: 1.0, reason: 'guohe_target_enemy_1_hand' })
+        },
+        // 过河拆桥对手牌2张的敌人提权
+        {
+            id: 'guohe_target_enemy_2_hand',
+            cardKey: 'guohe',
+            priority: 5,
+            condition: (target, gameState, context) => {
+                if (!isEnemy(context?.owner, target)) return false;
+                return target?.handCards?.length === 2;
+            },
+            modifier: () => ({ playBonus: 0.5, reason: 'guohe_target_enemy_2_hand' })
+        },
+        // 过河拆桥对判定区有乐不思蜀/兵粮寸断的队友提权（帮队友解除负面判定）
+        {
+            id: 'guohe_target_ally_judge',
+            cardKey: 'guohe',
+            priority: 8,
+            condition: (target, gameState, context) => {
+                if (!isAlly(context?.owner, target)) return false;
+                return hasDelayJudge(target);
+            },
+            modifier: () => ({ playBonus: 1.5, reason: 'guohe_target_ally_judge' })
+        },
+
+        // ============================================
+        // ===== 决斗的目标价值 =====
+        // ============================================
+
+        // 决斗对空手牌目标提权（无法打出杀响应）
+        {
+            id: 'juedou_target_no_hand',
+            cardKey: 'juedou',
+            priority: 8,
+            condition: (target) => target && (!target.handCards || target.handCards.length === 0),
+            modifier: () => ({ playBonus: 1.5, reason: 'juedou_target_no_hand' })
+        },
+
+        // ============================================
+        // ===== 乐不思蜀的目标价值 =====
+        // ============================================
+
+        // 乐不思蜀对手牌数≥血量-1 的敌人提权（手牌囤积型目标，跳过出牌阶段损失大）
+        {
+            id: 'lebusishu_target_hand_ge_hp_minus_1',
+            cardKey: 'lebusishu',
+            priority: 6,
+            condition: (target, gameState, context) => {
+                if (!isEnemy(context?.owner, target)) return false;
+                if (!target || target.hp <= 0) return false;
+                const handCount = target.handCards?.length || 0;
+                return handCount >= target.hp - 1;
+            },
+            modifier: () => ({ playBonus: 1.5, reason: 'lebusishu_target_hand_ge_hp_minus_1' })
+        },
+
+        // ============================================
+        // ===== 铁索连环的目标价值（多规则可叠加） =====
+        // ============================================
+        // 用户期望优先级：竖置藤甲敌人(1.5) > 横置队友(1.2) > 普通竖置敌人(1.0)
+        // 通过三条独立规则叠加实现
+
+        // 铁索连环对竖置敌人提权（连接敌人，传递伤害）
+        {
+            id: 'tiesuo_target_vertical_enemy',
+            cardKey: 'tiesuo',
+            priority: 6,
+            condition: (target, gameState, context) => {
+                if (!isEnemy(context?.owner, target)) return false;
+                return target && target.chained === false;
+            },
+            modifier: () => ({ playBonus: 1.0, reason: 'tiesuo_target_vertical_enemy' })
+        },
+        // 铁索连环对横置队友提权（解除队友横置状态，避免被传递伤害）
+        {
+            id: 'tiesuo_target_chained_ally',
+            cardKey: 'tiesuo',
+            priority: 7,
+            condition: (target, gameState, context) => {
+                if (!isAlly(context?.owner, target)) return false;
+                return target && target.chained === true;
+            },
+            modifier: () => ({ playBonus: 1.2, reason: 'tiesuo_target_chained_ally' })
+        },
+        // 铁索连环对藤甲敌人额外提权（藤甲受火伤+1，连接后传火伤收益大）
+        // 与 tiesuo_target_vertical_enemy 叠加：竖置藤甲敌人总 +1.5
+        {
+            id: 'tiesuo_target_tengjia_enemy',
+            cardKey: 'tiesuo',
+            priority: 5,
+            condition: (target, gameState, context) => {
+                if (!isEnemy(context?.owner, target)) return false;
+                return hasArmor(target, 'tengjia');
+            },
+            modifier: () => ({ playBonus: 0.5, reason: 'tiesuo_target_tengjia_enemy' })
+        },
+
+        // ============================================
+        // ===== 防具降权规则（通配，对杀类卡牌生效） =====
+        // ============================================
+        // 青钢剑无视防具：condition 中判断使用者(context.owner)是否装备青钢剑
+        // 有青钢剑 → 不降权；无青钢剑 → 执行降权
+
+        // 仁王盾免疫黑色杀（普通杀/火杀/雷杀中的黑色牌面）
+        // 通配规则，condition 中精确判断卡牌是否为杀类 + 是否为黑色
+        {
+            id: 'renwang_black_sha',
+            cardKey: '*',
+            priority: 10,
+            condition: (target, gameState, context) => {
+                if (!hasArmor(target, 'renwang')) return false;
+                if (ownerHasQinggang(context)) return false;  // 青钢剑无视防具
+                const card = context?.card;
+                if (!isShaCard(card)) return false;
+                return isBlackCard(card);
+            },
+            modifier: () => ({ clampMax: CLAMP_PRESETS.BAN, reason: 'renwang_black_sha' })
+        },
+        // 藤甲免疫普通杀（仅普通杀 sha，不含火杀/雷杀）
+        // 火杀对藤甲伤害+1（已在 huosha_target_tengjia 提权）；雷杀对藤甲正常伤害
+        {
+            id: 'tengjia_normal_sha',
+            cardKey: 'sha',
+            priority: 10,
+            condition: (target, gameState, context) => {
+                if (!hasArmor(target, 'tengjia')) return false;
+                if (ownerHasQinggang(context)) return false;  // 青钢剑无视防具
+                return true;  // 仅普通杀 sha 触发
+            },
+            modifier: () => ({ clampMax: CLAMP_PRESETS.BAN, reason: 'tengjia_normal_sha' })
+        },
+        // 八卦阵概率闪避杀（普通杀/火杀/雷杀）：降权（不归零，因概率生效）
+        {
+            id: 'bagua_sha',
+            cardKey: '*',
+            priority: 8,
+            condition: (target, gameState, context) => {
+                if (!hasArmor(target, 'bagua')) return false;
+                if (ownerHasQinggang(context)) return false;  // 青钢剑无视防具
+                return isShaCard(context?.card);
+            },
+            modifier: () => ({ playBonus: -0.5, reason: 'bagua_sha' })
+        }
+    ];
+
+    if (typeof module !== 'undefined' && module.exports) {
+        module.exports = { TARGET_RULES, CLAMP_PRESETS };
+    } else {
+        window.TARGET_RULES = TARGET_RULES;
+        window.CLAMP_PRESETS = CLAMP_PRESETS;
+    }
+})();
