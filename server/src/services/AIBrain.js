@@ -235,7 +235,7 @@ export class AIBrain {
 
         const shunshouCards = handCards.filter(c => c.key === 'shunshou');
         if (shunshouCards.length > 0) {
-            const target = this.findBestShunshouTarget(player);
+            const target = this.findBestShunshouTarget(player, shunshouCards[0]);
             if (target) {
                 return { action: 'useCard', cardId: shunshouCards[0].id, targetIds: [target.id] };
             }
@@ -243,7 +243,7 @@ export class AIBrain {
 
         const lebusishuCards = handCards.filter(c => c.key === 'lebusishu');
         if (lebusishuCards.length > 0) {
-            const target = this.findBestLebusishuTarget(player);
+            const target = this.findBestLebusishuTarget(player, lebusishuCards[0]);
             if (target) {
                 return { action: 'useCard', cardId: lebusishuCards[0].id, targetIds: [target.id] };
             }
@@ -261,7 +261,7 @@ export class AIBrain {
         const handCards = player.handCards;
 
         const shaCards = handCards.filter(c => c.key === 'sha');
-        const validTargets = this.getValidShaTargets(player);
+        const validTargets = this.getValidShaTargets(player, shaCards[0]);
         const shaCount = this.gameEngine.shaCount.get(player.id) || 0;
         const shaLimit = this.gameEngine.getShaLimit ? this.gameEngine.getShaLimit(player) : 1;
         const canUseSha = shaCount < shaLimit;
@@ -275,7 +275,7 @@ export class AIBrain {
 
         const juedouCards = handCards.filter(c => c.key === 'juedou');
         if (juedouCards.length > 0) {
-            const juedouDecision = this.evaluateJuedou(player);
+            const juedouDecision = this.evaluateJuedou(player, juedouCards[0]);
             if (juedouDecision) {
                 return { action: 'useCard', cardId: juedouCards[0].id, targetIds: [juedouDecision.targetId] };
             }
@@ -283,7 +283,7 @@ export class AIBrain {
 
         const huogongCards = handCards.filter(c => c.key === 'huogong');
         if (huogongCards.length > 0) {
-            const huogongDecision = this.evaluateHuogong(player);
+            const huogongDecision = this.evaluateHuogong(player, huogongCards[0]);
             if (huogongDecision) {
                 return { action: 'useCard', cardId: huogongCards[0].id, targetIds: [huogongDecision.targetId] };
             }
@@ -307,7 +307,7 @@ export class AIBrain {
 
         const guoheCards = handCards.filter(c => c.key === 'guohe');
         if (guoheCards.length > 0) {
-            const target = this.findBestGuoheTarget(player);
+            const target = this.findBestGuoheTarget(player, guoheCards[0]);
             if (target) {
                 return { action: 'useCard', cardId: guoheCards[0].id, targetIds: [target.id] };
             }
@@ -315,7 +315,7 @@ export class AIBrain {
 
         const bingliangCards = handCards.filter(c => c.key === 'bingliang');
         if (bingliangCards.length > 0) {
-            const target = this.findBestBingliangTarget(player);
+            const target = this.findBestBingliangTarget(player, bingliangCards[0]);
             if (target) {
                 return { action: 'useCard', cardId: bingliangCards[0].id, targetIds: [target.id] };
             }
@@ -331,7 +331,7 @@ export class AIBrain {
 
         const jiedaoCards = handCards.filter(c => c.key === 'jiedao');
         if (jiedaoCards.length > 0) {
-            const jiedaoDecision = this.evaluateJiedao(player);
+            const jiedaoDecision = this.evaluateJiedao(player, jiedaoCards[0]);
             if (jiedaoDecision) {
                 return { action: 'useCard', cardId: jiedaoCards[0].id, targetIds: [jiedaoDecision.weaponHolderId, jiedaoDecision.targetId] };
             }
@@ -366,11 +366,12 @@ export class AIBrain {
         return null;
     }
 
-    findBestShunshouTarget(player) {
+    findBestShunshouTarget(player, card) {
         const enemies = this.getEnemies(player);
         const validTargets = enemies.filter(p => {
             if (this.gameEngine.calculateDistance(player, p) > 1) return false;
-            return p.handCards.length > 0 || p.equipments?.weapon || p.equipments?.armor || 
+            if (!this._canBeTargetedByCard(player, p, card)) return false;  // 帷幕/空城等技能过滤
+            return p.handCards.length > 0 || p.equipments?.weapon || p.equipments?.armor ||
                 p.equipments?.horseMinus || p.equipments?.horsePlus ||
                 (p.judgeCards && p.judgeCards.length > 0);
         });
@@ -384,13 +385,14 @@ export class AIBrain {
         return validTargets[0];
     }
 
-    findBestGuoheTarget(player) {
+    findBestGuoheTarget(player, card) {
         const enemies = this.getEnemies(player);
-        const validTargets = enemies.filter(p =>
-            p.handCards.length > 0 || p.equipments?.weapon || p.equipments?.armor || 
-            p.equipments?.horseMinus || p.equipments?.horsePlus ||
-            (p.judgeCards && p.judgeCards.length > 0)
-        );
+        const validTargets = enemies.filter(p => {
+            if (!this._canBeTargetedByCard(player, p, card)) return false;  // 帷幕/空城等技能过滤
+            return p.handCards.length > 0 || p.equipments?.weapon || p.equipments?.armor ||
+                p.equipments?.horseMinus || p.equipments?.horsePlus ||
+                (p.judgeCards && p.judgeCards.length > 0);
+        });
         if (validTargets.length === 0) return null;
 
         validTargets.sort((a, b) => {
@@ -401,11 +403,12 @@ export class AIBrain {
         return validTargets[0];
     }
 
-    findBestLebusishuTarget(player) {
+    findBestLebusishuTarget(player, card) {
         const enemies = this.getEnemies(player);
-        const validTargets = enemies.filter(p =>
-            !(p.judgeCards && p.judgeCards.some(j => j.key === 'lebusishu'))
-        );
+        const validTargets = enemies.filter(p => {
+            if (!this._canBeTargetedByCard(player, p, card)) return false;  // 帷幕/空城等技能过滤
+            return !(p.judgeCards && p.judgeCards.some(j => j.key === 'lebusishu'));
+        });
         if (validTargets.length === 0) return null;
 
         validTargets.sort((a, b) => {
@@ -422,10 +425,11 @@ export class AIBrain {
         return validTargets[0];
     }
 
-    findBestBingliangTarget(player) {
+    findBestBingliangTarget(player, card) {
         const enemies = this.getEnemies(player);
         const validTargets = enemies.filter(p => {
             if (this.gameEngine.calculateDistance(player, p) > 1) return false;
+            if (!this._canBeTargetedByCard(player, p, card)) return false;  // 帷幕/空城等技能过滤
             return !(p.judgeCards && p.judgeCards.some(j => j.key === 'bingliang'));
         });
         if (validTargets.length === 0) return null;
@@ -456,8 +460,10 @@ export class AIBrain {
         return value;
     }
 
-    evaluateJuedou(player) {
-        const enemies = this.getEnemies(player);
+    evaluateJuedou(player, card) {
+        const enemies = this.getEnemies(player).filter(e =>
+            this._canBeTargetedByCard(player, e, card)  // 帷幕/空城等技能过滤
+        );
         if (enemies.length === 0) return null;
 
         let multiplier = 1.0;
@@ -483,7 +489,7 @@ export class AIBrain {
         return null;
     }
 
-    evaluateHuogong(player) {
+    evaluateHuogong(player, card) {
         const enemies = this.getEnemies(player);
         if (enemies.length === 0) return null;
 
@@ -493,9 +499,10 @@ export class AIBrain {
         else if (handCount >= 4) multiplier *= 1.3;
         else if (handCount >= 3) multiplier *= 1.1;
 
-        const validTargets = enemies.filter(e =>
-            e.handCards.length > 0
-        );
+        const validTargets = enemies.filter(e => {
+            if (!this._canBeTargetedByCard(player, e, card)) return false;  // 帷幕/空城等技能过滤
+            return e.handCards.length > 0;
+        });
         if (validTargets.length === 0) return null;
 
         validTargets.sort((a, b) => a.hp - b.hp);
@@ -608,9 +615,11 @@ export class AIBrain {
         return null;
     }
 
-    evaluateJiedao(player) {
+    evaluateJiedao(player, card) {
+        // 借刀杀人是锦囊：持武器者作为锦囊目标，需过滤帷幕/空城等技能保护
         const potentialHolders = this.gameEngine.players.filter(p =>
-            !p.isDead && p.id !== player.id && p.equipments?.weapon
+            !p.isDead && p.id !== player.id && p.equipments?.weapon &&
+            this._canBeTargetedByCard(player, p, card)
         );
 
         if (potentialHolders.length === 0) return null;
@@ -711,11 +720,12 @@ export class AIBrain {
     // 迁移清单：tuxi/luoyi/rende/zhiheng/fanjian/lijian/qingnang/guose/jieyin/jijiang/wusheng/longdan/qixi/lianhuan/leiji/guidao
     // 删除日期：2026-07-01
 
-    getValidShaTargets(player) {
+    getValidShaTargets(player, card) {
         const targets = [];
         for (const other of this.gameEngine.players) {
             if (other.id === player.id || other.isDead) continue;
             if (this.gameEngine.isInAttackRange(player, other)) {
+                if (!this._canBeTargetedByCard(player, other, card)) continue;  // 空城等技能过滤
                 targets.push(other);
             }
         }
@@ -750,6 +760,37 @@ export class AIBrain {
             return a.hp - b.hp;
         });
         return sortedTargets[0];
+    }
+
+    /**
+     * 目标技能合法性过滤（AI 选目标时使用的基础设施工具）
+     *
+     * 复用 SkillRegistry.canBeTargetedByCard 统一查询接口，过滤掉被锁定技保护的目标
+     * （如帷幕：不能成为黑色锦囊的目标；空城：手牌为0时不能成为杀/决斗的目标），
+     * 避免 AI 决策层选出会被执行层 beforeTargeted 时点拒绝的目标。
+     *
+     * 设计原则（对齐用户硬约束）：
+     * - 不硬编码具体技能（不在 AIBrain 里 if hasSkill('帷幕')），
+     *   所有技能判定逻辑由对应技能类在 canBeTargetedByCard 中实现
+     * - 不重复造轮子，直接调用已有的 SkillRegistry 聚合接口
+     * - 异常兜底：钩子异常时保守保留目标（不因异常误杀合法目标）
+     *
+     * @param {Player} player - 使用卡牌的玩家（source，用于 ctx）
+     * @param {Player} target - 待判断的目标
+     * @param {object} card - 实际使用的卡牌对象（需含 key/type/suit 字段）
+     * @returns {boolean} true = 可成为目标，false = 被技能过滤
+     */
+    _canBeTargetedByCard(player, target, card) {
+        const registry = this.gameEngine.skillRegistry;
+        if (!registry || typeof registry.canBeTargetedByCard !== 'function') {
+            return true;  // 无 registry 时保守保留
+        }
+        if (!card) return true;  // 无卡牌上下文时不拦截（距离/价值过滤仍生效）
+        try {
+            return registry.canBeTargetedByCard(target, card.key, card, { source: player });
+        } catch (e) {
+            return true;  // 钩子异常保守保留
+        }
     }
 
     selectTuxiTargets(availableTargets) {
@@ -1245,7 +1286,7 @@ export class AIGameRunner {
                 }
                 continue;
             } else if (card.key === 'jiedao') {
-                const jiedaoDecision = aiBrain.evaluateJiedao(player);
+                const jiedaoDecision = aiBrain.evaluateJiedao(player, card);
                 if (jiedaoDecision) {
                     const result = await this.gameEngine.useCard(player.id, card.id, [jiedaoDecision.weaponHolderId, jiedaoDecision.targetId]);
                     if (result?.success) {
@@ -1254,7 +1295,7 @@ export class AIGameRunner {
                 }
                 continue;
             } else if (card.key === 'juedou') {
-                const juedouDecision = aiBrain.evaluateJuedou(player);
+                const juedouDecision = aiBrain.evaluateJuedou(player, card);
                 if (juedouDecision) {
                     const result = await this.gameEngine.useCard(player.id, card.id, [juedouDecision.targetId]);
                     if (result?.success) {
@@ -1263,7 +1304,7 @@ export class AIGameRunner {
                 }
                 continue;
             } else if (card.key === 'huogong') {
-                const huogongDecision = aiBrain.evaluateHuogong(player);
+                const huogongDecision = aiBrain.evaluateHuogong(player, card);
                 if (huogongDecision) {
                     const result = await this.gameEngine.useCard(player.id, card.id, [huogongDecision.targetId]);
                     if (result?.success) {
@@ -1279,13 +1320,13 @@ export class AIGameRunner {
                 try {
                     let targetIds = [];
                     if (card.key === 'guohe' || card.key === 'shunshou') {
-                        const target = card.key === 'guohe' ? aiBrain.findBestGuoheTarget(player) : aiBrain.findBestShunshouTarget(player);
+                        const target = card.key === 'guohe' ? aiBrain.findBestGuoheTarget(player, card) : aiBrain.findBestShunshouTarget(player, card);
                         if (target) targetIds = [target.id];
                     } else if (card.key === 'lebusishu') {
-                        const target = aiBrain.findBestLebusishuTarget(player);
+                        const target = aiBrain.findBestLebusishuTarget(player, card);
                         if (target) targetIds = [target.id];
                     } else if (card.key === 'bingliang') {
-                        const target = aiBrain.findBestBingliangTarget(player);
+                        const target = aiBrain.findBestBingliangTarget(player, card);
                         if (target) targetIds = [target.id];
                     }
 

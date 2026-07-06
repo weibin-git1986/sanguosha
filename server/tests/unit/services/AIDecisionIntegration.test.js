@@ -395,3 +395,107 @@ describe('AI 决策集成 - customEvaluate 与风险阈值协调', () => {
         expect(result.weight).toBe(4.0);
     });
 });
+
+// ==================== 7. 帷幕过滤：AI 选目标时排除被锁定技保护的目标 ====================
+describe('AI 决策集成 - 帷幕过滤（canBeTargetedByCard 基础设施）', () => {
+    /**
+     * 验证场景：AI 玩家持有黑色锦囊（如黑色顺手牵羊），目标池中有贾诩（帷幕）
+     * 期望：AI 不会选贾诩作为目标，避免被服务端 beforeTargeted 时点拒绝
+     *
+     * 测试两条路径：
+     *   a. ActionDecisionEngine._selectBestCardTarget（智能决策路径，已有过滤）
+     *   b. AIBrain._canBeTargetedByCard + findBest*Target（硬编码回退路径，本次修复新增）
+     */
+    it('黑色顺手牵羊 → 帷幕贾诩被过滤（AIBrain 硬编码回退路径）', async () => {
+        const { AIBrain } = await import('../../../src/services/AIBrain.js');
+        const { WeimuSkill, WEIMU_META } = await import('../../../src/skills/skills/WeimuSkill.js');
+
+        // AI 玩家（魏）持有黑色顺手牵羊（type: trick 是锦囊，suit: spade 是黑色）
+        const player = makePlayer('p1', {
+            faction: 'wei',
+            handCards: [makeCard({ key: 'shunshou', name: '顺手牵羊', type: 'trick', suit: 'spade', id: 'ss1' })]
+        });
+        // 敌人贾诩（群）有帷幕 + 有手牌（满足顺手牵羊目标条件）
+        const jiaxu = makePlayer('jiaxu', {
+            name: '贾诩',
+            faction: 'shu',
+            skills: ['帷幕'],
+            handCards: [makeCard({ key: 'sha' })],
+            equipments: { weapon: null, armor: null, horseMinus: null, horsePlus: null }
+        });
+        // 另一敌人无帷幕 + 有手牌
+        const enemy2 = makePlayer('e2', {
+            faction: 'shu',
+            handCards: [makeCard({ key: 'sha' })]
+        });
+
+        const engine = makeEngineWithRegistry([player, jiaxu, enemy2], [
+            [WEIMU_META, WeimuSkill]
+        ]);
+        engine.skillRegistry.attachToPlayer(jiaxu, ['weimu']);
+        engine.calculateDistance = () => 1;  // 都在距离内
+        engine.shaCount = new Map();
+
+        const aiBrain = new AIBrain(engine);
+
+        // 黑色顺手牵羊 → findBestShunshouTarget 应跳过帷幕贾诩
+        const blackCard = player.handCards[0];
+        const target = aiBrain.findBestShunshouTarget(player, blackCard);
+
+        expect(target).not.toBeNull();
+        expect(target.id).not.toBe('jiaxu');  // 关键：不选贾诩
+        expect(target.id).toBe('e2');        // 选另一个敌人
+    });
+
+    it('红色顺手牵羊 → 帷幕不生效，贾诩可选（验证过滤条件正确）', async () => {
+        const { AIBrain } = await import('../../../src/services/AIBrain.js');
+        const { WeimuSkill, WEIMU_META } = await import('../../../src/skills/skills/WeimuSkill.js');
+
+        const player = makePlayer('p1', {
+            faction: 'wei',
+            handCards: [makeCard({ key: 'shunshou', name: '顺手牵羊', type: 'trick', suit: 'heart', id: 'ss2' })]
+        });
+        const jiaxu = makePlayer('jiaxu', {
+            name: '贾诩',
+            faction: 'shu',
+            skills: ['帷幕'],
+            handCards: [makeCard({ key: 'sha' })]
+        });
+        const enemy2 = makePlayer('e2', {
+            faction: 'shu',
+            handCards: [makeCard({ key: 'sha' })]
+        });
+
+        const engine = makeEngineWithRegistry([player, jiaxu, enemy2], [
+            [WEIMU_META, WeimuSkill]
+        ]);
+        engine.skillRegistry.attachToPlayer(jiaxu, ['weimu']);
+        engine.calculateDistance = () => 1;
+
+        const aiBrain = new AIBrain(engine);
+        const redCard = player.handCards[0];
+        const target = aiBrain.findBestShunshouTarget(player, redCard);
+
+        // 红色锦囊：帷幕不生效，贾诩可选（按价值排序后可能选贾诩或 enemy2）
+        expect(target).not.toBeNull();
+        // 贾诩未被过滤掉（关键：红色不被帷幕拦截）
+        expect(aiBrain._canBeTargetedByCard(player, jiaxu, redCard)).toBe(true);
+    });
+
+    it('_canBeTargetedByCard 无 card 参数时不拦截（兼容旧调用）', async () => {
+        const { AIBrain } = await import('../../../src/services/AIBrain.js');
+        const { WeimuSkill, WEIMU_META } = await import('../../../src/skills/skills/WeimuSkill.js');
+
+        const player = makePlayer('p1', { faction: 'wei' });
+        const jiaxu = makePlayer('jiaxu', { faction: 'shu', skills: ['帷幕'] });
+
+        const engine = makeEngineWithRegistry([player, jiaxu], [
+            [WEIMU_META, WeimuSkill]
+        ]);
+        engine.skillRegistry.attachToPlayer(jiaxu, ['weimu']);
+
+        const aiBrain = new AIBrain(engine);
+        // 无 card 参数 → 保守返回 true（不拦截）
+        expect(aiBrain._canBeTargetedByCard(player, jiaxu, null)).toBe(true);
+    });
+});
