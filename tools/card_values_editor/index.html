@@ -1,0 +1,1018 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>卡牌价值编辑器</title>
+<style>
+    :root {
+        --bg: #1a1d23;
+        --panel: #252932;
+        --panel-2: #2d323d;
+        --border: #3a4050;
+        --text: #e0e4ec;
+        --text-dim: #8b94a5;
+        --accent: #4fc3f7;
+        --accent-dim: #2a6f8f;
+        --warn: #ffb74d;
+        --danger: #ef5350;
+        --ok: #66bb6a;
+        --changed: #ff9800;
+        --header-bg: #2a2f3a;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+        font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        font-size: 14px;
+        line-height: 1.5;
+        min-height: 100vh;
+    }
+    .layout {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 20px;
+    }
+    .header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 16px;
+        padding: 14px 18px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+    }
+    .header h1 {
+        font-size: 18px;
+        font-weight: 600;
+        color: var(--text);
+    }
+    .header h1 .sub {
+        font-weight: 400;
+        color: var(--text-dim);
+        font-size: 13px;
+        margin-left: 8px;
+    }
+    .file-bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 16px;
+        padding: 12px 16px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        flex-wrap: wrap;
+    }
+    .file-bar label {
+        font-size: 13px;
+        color: var(--text-dim);
+        white-space: nowrap;
+    }
+    .file-bar input[type="text"] {
+        flex: 1;
+        min-width: 320px;
+        padding: 6px 10px;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        color: var(--text);
+        border-radius: 4px;
+        font-family: 'Cascadia Code', 'Consolas', monospace;
+        font-size: 13px;
+        transition: border-color .15s;
+    }
+    .file-bar input[type="text"]:focus {
+        outline: none;
+        border-color: var(--accent);
+    }
+    .file-bar .file-status {
+        font-size: 12px;
+        color: var(--text-dim);
+        font-family: 'Cascadia Code', 'Consolas', monospace;
+        white-space: nowrap;
+    }
+    .actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+    }
+    .status {
+        font-size: 13px;
+        color: var(--text-dim);
+        padding: 4px 10px;
+        background: var(--panel-2);
+        border-radius: 4px;
+        margin-right: 4px;
+        white-space: nowrap;
+    }
+    .status.has-change { color: var(--warn); }
+    .status.saved { color: var(--ok); }
+    .status.error { color: var(--danger); }
+    button {
+        padding: 7px 16px;
+        border: 1px solid var(--border);
+        background: var(--panel-2);
+        color: var(--text);
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 13px;
+        font-family: inherit;
+        transition: background .15s, border-color .15s, opacity .15s;
+    }
+    button:hover:not(:disabled) {
+        background: var(--accent-dim);
+        border-color: var(--accent);
+    }
+    button:disabled {
+        opacity: .4;
+        cursor: not-allowed;
+    }
+    button.primary {
+        background: var(--accent-dim);
+        border-color: var(--accent);
+        color: #fff;
+    }
+    button.primary:hover:not(:disabled) {
+        background: var(--accent);
+    }
+    button.danger:hover:not(:disabled) {
+        background: var(--danger);
+        border-color: var(--danger);
+    }
+    .table-wrap {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        overflow: auto;
+    }
+    table {
+        width: 100%;
+        border-collapse: collapse;
+    }
+    thead th {
+        position: sticky;
+        top: 0;
+        background: var(--header-bg);
+        padding: 10px 12px;
+        text-align: left;
+        font-weight: 600;
+        font-size: 13px;
+        color: var(--text);
+        border-bottom: 1px solid var(--border);
+        cursor: pointer;
+        user-select: none;
+        white-space: nowrap;
+        z-index: 1;
+    }
+    thead th:hover { color: var(--accent); }
+    thead th .arrow {
+        display: inline-block;
+        width: 14px;
+        font-size: 11px;
+        color: var(--accent);
+    }
+    thead th.numeric { text-align: right; }
+    tbody td {
+        padding: 6px 12px;
+        border-bottom: 1px solid var(--border);
+        font-size: 13px;
+    }
+    tbody tr:last-child td { border-bottom: none; }
+    tbody tr:hover { background: var(--panel-2); }
+    td.numeric {
+        text-align: right;
+        font-family: 'Cascadia Code', 'Consolas', monospace;
+        font-variant-numeric: tabular-nums;
+    }
+    td.key {
+        font-family: 'Cascadia Code', 'Consolas', monospace;
+        font-weight: 600;
+        color: var(--accent);
+    }
+    td.calc {
+        color: var(--text-dim);
+        background: rgba(0,0,0,0.15);
+    }
+    input[type="number"] {
+        width: 80px;
+        padding: 5px 8px;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        color: var(--text);
+        border-radius: 3px;
+        font-family: 'Cascadia Code', 'Consolas', monospace;
+        font-size: 13px;
+        text-align: right;
+        transition: border-color .15s;
+    }
+    input[type="number"]:focus {
+        outline: none;
+        border-color: var(--accent);
+    }
+    input[type="number"].changed {
+        border-color: var(--changed);
+        background: rgba(255,152,0,0.08);
+    }
+    input[type="text"].dim-input {
+        width: 200px;
+        padding: 5px 8px;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        color: var(--text);
+        border-radius: 3px;
+        font-family: 'Cascadia Code', 'Consolas', monospace;
+        font-size: 12px;
+        text-align: left;
+        transition: border-color .15s;
+    }
+    input[type="text"].dim-input:focus {
+        outline: none;
+        border-color: var(--accent);
+    }
+    input[type="text"].dim-input.changed {
+        border-color: var(--changed);
+        background: rgba(255,152,0,0.08);
+    }
+    input[type="text"].dim-input::placeholder {
+        color: var(--text-dim);
+        font-style: italic;
+    }
+    /* hide spinner buttons for cleaner look */
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+        -webkit-appearance: none;
+        margin: 0;
+    }
+    .footer {
+        margin-top: 12px;
+        padding: 10px 16px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        font-size: 12px;
+        color: var(--text-dim);
+        display: flex;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+    .footer .hint span { margin-right: 16px; }
+    .loading {
+        text-align: center;
+        padding: 60px 20px;
+        color: var(--text-dim);
+        font-size: 15px;
+    }
+    .toast {
+        position: fixed;
+        bottom: 24px;
+        left: 50%;
+        transform: translateX(-50%) translateY(20px);
+        padding: 10px 22px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        color: var(--text);
+        font-size: 13px;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity .25s, transform .25s;
+        z-index: 100;
+        box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .toast.ok { border-color: var(--ok); color: var(--ok); }
+    .toast.err { border-color: var(--danger); color: var(--danger); }
+</style>
+</head>
+<body>
+<div class="layout">
+    <div class="header">
+        <h1>卡牌价值编辑器 <span class="sub">CARD_TABLE 编辑工具</span></h1>
+        <div class="actions">
+            <span class="status" id="status">加载中…</span>
+            <button id="resetSortBtn">恢复初始排序</button>
+            <button id="undoBtn" disabled>撤销 (Ctrl+Z)</button>
+            <button id="resetBtn" disabled>重置</button>
+            <button id="saveBtn" class="primary" disabled>保存</button>
+        </div>
+    </div>
+    <div class="file-bar">
+        <label for="filePathInput">文件路径：</label>
+        <input type="text" id="filePathInput" placeholder="E:\WB\CODE\kimi_sanguosha\shared\card_values.js" />
+        <button id="openBtn">打开</button>
+        <span class="file-status" id="fileStatus"></span>
+    </div>
+    <div class="table-wrap">
+        <table id="cardTable">
+            <thead>
+                <tr>
+                    <th data-sort="key" data-type="str">卡牌名 <span class="arrow"></span></th>
+                    <th data-sort="effectValue" data-type="num" class="numeric">effectValue <span class="arrow"></span></th>
+                    <th data-sort="playFit" data-type="num" class="numeric">playFit <span class="arrow"></span></th>
+                    <th data-sort="keepFit" data-type="num" class="numeric">keepFit <span class="arrow"></span></th>
+                    <th data-sort="keepDiminishing" data-type="num" class="numeric">keepDiminishing <span class="arrow"></span></th>
+                    <th data-sort="ev_play" data-type="num" class="numeric">EV×playFit <span class="arrow"></span></th>
+                    <th data-sort="ev_keep" data-type="num" class="numeric">EV×keepFit <span class="arrow"></span></th>
+                    <th data-sort="ev_sum" data-type="num" class="numeric">EV×(playFit+keepFit) <span class="arrow"></span></th>
+                </tr>
+            </thead>
+            <tbody id="tbody"></tbody>
+        </table>
+    </div>
+    <div class="footer">
+        <div class="hint">
+            <span>● 橙色边框 = 已修改未保存</span>
+            <span>● 点击表头排序</span>
+            <span>● "恢复初始排序"回到文件原始顺序</span>
+            <span>● keepDiminishing 用逗号分隔，如 1.0, 0.7, 0.4, 0.2；清空则删除该字段</span>
+            <span>● 修改后点击"保存"写回文件</span>
+        </div>
+        <div id="countInfo"></div>
+    </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function() {
+    'use strict';
+
+    // ===== 卡牌 key → 中文名映射 =====
+    const KEY_NAMES = {
+        sha:        '杀',
+        huosha:     '火杀',
+        leisha:     '雷杀',
+        shan:       '闪',
+        tao:        '桃',
+        jiu:        '酒',
+        wuzhong:    '无中生有',
+        shunshou:   '顺手牵羊',
+        guohe:      '过河拆桥',
+        juedou:     '决斗',
+        huogong:    '火攻',
+        jiedao:     '借刀杀人',
+        nanman:     '南蛮入侵',
+        wanjian:    '万箭齐发',
+        wugu:       '五谷丰登',
+        taoyuan:    '桃园结义',
+        tiesuo:     '铁索连环',
+        wuxie:      '无懈可击',
+        lebusishu:  '乐不思蜀',
+        bingliang:  '兵粮寸断',
+        shandian:   '闪电',
+        zhuge:      '诸葛连弩',
+        qinglong:   '青龙偃月刀',
+        zhangba:    '丈八蛇矛',
+        guanshi:    '贯石斧',
+        qinggang:   '青钢剑',
+        cixiong:    '雌雄双股剑',
+        gudingdao:  '古锭刀',
+        qilin:      '麒麟弓',
+        zhuque:     '朱雀羽扇',
+        bagua:      '八卦阵',
+        renwang:    '仁王盾',
+        tengjia:    '藤甲',
+        baiyin:     '白银狮子',
+        horsePlus:  '+1马（防御马）',
+        horseMinus: '-1马（进攻马）',
+        _default:   '默认值'
+    };
+
+    // ===== 状态 =====
+    let cards = [];          // 当前编辑状态
+    let originalCards = [];  // 上次从文件读取 / 保存后的快照
+    let history = [];        // 撤销栈，每个元素是 cards 的深拷贝
+    let sortCol = null;
+    let sortDir = 1;         // 1=升序, -1=降序
+    let currentFilePath = ''; // 当前打开的文件绝对路径
+
+    const DEFAULT_FILE_PATH = 'E:\\WB\\CODE\\kimi_sanguosha\\shared\\card_values.js';
+    // 保存接口地址：file:// 模式下走本地服务器（http://localhost:3210）；
+    // http:// 模式下走相对路径（同源）。
+    const SAVE_URL = (location.protocol === 'file:')
+        ? 'http://localhost:3210/api/save'
+        : '/api/save';
+
+    const tbody = document.getElementById('tbody');
+    const statusEl = document.getElementById('status');
+    const saveBtn = document.getElementById('saveBtn');
+    const undoBtn = document.getElementById('undoBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const resetSortBtn = document.getElementById('resetSortBtn');
+    const countInfo = document.getElementById('countInfo');
+    const toastEl = document.getElementById('toast');
+    const filePathInput = document.getElementById('filePathInput');
+    const openBtn = document.getElementById('openBtn');
+    const fileStatusEl = document.getElementById('fileStatus');
+
+    // ===== 工具 =====
+    function deepCopy(arr) { return JSON.parse(JSON.stringify(arr)); }
+    function round2(n) { return Math.round(n * 100) / 100; }
+
+    function showToast(msg, type) {
+        toastEl.textContent = msg;
+        toastEl.className = 'toast show ' + (type || '');
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(() => { toastEl.className = 'toast'; }, 2200);
+    }
+
+    // ===== 计算列 =====
+    function calc(card) {
+        const ev = card.effectValue;
+        return {
+            ev_play: round2(ev * card.playFit),
+            ev_keep: round2(ev * card.keepFit),
+            ev_sum: round2(ev * (card.playFit + card.keepFit))
+        };
+    }
+
+    // ===== keepDiminishing 辅助函数 =====
+    // 文本 → 数组（空文本/无效输入返回 null）
+    function dimTextToArray(text) {
+        if (!text || !text.trim()) return null;
+        const arr = text.split(',').map(s => parseFloat(s.trim())).filter(n => !isNaN(n));
+        return arr.length > 0 ? arr : null;
+    }
+    // 数组 → 文本（null/空数组返回空字符串）
+    function arrayToDimText(arr) {
+        if (!arr || !Array.isArray(arr) || arr.length === 0) return '';
+        return arr.join(', ');
+    }
+    // 比较两个 keepDiminishing 是否不同
+    function dimChanged(cur, orig) {
+        const a = cur.keepDiminishing;
+        const b = orig.keepDiminishing;
+        if (a === null && b === null) return false;
+        if (a === null || b === null) return true;
+        if (a.length !== b.length) return true;
+        for (let i = 0; i < a.length; i++) {
+            if (Number(a[i]) !== Number(b[i])) return true;
+        }
+        return false;
+    }
+
+    // ===== 加载数据 =====
+    async function loadCards(filePath) {
+        // 如果有未保存的改动，提示用户
+        if (hasUnsavedChanges()) {
+            const ok = confirm('当前有未保存的改动，切换文件将丢失这些改动。是否继续？');
+            if (!ok) return;
+        }
+        const targetPath = filePath || filePathInput.value.trim() || DEFAULT_FILE_PATH;
+        statusEl.textContent = '加载中…';
+        statusEl.className = 'status';
+        fileStatusEl.textContent = '';
+        try {
+            let result;
+            if (location.protocol === 'file:') {
+                // file:// 模式：用动态 <script> 标签加载目标文件
+                result = await loadViaScriptTag(targetPath);
+            } else {
+                // http:// 模式：走服务器 API
+                result = await loadViaApi(targetPath);
+            }
+            cards = result.cards;
+            originalCards = deepCopy(cards);
+            history = [];
+            sortCol = null;
+            sortDir = 1;
+            currentFilePath = result.filePath || targetPath;
+            filePathInput.value = currentFilePath;
+            clearArrows();
+            renderTable();
+            updateButtons();
+            statusEl.textContent = '已加载 ' + cards.length + ' 张卡'
+                + (location.protocol === 'file:' ? '（file:// 模式，保存需服务器）' : '');
+            statusEl.className = 'status';
+            fileStatusEl.textContent = '当前文件：' + currentFilePath;
+        } catch (e) {
+            statusEl.textContent = '加载失败：' + e.message;
+            statusEl.className = 'status error';
+            fileStatusEl.textContent = '';
+        }
+    }
+
+    /**
+     * file:// 模式加载：用 fetch 读取文件文本，再用 new Function 执行拿到 CARD_TABLE。
+     *
+     * card_values.js 是 IIFE 格式：在 Node 环境导出到 module.exports，
+     * 在浏览器环境挂到 window.CARD_TABLE。
+     *
+     * 这里用 new Function 构造一个沙箱，模拟 Node 环境的 module/exports，
+     * 执行后从 sandbox.module.exports.CARD_TABLE 取数据。
+     *
+     * 注意：file:// 协议下浏览器允许 fetch 同目录树的本地文件（部分浏览器需用户
+     * 在 about:flags 开启"允许本地文件访问"）。若 fetch 失败，会给出清晰提示。
+     */
+    async function loadViaScriptTag(filePath) {
+        // 把 Windows 路径转成 file:/// URL
+        let url = filePath;
+        if (/^[a-zA-Z]:[\\/]/.test(url)) {
+            url = 'file:///' + url.replace(/\\/g, '/');
+        } else if (!/^file:\/\//.test(url) && url.startsWith('/')) {
+            url = 'file://' + url;
+        }
+
+        let text;
+        try {
+            const resp = await fetch(url);
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            text = await resp.text();
+        } catch (e) {
+            throw new Error(
+                '无法读取本地文件（浏览器 file:// 限制）：' + filePath +
+                '\n建议改用服务器模式：node tools/card_values_editor/server.js 后访问 http://localhost:3210' +
+                '\n或在浏览器地址栏访问 about:flags 开启"允许本地文件访问"后重启浏览器。'
+            );
+        }
+
+        // 用 new Function 在沙箱中执行，模拟 module.exports
+        const sandbox = { window: {}, module: { exports: {} }, exports: {} };
+        sandbox.module.exports = sandbox.exports;
+        try {
+            const fn = new Function('window', 'module', 'exports', text);
+            fn(sandbox.window, sandbox.module, sandbox.exports);
+        } catch (e) {
+            throw new Error('文件执行失败：' + e.message);
+        }
+
+        const table = (sandbox.module.exports && sandbox.module.exports.CARD_TABLE) || sandbox.window.CARD_TABLE;
+        if (!table) {
+            throw new Error('文件加载成功，但未找到 CARD_TABLE（请确认文件格式）');
+        }
+        const cards = parseCardsFromTable(table);
+        return { cards, filePath };
+    }
+
+    /**
+     * http:// 模式加载：走服务器 API
+     */
+    async function loadViaApi(targetPath) {
+        const resp = await fetch('/api/cards?path=' + encodeURIComponent(targetPath));
+        const data = await resp.json();
+        if (!data.success) throw new Error(data.error || '未知错误');
+        return { cards: data.cards, filePath: data.filePath || targetPath };
+    }
+
+    /**
+     * 从 CARD_TABLE 对象解析出卡片数组（与 server.js 的 parseCards 等价）
+     */
+    function parseCardsFromTable(table) {
+        const cards = [];
+        for (const [key, val] of Object.entries(table)) {
+            if (typeof val !== 'object' || val === null) continue;
+            if (val.effectValue === undefined || val.playFit === undefined || val.keepFit === undefined) continue;
+            cards.push({
+                key,
+                effectValue: val.effectValue,
+                playFit: val.playFit,
+                keepFit: val.keepFit,
+                keepDiminishing: Array.isArray(val.keepDiminishing) ? val.keepDiminishing.slice() : null,
+            });
+        }
+        return cards;
+    }
+
+    // ===== 渲染表格 =====
+    function renderTable() {
+        tbody.innerHTML = '';
+        const sorted = getSortedCards();
+        sorted.forEach((card) => {
+            const realIndex = cards.indexOf(card); // 在 cards 数组中的原始下标
+            const c = calc(card);
+            const tr = document.createElement('tr');
+
+            // 卡名（显示中文名，鼠标悬停显示拼音 key）
+            const tdKey = document.createElement('td');
+            tdKey.className = 'key';
+            tdKey.textContent = KEY_NAMES[card.key] || card.key;
+            tdKey.title = card.key;
+            tdKey.dataset.key = card.key;
+            tr.appendChild(tdKey);
+
+            // 三个可编辑数值
+            ['effectValue', 'playFit', 'keepFit'].forEach(field => {
+                const td = document.createElement('td');
+                td.className = 'numeric';
+                const input = document.createElement('input');
+                input.type = 'number';
+                input.step = '0.1';
+                input.value = card[field];
+                input.dataset.field = field;
+                input.dataset.index = realIndex;
+                if (isChanged(card, field)) {
+                    input.classList.add('changed');
+                }
+                bindInput(input, realIndex, field);
+                td.appendChild(input);
+                tr.appendChild(td);
+            });
+
+            // keepDiminishing（数组字段，用文本框编辑，逗号分隔）
+            {
+                const td = document.createElement('td');
+                td.className = 'numeric';
+                const input = document.createElement('input');
+                input.type = 'text';
+                input.className = 'dim-input';
+                input.value = arrayToDimText(card.keepDiminishing);
+                input.placeholder = '（无）';
+                input.dataset.index = realIndex;
+                if (isDimChanged(card)) {
+                    input.classList.add('changed');
+                }
+                bindDimInput(input, realIndex);
+                td.appendChild(input);
+                tr.appendChild(td);
+            }
+
+            // 三个计算值
+            [['ev_play', c.ev_play], ['ev_keep', c.ev_keep], ['ev_sum', c.ev_sum]].forEach(([_, val]) => {
+                const td = document.createElement('td');
+                td.className = 'numeric calc';
+                td.textContent = val.toFixed(2);
+                tr.appendChild(td);
+            });
+
+            tbody.appendChild(tr);
+        });
+        countInfo.textContent = '共 ' + cards.length + ' 张卡';
+    }
+
+    function getSortedCards() {
+        if (!sortCol) return cards.slice();
+        const arr = cards.slice();
+        const isStr = document.querySelector('th[data-sort="' + sortCol + '"]');
+        const type = isStr ? isStr.dataset.type : 'num';
+        arr.sort((a, b) => {
+            let va, vb;
+            if (sortCol === 'ev_play' || sortCol === 'ev_keep' || sortCol === 'ev_sum') {
+                const ca = calc(a), cb = calc(b);
+                va = ca[sortCol]; vb = cb[sortCol];
+            } else if (sortCol === 'key') {
+                // 卡名列按中文名排序（找不到中文名时回退到 key）
+                va = KEY_NAMES[a.key] || a.key;
+                vb = KEY_NAMES[b.key] || b.key;
+                return sortDir * String(va).localeCompare(String(vb), 'zh-CN');
+            } else if (sortCol === 'keepDiminishing') {
+                // 按 keepDiminishing 第一个元素排序；无值的排最后（升序时）
+                const getDimVal = (c) => {
+                    const d = c.keepDiminishing;
+                    return (d && d.length > 0) ? d[0] : -Infinity;
+                };
+                va = getDimVal(a); vb = getDimVal(b);
+                return sortDir * (va - vb);
+            } else {
+                va = a[sortCol]; vb = b[sortCol];
+            }
+            if (type === 'str') {
+                return sortDir * String(va).localeCompare(String(vb));
+            }
+            return sortDir * (va - vb);
+        });
+        return arr;
+    }
+
+    function isChanged(card, field) {
+        const orig = originalCards.find(o => o.key === card.key);
+        if (!orig) return true;
+        return Number(card[field]) !== Number(orig[field]);
+    }
+
+    // ===== 输入绑定 =====
+    function bindInput(input, index, field) {
+        let focusedValue = null;
+
+        input.addEventListener('focus', () => {
+            focusedValue = input.value;
+        });
+
+        // 实时更新计算列
+        input.addEventListener('input', () => {
+            const card = cards[index];
+            const newVal = parseFloat(input.value);
+            if (isNaN(newVal)) return;
+            card[field] = newVal;
+            // 更新当前行的计算列
+            const row = input.closest('tr');
+            const c = calc(card);
+            const cells = row.querySelectorAll('td.calc');
+            cells[0].textContent = c.ev_play.toFixed(2);
+            cells[1].textContent = c.ev_keep.toFixed(2);
+            cells[2].textContent = c.ev_sum.toFixed(2);
+            // 更新 changed 样式
+            if (isChanged(card, field)) {
+                input.classList.add('changed');
+            } else {
+                input.classList.remove('changed');
+            }
+        });
+
+        // change 时入历史栈
+        input.addEventListener('change', () => {
+            const newVal = parseFloat(input.value);
+            const card = cards[index];
+            const oldVal = card[field];
+            if (isNaN(newVal)) {
+                input.value = oldVal;
+                return;
+            }
+            if (focusedValue !== null && String(newVal) === String(focusedValue)) {
+                // 没变
+                return;
+            }
+            // 推入历史（change 之前的 cards 状态）
+            history.push(deepCopy(cards));
+            card[field] = newVal;
+            focusedValue = input.value;
+            updateButtons();
+            updateStatus();
+        });
+
+        // 失焦时纠正空值
+        input.addEventListener('blur', () => {
+            if (input.value === '' || isNaN(parseFloat(input.value))) {
+                input.value = cards[index][field];
+            }
+        });
+    }
+
+    // ===== keepDiminishing 变更判断 =====
+    function isDimChanged(card) {
+        const orig = originalCards.find(o => o.key === card.key);
+        if (!orig) return true;
+        return dimChanged(card, orig);
+    }
+
+    // ===== keepDiminishing 输入绑定 =====
+    function bindDimInput(input, index) {
+        let focusedValue = null;
+
+        input.addEventListener('focus', () => {
+            focusedValue = input.value;
+        });
+
+        // 实时更新 changed 样式（不入历史栈，change 时才入）
+        input.addEventListener('input', () => {
+            const card = cards[index];
+            const arr = dimTextToArray(input.value);
+            card.keepDiminishing = arr;
+            if (isDimChanged(card)) {
+                input.classList.add('changed');
+            } else {
+                input.classList.remove('changed');
+            }
+        });
+
+        // change 时入历史栈
+        input.addEventListener('change', () => {
+            const card = cards[index];
+            const arr = dimTextToArray(input.value);
+            // 规范化显示文本
+            input.value = arrayToDimText(arr);
+            if (focusedValue !== null && input.value === focusedValue) {
+                // 没变
+                return;
+            }
+            // 推入历史（change 之前的 cards 状态）
+            history.push(deepCopy(cards));
+            card.keepDiminishing = arr;
+            focusedValue = input.value;
+            updateButtons();
+            updateStatus();
+        });
+    }
+
+    // ===== 排序 =====
+    function clearArrows() {
+        document.querySelectorAll('th .arrow').forEach(el => el.textContent = '');
+    }
+    function updateArrows() {
+        clearArrows();
+        if (!sortCol) return;
+        const th = document.querySelector('th[data-sort="' + sortCol + '"]');
+        if (th) {
+            th.querySelector('.arrow').textContent = sortDir === 1 ? '▲' : '▼';
+        }
+    }
+    document.querySelectorAll('thead th').forEach(th => {
+        th.addEventListener('click', () => {
+            const col = th.dataset.sort;
+            if (sortCol === col) {
+                sortDir = -sortDir;
+            } else {
+                sortCol = col;
+                sortDir = 1;
+            }
+            updateArrows();
+            renderTable();
+        });
+    });
+
+    // ===== 按钮状态 =====
+    function hasUnsavedChanges() {
+        if (cards.length !== originalCards.length) return true;
+        for (let i = 0; i < cards.length; i++) {
+            for (const f of ['effectValue', 'playFit', 'keepFit']) {
+                if (Number(cards[i][f]) !== Number(originalCards[i][f])) return true;
+            }
+            if (dimChanged(cards[i], originalCards[i])) return true;
+        }
+        return false;
+    }
+    function updateButtons() {
+        const changed = hasUnsavedChanges();
+        saveBtn.disabled = !changed;
+        resetBtn.disabled = !changed;
+        undoBtn.disabled = history.length === 0;
+    }
+    function updateStatus() {
+        const changed = hasUnsavedChanges();
+        if (changed) {
+            const cnt = countChanged();
+            statusEl.textContent = cnt + ' 张卡已修改（未保存）';
+            statusEl.className = 'status has-change';
+        } else {
+            statusEl.textContent = '无未保存改动';
+            statusEl.className = 'status';
+        }
+        updateButtons();
+    }
+    function countChanged() {
+        let n = 0;
+        for (let i = 0; i < cards.length; i++) {
+            let cardChanged = false;
+            for (const f of ['effectValue', 'playFit', 'keepFit']) {
+                if (Number(cards[i][f]) !== Number(originalCards[i][f])) { cardChanged = true; break; }
+            }
+            if (!cardChanged && dimChanged(cards[i], originalCards[i])) cardChanged = true;
+            if (cardChanged) n++;
+        }
+        return n;
+    }
+
+    // ===== 撤销 =====
+    undoBtn.addEventListener('click', () => {
+        if (history.length === 0) return;
+        cards = history.pop();
+        renderTable();
+        updateStatus();
+        showToast('已撤销', 'ok');
+    });
+
+    // ===== 重置 =====
+    resetBtn.addEventListener('click', () => {
+        if (!hasUnsavedChanges()) return;
+        cards = deepCopy(originalCards);
+        history = [];
+        renderTable();
+        updateStatus();
+        showToast('已重置为上次保存的状态', 'ok');
+    });
+
+    // ===== 恢复初始排序 =====
+    resetSortBtn.addEventListener('click', () => {
+        sortCol = null;
+        sortDir = 1;
+        updateArrows();
+        renderTable();
+        showToast('已恢复初始排序', 'ok');
+    });
+
+    // ===== 保存 =====
+    saveBtn.addEventListener('click', async () => {
+        if (!hasUnsavedChanges()) return;
+        saveBtn.disabled = true;
+        saveBtn.textContent = '保存中…';
+        statusEl.textContent = '保存中…';
+        statusEl.className = 'status';
+        try {
+            // 只发送有改动的字段，避免重写未改动卡片的数值格式（如 1.0 -> 1）
+            const updates = [];
+            for (let i = 0; i < cards.length; i++) {
+                const c = cards[i];
+                const o = originalCards[i];
+                const update = { key: c.key };
+                if (Number(c.effectValue) !== Number(o.effectValue)) update.effectValue = c.effectValue;
+                if (Number(c.playFit) !== Number(o.playFit)) update.playFit = c.playFit;
+                if (Number(c.keepFit) !== Number(o.keepFit)) update.keepFit = c.keepFit;
+                if (dimChanged(c, o)) update.keepDiminishing = c.keepDiminishing;
+                if (Object.keys(update).length > 1) {
+                    updates.push(update);
+                }
+            }
+            if (updates.length === 0) {
+                showToast('没有需要保存的改动', '');
+                return;
+            }
+            const resp = await fetch(SAVE_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ updates, path: currentFilePath })
+            });
+            const data = await resp.json();
+            if (!data.success) throw new Error(data.error || '未知错误');
+            if (data.filePath) {
+                currentFilePath = data.filePath;
+                filePathInput.value = currentFilePath;
+            }
+            originalCards = deepCopy(cards);
+            history = [];
+            renderTable();
+            updateStatus();
+            showToast('保存成功（已备份 .bak）', 'ok');
+            statusEl.textContent = '保存成功';
+            statusEl.className = 'status saved';
+            fileStatusEl.textContent = '当前文件：' + currentFilePath;
+        } catch (e) {
+            showToast('保存失败：' + e.message, 'err');
+            statusEl.textContent = '保存失败：' + e.message;
+            statusEl.className = 'status error';
+        } finally {
+            saveBtn.textContent = '保存';
+            updateButtons();
+        }
+    });
+
+    // ===== 快捷键 =====
+    document.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'z') {
+            e.preventDefault();
+            if (!undoBtn.disabled) undoBtn.click();
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+            e.preventDefault();
+            if (!saveBtn.disabled) saveBtn.click();
+        }
+    });
+
+    // ===== 文件路径栏：打开按钮 / 回车 =====
+    function openFromInput() {
+        const p = filePathInput.value.trim();
+        if (!p) {
+            showToast('请输入文件路径', 'err');
+            return;
+        }
+        loadCards(p);
+    }
+    openBtn.addEventListener('click', openFromInput);
+    filePathInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            openFromInput();
+        }
+    });
+
+    // ===== 离开提示 =====
+    window.addEventListener('beforeunload', (e) => {
+        if (hasUnsavedChanges()) {
+            e.preventDefault();
+            e.returnValue = '';
+        }
+    });
+
+    // ===== 启动 =====
+    filePathInput.value = DEFAULT_FILE_PATH;
+    if (location.protocol === 'file:') {
+        // file:// 模式：检测服务器是否在运行，若在运行则自动跳转
+        checkServerAndRedirect();
+    } else {
+        loadCards();
+    }
+
+    /**
+     * file:// 模式启动检测：尝试访问本地服务器。
+     * - 服务器在运行 → 自动跳转到 http://localhost:3210（享受完整功能）
+     * - 服务器未运行 → 提示用户，并尝试直接加载本地文件（可能受浏览器限制）
+     */
+    async function checkServerAndRedirect() {
+        statusEl.textContent = '检测服务器中…';
+        statusEl.className = 'status';
+        try {
+            const resp = await fetch('http://localhost:3210/api/cards?path=' + encodeURIComponent(DEFAULT_FILE_PATH), {
+                mode: 'cors',
+                signal: AbortSignal.timeout(1500)
+            });
+            if (resp.ok) {
+                // 服务器可用，自动跳转
+                statusEl.textContent = '服务器可用，正在跳转…';
+                window.location.href = 'http://localhost:3210/';
+                return;
+            }
+        } catch (e) {
+            // 服务器未运行，继续走 file:// 模式
+        }
+        statusEl.textContent = 'file:// 模式（功能受限，建议启动服务器）';
+        statusEl.className = 'status has-change';
+        // 仍然尝试加载本地文件
+        loadCards();
+    }
+})();
+</script>
+</body>
+</html>
