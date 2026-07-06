@@ -62,7 +62,7 @@
         // - 未配置 keepDiminishing 的卡牌不递减（如无中生有越多越好）
         // - 仅影响 self_play / self_discard / self_keep 场景，不影响 playFit / dismantle / take
         sha:      {
-            effectValue: 1.0, playFit: 1.5, keepFit: 0.8,
+            effectValue: 1.0, playFit: 1.4, keepFit: 0.7,
             keepDiminishing: [1.0, 0.7, 0.4, 0.2],   // 杀递减较缓（多杀仍可用，丈八蛇矛/南蛮可消耗）
             // 前置组合：出杀前先查找手牌中是否有酒，有则先出酒（酒+杀=2伤害）
             prePlayDependencies: {
@@ -71,7 +71,7 @@
             }
         },
         huosha:   {
-            effectValue: 1.1, playFit: 1.5, keepFit: 0.8,
+            effectValue: 1.05, playFit: 1.4, keepFit: 0.7,
             keepDiminishing: [1.0, 0.7, 0.4, 0.2],   // 火杀递减（同杀）
             prePlayDependencies: {
                 prePlay: ['jiu'],
@@ -79,7 +79,7 @@
             }
         },
         leisha:   {
-            effectValue: 1.1, playFit: 1.5, keepFit: 0.8,
+            effectValue: 1.05, playFit: 1.4, keepFit: 0.7,
             keepDiminishing: [1.0, 0.7, 0.4, 0.2],   // 雷杀递减（同杀）
             prePlayDependencies: {
                 prePlay: ['jiu'],
@@ -87,49 +87,49 @@
             }
         },
         shan:     {
-            effectValue: 1.0, playFit: 0.1, keepFit: 1.5,
-            keepDiminishing: [1.0, 0.5, 0.2, 0.0]    // 闪递减剧烈：第1张高价值防御，第3张后基本无保存价值
+            effectValue: 1.1, playFit: 0.8, keepFit: 1.5,
+            keepDiminishing: [1, 0.8, 0.2, 0.1]    // 闪递减剧烈：第1张高价值防御，第3张后基本无保存价值
         },
         tao:      {
-            effectValue: 1.5, playFit: 1.3, keepFit: 1.8,
-            keepDiminishing: [1.0, 0.6, 0.3, 0.15]   // 桃递减：第1张急救关键，多张时逐渐冗余
+            effectValue: 2, playFit: 1.3, keepFit: 1.8,
+            keepDiminishing: [1, 0.6, 0.3, 0.2]   // 桃递减：第1张急救关键，多张时逐渐冗余
         },
         jiu:      {
-            effectValue: 1.1, playFit: 0.8, keepFit: 0.6,
+            effectValue: 1.1, playFit: 1.1, keepFit: 1.1,
             keepDiminishing: [1.0, 0.5, 0.2, 0.1]    // 酒递减：第2张后组合机会降低
         },
 
         // ===== 即时锦囊 - 摸牌类 =====
         // effectType: buff=对目标有益，debuff=对目标有害；用于 wuxie 决策的阵营判断
-        wuzhong:  { effectValue: 1.5, playFit: 1.8, keepFit: 1.0, effectType: 'buff' },   // 无中生有：摸2净+1
+        wuzhong:  { effectValue: 1.5, playFit: 1.5, keepFit: 1.0, effectType: 'buff' },   // 无中生有：摸2净+1
 
         // ===== 即时锦囊 - 获取/弃置类 =====
-        shunshou: { effectValue: 1.2, playFit: 1.6, keepFit: 1.0, effectType: 'debuff' }, // 顺手牵羊：获得对方牌
-        guohe:    { effectValue: 0.8, playFit: 1.3, keepFit: 1.0, effectType: 'debuff' }, // 过河拆桥：拆对方牌
+        shunshou: { effectValue: 1.3, playFit: 1.5, keepFit: 1.0, effectType: 'debuff' }, // 顺手牵羊：获得对方牌
+        guohe:    { effectValue: 1.2, playFit: 1.5, keepFit: 1.0, effectType: 'debuff' }, // 过河拆桥：拆对方牌
 
         // ===== 即时锦囊 - 伤害类 =====
-        juedou:   { effectValue: 1.0, playFit: 1.2, keepFit: 0.8, effectType: 'debuff' }, // 决斗：有反噬风险
-        huogong:  { effectValue: 1.0, playFit: 1.2, keepFit: 0.8, effectType: 'debuff' }, // 火攻：需弃1张
-        jiedao:   { effectValue: 1.0, playFit: 1.2, keepFit: 0.8, effectType: 'debuff' }, // 借刀杀人
+        juedou:   { effectValue: 1.0, playFit: 1.3, keepFit: 1, effectType: 'debuff' }, // 决斗：有反噬风险
+        huogong:  { effectValue: 1.0, playFit: 1.2, keepFit: 1.2, effectType: 'debuff' }, // 火攻：需弃1张
+        jiedao:   { effectValue: 1.1, playFit: 1.5, keepFit: 0.7, effectType: 'debuff' }, // 借刀杀人
 
         // ===== 即时锦囊 - AOE 类 =====
         nanman:   {
-            effectValue: 1.5, playFit: 1.5, keepFit: 0.7, effectType: 'debuff',
+            effectValue: 1.4, playFit: 1.2, keepFit: 0.9, effectType: 'debuff',
             keepDiminishing: [1.0, 0.6, 0.3, 0.15]    // 南蛮递减：第2张后场面上杀已消耗
         }, // 南蛮入侵
         wanjian:  {
-            effectValue: 1.5, playFit: 1.5, keepFit: 0.7, effectType: 'debuff',
+            effectValue: 1.4, playFit: 1.2, keepFit: 0.9, effectType: 'debuff',
             keepDiminishing: [1.0, 0.6, 0.3, 0.15]    // 万箭递减（同南蛮）
         }, // 万箭齐发
 
         // ===== 即时锦囊 - 群体增益类 =====
-        wugu:     { effectValue: 0.5, playFit: 1.0, keepFit: 0.8, effectType: 'buff' },   // 五谷丰登：双方都摸
-        taoyuan:  { effectValue: 0.8, playFit: 1.0, keepFit: 0.8, effectType: 'buff' },   // 桃园结义：双方都回血
+        wugu:     { effectValue: 1.1, playFit: 1.0, keepFit: 0.8, effectType: 'buff' },   // 五谷丰登：双方都摸
+        taoyuan:  { effectValue: 1, playFit: 1.0, keepFit: 0.8, effectType: 'buff' },   // 桃园结义：双方都回血
 
         // ===== 即时锦囊 - 控制/特殊类 =====
-        tiesuo:   { effectValue: 0.5, playFit: 0.8, keepFit: 0.8, effectType: 'debuff' }, // 铁索连环：可重铸
+        tiesuo:   { effectValue: 1, playFit: 1.1, keepFit: 0.8, effectType: 'debuff' }, // 铁索连环：可重铸
         wuxie:    {
-            effectValue: 1.5, playFit: 0.2, keepFit: 1.8, effectType: 'buff',
+            effectValue: 1.4, playFit: 0.8, keepFit: 1.6, effectType: 'buff',
             keepDiminishing: [1.0, 0.7, 0.4, 0.2]    // 无懈递减：第2张留存价值降低（机会有限）
         },   // 无懈可击：防御关键牌
 
@@ -142,31 +142,31 @@
             keepDiminishing: [1.0, 0.6, 0.3, 0.15]    // 乐不思蜀递减：第2张后同目标不可叠加
         }, // 乐不思蜀：跳过出牌
         bingliang:{
-            effectValue: 1.5, playFit: 1.5, keepFit: 1.2, isDelayTrick: true, effectType: 'debuff',
+            effectValue: 1.3, playFit: 1.3, keepFit: 0.9, isDelayTrick: true, effectType: 'debuff',
             keepDiminishing: [1.0, 0.6, 0.3, 0.15]    // 兵粮寸断递减（同乐不思蜀）
         }, // 兵粮寸断：跳过摸牌
-        shandian: { effectValue: 0.3, playFit: 0.5, keepFit: 0.5, isDelayTrick: true, effectType: 'debuff' }, // 闪电：随机性强，不留手牌
+        shandian: { effectValue: 0.5, playFit: 0.5, keepFit: 0.5, isDelayTrick: true, effectType: 'debuff' }, // 闪电：随机性强，不留手牌
 
         // ===== 武器装备 =====
-        zhuge:    { effectValue: 2.5, playFit: 2.0, keepFit: 0.3 },   // 诸葛连弩：多次出杀
-        qinglong: { effectValue: 2.3, playFit: 2.0, keepFit: 0.3 },   // 青龙偃月刀：续杀
-        zhangba:  { effectValue: 2.2, playFit: 2.0, keepFit: 0.3 },   // 丈八蛇矛：牌转化
-        guanshi:  { effectValue: 2.0, playFit: 2.0, keepFit: 0.3 },   // 贯石斧：强命中
-        qinggang: { effectValue: 1.8, playFit: 2.0, keepFit: 0.3 },   // 青钢剑：无视防具
-        cixiong:  { effectValue: 1.5, playFit: 2.0, keepFit: 0.3 },   // 雌雄双股剑
-        gudingdao:{ effectValue: 1.5, playFit: 2.0, keepFit: 0.3 },   // 古锭刀
-        qilin:    { effectValue: 1.5, playFit: 2.0, keepFit: 0.3 },   // 麒麟弓：击退坐骑
-        zhuque:   { effectValue: 1.8, playFit: 2.0, keepFit: 0.3 },   // 朱雀羽扇
+        zhuge:    { effectValue: 2, playFit: 2.0, keepFit: 0.6 },   // 诸葛连弩：多次出杀
+        qinglong: { effectValue: 1.9, playFit: 2.0, keepFit: 0.5 },   // 青龙偃月刀：续杀
+        zhangba:  { effectValue: 1.8, playFit: 2.0, keepFit: 0.5 },   // 丈八蛇矛：牌转化
+        guanshi:  { effectValue: 2.0, playFit: 2.0, keepFit: 0.6 },   // 贯石斧：强命中
+        qinggang: { effectValue: 1.7, playFit: 2.0, keepFit: 0.5 },   // 青钢剑：无视防具
+        cixiong:  { effectValue: 1.6, playFit: 2.0, keepFit: 0.5 },   // 雌雄双股剑
+        gudingdao:{ effectValue: 1.7, playFit: 2.0, keepFit: 0.5 },   // 古锭刀
+        qilin:    { effectValue: 1.6, playFit: 2.0, keepFit: 0.5 },   // 麒麟弓：击退坐骑
+        zhuque:   { effectValue: 1.9, playFit: 2.0, keepFit: 0.5 },   // 朱雀羽扇
 
         // ===== 防具装备 =====
-        bagua:    { effectValue: 2.5, playFit: 2.0, keepFit: 0.3 },   // 八卦阵：防御强力
-        renwang:  { effectValue: 2.3, playFit: 2.0, keepFit: 0.3 },   // 仁王盾：抗黑杀
-        tengjia:  { effectValue: 2.0, playFit: 2.0, keepFit: 0.3 },   // 藤甲：抗南蛮/万箭/普通杀
-        baiyin:   { effectValue: 1.8, playFit: 2.0, keepFit: 0.8 },   // 白银狮子：回血+减伤，可留手牌作回血用
+        bagua:    { effectValue: 2, playFit: 2.0, keepFit: 0.7 },   // 八卦阵：防御强力
+        renwang:  { effectValue: 2, playFit: 2.0, keepFit: 0.7 },   // 仁王盾：抗黑杀
+        tengjia:  { effectValue: 2.0, playFit: 2.0, keepFit: 0.7 },   // 藤甲：抗南蛮/万箭/普通杀
+        baiyin:   { effectValue: 1.8, playFit: 2.0, keepFit: 0.5 },   // 白银狮子：回血+减伤，可留手牌作回血用
 
         // ===== 坐骑装备 =====
-        horsePlus:  { effectValue: 1.5, playFit: 2.0, keepFit: 0.3 }, // +1马：防御距离
-        horseMinus: { effectValue: 1.5, playFit: 2.0, keepFit: 0.3 }, // -1马：进攻距离
+        horsePlus:  { effectValue: 1.5, playFit: 2.0, keepFit: 0.5, keepDiminishing: [1, 0.5] }, // +1马：防御距离
+        horseMinus: { effectValue: 1.5, playFit: 2.0, keepFit: 0.5, keepDiminishing: [1, 0.5] }, // -1马：进攻距离
 
         // ===== 默认值（未在表中登记的卡牌）=====
         _default: { effectValue: 1.0, playFit: 1.0, keepFit: 1.0 }
