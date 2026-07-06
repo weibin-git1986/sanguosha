@@ -1116,10 +1116,14 @@ export class GameEngine extends EventEmitter {
     /**
      * 无懈可击判定（全局模式）
      * 委托给 WuxieSystem 统一处理（详见 WuxieSystem.execute）
+     * @param {Object} sourcePlayer   卡牌使用者（可为 null）
+     * @param {string} cardName       被抵消的卡名
+     * @param {Object|null} targetPlayer  目标玩家
+     * @param {Object} [options]      评估上下文（cardKey/card/futureTargets/index/total/originalContext）
      * @returns {boolean} true=无懈可击生效（卡牌被抵消）；false=无懈可击未生效（卡牌继续生效）
      */
-    async askForWuxie(sourcePlayer, cardName, targetPlayer = null) {
-        return this.wuxieSystem.execute(sourcePlayer, cardName, targetPlayer);
+    async askForWuxie(sourcePlayer, cardName, targetPlayer = null, options = {}) {
+        return this.wuxieSystem.execute(sourcePlayer, cardName, targetPlayer, options);
     }
 
     /**
@@ -1127,9 +1131,10 @@ export class GameEngine extends EventEmitter {
      * 委托给 WuxieSystem 统一处理（详见 WuxieSystem.execute）
      * 当前实现与 askForWuxie 等价（targetPlayer 仅影响消息文案，不影响逻辑）
      * 保留为独立方法是为了调用方语义清晰 + 未来可能扩展差异
+     * @param {Object} [options]      评估上下文（cardKey/card/futureTargets/index/total）
      */
-    async askForWuxieForTarget(sourcePlayer, cardName, targetPlayer) {
-        return this.wuxieSystem.execute(sourcePlayer, cardName, targetPlayer);
+    async askForWuxieForTarget(sourcePlayer, cardName, targetPlayer, options = {}) {
+        return this.wuxieSystem.execute(sourcePlayer, cardName, targetPlayer, options);
     }
 
     async handleWuxieEffect(player, judgeCard) {
@@ -1548,7 +1553,10 @@ export class GameEngine extends EventEmitter {
         }
 
         if (needWuxie) {
-            isCancelled = await this.askForWuxie(player, effectiveCardName, targetPlayer);
+            isCancelled = await this.askForWuxie(player, effectiveCardName, targetPlayer, {
+                cardKey,
+                card
+            });
         }
 
         if (isCancelled) {
@@ -2695,53 +2703,55 @@ export class GameEngine extends EventEmitter {
         });
     }
 
-    getAIResponse(player, responseType) {
+    getAIResponse(player, responseType, context = {}) {
         // 2026-07-01 P1.3 重构：用 SkillRegistry 统一接口替换硬编码技能 ID
         // shan/sha/tao 分支改为复用 getAvailableShanCards/getAvailableShaCards/getAvailableTaoCards
-        // wuxie 分支保留原逻辑（50% 随机决策，待 P3.5 优化）
+        // 2026-07-06 wuxie 分支改为委托 AIBrain.shouldUseWuxie（价值+阈值决策）
         if (responseType === 'shan') {
-            // 1. 优先用真闪
-            const shanCard = player.handCards.find(c => c.key === 'shan');
-            if (shanCard) {
-                return { playerId: player.id, response: 'shan', cardId: shanCard.id };
+            // 收集所有可用闪（真闪 + 转换闪），用 self_play 选价值最低打出
+            const registry = this.skillRegistry;
+            if (!registry) {
+                const shanCard = player.handCards.find(c => c.key === 'shan');
+                return shanCard
+                    ? { playerId: player.id, response: 'shan', cardId: shanCard.id }
+                    : { playerId: player.id, response: 'pass', cardId: null };
             }
-            // 2. 用 SkillRegistry 查询转换闪（龙胆杀→闪等）
-            if (this.skillRegistry) {
-                const availableShans = this.skillRegistry.getAvailableShanCards(player);
-                if (availableShans.length > 0) {
-                    const item = availableShans[0];
-                    if (item.card) {
-                        return { playerId: player.id, response: 'shan', cardId: item.card.id, convertedBy: item.convertedBy };
-                    }
-                }
+            const candidates = registry.getAvailableShanCards(player).filter(it => it.card);
+            const picked = this._pickSelfPlayCard(candidates, player, registry);
+            if (picked) {
+                const resp = { playerId: player.id, response: 'shan', cardId: picked.card.id };
+                if (picked.convertedBy) resp.convertedBy = picked.convertedBy;
+                return resp;
             }
             return { playerId: player.id, response: 'pass', cardId: null };
         }
 
         if (responseType === 'sha') {
-            // 1. 优先用真杀
-            const shaKeys = SHA_KEYS;
-            const shaCard = player.handCards.find(c => shaKeys.includes(c.key));
-            if (shaCard) {
-                return { playerId: player.id, response: 'sha', cardId: shaCard.id };
+            // 收集所有可用杀（真杀 + 转换杀），用 self_play 选价值最低打出
+            const registry = this.skillRegistry;
+            if (!registry) {
+                const shaCard = player.handCards.find(c => SHA_KEYS.includes(c.key));
+                return shaCard
+                    ? { playerId: player.id, response: 'sha', cardId: shaCard.id }
+                    : { playerId: player.id, response: 'pass', cardId: null };
             }
-            // 2. 用 SkillRegistry 查询转换杀（武圣红牌→杀、龙胆闪→杀、丈八蛇矛合牌→杀等）
-            if (this.skillRegistry) {
-                const availableShas = this.skillRegistry.getAvailableShaCards(player);
-                // 优先单卡转换（武圣/龙胆），无单卡时才用合牌（丈八蛇矛）
-                const singleCard = availableShas.find(item => !item.isCombine && item.card);
-                if (singleCard) {
-                    return { playerId: player.id, response: 'sha', cardId: singleCard.card.id, convertedBy: singleCard.convertedBy };
-                }
-                // 合牌项：用丈八蛇矛 aiSelectCard 选 2 张
-                const combineItem = availableShas.find(item => item.isCombine);
-                if (combineItem) {
-                    const zhangbaInstance = this.skillRegistry.getPlayerSkill?.(player, combineItem.convertedBy);
-                    if (zhangbaInstance && typeof zhangbaInstance.aiSelectCard === 'function') {
-                        const selected = zhangbaInstance.aiSelectCard(player, player.handCards, {}, {});
-                        if (selected && selected.length >= 2) {
-                            return { playerId: player.id, response: 'sha', cardIds: selected.map(c => c.id), convertedBy: combineItem.convertedBy };
-                        }
+            const allItems = registry.getAvailableShaCards(player);
+            // 优先单卡转换（武圣/龙胆/真杀），用 self_play 选价值最低
+            const singleCardCandidates = allItems.filter(it => it.card);
+            const picked = this._pickSelfPlayCard(singleCardCandidates, player, registry);
+            if (picked) {
+                const resp = { playerId: player.id, response: 'sha', cardId: picked.card.id };
+                if (picked.convertedBy) resp.convertedBy = picked.convertedBy;
+                return resp;
+            }
+            // 合牌项（丈八蛇矛）：用技能的 aiSelectCard 选 2 张
+            const combineItem = allItems.find(it => it.isCombine);
+            if (combineItem) {
+                const zhangbaInstance = registry.getPlayerSkill?.(player, combineItem.convertedBy);
+                if (zhangbaInstance && typeof zhangbaInstance.aiSelectCard === 'function') {
+                    const selected = zhangbaInstance.aiSelectCard(player, player.handCards, {}, {});
+                    if (selected && selected.length >= 2) {
+                        return { playerId: player.id, response: 'sha', cardIds: selected.map(c => c.id), convertedBy: combineItem.convertedBy };
                     }
                 }
             }
@@ -2749,45 +2759,74 @@ export class GameEngine extends EventEmitter {
         }
 
         if (responseType === 'tao') {
-            // 1. 优先用真桃
-            const taoCard = player.handCards.find(c => c.key === 'tao');
-            if (taoCard) {
-                if (this._dyingPlayerId && !this.isTeammate(player.id, this._dyingPlayerId)) {
-                    return { playerId: player.id, response: 'pass', cardId: null };
-                }
-                return { playerId: player.id, response: 'tao', cardId: taoCard.id };
+            // 濒死目标非队友 → 不出
+            if (this._dyingPlayerId && !this.isTeammate(player.id, this._dyingPlayerId)) {
+                return { playerId: player.id, response: 'pass', cardId: null };
             }
-            // 2. 酒当桃（仅自己濒死时）— 非转换技，保留原逻辑
+            const registry = this.skillRegistry;
             const isSelf = this._dyingPlayerId === player.id;
-            if (isSelf) {
-                const jiuCard = player.handCards.find(c => c.key === 'jiu');
-                if (jiuCard) {
-                    return { playerId: player.id, response: 'use', cardId: jiuCard.id };
-                }
-            }
-            // 3. 用 SkillRegistry 查询转换桃（急救红牌→桃等）
-            if (this.skillRegistry) {
+            const candidates = [];
+            // 真桃 + 转换桃（急救等，仅自己回合外可用）
+            if (registry) {
                 const currentPlayer = this.getCurrentPlayer();
                 const isNotPlayerTurn = currentPlayer && currentPlayer.id !== player.id;
                 if (isNotPlayerTurn) {
-                    const availableTaos = this.skillRegistry.getAvailableTaoCards(player, { dyingPlayerId: this._dyingPlayerId });
-                    if (availableTaos.length > 0) {
-                        const item = availableTaos[0];
-                        if (item.card) {
-                            if (this._dyingPlayerId && !this.isTeammate(player.id, this._dyingPlayerId)) {
-                                return { playerId: player.id, response: 'pass', cardId: null };
-                            }
-                            return { playerId: player.id, response: 'tao', cardId: item.card.id, convertedBy: item.convertedBy, useAs: 'tao' };
-                        }
+                    const availableTaos = registry.getAvailableTaoCards(player, { dyingPlayerId: this._dyingPlayerId });
+                    for (const it of availableTaos) {
+                        if (it.card) candidates.push(it);
+                    }
+                } else {
+                    // 自己回合内：仅真桃（急救不可用）
+                    for (const c of player.handCards) {
+                        if (c.key === 'tao') candidates.push({ card: c, convertedBy: null });
                     }
                 }
+            } else {
+                const taoCard = player.handCards.find(c => c.key === 'tao');
+                if (taoCard) candidates.push({ card: taoCard, convertedBy: null });
+            }
+            // 酒当桃（仅自己濒死时）— 非转换技，单独标记 respType='use'
+            if (isSelf) {
+                const jiuCard = player.handCards.find(c => c.key === 'jiu');
+                if (jiuCard) candidates.push({ card: jiuCard, convertedBy: null, useAs: 'tao', _isJiuAsTao: true });
+            }
+            // 用 self_play 选价值最低打出（优先消耗酒等低价值牌，保留真桃）
+            const picked = this._pickSelfPlayCard(candidates, player, registry);
+            if (picked) {
+                const isJiuAsTao = picked._isJiuAsTao === true;
+                const resp = {
+                    playerId: player.id,
+                    response: isJiuAsTao ? 'use' : 'tao',
+                    cardId: picked.card.id
+                };
+                if (picked.convertedBy) resp.convertedBy = picked.convertedBy;
+                if (picked.useAs) resp.useAs = picked.useAs;
+                return resp;
             }
             return { playerId: player.id, response: 'pass', cardId: null };
         }
 
         if (responseType === 'wuxie') {
             const wuxieCard = player.handCards.find(c => c.key === 'wuxie');
-            if (wuxieCard && Math.random() > 0.5) { // 50% chance to use wuxie
+            if (!wuxieCard) {
+                return { playerId: player.id, response: 'pass', cardId: null };
+            }
+            // 委托 AIBrain.shouldUseWuxie 做价值+阈值决策（统一入口）
+            // AIBrain 实例间逻辑共享（都委托 gameEngine.gameMode），用 this.aiBrain 即可
+            let shouldUse = false;
+            const aiBrain = this.aiBrain;
+            if (aiBrain && typeof aiBrain.shouldUseWuxie === 'function') {
+                try {
+                    shouldUse = aiBrain.shouldUseWuxie(player, context || {});
+                } catch (err) {
+                    console.warn('[getAIResponse] shouldUseWuxie 失败，回退随机:', err?.message || err);
+                    shouldUse = Math.random() > 0.5;
+                }
+            } else {
+                // AIBrain 不可用 → 回退 50% 随机
+                shouldUse = Math.random() > 0.5;
+            }
+            if (shouldUse) {
                 return { playerId: player.id, response: 'use', cardId: wuxieCard.id };
             }
             return { playerId: player.id, response: 'pass', cardId: null };
@@ -2799,6 +2838,35 @@ export class GameEngine extends EventEmitter {
         // fangzhu_ask/fangzhu/guohe_select/shunshou_select/hanbing_choice/ganglie_choice/ganglie_discard
 
         return { playerId: player.id, response: 'pass', cardId: null };
+    }
+
+    /**
+     * self_play 场景选牌辅助：从候选牌中选价值最低的打出（保留高价值手牌）
+     *
+     * 统一入口：复用 SkillRegistry.pickBestCardsForAction，scenario='self_play' 默认 pick='low'
+     * 用于 shan/sha/tao 等"卡牌响应"场景的 AI 选牌。
+     *
+     * @param {Array<{card, convertedBy?, useAs?, _isJiuAsTao?}>} candidates - 候选牌列表（wrapped 格式）
+     * @param {Player} player - AI 玩家（既是评估者也是响应者）
+     * @param {Object} registry - SkillRegistry 实例
+     * @returns {{card, convertedBy?, useAs?, _isJiuAsTao?}|null} 选中的候选项，或 null
+     */
+    _pickSelfPlayCard(candidates, player, registry) {
+        if (!candidates || candidates.length === 0 || !registry) return null;
+        // 过滤掉没有 card 字段的项（防御性）
+        const valid = candidates.filter(it => it && it.card);
+        if (valid.length === 0) return null;
+        // 调用统一选牌入口：self_play 场景默认 pick='low'，走 player 自己的技能修饰器
+        const picked = registry.pickBestCardsForAction(valid, {
+            scenario: 'self_play',
+            target: player,
+            count: 1,
+            context: { evaluator: player, gameState: this.getGameState() }
+        });
+        if (!picked || picked.length === 0) return null;
+        // pickBestCardsForAction 对 wrapped 格式原样返回（sort 浅拷贝，元素引用不变），
+        // convertedBy/useAs/_isJiuAsTao 等额外字段保留
+        return picked[0];
     }
 
     /**

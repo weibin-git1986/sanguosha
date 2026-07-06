@@ -307,8 +307,16 @@ export class ImmediateTrickSystem {
         if (filteredTargets.length === 0) return { success: false, error: '目标不可被指定' };
 
         const targetNames = filteredTargets.map(t => t.name).join('、');
-        for (const target of filteredTargets) {
-            const isWuxieCancelled = await e.askForWuxieForTarget(player, '铁索连环', target);
+        const totalTiesuoTargets = filteredTargets.length;
+        for (let tIdx = 0; tIdx < totalTiesuoTargets; tIdx++) {
+            const target = filteredTargets[tIdx];
+            const isWuxieCancelled = await e.askForWuxieForTarget(player, '铁索连环', target, {
+                cardKey: 'tiesuo',
+                card,
+                futureTargets: filteredTargets,
+                index: tIdx,
+                total: totalTiesuoTargets
+            });
             if (isWuxieCancelled) {
                 e.log(`【铁索连环】对 ${e.getPlayerLogName(target)} 的效果被无懈可击抵消`, 'system');
                 await e.sleep(800);
@@ -353,12 +361,19 @@ export class ImmediateTrickSystem {
 
         e.emit('wugu_reveal', { cards: wuguCards.map(c => c.toJSON ? c.toJSON() : c), selectingOrder: selectingOrder.map(p => p.id), gameState: e.getGameState() });
 
-        for (const player of selectingOrder) {
+        const totalWuguTargets = selectingOrder.length;
+        for (let wIdx = 0; wIdx < totalWuguTargets; wIdx++) {
+            const player = selectingOrder[wIdx];
             if (player.isDead || revealedCards.length === 0) continue;
 
             e.emit('wugu_selecting', { playerId: player.id, cardOwners: Object.fromEntries(Object.entries(cardOwners)), gameState: e.getGameState() });
 
-            const isWuxieCancelled = await e.askForWuxieForTarget(currentPlayer, '五谷丰登', player);
+            const isWuxieCancelled = await e.askForWuxieForTarget(currentPlayer, '五谷丰登', player, {
+                cardKey: 'wugu',
+                futureTargets: selectingOrder,
+                index: wIdx,
+                total: totalWuguTargets
+            });
             if (isWuxieCancelled) {
                 e.log(`【五谷丰登】对 ${e.getPlayerLogName(player)} 的效果被无懈可击抵消`, 'system');
                 await e.sleep(800);

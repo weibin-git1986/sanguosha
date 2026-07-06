@@ -84,35 +84,37 @@
         jiu:      { effectValue: 1.1, playFit: 0.8, keepFit: 0.6 },   // 酒：配合杀使用，价值由组合查找自然提升
 
         // ===== 即时锦囊 - 摸牌类 =====
-        wuzhong:  { effectValue: 1.5, playFit: 1.8, keepFit: 1.0 },   // 无中生有：摸2净+1
+        // effectType: buff=对目标有益，debuff=对目标有害；用于 wuxie 决策的阵营判断
+        wuzhong:  { effectValue: 1.5, playFit: 1.8, keepFit: 1.0, effectType: 'buff' },   // 无中生有：摸2净+1
 
         // ===== 即时锦囊 - 获取/弃置类 =====
-        shunshou: { effectValue: 1.2, playFit: 1.6, keepFit: 1.0 },   // 顺手牵羊：获得对方牌
-        guohe:    { effectValue: 0.8, playFit: 1.3, keepFit: 1.0 },   // 过河拆桥：拆对方牌
+        shunshou: { effectValue: 1.2, playFit: 1.6, keepFit: 1.0, effectType: 'debuff' }, // 顺手牵羊：获得对方牌
+        guohe:    { effectValue: 0.8, playFit: 1.3, keepFit: 1.0, effectType: 'debuff' }, // 过河拆桥：拆对方牌
 
         // ===== 即时锦囊 - 伤害类 =====
-        juedou:   { effectValue: 1.0, playFit: 1.2, keepFit: 0.8 },   // 决斗：有反噬风险
-        huogong:  { effectValue: 1.0, playFit: 1.2, keepFit: 0.8 },   // 火攻：需弃1张
-        jiedao:   { effectValue: 1.0, playFit: 1.2, keepFit: 0.8 },   // 借刀杀人
+        juedou:   { effectValue: 1.0, playFit: 1.2, keepFit: 0.8, effectType: 'debuff' }, // 决斗：有反噬风险
+        huogong:  { effectValue: 1.0, playFit: 1.2, keepFit: 0.8, effectType: 'debuff' }, // 火攻：需弃1张
+        jiedao:   { effectValue: 1.0, playFit: 1.2, keepFit: 0.8, effectType: 'debuff' }, // 借刀杀人
 
         // ===== 即时锦囊 - AOE 类 =====
-        nanman:   { effectValue: 1.5, playFit: 1.5, keepFit: 0.7 },   // 南蛮入侵
-        wanjian:  { effectValue: 1.5, playFit: 1.5, keepFit: 0.7 },   // 万箭齐发
+        nanman:   { effectValue: 1.5, playFit: 1.5, keepFit: 0.7, effectType: 'debuff' }, // 南蛮入侵
+        wanjian:  { effectValue: 1.5, playFit: 1.5, keepFit: 0.7, effectType: 'debuff' }, // 万箭齐发
 
         // ===== 即时锦囊 - 群体增益类 =====
-        wugu:     { effectValue: 0.5, playFit: 1.0, keepFit: 0.8 },   // 五谷丰登：双方都摸
-        taoyuan:  { effectValue: 0.8, playFit: 1.0, keepFit: 0.8 },   // 桃园结义：双方都回血
+        wugu:     { effectValue: 0.5, playFit: 1.0, keepFit: 0.8, effectType: 'buff' },   // 五谷丰登：双方都摸
+        taoyuan:  { effectValue: 0.8, playFit: 1.0, keepFit: 0.8, effectType: 'buff' },   // 桃园结义：双方都回血
 
         // ===== 即时锦囊 - 控制/特殊类 =====
-        tiesuo:   { effectValue: 0.5, playFit: 0.8, keepFit: 0.8 },   // 铁索连环：可重铸
-        wuxie:    { effectValue: 1.5, playFit: 0.2, keepFit: 1.8 },   // 无懈可击：防御关键牌
+        tiesuo:   { effectValue: 0.5, playFit: 0.8, keepFit: 0.8, effectType: 'debuff' }, // 铁索连环：可重铸
+        wuxie:    { effectValue: 1.5, playFit: 0.2, keepFit: 1.8, effectType: 'buff' },   // 无懈可击：防御关键牌
 
         // ===== 延时锦囊 =====
         // isDelayTrick: 标记为延时类锦囊，在判定区时价值反转（正→负）
         // 用于 _evaluateCardForAction 的 dismantle/take 场景阵营感知
-        lebusishu:{ effectValue: 1.5, playFit: 1.5, keepFit: 1.2, isDelayTrick: true },   // 乐不思蜀：跳过出牌
-        bingliang:{ effectValue: 1.5, playFit: 1.5, keepFit: 1.2, isDelayTrick: true },   // 兵粮寸断：跳过摸牌
-        shandian: { effectValue: 0.3, playFit: 0.5, keepFit: 0.5, isDelayTrick: true },   // 闪电：随机性强，不留手牌
+        // effectType: 延时锦囊对目标都是 debuff（跳阶段/伤害）
+        lebusishu:{ effectValue: 1.5, playFit: 1.5, keepFit: 1.2, isDelayTrick: true, effectType: 'debuff' }, // 乐不思蜀：跳过出牌
+        bingliang:{ effectValue: 1.5, playFit: 1.5, keepFit: 1.2, isDelayTrick: true, effectType: 'debuff' }, // 兵粮寸断：跳过摸牌
+        shandian: { effectValue: 0.3, playFit: 0.5, keepFit: 0.5, isDelayTrick: true, effectType: 'debuff' }, // 闪电：随机性强，不留手牌
 
         // ===== 武器装备 =====
         zhuge:    { effectValue: 2.5, playFit: 2.0, keepFit: 0.3 },   // 诸葛连弩：多次出杀

@@ -13,6 +13,11 @@
 //   - 链式反询问：任何玩家出无懈可击后，从该玩家之后再次开始询问（"反无懈可击"）
 //   - 全局模式（targetPlayer=null）：询问所有玩家；目标模式（targetPlayer!=null）：仍是所有玩家
 //     （标准规则是即使有目标，无懈可击仍可被任何玩家使用）
+//
+// 上下文透传（2026-07-06）：
+//   - execute 的 options 携带评估上下文（cardKey/card/futureTargets/index/total）
+//   - 链式反无懈时，currentContext 作为 originalContext 透传给递归调用（闭包变量）
+//   - _askAIForWuxie 把 context 透传给 engine.getAIResponse，最终委托 AIBrain.shouldUseWuxie
 
 import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
 import { ACTION_TYPES } from './GameEngine.js';
@@ -27,14 +32,43 @@ export class WuxieSystem {
      * @param {Object} sourcePlayer   卡牌使用者（可为 null，如判定牌无来源）
      * @param {string} cardName       被抵消的卡名（如 '南蛮入侵'、'过河拆桥'、'决斗'）
      * @param {Object|null} targetPlayer  目标玩家（可为 null，表示全局无懈可击）
+     * @param {Object} [options]      评估上下文（用于 AI 决策）
+     *   - cardKey {string}       英文卡牌 key（如 'nanman'），AI 评估时优先使用
+     *   - card {Card}            卡牌对象（含英文 key，cardKey 的替代）
+     *   - futureTargets {Player[]} 多目标全部目标列表（AOE/多目标杀统一化）
+     *   - index {number}         当前目标在 futureTargets 中的索引
+     *   - total {number}         总目标数
+     *   - originalContext {Object} 链式反无懈时的原始上下文（内部透传，外部一般不传）
      * @returns {boolean} true=无懈可击生效（卡牌被抵消）；false=无懈可击未生效（卡牌继续生效）
      */
-    async execute(sourcePlayer, cardName, targetPlayer = null) {
+    async execute(sourcePlayer, cardName, targetPlayer = null, options = {}) {
         const e = this.engine;
-        console.log(`[无懈可击] 开始询问: cardName=${cardName}, sourcePlayer=${sourcePlayer ? sourcePlayer.name : 'null'}, targetPlayer=${targetPlayer ? targetPlayer.name : 'null'}`);
+        const opts = options || {};
+        const {
+            cardKey = null,
+            card = null,
+            futureTargets = null,
+            index = 0,
+            total = 0,
+            originalContext = null
+        } = opts;
+
+        // 当前调用的上下文（链式反无懈时作为 originalContext 透传给递归调用）
+        const currentContext = {
+            source: sourcePlayer,
+            target: targetPlayer,
+            cardName,
+            cardKey,
+            card,
+            futureTargets,
+            index,
+            total
+        };
+
+        console.log(`[无懈可击] 开始询问: cardName=${cardName}, cardKey=${cardKey || 'null'}, sourcePlayer=${sourcePlayer ? sourcePlayer.name : 'null'}, targetPlayer=${targetPlayer ? targetPlayer.name : 'null'}, index=${index}, total=${total}`);
 
         // ===== 步骤 1：判定前时点（可短路）=====
-        const beforeCtx = { sourcePlayer, cardName, targetPlayer, blocked: false };
+        const beforeCtx = { sourcePlayer, cardName, cardKey, card, targetPlayer, blocked: false };
         await e.triggerTiming('beforeWuxie', beforeCtx);
         if (beforeCtx.blocked) {
             console.log(`[无懈可击] beforeWuxie 短路，不进行无懈可击判定`);
@@ -57,11 +91,23 @@ export class WuxieSystem {
             // ===== 步骤 2：询问无懈可击 =====
             const message = this._buildMessage(sourcePlayer, cardName, targetPlayer);
 
+            // AI 决策上下文（透传给 AIBrain.shouldUseWuxie）
+            const aiContext = {
+                ...currentContext,
+                originalContext
+            };
+
             const askCtx = {
                 player,
                 sourcePlayer,
                 cardName,
+                cardKey,
+                card,
                 targetPlayer,
+                futureTargets,
+                index,
+                total,
+                originalContext,
                 responded: false,
                 cardId: null,
                 index: i
@@ -74,7 +120,7 @@ export class WuxieSystem {
                 // 时点已决定（如 AI 自动决策）
                 response = { response: 'use', cardId: askCtx.cardId };
             } else if (player.isAI) {
-                response = await this._askAIForWuxie(player, sourcePlayer, cardName, targetPlayer);
+                response = await this._askAIForWuxie(player, aiContext);
             } else {
                 response = await this._askHumanForWuxie(player, sourcePlayer, cardName, targetPlayer, message);
             }
@@ -105,9 +151,13 @@ export class WuxieSystem {
                     const afterUsedCtx = { player, card: wuxieCard, sourcePlayer, targetPlayer, cardName, continueChain: true };
                     await e.triggerTiming('afterWuxieUsed', afterUsedCtx);
 
-                    // 链式反询问
+                    // 链式反询问：透传 currentContext 作为 originalContext（闭包变量）
+                    // 反无懈的 cardName='无懈可击'，cardKey='wuxie'，target=null（全局）
                     if (afterUsedCtx.continueChain) {
-                        const counterWuxie = await this.execute(player, '无懈可击', null);
+                        const counterWuxie = await this.execute(player, '无懈可击', null, {
+                            cardKey: 'wuxie',
+                            originalContext: currentContext
+                        });
                         if (counterWuxie) {
                             const logMsg = targetPlayer
                                 ? `【无懈可击】被抵消，【${cardName}】对 ${e.getPlayerLogName(targetPlayer)} 的效果继续`
@@ -162,10 +212,16 @@ export class WuxieSystem {
         return await e.waitForResponse(player.id, 'wuxie', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.WUXIE);
     }
 
-    async _askAIForWuxie(player, sourcePlayer, cardName, targetPlayer) {
-        // 优先委托给 engine.getAIResponse（沿用原 GameEngine 的 AI 决策，包括 wuxie 的 50% 概率出牌）
+    /**
+     * 询问 AI 是否使用无懈可击
+     * 透传完整 context 给 engine.getAIResponse，最终委托 AIBrain.shouldUseWuxie
+     * @param {Object} player    AI 玩家
+     * @param {Object} aiContext AI 决策上下文（含 source/target/cardName/cardKey/futureTargets/index/originalContext）
+     * @returns {Object} { response: 'use'|'pass', cardId: string|null }
+     */
+    async _askAIForWuxie(player, aiContext) {
         if (typeof this.engine.getAIResponse === 'function') {
-            const aiResp = this.engine.getAIResponse(player, 'wuxie');
+            const aiResp = this.engine.getAIResponse(player, 'wuxie', aiContext);
             if (aiResp) return aiResp;
         }
         return { response: 'pass', cardId: null };

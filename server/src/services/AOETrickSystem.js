@@ -49,9 +49,17 @@ export class AOETrickSystem {
 
         e.log(`${e.getPlayerLogName(player)} 使用【${cardName}】`, 'card', { playerId: player.id, cardKey, targetCount: filteredTargets.length });
 
-        for (const target of filteredTargets) {
-            // 无懈可击针对该目标
-            const isWuxieCancelled = await e.askForWuxieForTarget(player, cardName, target);
+        const totalTargets = filteredTargets.length;
+        for (let tIdx = 0; tIdx < totalTargets; tIdx++) {
+            const target = filteredTargets[tIdx];
+            // 无懈可击针对该目标（透传 futureTargets/index/total/cardKey 供 AI 决策）
+            const isWuxieCancelled = await e.askForWuxieForTarget(player, cardName, target, {
+                cardKey: card.key,
+                card,
+                futureTargets: filteredTargets,
+                index: tIdx,
+                total: totalTargets
+            });
             if (isWuxieCancelled) {
                 e.log(`【${cardName}】对 ${e.getPlayerLogName(target)} 的效果被无懈可击抵消`, 'system');
                 await e.sleep(800);
@@ -88,11 +96,20 @@ export class AOETrickSystem {
     async executeTaoyuan(player) {
         const e = this.engine;
         const targets = e.players.filter(p => !p.isDead);
+        const taoyuanCard = { key: 'taoyuan', name: '桃园结义', type: 'trick' };
 
         e.log(`${e.getPlayerLogName(player)} 使用【桃园结义】`, 'card', { playerId: player.id, cardKey: 'taoyuan', targetCount: targets.length });
 
-        for (const target of targets) {
-            const isWuxieCancelled = await e.askForWuxieForTarget(player, '桃园结义', target);
+        const totalTargets = targets.length;
+        for (let tIdx = 0; tIdx < totalTargets; tIdx++) {
+            const target = targets[tIdx];
+            const isWuxieCancelled = await e.askForWuxieForTarget(player, '桃园结义', target, {
+                cardKey: 'taoyuan',
+                card: taoyuanCard,
+                futureTargets: targets,
+                index: tIdx,
+                total: totalTargets
+            });
             if (isWuxieCancelled) {
                 e.log(`【桃园结义】对 ${e.getPlayerLogName(target)} 的效果被无懈可击抵消`, 'system');
                 await e.sleep(800);

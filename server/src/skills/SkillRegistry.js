@@ -44,7 +44,7 @@ import vm from 'vm';
 const __skillRegFilename = fileURLToPath(import.meta.url);
 const __skillRegDirname = dirname(__skillRegFilename);
 
-function __loadSharedData(relativePath) {
+function __loadSharedData(relativePath, preInject = null) {
     const filePath = join(__skillRegDirname, relativePath);
     const content = readFileSync(filePath, 'utf-8');
     const sandbox = Object.create(null);
@@ -52,6 +52,12 @@ function __loadSharedData(relativePath) {
     // 在 sandbox 中预设 window = sandbox，让 window.xxx 赋值生效到 sandbox
     // （Node.js 环境无 window 全局，不预设会抛 ReferenceError）
     sandbox.window = sandbox;
+    // 预注入数据（如 CARD_TABLE 供 target_rules.js 复用 isDelayTrick 标记，避免硬编码）
+    if (preInject) {
+        for (const [key, value] of Object.entries(preInject)) {
+            sandbox[key] = value;
+        }
+    }
     const context = vm.createContext(sandbox);
     vm.runInContext(content, context, {
         filename: filePath,
@@ -65,7 +71,11 @@ const __sharedSkillsData = __loadSharedData('../../../shared/skills.js');
 const __sharedActionWeights = __loadSharedData('../../../shared/action_weights.js');
 const __sharedContextRules = __loadSharedData('../../../shared/context_rules.js');
 const __sharedCardSynergy = __loadSharedData('../../../shared/card_synergy.js');
-const __sharedTargetRules = __loadSharedData('../../../shared/target_rules.js');
+// card_values.js 先单独加载，再把 CARD_TABLE 预注入到 target_rules.js 的 sandbox
+const __sharedCardValues = __loadSharedData('../../../shared/card_values.js');
+const __sharedTargetRules = __loadSharedData('../../../shared/target_rules.js', {
+    CARD_TABLE: __sharedCardValues.CARD_TABLE
+});
 // shared/skills.js 在 window 分支下把数据挂到 window.SharedSkills（嵌套对象），
 // shared/action_weights.js 在 window 分支下把各常量直接挂到 window.xxx，
 // 因此需兼容两种结构：优先取顶层，否则从 SharedSkills 嵌套对象取
@@ -1119,10 +1129,19 @@ export class SkillRegistry {
         const base = this._defaultCardEvaluator.evaluateCardValue(card, player, ctx.gameState);
 
         // 根据 scenario 选择基础系数
-        // self_play（响应打出）与 self_discard/self_keep 逻辑一致：选保留价值最低的消费打出
-        const isKeepScenario = ctx.scenario === 'self_discard' || ctx.scenario === 'self_keep' || ctx.scenario === 'self_play';
-        // baseFit：保留/弃牌/响应场景用 keepFit（衡量手牌保留价值），其他用 playFit
-        const baseFit = isKeepScenario ? base.keepFit : base.playFit;
+        // - self_discard / self_keep：只用 keepFit（衡量手牌保留价值，选最低弃置/消耗）
+        // - self_play（响应打出）：用 keepFit + playFit
+        //   设计理由：响应场景下，"打出"意味着该牌离开手牌进入效果结算。
+        //   keepFit 反映"留作手牌的价值"，playFit 反映"作为响应牌打出的使用价值"，
+        //   两者相加才能准确反映"该不该用它响应"——避免误用纯防御牌（如闪 keepFit 高
+        //   但 playFit 极低）作为响应牌打出，也避免误用纯攻击牌（如杀 playFit 高但
+        //   留作攻击更重要）作为响应牌。
+        //   value = effectValue × (keepFit + playFit)
+        const isKeepScenario = ctx.scenario === 'self_discard' || ctx.scenario === 'self_keep';
+        const isSelfPlay = ctx.scenario === 'self_play';
+        const baseFit = isSelfPlay
+            ? base.keepFit + base.playFit
+            : (isKeepScenario ? base.keepFit : base.playFit);
 
         // 收集所有修饰器来源（统一格式，统一合并）
         const cardMods = this.collectCardValueModifiers(player, card, ctx);
@@ -1134,13 +1153,17 @@ export class SkillRegistry {
             return { finalFit: baseFit, value: base.effectValue * baseFit };
         }
 
-        // 加法：baseFit + Σ(keepBonus 或 playBonus)
+        // 加法：baseFit + Σ(keepBonus / playBonus)
+        // self_play 场景合并 keep + play 两个维度的 bonus（与 baseFit 口径一致）
         let bonus = 0;
         let clampMin = -Infinity;
         let clampMax = Infinity;
 
         for (const mod of modifiers) {
-            if (isKeepScenario) {
+            if (isSelfPlay) {
+                if (typeof mod.keepBonus === 'number') bonus += mod.keepBonus;
+                if (typeof mod.playBonus === 'number') bonus += mod.playBonus;
+            } else if (isKeepScenario) {
                 if (typeof mod.keepBonus === 'number') bonus += mod.keepBonus;
             } else {
                 if (typeof mod.playBonus === 'number') bonus += mod.playBonus;
@@ -1229,6 +1252,94 @@ export class SkillRegistry {
         }
 
         return base.effectValue * finalFit;
+    }
+
+    /**
+     * 评估卡牌对目标的影响（target 视角，用于 wuxie 决策）
+     *
+     * 与 evaluateCardValueForTarget 的区别：
+     * - evaluateCardValueForTarget：source 视角（source 选 target 是为了自己获利），返回正值
+     * - evaluateCardImpactForTarget：target 视角（target 被影响是受益还是受损），带符号
+     *   * value > 0：target 受益（buff 效果，如桃园回血）
+     *   * value < 0：target 受损（debuff 效果，如杀/南蛮/过河拆桥）
+     *
+     * 符号转换规则：
+     * 1. 基础转换：debuff 卡 → 符号取反；buff 卡 → 符号不变
+     * 2. 反转规则修正：若 target_rules 中 invertForTarget 标记命中，再次取反
+     *    （如过河拆桥拆友方判定区的乐不思蜀，从 debuff 反转为 buff）
+     *
+     * 复用基础设施：
+     * - 复用 evaluateCardValueForTarget 计算 source 视角价值
+     * - 复用 collectTargetModifiers 收集 target_rules（含 invertForTarget 标记）
+     * - 复用 card_values.effectType 字段判断 buff/debuff
+     *
+     * @param {string|object} cardKeyOrCard - 卡牌 key 或卡牌对象
+     * @param {Player} target - 被影响的目标
+     * @param {object} [context] - 评估上下文（含 evaluator/source/gameState 等）
+     * @returns {number} 带符号的影响值（>0 受益，<0 受损）
+     */
+    evaluateCardImpactForTarget(cardKeyOrCard, target, context) {
+        if (!cardKeyOrCard || !target) return 0;
+        const card = typeof cardKeyOrCard === 'string'
+            ? { key: cardKeyOrCard, name: cardKeyOrCard, type: 'trick' }
+            : cardKeyOrCard;
+        const ctx = this._normalizeContext(context);
+        // evaluator 作为虚拟 source（用于走 source 视角的 evaluateCardValueForTarget）
+        const source = ctx.evaluator || ctx.source || ctx.owner || target;
+
+        // 1. 计算 source 视角价值（复用现有方法）
+        const sourceView = this.evaluateCardValueForTarget(card, source, target, ctx);
+        if (sourceView === 0) return 0;
+
+        // 2. 读取 effectType（buff/debuff）
+        const base = this._defaultCardEvaluator.evaluateCardValue(card, null, null);
+        const effectType = base.effectType || 'debuff';
+
+        // 3. 基础符号转换：debuff → 取反，buff → 不变
+        let targetView = (effectType === 'debuff') ? -sourceView : sourceView;
+
+        // 4. 反转规则修正：检查 target_rules 是否命中 invertForTarget
+        const ctxWithOwner = { ...ctx, owner: source };
+        const mods = this.collectTargetModifiers(card, target, ctxWithOwner);
+        if (mods.some(m => m && m.invertForTarget === true)) {
+            targetView = -targetView;
+        }
+
+        return targetView;
+    }
+
+    /**
+     * 评估卡牌对所有目标的影响（通用辅助方法，用于 wuxie AOE 决策）
+     *
+     * 遍历候选目标列表，对每个目标调用 evaluateCardImpactForTarget，
+     * 返回带符号的影响值列表。
+     *
+     * 适用场景：
+     * - wuxie AOE 决策：预先感知所有目标的影响值，选最高价值目标出无懈
+     * - 未来扩展：任何需要"卡牌对所有目标影响"的场景
+     *
+     * @param {string|object} cardKeyOrCard - 卡牌 key 或卡牌对象
+     * @param {Player[]} candidateTargets - 候选目标列表
+     * @param {object} [context] - 评估上下文
+     * @returns {Array<{target: Player, value: number, effectType: string}>} 影响值列表
+     */
+    evaluateCardImpactForAllTargets(cardKeyOrCard, candidateTargets, context) {
+        if (!cardKeyOrCard || !Array.isArray(candidateTargets) || candidateTargets.length === 0) {
+            return [];
+        }
+        const card = typeof cardKeyOrCard === 'string'
+            ? { key: cardKeyOrCard, name: cardKeyOrCard, type: 'trick' }
+            : cardKeyOrCard;
+        const base = this._defaultCardEvaluator.evaluateCardValue(card, null, null);
+        const effectType = base.effectType || 'debuff';
+
+        const results = [];
+        for (const target of candidateTargets) {
+            if (!target || target.isDead) continue;
+            const value = this.evaluateCardImpactForTarget(card, target, context);
+            results.push({ target, value, effectType });
+        }
+        return results;
     }
 
     /**

@@ -318,7 +318,10 @@ export class TurnManager {
 
         await e.triggerTiming('judgeBefore', { player, judgeCard });
 
-        const isCancelled = await e.askForWuxie(null, judgeCard.name, player);
+        const isCancelled = await e.askForWuxie(null, judgeCard.name, player, {
+            cardKey: judgeCard.key,
+            card: judgeCard
+        });
 
         if (isCancelled) {
             e.handleWuxieEffect(player, judgeCard);

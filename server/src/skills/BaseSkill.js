@@ -696,13 +696,14 @@ export class BaseSkill {
                 effectValue: entry.effectValue,
                 playFit: entry.playFit,
                 keepFit: entry.keepFit,
-                isDelayTrick: entry.isDelayTrick || false
+                isDelayTrick: entry.isDelayTrick || false,
+                effectType: entry.effectType || null
             };
         }
 
         // 装备牌通用兜底（CARD_TABLE 未定义的装备）
         if (card.type === 'equip') {
-            return { effectValue: 1.5, playFit: 2.0, keepFit: 0.3, isDelayTrick: false };
+            return { effectValue: 1.5, playFit: 2.0, keepFit: 0.3, isDelayTrick: false, effectType: null };
         }
 
         // 默认兜底

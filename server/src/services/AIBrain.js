@@ -835,8 +835,201 @@ export class AIBrain {
         );
     }
 
+    /**
+     * 无懈可击决策（统一入口）
+     *
+     * 决策流程：
+     * 1. 评估"阻止收益"（带符号 → 取绝对值）
+     *    - 普通阻止：target 视角评估当前锦囊的影响值
+     *    - 反无懈：基于 originalContext 评估原锦囊的影响值（敌方无懈抵消我方锦囊，我方希望原锦囊生效）
+     * 2. 阵营符号判断：友方受损（value<0）或 敌方受益（value>0）才阻止
+     * 3. 阈值预留：阻止收益 >= threshold 才出无懈（末位淘汰法保留 TopN 机会的牌）
+     *
+     * 复用基础设施：
+     * - SkillRegistry.evaluateCardImpactForTarget：target 视角影响评估
+     * - 不另维护 wuxie 规则表，目标卡牌价值变更时自动生效
+     *
+     * @param {Player} player - 当前决策的 AI 玩家
+     * @param {object} context - 决策上下文
+     *   - source {Player}        卡牌使用者（反无懈场景=出无懈的玩家）
+     *   - target {Player|null}   被影响目标
+     *   - cardName {string}      被抵消的卡名（可能为中文，优先用 cardKey/card）
+     *   - cardKey {string}       [推荐] 英文卡牌 key（如 'nanman'），评估时优先使用
+     *   - card {Card}            [可选] 卡牌对象，含英文 key
+     *   - futureTargets {Player[]} 多目标剩余目标列表（AOE/多目标杀统一化）
+     *   - index {number}         当前目标在 futureTargets 中的索引
+     *   - total {number}         总目标数
+     *   - originalContext {object} 链式反无懈时的原始上下文（透传用）
+     * @returns {boolean} true=出无懈；false=不出
+     */
     shouldUseWuxie(player, context) {
-        const { source, target } = context;
+        const ctx = context || {};
+        const registry = this.gameEngine?.skillRegistry;
+
+        // 评估基础设施不可用 → 回退原敌我判断
+        if (!registry || typeof registry.evaluateCardImpactForTarget !== 'function') {
+            return this._shouldUseWuxieFallback(player, ctx);
+        }
+
+        // 1. 评估"阻止收益"（绝对值）+ 是否应阻止（阵营符号判断）
+        const block = this._evaluateWuxieBlockValue(player, ctx, registry);
+        if (!block.shouldBlock) return false;
+
+        // 2. 阈值预留判断（把当前收益纳入总池，避免"用掉当前后未来不够用"）
+        const threshold = this.computeWuxieThreshold(player, ctx, block.value);
+
+        // 3. 决策：阻止收益 >= threshold 才出无懈
+        return block.value >= threshold;
+    }
+
+    /**
+     * 评估无懈可击的阻止收益（带符号判断）
+     *
+     * 普通阻止场景：
+     *   - 友方受损（target=友方 && value<0）→ 阻止，收益=|value|
+     *   - 敌方受益（target=敌方 && value>0）→ 阻止，收益=|value|
+     *
+     * 反无懈场景（cardName='无懈可击'/'wuxie' && originalContext 存在）：
+     *   - 敌方出无懈抵消原锦囊 → 我方希望原锦囊生效 → 阻止敌方无懈
+     *   - 希望原锦囊生效的条件：
+     *     - 原锦囊对敌方是 debuff（origTarget=敌方 && origValue<0）→ 希望生效
+     *     - 原锦囊对友方是 buff（origTarget=友方 && origValue>0）→ 希望生效
+     *
+     * @private
+     */
+    _evaluateWuxieBlockValue(player, ctx, registry) {
+        const { source, target, cardName, cardKey, card, originalContext } = ctx;
+        const evalCardKey = cardKey || card?.key || cardName;
+
+        // 反无懈场景：基于 originalContext 评估原锦囊
+        const isCounterWuxie = (cardName === '无懈可击' || cardKey === 'wuxie') && originalContext;
+        if (isCounterWuxie) {
+            const origTarget = originalContext.target;
+            const origCardKey = originalContext.cardKey || originalContext.card?.key || originalContext.cardName;
+            const origSource = originalContext.source;
+            if (!origTarget || !origCardKey) return { shouldBlock: false, value: 0 };
+
+            const origValue = registry.evaluateCardImpactForTarget(origCardKey, origTarget, {
+                source: origSource
+            });
+            // 我方希望原锦囊生效 → 阻止敌方无懈
+            const origIsAlly = !this.isEnemy(player, origTarget);
+            const wantOrigActive = (origIsAlly && origValue > 0) || (!origIsAlly && origValue < 0);
+            if (!wantOrigActive) return { shouldBlock: false, value: 0 };
+            return { shouldBlock: true, value: Math.abs(origValue) };
+        }
+
+        // 普通阻止：评估当前锦囊对 target 的影响
+        if (!target || !evalCardKey) return { shouldBlock: false, value: 0 };
+
+        const targetView = registry.evaluateCardImpactForTarget(evalCardKey, target, {
+            source
+        });
+
+        const isAlly = !this.isEnemy(player, target);
+        const shouldBlock = (isAlly && targetView < 0) || (!isAlly && targetView > 0);
+        if (!shouldBlock) return { shouldBlock: false, value: 0 };
+        return { shouldBlock: true, value: Math.abs(targetView) };
+    }
+
+    /**
+     * 无懈可击阈值计算（末位淘汰法）
+     *
+     * 原则：N = 手牌中 wuxie 数量。把"当前机会 + 未来机会"纳入同一个总池，
+     *       按价值降序取 TopN，threshold = 第 N 名的价值。
+     *       当前阻止收益 >= threshold 才出无懈（即当前机会在 TopN 内才用）。
+     *
+     * 总池扫描范围：
+     *   0. 当前机会（currentValue，由 shouldUseWuxie 传入）
+     *   1. 友方判定区延时锦囊（即将在判定阶段触发，需阻止）
+     *   2. AOE/多目标剩余目标（futureTargets[index+1..]，统一化不局限于 AOE）
+     *
+     * 边界：
+     *   - wuxie 数量 ≤ 0：返回 Infinity（不可能出）
+     *   - 总机会数 ≤ wuxie 数量：返回 0（所有机会都能覆盖，当前可用）
+     *
+     * 修复说明（2026-07-06）：原实现只扫描"未来机会"，未把当前收益纳入总池，
+     *   导致"未来机会 ≤ N 时 threshold=0，当前一定用"——但用掉当前后未来就不够覆盖。
+     *   修正：把 currentValue 加入总池，末位淘汰在"当前+未来"整体中选 TopN。
+     *
+     * @param {Player} player - 当前 AI 玩家
+     * @param {object} context - 决策上下文（含 futureTargets/index/source/cardKey/cardName）
+     * @param {number} [currentValue=0] - 当前阻止收益（绝对值，由 shouldUseWuxie 传入）
+     * @returns {number} 阈值（阻止收益 >= 阈值才出无懈）
+     */
+    computeWuxieThreshold(player, context, currentValue = 0) {
+        const e = this.gameEngine;
+        if (!e || !e.skillRegistry) return 0;
+        const registry = e.skillRegistry;
+
+        // 1. N = 手牌中 wuxie 数量
+        const wuxieCount = player.handCards.filter(c => c.key === 'wuxie').length;
+        if (wuxieCount <= 0) return Infinity;
+
+        const ctx = context || {};
+        const { futureTargets = [], index = 0, source, cardKey, card, cardName } = ctx;
+        const evalCardKey = cardKey || card?.key || cardName;
+
+        // 2. 收集所有"阻止机会"的收益值（当前 + 未来）
+        const blockOpportunities = [];
+
+        // 2.0 当前机会（纳入总池，避免"用掉当前后未来不够用"的问题）
+        if (currentValue > 0) {
+            blockOpportunities.push(currentValue);
+        }
+
+        // 2.1 友方判定区延时锦囊（即将在判定阶段触发）
+        //     延时锦囊激活时 source=null（系统触发），target=判定区持有者
+        const allies = [player, ...this.getAllies(player)];
+        for (const ally of allies) {
+            const judgeCards = ally.judgeCards || [];
+            for (const judgeCard of judgeCards) {
+                if (!judgeCard) continue;
+                const value = registry.evaluateCardImpactForTarget(judgeCard, ally, {
+                    source: null
+                });
+                // 友方判定区延时锦囊：debuff → value<0 → 阻止收益=|value|
+                if (value < 0) {
+                    blockOpportunities.push(Math.abs(value));
+                }
+            }
+        }
+
+        // 2.2 AOE/多目标剩余目标（index 之后的目标，统一化不局限于 AOE）
+        if (Array.isArray(futureTargets) && futureTargets.length > 0 && evalCardKey) {
+            for (let i = index + 1; i < futureTargets.length; i++) {
+                const futureTarget = futureTargets[i];
+                if (!futureTarget || futureTarget.isDead) continue;
+                const value = registry.evaluateCardImpactForTarget(evalCardKey, futureTarget, {
+                    source
+                });
+                // 阻止条件：友方受损（value<0）或 敌方受益（value>0）
+                const isAlly = !this.isEnemy(player, futureTarget);
+                const shouldBlock = (isAlly && value < 0) || (!isAlly && value > 0);
+                if (shouldBlock) {
+                    blockOpportunities.push(Math.abs(value));
+                }
+            }
+        }
+
+        // 3. 末位淘汰：总机会池（当前+未来）按价值降序取 TopN
+        //    threshold = 第 N 名的价值；当前收益 >= threshold → 当前在 TopN 内 → 用
+        if (blockOpportunities.length <= wuxieCount) {
+            // 总机会不超过手牌数，所有都能覆盖，threshold = 0
+            return 0;
+        }
+        // 按价值降序排序，取第 N 名作为 threshold
+        blockOpportunities.sort((a, b) => b - a);
+        return blockOpportunities[wuxieCount - 1] || 0;
+    }
+
+    /**
+     * 无懈可击决策回退（评估基础设施不可用时使用）
+     * 保留原敌我判断逻辑，确保向后兼容
+     * @private
+     */
+    _shouldUseWuxieFallback(player, context) {
+        const { source, target } = context || {};
         if (!target) return false;
         const isTargetAlly = !this.isEnemy(player, target);
         const isSourceEnemy = this.isEnemy(player, source);

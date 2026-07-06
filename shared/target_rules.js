@@ -27,6 +27,8 @@
  * - 多条规则同时适用时 playBonus 累加、clamp 取最值（不互斥）
  * - context 含 owner（卡牌使用者）/ card / gameState 等字段
  * - 杀是总称，包含普通杀(sha)、火杀(huosha)、雷杀(leisha)
+ * - invertForTarget: true 表示该规则命中时，对 target 的效果类型（buff↔debuff）反转；
+ *   用于 wuxie 决策的 target 视角评估（如过河拆桥拆友方判定区的乐不思蜀，从 debuff 反转为 buff）
  */
 (function() {
     'use strict';
@@ -38,6 +40,18 @@
         AVOID: 0.3,
         BAN: 0.1
     });
+
+    // ===== 注入卡牌价值表，用于复用 isDelayTrick 标记（避免硬编码卡牌清单）=====
+    // 兼容浏览器 window.CARD_TABLE 和 Node.js module.exports 两种加载方式
+    const __CARD_TABLE = (typeof window !== 'undefined' && window.CARD_TABLE)
+        || (typeof module !== 'undefined' && module.exports && require('./card_values.js').CARD_TABLE)
+        || {};
+    function isDelayTrickCard(card) {
+        if (!card) return false;
+        const key = card.key || card.name;
+        const entry = __CARD_TABLE[key];
+        return entry?.isDelayTrick === true;
+    }
 
     // ===== 内部辅助：阵营判定（基于身份角色，简化版） =====
     // 三国杀身份场：lord/loyalist 同阵营，rebel 反阵营，traitor 独立
@@ -86,10 +100,11 @@
         return Object.values(target.equipments).filter(e => e).length;
     }
 
-    // 判断判定区是否有乐不思蜀/兵粮寸断
+    // 判断判定区是否有延时类锦囊（乐不思蜀/兵粮寸断/闪电）
+    // 复用 CARD_TABLE 的 isDelayTrick 标记，避免硬编码卡牌清单
     function hasDelayJudge(target) {
         if (!target?.judgeCards || target.judgeCards.length === 0) return false;
-        return target.judgeCards.some(c => c && (c.key === 'lebusishu' || c.key === 'bingliang'));
+        return target.judgeCards.some(c => c && isDelayTrickCard(c));
     }
 
     // 摸牌技能 ID 清单（用于兵粮寸断规则判断目标是否有摸牌技能）
@@ -224,6 +239,16 @@
             },
             modifier: () => ({ playBonus: 1.5, reason: 'shunshou_target_ally_judge' })
         },
+        // 顺手牵羊对判定区有延时锦囊的目标反转标记（用于 wuxie 决策的 target 视角评估）
+        // 不加分，只标记反转：target 被拆掉负面延时锦囊 = 受益，从 debuff 反转为 buff
+        // 与 shunshou_target_ally_judge 独立：后者仅 source 视角选目标用，此规则供 target 视角评估用
+        {
+            id: 'shunshou_judge_invert',
+            cardKey: 'shunshou',
+            priority: 9,
+            condition: (target) => hasDelayJudge(target),
+            modifier: () => ({ invertForTarget: true, reason: 'shunshou_judge_invert' })
+        },
 
         // ============================================
         // ===== 过河拆桥的目标价值（与顺手牵羊对称） =====
@@ -272,6 +297,16 @@
                 return hasDelayJudge(target);
             },
             modifier: () => ({ playBonus: 1.5, reason: 'guohe_target_ally_judge' })
+        },
+        // 过河拆桥对判定区有延时锦囊的目标反转标记（用于 wuxie 决策的 target 视角评估）
+        // 不加分，只标记反转：target 被拆掉负面延时锦囊 = 受益，从 debuff 反转为 buff
+        // 与 guohe_target_ally_judge 独立：后者仅 source 视角选目标用，此规则供 target 视角评估用
+        {
+            id: 'guohe_judge_invert',
+            cardKey: 'guohe',
+            priority: 9,
+            condition: (target) => hasDelayJudge(target),
+            modifier: () => ({ invertForTarget: true, reason: 'guohe_judge_invert' })
         },
 
         // ============================================
