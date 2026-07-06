@@ -63,7 +63,9 @@ export class LuanwuSkill extends LimitedSkill {
         }
 
         // 2. 检查是否还有其他角色（乱武需要至少 1 个其他角色）
-        const otherPlayers = e.players.filter(p => !p.isDead && p.id !== player.id);
+        // 官方规则对齐（细则第285行）：多角色依次响应"从当前回合角色下家开始，逆时针依次结算"
+        // 使用 getCounterClockwiseTargets 从发动者下家开始按座次逆时针排列（与客户端 executeLuanwu / AOETrickSystem 保持一致）
+        const otherPlayers = e.getCounterClockwiseTargets(player);
         if (otherPlayers.length === 0) {
             e.log(`${e.getPlayerLogName(player)} 【乱武】没有其他角色可作用`, 'skill');
             ctx.cancelled = true;
