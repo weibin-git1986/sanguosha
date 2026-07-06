@@ -57,8 +57,13 @@
      */
     const CARD_TABLE = {
         // ===== 基本牌 =====
+        // keepDiminishing: 手牌中同 key 卡牌数量递增时 keepFit 的衰减系数（仅影响 keepFit）
+        // - 第 1 张系数 1.0（原值），第 N 张系数 = 数组第 N-1 项；超出数组长度取最后一项
+        // - 未配置 keepDiminishing 的卡牌不递减（如无中生有越多越好）
+        // - 仅影响 self_play / self_discard / self_keep 场景，不影响 playFit / dismantle / take
         sha:      {
             effectValue: 1.0, playFit: 1.5, keepFit: 0.8,
+            keepDiminishing: [1.0, 0.7, 0.4, 0.2],   // 杀递减较缓（多杀仍可用，丈八蛇矛/南蛮可消耗）
             // 前置组合：出杀前先查找手牌中是否有酒，有则先出酒（酒+杀=2伤害）
             prePlayDependencies: {
                 prePlay: ['jiu'],
@@ -66,22 +71,33 @@
             }
         },
         huosha:   {
-            effectValue: 1.1, playFit: 1.5, keepFit: 0.8,   // 火杀：属性伤害可破藤甲
+            effectValue: 1.1, playFit: 1.5, keepFit: 0.8,
+            keepDiminishing: [1.0, 0.7, 0.4, 0.2],   // 火杀递减（同杀）
             prePlayDependencies: {
                 prePlay: ['jiu'],
                 reason: 'huosha_synergy_jiu'
             }
         },
         leisha:   {
-            effectValue: 1.1, playFit: 1.5, keepFit: 0.8,   // 雷杀：属性伤害
+            effectValue: 1.1, playFit: 1.5, keepFit: 0.8,
+            keepDiminishing: [1.0, 0.7, 0.4, 0.2],   // 雷杀递减（同杀）
             prePlayDependencies: {
                 prePlay: ['jiu'],
                 reason: 'leisha_synergy_jiu'
             }
         },
-        shan:     { effectValue: 1.0, playFit: 0.1, keepFit: 1.5 },   // 闪：出牌阶段不能用
-        tao:      { effectValue: 1.5, playFit: 1.3, keepFit: 1.8 },   // 桃：残血时高价值
-        jiu:      { effectValue: 1.1, playFit: 0.8, keepFit: 0.6 },   // 酒：配合杀使用，价值由组合查找自然提升
+        shan:     {
+            effectValue: 1.0, playFit: 0.1, keepFit: 1.5,
+            keepDiminishing: [1.0, 0.5, 0.2, 0.0]    // 闪递减剧烈：第1张高价值防御，第3张后基本无保存价值
+        },
+        tao:      {
+            effectValue: 1.5, playFit: 1.3, keepFit: 1.8,
+            keepDiminishing: [1.0, 0.6, 0.3, 0.15]   // 桃递减：第1张急救关键，多张时逐渐冗余
+        },
+        jiu:      {
+            effectValue: 1.1, playFit: 0.8, keepFit: 0.6,
+            keepDiminishing: [1.0, 0.5, 0.2, 0.1]    // 酒递减：第2张后组合机会降低
+        },
 
         // ===== 即时锦囊 - 摸牌类 =====
         // effectType: buff=对目标有益，debuff=对目标有害；用于 wuxie 决策的阵营判断
@@ -97,8 +113,14 @@
         jiedao:   { effectValue: 1.0, playFit: 1.2, keepFit: 0.8, effectType: 'debuff' }, // 借刀杀人
 
         // ===== 即时锦囊 - AOE 类 =====
-        nanman:   { effectValue: 1.5, playFit: 1.5, keepFit: 0.7, effectType: 'debuff' }, // 南蛮入侵
-        wanjian:  { effectValue: 1.5, playFit: 1.5, keepFit: 0.7, effectType: 'debuff' }, // 万箭齐发
+        nanman:   {
+            effectValue: 1.5, playFit: 1.5, keepFit: 0.7, effectType: 'debuff',
+            keepDiminishing: [1.0, 0.6, 0.3, 0.15]    // 南蛮递减：第2张后场面上杀已消耗
+        }, // 南蛮入侵
+        wanjian:  {
+            effectValue: 1.5, playFit: 1.5, keepFit: 0.7, effectType: 'debuff',
+            keepDiminishing: [1.0, 0.6, 0.3, 0.15]    // 万箭递减（同南蛮）
+        }, // 万箭齐发
 
         // ===== 即时锦囊 - 群体增益类 =====
         wugu:     { effectValue: 0.5, playFit: 1.0, keepFit: 0.8, effectType: 'buff' },   // 五谷丰登：双方都摸
@@ -106,14 +128,23 @@
 
         // ===== 即时锦囊 - 控制/特殊类 =====
         tiesuo:   { effectValue: 0.5, playFit: 0.8, keepFit: 0.8, effectType: 'debuff' }, // 铁索连环：可重铸
-        wuxie:    { effectValue: 1.5, playFit: 0.2, keepFit: 1.8, effectType: 'buff' },   // 无懈可击：防御关键牌
+        wuxie:    {
+            effectValue: 1.5, playFit: 0.2, keepFit: 1.8, effectType: 'buff',
+            keepDiminishing: [1.0, 0.7, 0.4, 0.2]    // 无懈递减：第2张留存价值降低（机会有限）
+        },   // 无懈可击：防御关键牌
 
         // ===== 延时锦囊 =====
         // isDelayTrick: 标记为延时类锦囊，在判定区时价值反转（正→负）
         // 用于 _evaluateCardForAction 的 dismantle/take 场景阵营感知
         // effectType: 延时锦囊对目标都是 debuff（跳阶段/伤害）
-        lebusishu:{ effectValue: 1.5, playFit: 1.5, keepFit: 1.2, isDelayTrick: true, effectType: 'debuff' }, // 乐不思蜀：跳过出牌
-        bingliang:{ effectValue: 1.5, playFit: 1.5, keepFit: 1.2, isDelayTrick: true, effectType: 'debuff' }, // 兵粮寸断：跳过摸牌
+        lebusishu:{
+            effectValue: 1.5, playFit: 1.5, keepFit: 1.2, isDelayTrick: true, effectType: 'debuff',
+            keepDiminishing: [1.0, 0.6, 0.3, 0.15]    // 乐不思蜀递减：第2张后同目标不可叠加
+        }, // 乐不思蜀：跳过出牌
+        bingliang:{
+            effectValue: 1.5, playFit: 1.5, keepFit: 1.2, isDelayTrick: true, effectType: 'debuff',
+            keepDiminishing: [1.0, 0.6, 0.3, 0.15]    // 兵粮寸断递减（同乐不思蜀）
+        }, // 兵粮寸断：跳过摸牌
         shandian: { effectValue: 0.3, playFit: 0.5, keepFit: 0.5, isDelayTrick: true, effectType: 'debuff' }, // 闪电：随机性强，不留手牌
 
         // ===== 武器装备 =====
@@ -141,14 +172,34 @@
         _default: { effectValue: 1.0, playFit: 1.0, keepFit: 1.0 }
     };
 
+    // ===== 递减机制排序配置 =====
+    // 用于 _getCardOrderInHand：手牌中同 key 卡牌的排序方式，决定"第 N 张"的认定顺序
+    // - order:
+    //   'none'        默认，无排序（按手牌原顺序）
+    //   'byRank'      按点数升序（A=1, ..., K=13）
+    //   'bySuit'      按花色优先级（spade > heart > club > diamond）
+    //   'bySuitAndRank' 花色优先，同花色按点数
+    //   function(a, b) 自定义比较函数（返回负/0/正）
+    // - suitPriority: 花色优先级映射（仅 bySuit / bySuitAndRank 生效）
+    //   官方桥牌顺序：黑桃 > 红桃 > 梅花 > 方块
+    // - rankAscending: true=点数升序，false=降序（仅 byRank / bySuitAndRank 生效）
+    //   升序意味着点数小的先被认定为"第 N 张"，先递减 → 优先消耗小点数牌
+    const KEEP_DIMINISHING_SORT = {
+        order: 'none',
+        suitPriority: { spade: 0, heart: 1, club: 2, diamond: 3 },
+        rankAscending: true
+    };
+
     // 导出（兼容 Node.js 和浏览器环境）
     if (typeof module !== 'undefined' && module.exports) {
         module.exports = {
             CLAMP_PRESETS,
-            CARD_TABLE
+            CARD_TABLE,
+            KEEP_DIMINISHING_SORT
         };
     } else {
         window.CLAMP_PRESETS = CLAMP_PRESETS;
         window.CARD_TABLE = CARD_TABLE;
+        window.KEEP_DIMINISHING_SORT = KEEP_DIMINISHING_SORT;
     }
 })();

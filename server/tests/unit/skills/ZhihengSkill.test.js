@@ -307,8 +307,9 @@ describe('ZhihengSkill - AI 决策', () => {
         const player = makePlayer('p1', { handCards: [c1, c2] });
         const result = skill.aiSelectCard(player, [c1, c2], {}, {});
         // 修复 P0：手牌≤2时只弃价值最低的1张（保留关键牌）
+        // 递减机制：两张相同 sha 时，第 2 张（按 id 排序后者 c2）keepFit 衰减 → 价值更低 → 被弃置
         expect(result.length).toBe(1);
-        expect(result[0].id).toBe('c1');
+        expect(result[0].id).toBe('c2');
     });
 
     it('aiSelectTarget: 制衡无目标 → 返回 null', () => {

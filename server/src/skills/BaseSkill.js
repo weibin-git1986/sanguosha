@@ -683,7 +683,7 @@ export class BaseSkill {
      * @param {Card} card - 卡牌对象
      * @param {Player} [player] - 持有者（保留参数兼容旧调用，基础价值不依赖）
      * @param {object} [gameState] - 场面状态（保留参数兼容旧调用，基础价值不依赖）
-     * @returns {{effectValue: number, playFit: number, keepFit: number}} 卡牌基础维度
+     * @returns {{effectValue: number, playFit: number, keepFit: number, keepDiminishing?: number[]}} 卡牌基础维度
      */
     evaluateCardValue(card, player, gameState) {
         if (!card) return { effectValue: 0, playFit: 0, keepFit: 0 };
@@ -696,6 +696,7 @@ export class BaseSkill {
                 effectValue: entry.effectValue,
                 playFit: entry.playFit,
                 keepFit: entry.keepFit,
+                keepDiminishing: entry.keepDiminishing || null,
                 isDelayTrick: entry.isDelayTrick || false,
                 effectType: entry.effectType || null
             };
@@ -703,11 +704,11 @@ export class BaseSkill {
 
         // 装备牌通用兜底（CARD_TABLE 未定义的装备）
         if (card.type === 'equip') {
-            return { effectValue: 1.5, playFit: 2.0, keepFit: 0.3, isDelayTrick: false, effectType: null };
+            return { effectValue: 1.5, playFit: 2.0, keepFit: 0.3, keepDiminishing: null, isDelayTrick: false, effectType: null };
         }
 
         // 默认兜底
-        return { ...CARD_TABLE._default };
+        return { ...CARD_TABLE._default, keepDiminishing: null };
     }
 
     /**

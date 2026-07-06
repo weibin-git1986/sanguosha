@@ -76,6 +76,8 @@ const __sharedCardValues = __loadSharedData('../../../shared/card_values.js');
 const __sharedTargetRules = __loadSharedData('../../../shared/target_rules.js', {
     CARD_TABLE: __sharedCardValues.CARD_TABLE
 });
+// 递减机制排序配置（全局默认，可通过 _getCardOrderInHand 的 sortOrder 参数覆盖）
+const KEEP_DIMINISHING_SORT = __sharedCardValues.KEEP_DIMINISHING_SORT || { order: 'none' };
 // shared/skills.js 在 window 分支下把数据挂到 window.SharedSkills（嵌套对象），
 // shared/action_weights.js 在 window 分支下把各常量直接挂到 window.xxx，
 // 因此需兼容两种结构：优先取顶层，否则从 SharedSkills 嵌套对象取
@@ -1116,6 +1118,67 @@ export class SkillRegistry {
     }
 
     /**
+     * 获取卡牌在手牌中同 key 卡牌的序号（用于递减机制）
+     *
+     * 排序方式由 KEEP_DIMINISHING_SORT 全局配置或 sortOrder 参数决定：
+     *   - 'none'          默认，无排序（按手牌原顺序）
+     *   - 'byRank'        按点数排序（rankAscending 控制升降序）
+     *   - 'bySuit'        按花色优先级排序（suitPriority 映射）
+     *   - 'bySuitAndRank' 花色优先，同花色按点数
+     *   - function(a,b)   自定义比较函数（返回负/0/正）
+     *
+     * 排序目的：决定哪张牌被认定为"第 1 张"（保留价值最高）、"第 N 张"（优先消耗）。
+     * 例如按点数升序时，小点数牌排在前 → 先递减 → 优先消耗小点数牌。
+     *
+     * @param {Player} player - 持有者
+     * @param {Card} card - 待评估卡牌
+     * @param {string|Function} [sortOrder] - 排序方式覆盖（不传用全局 KEEP_DIMINISHING_SORT.order）
+     * @returns {number} 序号（0-based），手牌中无此卡返回 0
+     */
+    _getCardOrderInHand(player, card, sortOrder) {
+        if (!player?.handCards || !card?.id) return 0;
+        const sameKeyCards = player.handCards.filter(c => c.key === card.key);
+        if (sameKeyCards.length <= 1) return 0;
+
+        const order = sortOrder !== undefined ? sortOrder : KEEP_DIMINISHING_SORT.order;
+
+        // 默认或 'none'：保持手牌原顺序
+        if (!order || order === 'none') {
+            return sameKeyCards.findIndex(c => c.id === card.id);
+        }
+
+        // 自定义比较函数
+        if (typeof order === 'function') {
+            const sorted = [...sameKeyCards].sort(order);
+            return sorted.findIndex(c => c.id === card.id);
+        }
+
+        // 预设排序方式
+        const suitPriority = KEEP_DIMINISHING_SORT.suitPriority || {};
+        const rankAsc = KEEP_DIMINISHING_SORT.rankAscending !== false;
+        const rankDiff = (a, b) => (a.rank || 0) - (b.rank || 0);
+        const suitDiff = (a, b) => (suitPriority[a.suit] ?? 99) - (suitPriority[b.suit] ?? 99);
+
+        let sorted;
+        if (order === 'byRank') {
+            sorted = [...sameKeyCards].sort((a, b) => rankAsc ? rankDiff(a, b) : -rankDiff(a, b));
+        } else if (order === 'bySuit') {
+            sorted = [...sameKeyCards].sort(suitDiff);
+        } else if (order === 'bySuitAndRank') {
+            sorted = [...sameKeyCards].sort((a, b) => {
+                const sd = suitDiff(a, b);
+                if (sd !== 0) return sd;
+                return rankAsc ? rankDiff(a, b) : -rankDiff(a, b);
+            });
+        } else {
+            // 未知 order，回退无排序
+            return sameKeyCards.findIndex(c => c.id === card.id);
+        }
+
+        return sorted.findIndex(c => c.id === card.id);
+    }
+
+    /**
      * 卡牌价值评估内部方法（返回 finalFit 和 value）
      *
      * evaluateCardWithModifiers / evaluateCardFit 的共同实现，
@@ -1139,9 +1202,25 @@ export class SkillRegistry {
         //   value = effectValue × (keepFit + playFit)
         const isKeepScenario = ctx.scenario === 'self_discard' || ctx.scenario === 'self_keep';
         const isSelfPlay = ctx.scenario === 'self_play';
+
+        // 递减机制：手牌中同 key 卡牌数量递增时 keepFit 衰减（仅影响 keep 场景）
+        // - 第 1 张系数 1.0，第 N 张系数 = keepDiminishing[N-1]；超出数组取最后一项
+        // - 未配置 keepDiminishing 的卡牌不递减
+        // - 仅影响 keepFit，不影响 playFit（第 2 张闪当闪打出的价值与第 1 张相同）
+        // - 排序按 card.id（稳定且确定性），保证同一时刻同 key 卡牌序号固定
+        let adjustedKeepFit = base.keepFit;
+        if ((isKeepScenario || isSelfPlay) && Array.isArray(base.keepDiminishing) && base.keepDiminishing.length > 0) {
+            const orderIndex = this._getCardOrderInHand(player, card);
+            const factors = base.keepDiminishing;
+            const factor = orderIndex < factors.length
+                ? factors[orderIndex]
+                : factors[factors.length - 1];
+            adjustedKeepFit = base.keepFit * factor;
+        }
+
         const baseFit = isSelfPlay
-            ? base.keepFit + base.playFit
-            : (isKeepScenario ? base.keepFit : base.playFit);
+            ? adjustedKeepFit + base.playFit
+            : (isKeepScenario ? adjustedKeepFit : base.playFit);
 
         // 收集所有修饰器来源（统一格式，统一合并）
         const cardMods = this.collectCardValueModifiers(player, card, ctx);
