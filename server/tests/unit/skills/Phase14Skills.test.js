@@ -86,6 +86,20 @@ function makeEngine(opts = {}) {
         executeSha: vi.fn().mockResolvedValue({ success: true }),
         loseHpAsync: vi.fn().mockResolvedValue({ success: true }),
         calculateDistance: vi.fn().mockReturnValue(1),
+        // 与 GameEngine.getCounterClockwiseTargets 保持一致：从 fromPlayer 下家开始按座次逆时针排列（不含 fromPlayer，默认跳过死亡）
+        getCounterClockwiseTargets(fromPlayer, includeDead = false) {
+            const startIndex = this.players.indexOf(fromPlayer);
+            if (startIndex === -1) return [];
+            const result = [];
+            for (let i = 1; i < this.players.length; i++) {
+                const idx = (startIndex + i) % this.players.length;
+                const p = this.players[idx];
+                if (includeDead || !p.isDead) {
+                    result.push(p);
+                }
+            }
+            return result;
+        },
         getFormatStateChange: vi.fn().mockReturnValue(''),
         getPlayerLogName: vi.fn((p) => `[${p.name || p.id}]`),
         serializeCard: vi.fn((c) => ({ id: c.id, name: c.name, key: c.key, suit: c.suit, rank: c.rank })),
@@ -492,6 +506,28 @@ describe('乱武 (luanwu) - 发动流程', () => {
         expect(loseHpAsync).toHaveBeenCalled();
         // 旧实现的 dealDamageAsync 不应被调用
         // （虽然 makeEngine 中没有 dealDamageAsync mock,但测试已经验证了正确路径）
+    });
+
+    it('玩家执行顺序：从发动者下家开始逆时针依次结算（细则第285行）', async () => {
+        // 构造 jiaxu 不在 index 0 的座次：[p2, p3, jiaxu, p4]
+        // 发动者 jiaxu 下家为 p4，再逆时针 p2 → p3
+        // 期望执行顺序：p4 → p2 → p3（旧 bug 会按数组顺序 p2 → p3 → p4）
+        const p2 = makePlayer('p2', { name: 'P2', handCards: [] });
+        const p3 = makePlayer('p3', { name: 'P3', handCards: [] });
+        const p4 = makePlayer('p4', { name: 'P4', handCards: [] });
+        const orderEngine = makeEngine({
+            players: [p2, p3, jiaxu, p4],
+            loseHpAsync, executeSha, loseCardsFromHandAsync
+        });
+        orderEngine.skillRegistry.attachToPlayer(jiaxu, ['luanwu']);
+        const s = new LuanwuSkill(LUANWU_META, orderEngine);
+        const ctx = { skillId: 'luanwu' };
+        await s.onActivateSkill(ctx, jiaxu);
+        // 所有人无杀 → 全部 loseHpAsync，校验调用顺序
+        expect(loseHpAsync).toHaveBeenCalledTimes(3);
+        expect(loseHpAsync).toHaveBeenNthCalledWith(1, p4, 1);
+        expect(loseHpAsync).toHaveBeenNthCalledWith(2, p2, 1);
+        expect(loseHpAsync).toHaveBeenNthCalledWith(3, p3, 1);
     });
 
     it('限定技已用 → 不发动', async () => {
