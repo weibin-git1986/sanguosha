@@ -148,25 +148,25 @@
         shandian: { effectValue: 0.5, playFit: 0.5, keepFit: 0.5, isDelayTrick: true, effectType: 'debuff' }, // 闪电：随机性强，不留手牌
 
         // ===== 武器装备 =====
-        zhuge:    { effectValue: 2, playFit: 2.0, keepFit: 0.6 },   // 诸葛连弩：多次出杀
-        qinglong: { effectValue: 1.9, playFit: 2.0, keepFit: 0.5 },   // 青龙偃月刀：续杀
-        zhangba:  { effectValue: 1.8, playFit: 2.0, keepFit: 0.5 },   // 丈八蛇矛：牌转化
-        guanshi:  { effectValue: 2.0, playFit: 2.0, keepFit: 0.6 },   // 贯石斧：强命中
-        qinggang: { effectValue: 1.7, playFit: 2.0, keepFit: 0.5 },   // 青钢剑：无视防具
-        cixiong:  { effectValue: 1.6, playFit: 2.0, keepFit: 0.5 },   // 雌雄双股剑
-        gudingdao:{ effectValue: 1.7, playFit: 2.0, keepFit: 0.5 },   // 古锭刀
-        qilin:    { effectValue: 1.6, playFit: 2.0, keepFit: 0.5 },   // 麒麟弓：击退坐骑
-        zhuque:   { effectValue: 1.9, playFit: 2.0, keepFit: 0.5 },   // 朱雀羽扇
+        zhuge:    { effectValue: 2.5, playFit: 2.0, keepFit: 0.6 },   // 诸葛连弩：攻击距离1.0+多出牌1.5=2.5
+        qinglong: { effectValue: 1.8, playFit: 2.0, keepFit: 0.5 },   // 青龙偃月刀：1.0+1.0(+1出牌)-0.2=1.8
+        zhangba:  { effectValue: 1.5, playFit: 2.0, keepFit: 0.5 },   // 丈八蛇矛：1.0+1.0(出杀)-0.5(两换一)=1.5
+        guanshi:  { effectValue: 1.8, playFit: 2.0, keepFit: 0.6 },   // 贯石斧：1.0+1.0(无视)-0.2=1.8
+        qinggang: { effectValue: 1.9, playFit: 2.0, keepFit: 0.5 },   // 青钢剑：0.9+1.0(无视防具)=1.9
+        cixiong:  { effectValue: 1.7, playFit: 2.0, keepFit: 0.5 },   // 雌雄双股剑：0.9+1.0(抽弃)-0.2=1.7
+        gudingdao:{ effectValue: 1.7, playFit: 2.0, keepFit: 0.5 },   // 古锭刀：0.9+1.0(条件增伤)-0.2=1.7
+        qilin:    { effectValue: 1.7, playFit: 2.0, keepFit: 0.5 },   // 麒麟弓：1.2+0.5(装备破坏)=1.7
+        zhuque:   { effectValue: 1.6, playFit: 2.0, keepFit: 0.5 },   // 朱雀羽扇：1.1+0.5(转化)=1.6
 
         // ===== 防具装备 =====
-        bagua:    { effectValue: 2, playFit: 2.0, keepFit: 0.7 },   // 八卦阵：防御强力
-        renwang:  { effectValue: 2, playFit: 2.0, keepFit: 0.7 },   // 仁王盾：抗黑杀
-        tengjia:  { effectValue: 2.0, playFit: 2.0, keepFit: 0.7 },   // 藤甲：抗南蛮/万箭/普通杀
-        baiyin:   { effectValue: 1.8, playFit: 2.0, keepFit: 0.5 },   // 白银狮子：回血+减伤，可留手牌作回血用
+        bagua:    { effectValue: 1.75, playFit: 2.0, keepFit: 0.7 },   // 八卦阵：1.0(防御)+0.75(期望1.5×0.5)=1.75
+        renwang:  { effectValue: 2.0, playFit: 2.0, keepFit: 0.7 },   // 仁王盾：1.0+1.0(限制卡牌)=2.0
+        tengjia:  { effectValue: 1.75, playFit: 2.0, keepFit: 0.7 },   // 藤甲：1.0+1.0(限制卡牌)-0.25(负面减半)=1.75
+        baiyin:   { effectValue: 1.9, playFit: 2.0, keepFit: 0.5 },   // 白银狮子：1.0+2.0(回血)-0.5(消耗)-0.4(非主动)-0.2(减伤条件)=1.9
 
         // ===== 坐骑装备 =====
-        horsePlus:  { effectValue: 1.5, playFit: 2.0, keepFit: 0.5, keepDiminishing: [1, 0.5] }, // +1马：防御距离
-        horseMinus: { effectValue: 1.5, playFit: 2.0, keepFit: 0.5, keepDiminishing: [1, 0.5] }, // -1马：进攻距离
+        horsePlus:  { effectValue: 2.0, playFit: 2.0, keepFit: 0.5, keepDiminishing: [1, 0.5] }, // +1马：1.0(防御)+1.0(距离相关)=2.0
+        horseMinus: { effectValue: 1.9, playFit: 2.0, keepFit: 0.5, keepDiminishing: [1, 0.5] }, // -1马：0.9(攻击距离)+1.0(距离价值)=1.9
 
         // ===== 默认值（未在表中登记的卡牌）=====
         _default: { effectValue: 1.0, playFit: 1.0, keepFit: 1.0 }
