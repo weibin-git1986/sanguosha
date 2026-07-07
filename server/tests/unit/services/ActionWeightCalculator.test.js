@@ -4,10 +4,11 @@
  * 验证 AI 智能决策框架 Layer 1 - 权重计算器的核心逻辑：
  * 1. calculateEffectValue - 通用效果价值（1 HP=2 Card 汇率）
  * 2. calculateSkillWeight - 技能权重（baseValue + situationalBonus）
- * 3. calculateCardWeight - 卡牌权重（含 AOE / 动态控制子类型）
- * 4. filterTargetsByEffect - 目标筛选（增益→己方，减益→敌方）
- * 5. 控制效果子类型价值（用户硬约束换算原则）
- * 6. 危险血量加成 / 阵营加成 / 风险折扣 / 优先级倍率
+ * 3. filterTargetsByEffect - 目标筛选（增益→己方，减益→敌方，v5 改用 CARD_TABLE.effectType）
+ * 4. 控制效果子类型价值（用户硬约束换算原则）
+ * 5. 危险血量加成 / 阵营加成 / 风险折扣 / 优先级倍率
+ *
+ * v5 变更：calculateCardWeight 已废弃（被系统 B 替代），相关测试已移除
  *
  * 设计依据：.trae/documents/AI智能决策框架设计方案.md v4
  */
@@ -259,89 +260,9 @@ describe('ActionWeightCalculator - calculateSkillWeight', () => {
     });
 });
 
-// ==================== 4. calculateCardWeight ====================
-describe('ActionWeightCalculator - calculateCardWeight', () => {
-    let calc, engine;
-
-    beforeEach(() => {
-        engine = makeEngine();
-        calc = new ActionWeightCalculator(engine);
-    });
-
-    it('sha 给敌人(hp=4) → 2.4(base) + 2.4(effect) + 0(bonus) = 4.8', () => {
-        const player = makePlayer('p1', { faction: 'wei' });
-        const enemy = makePlayer('p2', { faction: 'shu', hp: 4 });
-        const card = makeCard({ key: 'sha' });
-        const w = calc.calculateCardWeight(player, card, { target: enemy });
-        expect(w).toBe(4.8);
-    });
-
-    it('sha 给低血敌人(hp=2) → 2.4 + 3.6 + 1.0(补刀) = 7.0', () => {
-        const player = makePlayer('p1', { faction: 'wei' });
-        const enemy = makePlayer('p2', { faction: 'shu', hp: 2 });
-        const card = makeCard({ key: 'sha' });
-        const w = calc.calculateCardWeight(player, card, { target: enemy });
-        expect(w).toBe(7.0);
-    });
-
-    it('tao 给自己(hp<maxHp) → 2.0(base) + 2.0(effect) + 0.5(缺血) = 4.5', () => {
-        const player = makePlayer('p1', { hp: 2, maxHp: 4 });
-        const card = makeCard({ key: 'tao' });
-        const w = calc.calculateCardWeight(player, card, {});
-        // tao target='self', 无 context.target → effectValue 走 self 分支
-        // effectValue = 1 * 2.0 * 1.0 * 1.5(危险hp) = 3.0
-        // targetBonus = heal + hp<maxHp → +0.5; 但 target 为 undefined → targetBonus=0
-        // 实际：baseValue(2.0) + effectValue(3.0) + targetBonus(0, 无target) = 5.0
-        expect(w).toBe(5.0);
-    });
-
-    it('wuzhong（无目标）→ 2.0(base) + 2.0(draw2) = 4.0', () => {
-        const player = makePlayer('p1');
-        const card = makeCard({ key: 'wuzhong' });
-        const w = calc.calculateCardWeight(player, card, {});
-        expect(w).toBe(4.0);
-    });
-
-    it('nanman（AOE）：2 敌人 - 1 队友 → 0 + (4.8 - 1.8) = 3.0', () => {
-        const player = makePlayer('p1', { faction: 'wei' });
-        const e1 = makePlayer('e1', { faction: 'shu', hp: 4 });
-        const e2 = makePlayer('e2', { faction: 'shu', hp: 4 });
-        const ally = makePlayer('a1', { faction: 'wei', hp: 4 });
-        engine.players = [player, e1, e2, ally];
-        const card = makeCard({ key: 'nanman' });
-        const w = calc.calculateCardWeight(player, card, {});
-        // AOE: enemies damage = 2 * (1*2.0*1.2) = 4.8; allies damage = 1 * (1*2.0*0.9) = 1.8
-        // baseValue(0) + (4.8 - 1.8) + 0 = 3.0
-        expect(w).toBe(3.0);
-    });
-
-    it('tiesuo 给竖置敌人（chained=false）→ 1.0(base) + 1.2(chain) = 2.2', () => {
-        const player = makePlayer('p1', { faction: 'wei' });
-        const enemy = makePlayer('p2', { faction: 'shu', chained: false });
-        const card = makeCard({ key: 'tiesuo' });
-        const w = calc.calculateCardWeight(player, card, { target: enemy });
-        // dynamicSubtype: chained=false → 'chain' → 1.0 * 1.2 = 1.2
-        expect(w).toBe(2.2);
-    });
-
-    it('tiesuo 给横置队友（chained=true）→ 1.0(base) + 0.9(unchain) = 1.9', () => {
-        const player = makePlayer('p1', { faction: 'wei' });
-        const ally = makePlayer('p2', { faction: 'wei', chained: true });
-        const card = makeCard({ key: 'tiesuo' });
-        const w = calc.calculateCardWeight(player, card, { target: ally });
-        // dynamicSubtype: chained=true → 'unchain' → 1.0 * 0.9 = 0.9
-        expect(w).toBe(1.9);
-    });
-
-    it('lebusishu 给敌人 → 3.0(base) + 3.6(skip_play) = 6.6', () => {
-        const player = makePlayer('p1', { faction: 'wei' });
-        const enemy = makePlayer('p2', { faction: 'shu' });
-        const card = makeCard({ key: 'lebusishu' });
-        const w = calc.calculateCardWeight(player, card, { target: enemy });
-        // effectValue = skip_play 3.0 * 1.2 = 3.6
-        expect(w).toBe(6.6);
-    });
-});
+// ==================== 4. calculateCardWeight（已废弃） ====================
+// v5: calculateCardWeight 已废弃，被系统 B 的 evaluateCardWithModifiers / evaluateCardValueForTarget 替代
+// 卡牌权重计算测试已迁移到 SkillRegistry 的相关测试中
 
 // ==================== 5. filterTargetsByEffect ====================
 describe('ActionWeightCalculator - filterTargetsByEffect', () => {

@@ -23,6 +23,7 @@
 
 import { ActionWeightCalculator, ACTION_WEIGHT_CONFIG } from './ActionWeightCalculator.js';
 import { SHA_KEYS } from '../skills/BaseSkill.js';
+import { CARD_TABLE } from '../../../shared/card_values.js';
 
 export class ActionDecisionEngine {
     /**
@@ -137,37 +138,79 @@ export class ActionDecisionEngine {
 
     /**
      * 收集所有可使用的卡牌候选
+     *
+     * v6: 统一用 _getValidCardTargets 获取合法目标列表 + source 视角净收益做权重计算
+     *
+     * 流程：
+     * 1. 复用 _getValidCardTargets 获取合法目标（距离 + 技能双重过滤）
+     *    - 目标为空 → 卡牌不可用，跳过
+     *    - 无目标卡牌：目标列表 = [自己]，数量 1
+     *    - AOE：目标列表 = 所有存活玩家
+     *    - 单目标：目标列表 = 距离+技能过滤后的玩家
+     * 2. 计算权重：
+     *    - AOE：Σ sourceView(所有目标)
+     *    - 单目标/无目标：max(sourceView) 或 sourceView(自己)
+     * 3. 正收益(>0)才加入候选，负收益(≤0)自然跳过
      */
     async _collectCardCandidates(player, context = {}) {
         const candidates = [];
         if (!player.handCards || player.handCards.length === 0) return [];
 
+        const ctx = {
+            ...context,
+            evaluator: player,
+            gameState: context.gameState || this.engine.getGameState?.()
+        };
+
         for (const card of player.handCards) {
             // 跳过无法使用的卡
             if (!this._isCardUsable(player, card, context)) continue;
 
-            // 选最优目标（合法性过滤已在 _selectBestCardTarget 内完成）
-            const target = await this._selectBestCardTarget(player, card, context);
+            const entry = CARD_TABLE[card.key];
+            const isAoe = entry?.isAoe === true;
 
-            // 合法性验证：需要目标的卡牌若无法选到合法目标，跳过（避免无效决策）
-            // needTarget===false / equip 的卡牌不需要目标，target=null 是正常的
-            if (card.needTarget !== false && card.type !== 'equip' && !target) {
-                continue;
+            // 统一复用基础设施获取合法目标列表
+            const validTargets = this._getValidCardTargets(player, card);
+            if (validTargets.length === 0) continue;  // 无合法目标 → 卡牌不可用
+
+            let weight;
+            let target = null;
+
+            if (isAoe) {
+                // AOE：累加所有合法目标的 source 视角净收益
+                weight = 0;
+                for (const t of validTargets) {
+                    weight += this._evaluateCardNetValue(card, player, t, ctx);
+                }
+            } else if (card.needTarget === false || card.type === 'equip') {
+                // 无目标卡牌：目标是自己（validTargets = [player]），取 sourceView(自己)
+                weight = this._evaluateCardNetValue(card, player, player, ctx);
+            } else {
+                // 单目标卡牌：在合法目标中选 sourceView 最大的
+                if (card.key === 'tiesuo') {
+                    // 铁索连环走专用逻辑选目标
+                    target = this._selectTiesuoTarget(player, validTargets);
+                    if (!target) continue;
+                    weight = this._evaluateCardNetValue(card, player, target, ctx);
+                } else if (card.key === 'jiedao') {
+                    // 借刀杀人：选第一个有武器的目标
+                    target = validTargets[0];
+                    weight = this._evaluateCardNetValue(card, player, target, ctx);
+                } else {
+                    // 通用单目标：遍历合法目标取 sourceView 最大值
+                    let bestValue = -Infinity;
+                    for (const t of validTargets) {
+                        const v = this._evaluateCardNetValue(card, player, t, ctx);
+                        if (v > bestValue) {
+                            bestValue = v;
+                            target = t;
+                        }
+                    }
+                    weight = bestValue;
+                }
             }
 
-            // 目标筛选器：增益→己方，减益→敌方（用户硬约束）
-            if (target) {
-                const filtered = this.calculator.filterTargetsByEffect(
-                    player, card.key, [target], true
-                );
-                if (filtered.length === 0) continue;
-            }
-
-            const weight = this.calculator.calculateCardWeight(player, card, {
-                ...context, target
-            });
-
-            // 卡牌风险阈值过滤（低风险，不设阈值）
+            // source 视角净收益 <= 0 → 不用（替代 _filterCardTargets 阵营过滤）
             if (weight <= 0) continue;
 
             const decision = {
@@ -231,63 +274,59 @@ export class ActionDecisionEngine {
     // ==================== 目标选择 ====================
 
     /**
-     * 选最优卡牌目标
+     * 获取卡牌的合法目标列表（统一基础设施，_selectBestCardTarget / _collectCardCandidates 共用）
      *
-     * 三层处理：
-     * 1. 合法性过滤（复用现有基础设施，不重复造轮子）：
-     *    a. GameEngine.getValidTargets → 距离合法性（杀范围/顺手牵羊/兵粮寸断距离=1/奇才无视距离）
-     *    b. SkillRegistry.canBeTargetedByCard → 技能合法性（帷幕/空城等过滤）
-     * 2. 阵营过滤：filterTargetsByEffect（增益→己方，减益→敌方）
-     * 3. 价值排序：evaluateCardValueForTarget（target_rules 表驱动）
+     * 两层合法性过滤：
+     * 1. 距离合法性：GameEngine.getValidTargets（杀范围/顺手牵羊/兵粮寸断距离=1/奇才无视距离）
+     * 2. 技能合法性：SkillRegistry.canBeTargetedByCard（帷幕/空城等过滤）
      *
-     * 无目标卡牌（needTarget===false / equip）：返回 null
-     * 铁索连环（双目标）/ 借刀杀人（需武器）：走专用逻辑
+     * 目标池确定规则：
+     * - AOE 卡牌（isAoe: true）：所有存活玩家（包括自己）
+     * - 无目标卡牌（needTarget===false / equip）：目标为自己
+     * - 铁索连环：所有其他存活玩家（无距离限制，由 _selectTiesuoTarget 专用逻辑选目标）
+     * - 借刀杀人：有武器的其他存活玩家
+     * - 其他单目标卡牌：getValidTargets 距离过滤后的其他玩家
+     *
+     * @returns {Player[]} 合法目标列表，空数组表示无合法目标（卡牌不可用）
      */
-    async _selectBestCardTarget(player, card, context) {
-        const aiBrain = this.engine.aiBrain;
-        if (!aiBrain) return null;
+    _getValidCardTargets(player, card) {
+        const registry = this.engine.skillRegistry;
+        const entry = CARD_TABLE[card.key];
+        const isAoe = entry?.isAoe === true;
 
-        // 无目标卡牌：用卡牌自身元数据判断，不硬编码卡牌清单
-        // needTarget===false 涵盖 wuzhong/tao/jiu/taoyuan/wugu/nanman/wanjian/shandian/wuxie/shan
-        if (card.needTarget === false || card.type === 'equip') {
-            return null;
-        }
-
-        // 铁索连环是双目标卡牌，走专用逻辑（无距离限制）
-        if (card.key === 'tiesuo') {
-            const candidates = this.engine.players.filter(p =>
+        // ===== 1. 确定初始候选池 =====
+        let candidates;
+        if (isAoe) {
+            // AOE：所有存活玩家（包括自己）
+            candidates = this.engine.players.filter(p => !p.isDead);
+        } else if (card.needTarget === false || card.type === 'equip') {
+            // 无目标卡牌：目标是自己
+            candidates = [player];
+        } else if (card.key === 'tiesuo') {
+            // 铁索连环：所有其他存活玩家（无距离限制）
+            candidates = this.engine.players.filter(p =>
                 !p.isDead && p.id !== player.id
             );
-            return this._selectTiesuoTarget(player, candidates);
-        }
-
-        // 借刀杀人需选有武器的目标，走专用逻辑（武器是硬性前置条件，不是价值排序）
-        if (card.key === 'jiedao') {
-            const candidates = this.engine.players.filter(p =>
+        } else if (card.key === 'jiedao') {
+            // 借刀杀人：有武器的其他存活玩家
+            candidates = this.engine.players.filter(p =>
                 !p.isDead && p.id !== player.id && p.equipments?.weapon
             );
-            return candidates[0] || null;
+        } else {
+            // 单目标卡牌：复用 GameEngine.getValidTargets 做距离合法性过滤
+            const validTargets = (typeof this.engine.getValidTargets === 'function')
+                ? this.engine.getValidTargets(player.id, card.key, card)
+                : [];
+            if (validTargets.length === 0) return [];
+            const validTargetIds = new Set(validTargets.map(t => t.id));
+            candidates = this.engine.players.filter(p =>
+                !p.isDead && p.id !== player.id && validTargetIds.has(p.id)
+            );
         }
 
-        // ===== 单目标卡牌：先合法性过滤，再价值排序 =====
-        const registry = this.engine.skillRegistry;
+        if (candidates.length === 0) return [];
 
-        // 合法性过滤层 1：复用 GameEngine.getValidTargets（距离合法性）
-        // getValidTargets 内部处理：杀/火杀/雷杀攻击范围、顺手牵羊/兵粮寸断距离=1、奇才 noDistanceLimit
-        const validTargets = (typeof this.engine.getValidTargets === 'function')
-            ? this.engine.getValidTargets(player.id, card.key, card)
-            : [];
-        if (validTargets.length === 0) return null;  // 无距离合法目标
-        const validTargetIds = new Set(validTargets.map(t => t.id));
-
-        // 候选池：距离合法的玩家
-        let candidates = this.engine.players.filter(p =>
-            !p.isDead && p.id !== player.id && validTargetIds.has(p.id)
-        );
-        if (candidates.length === 0) return null;
-
-        // 合法性过滤层 2：复用 SkillRegistry.canBeTargetedByCard（技能合法性）
-        // 过滤帷幕/空城等锁定技保护的目标，避免决策层选出会被执行层拒绝的目标
+        // ===== 2. 技能合法性过滤：帷幕/空城等锁定技保护 =====
         if (registry && typeof registry.canBeTargetedByCard === 'function') {
             candidates = candidates.filter(t => {
                 try {
@@ -298,37 +337,8 @@ export class ActionDecisionEngine {
                 }
             });
         }
-        if (candidates.length === 0) return null;  // 距离合法但被技能过滤
 
-        // 短路：只有 1 个合法目标时直接返回，无需评估
-        if (candidates.length === 1) return candidates[0];
-
-        // 价值排序：在合法候选池上选最优
-        if (!registry || typeof registry.evaluateCardValueForTarget !== 'function') {
-            // 兜底：无 registry 时选第一个敌人
-            const enemies = candidates.filter(t => aiBrain.isEnemy(player, t));
-            return enemies[0] || candidates[0];
-        }
-
-        const ctx = {
-            evaluator: player,
-            gameState: this.engine.getGameState?.()
-        };
-        let bestTarget = null;
-        let bestValue = -Infinity;
-        for (const target of candidates) {
-            try {
-                const value = registry.evaluateCardValueForTarget(card, player, target, ctx);
-                if (value > bestValue) {
-                    bestValue = value;
-                    bestTarget = target;
-                }
-            } catch (e) {
-                // 单个目标评估失败不阻塞，跳过该目标
-                console.warn(`[ActionDecisionEngine] evaluateCardValueForTarget failed for ${card.key} → ${target.id}:`, e?.message || e);
-            }
-        }
-        return bestTarget;
+        return candidates;
     }
 
     _selectTiesuoTarget(player, candidates) {
@@ -344,6 +354,47 @@ export class ActionDecisionEngine {
         );
         if (chainedAllies.length > 0) return chainedAllies[0];
         return null;
+    }
+
+    /**
+     * 计算 source 视角净收益（统一价值口径）
+     *
+     * 基于 evaluateCardImpactForTarget 的 target 视角带符号值，做阵营反转：
+     *   sourceView = isEnemy ? -targetView : targetView
+     *
+     * 语义：
+     * - 正值：对 source 是收益（敌人受损/队友受益/自己受益）
+     * - 负值：对 source 是损失（队友受损/敌人受益）
+     *
+     * 统一覆盖：
+     * - 杀→敌人：+2.9（收益）  杀→队友：-1.4（损失，自然不选）
+     * - 桃园→队友：+2.0       桃园→敌人：-2.0（自然不对敌人用）
+     * - 铁索→竖置敌人：+2.1   铁索→横置队友：+2.3（均正收益，选最大的）
+     *
+     * @returns {number} source 视角净收益，>0 表示值得用
+     */
+    _evaluateCardNetValue(card, source, target, context = {}) {
+        const registry = this.engine.skillRegistry;
+        if (!registry || typeof registry.evaluateCardImpactForTarget !== 'function') {
+            // 兜底：registry 不可用时给默认值
+            return 1.0;
+        }
+        try {
+            const ctx = {
+                ...context,
+                evaluator: source,
+                gameState: context.gameState || this.engine.getGameState?.()
+            };
+            // target 视角带符号值：正值=受益，负值=受损
+            const targetView = registry.evaluateCardImpactForTarget(card, target, ctx);
+            // source 视角：敌人受损=收益(+), 队友受损=损失(-), 敌人受益=损失(-), 队友受益=收益(+)
+            const aiBrain = this.engine.aiBrain;
+            const isEnemy = aiBrain && aiBrain.isEnemy(source, target);
+            return isEnemy ? -targetView : targetView;
+        } catch (e) {
+            console.warn(`[ActionDecisionEngine] _evaluateCardNetValue failed for ${card?.key} → ${target?.id}:`, e?.message || e);
+            return 0;
+        }
     }
 
     _selectDefaultTarget(player, skillId, candidates) {

@@ -5,10 +5,12 @@
  *
  * 职责：
  * 1. 计算技能权重（calculateSkillWeight）
- * 2. 计算卡牌权重（calculateCardWeight）
- * 3. 通用效果价值计算（calculateEffectValue，按 1 HP=2 Card 汇率）
- * 4. 目标筛选器（filterTargetsByEffect，增益→己方，减益→敌方）
- * 5. 控制效果子类型价值（按 CONTROL_SUBTYPE_VALUES）
+ * 2. 通用效果价值计算（calculateEffectValue，按 1 HP=2 Card 汇率）
+ * 3. 目标筛选器（filterTargetsByEffect，增益→己方，减益→敌方）
+ * 4. 控制效果子类型价值（按 CONTROL_SUBTYPE_VALUES）
+ *
+ * v5 变更：卡牌权重计算已迁移到系统 B（SkillRegistry.evaluateCardWithModifiers /
+ *          evaluateCardValueForTarget），本类不再负责卡牌权重计算。
  *
  * 权重单位：EVU（Effect Value Unit）
  *   - 1 Card = 1.0 EVU
@@ -21,9 +23,9 @@ import {
     ACTION_WEIGHT_CONFIG,
     CONTROL_SUBTYPE_VALUES,
     EFFECT_CATEGORY_REGISTRY,
-    CARD_EFFECT_MAP,
     SKILL_BASE_VALUES
 } from '../../../shared/action_weights.js';
+import { CARD_TABLE } from '../../../shared/card_values.js';
 
 export class ActionWeightCalculator {
     /**
@@ -61,52 +63,8 @@ export class ActionWeightCalculator {
         return (baseValue + situationalBonus) * identityMult * riskFactor * priorityFactor;
     }
 
-    // ==================== 卡牌权重 ====================
-
-    /**
-     * 计算卡牌权重
-     * @param {Player} player - AI 玩家
-     * @param {object} card - 卡牌对象（含 key/id）
-     * @param {object} context - 决策上下文（含 target）
-     * @returns {number} 权重分数（EVU）
-     */
-    calculateCardWeight(player, card, context = {}) {
-        const cfg = ACTION_WEIGHT_CONFIG;
-        const cardEffect = CARD_EFFECT_MAP[card.key] || {
-            baseValue: 1.0, effectType: 'fixed', fixedValue: 1.0, target: 'any'
-        };
-        const baseValue = cardEffect.baseValue;
-
-        let effectValue = 0;
-        const target = context.target;
-
-        if (cardEffect.isAoe) {
-            // AOE：累加所有敌人效果 - 累加所有友军损失
-            effectValue = this._calculateAoeValue(player, cardEffect);
-        } else if (cardEffect.target === 'self') {
-            effectValue = this.calculateEffectValue(
-                cardEffect.effectType, cardEffect.amount || cardEffect.fixedValue,
-                player, false, true, { controlSubtype: cardEffect.controlSubtype }
-            );
-        } else if (cardEffect.target === 'enemy' && target) {
-            effectValue = this.calculateEffectValue(
-                cardEffect.effectType, cardEffect.amount || cardEffect.fixedValue,
-                target, true, false, { controlSubtype: cardEffect.controlSubtype }
-            );
-        } else if (cardEffect.target === 'any' && target) {
-            // 铁索连环等：目标可能是敌人也可能是队友
-            const isEnemy = this.engine.aiBrain.isEnemy(player, target);
-            const isSelf = target.id === player.id;
-            effectValue = this.calculateEffectValue(
-                cardEffect.effectType, cardEffect.amount || cardEffect.fixedValue,
-                target, isEnemy, isSelf,
-                { controlSubtype: this._resolveDynamicSubtype(cardEffect, target) }
-            );
-        }
-
-        const targetBonus = target ? this._getTargetBonus(player, target, cardEffect) : 0;
-        return baseValue + effectValue + targetBonus;
-    }
+    // v5: calculateCardWeight 已废弃，被系统 B 的 evaluateCardWithModifiers / evaluateCardValueForTarget 替代
+    // 详见 SkillRegistry.evaluateCardWithModifiers / evaluateCardValueForTarget
 
     // ==================== 通用效果价值计算 ====================
 
@@ -194,21 +152,14 @@ export class ActionWeightCalculator {
     }
 
     _filterCardTargets(player, cardKey, candidates) {
-        const cardEffect = CARD_EFFECT_MAP[cardKey];
-        if (!cardEffect) return candidates;
-        const target = cardEffect.target;
-        if (target === 'self') {
-            return candidates.filter(t => t.id === player.id);
-        }
-        if (target === 'enemy' || target === 'all_enemies') {
-            return candidates.filter(t => this.engine.aiBrain.isEnemy(player, t));
-        }
-        if (target === 'all_allies') {
-            return candidates.filter(t =>
-                t.id === player.id || !this.engine.aiBrain.isEnemy(player, t)
-            );
-        }
-        return candidates; // 'all' / 'any' 不筛选
+        // v5: 改用 CARD_TABLE 驱动阵营过滤（替代 CARD_EFFECT_MAP.target）
+        // 优先使用 filterSide 字段覆盖，否则根据 effectType 推断 side
+        const entry = CARD_TABLE[cardKey];
+        const side = entry?.filterSide
+            || (entry?.effectType === 'debuff' ? 'enemy'
+                : entry?.effectType === 'buff' ? 'ally'
+                : 'self');
+        return this._filterBySide(player, candidates, side);
     }
 
     _filterBySide(player, candidates, side) {
@@ -290,87 +241,9 @@ export class ActionWeightCalculator {
         return Math.max(0, excess);
     }
 
-    /**
-     * AOE 效果价值计算
-     *
-     * 区分有益/有害效果（修复语义反转 bug）：
-     * - 有害效果（damage）：敌人受伤=正收益(+)，友军受伤=负收益(-)，发动者自己不受影响（AOE 伤害不含自己）
-     * - 有益效果（heal/draw）：友军获益=正收益(+)，自己获益=正收益(+)，敌人获益=负收益(-)
-     *   （五谷丰登/桃园结义包含发动者自己）
-     */
-    _calculateAoeValue(player, cardEffect) {
-        const aiBrain = this.engine.aiBrain;
-        const enemies = aiBrain ? aiBrain.getEnemies(player) : [];
-        const allies = aiBrain ? aiBrain.getAllies(player).filter(a => a.id !== player.id) : [];
-
-        // 判断效果是有益还是有害
-        const isBeneficial = ['heal', 'draw', 'buff'].includes(cardEffect.effectType);
-
-        let value = 0;
-        if (isBeneficial) {
-            // 有益效果（五谷/桃园）：友军+、自己+、敌人-
-            for (const a of allies) {
-                value += this.calculateEffectValue(
-                    cardEffect.effectType, cardEffect.amount, a, false, false,
-                    { controlSubtype: cardEffect.controlSubtype }
-                );
-            }
-            // 发动者自己也受益
-            value += this.calculateEffectValue(
-                cardEffect.effectType, cardEffect.amount, player, false, true,
-                { controlSubtype: cardEffect.controlSubtype }
-            );
-            for (const e of enemies) {
-                value -= this.calculateEffectValue(
-                    cardEffect.effectType, cardEffect.amount, e, true, false,
-                    { controlSubtype: cardEffect.controlSubtype }
-                );
-            }
-        } else {
-            // 有害效果（南蛮/万箭）：敌人+、友军-、自己不受影响
-            for (const e of enemies) {
-                value += this.calculateEffectValue(
-                    cardEffect.effectType, cardEffect.amount, e, true, false,
-                    { controlSubtype: cardEffect.controlSubtype }
-                );
-            }
-            for (const a of allies) {
-                value -= this.calculateEffectValue(
-                    cardEffect.effectType, cardEffect.amount, a, false, false,
-                    { controlSubtype: cardEffect.controlSubtype }
-                );
-            }
-        }
-        return value;
-    }
-
-    /**
-     * 目标情境加成
-     */
-    _getTargetBonus(player, target, cardEffect) {
-        let bonus = 0;
-        if (cardEffect.effectType === 'damage') {
-            // 敌人低血补刀加成
-            if (target.hp <= 2) bonus += 1.0;
-            if (target.hp <= 1) bonus += 2.0;
-        }
-        if (cardEffect.effectType === 'heal') {
-            // 队友缺血治疗加成
-            if (target.hp < target.maxHp) bonus += 0.5;
-        }
-        return bonus;
-    }
-
-    /**
-     * 解析动态控制子类型（铁索连环：竖置→chain，横置→unchain）
-     */
-    _resolveDynamicSubtype(cardEffect, target) {
-        if (!cardEffect.dynamicSubtype) return cardEffect.controlSubtype;
-        if (cardEffect.effectType === 'control') {
-            return target.chained ? 'unchain' : 'chain';
-        }
-        return cardEffect.controlSubtype;
-    }
+    // v5: _calculateAoeValue 已废弃，被系统 B 的 evaluateCardValueForTarget 累加方式替代
+    // v5: _getTargetBonus 已废弃，被 target_rules 完全覆盖
+    // v5: _resolveDynamicSubtype 已废弃（仅被已废弃的 calculateCardWeight 调用）
 
     /**
      * 默认效果列表（根据 effectCategory 生成单效果）
@@ -420,4 +293,4 @@ export class ActionWeightCalculator {
     }
 }
 
-export { ACTION_WEIGHT_CONFIG, CONTROL_SUBTYPE_VALUES, EFFECT_CATEGORY_REGISTRY, CARD_EFFECT_MAP, SKILL_BASE_VALUES };
+export { ACTION_WEIGHT_CONFIG, CONTROL_SUBTYPE_VALUES, EFFECT_CATEGORY_REGISTRY, SKILL_BASE_VALUES };

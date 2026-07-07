@@ -62,7 +62,7 @@
         // - 未配置 keepDiminishing 的卡牌不递减（如无中生有越多越好）
         // - 仅影响 self_play / self_discard / self_keep 场景，不影响 playFit / dismantle / take
         sha:      {
-            effectValue: 1.0, playFit: 1.4, keepFit: 0.7,
+            effectValue: 1.0, playFit: 1.4, keepFit: 0.7, effectType: 'debuff',
             keepDiminishing: [1.0, 0.7, 0.4, 0.2],   // 杀递减较缓（多杀仍可用，丈八蛇矛/南蛮可消耗）
             // 前置组合：出杀前先查找手牌中是否有酒，有则先出酒（酒+杀=2伤害）
             prePlayDependencies: {
@@ -71,7 +71,7 @@
             }
         },
         huosha:   {
-            effectValue: 1.05, playFit: 1.4, keepFit: 0.7,
+            effectValue: 1.05, playFit: 1.4, keepFit: 0.7, effectType: 'debuff',
             keepDiminishing: [1.0, 0.7, 0.4, 0.2],   // 火杀递减（同杀）
             prePlayDependencies: {
                 prePlay: ['jiu'],
@@ -79,7 +79,7 @@
             }
         },
         leisha:   {
-            effectValue: 1.05, playFit: 1.4, keepFit: 0.7,
+            effectValue: 1.05, playFit: 1.4, keepFit: 0.7, effectType: 'debuff',
             keepDiminishing: [1.0, 0.7, 0.4, 0.2],   // 雷杀递减（同杀）
             prePlayDependencies: {
                 prePlay: ['jiu'],
@@ -113,21 +113,25 @@
         jiedao:   { effectValue: 1.1, playFit: 1.5, keepFit: 0.7, effectType: 'debuff' }, // 借刀杀人
 
         // ===== 即时锦囊 - AOE 类 =====
+        // isAoe: true 标记为群体效果卡牌，权重计算需遍历所有玩家累加 source 视角净收益
         nanman:   {
-            effectValue: 1.4, playFit: 1.2, keepFit: 0.9, effectType: 'debuff',
+            effectValue: 1.4, playFit: 1.2, keepFit: 0.9, effectType: 'debuff', isAoe: true,
             keepDiminishing: [1.0, 0.6, 0.3, 0.15]    // 南蛮递减：第2张后场面上杀已消耗
         }, // 南蛮入侵
         wanjian:  {
-            effectValue: 1.4, playFit: 1.2, keepFit: 0.9, effectType: 'debuff',
+            effectValue: 1.4, playFit: 1.2, keepFit: 0.9, effectType: 'debuff', isAoe: true,
             keepDiminishing: [1.0, 0.6, 0.3, 0.15]    // 万箭递减（同南蛮）
         }, // 万箭齐发
 
         // ===== 即时锦囊 - 群体增益类 =====
-        wugu:     { effectValue: 1.1, playFit: 1.0, keepFit: 0.8, effectType: 'buff' },   // 五谷丰登：双方都摸
-        taoyuan:  { effectValue: 1, playFit: 1.0, keepFit: 0.8, effectType: 'buff' },   // 桃园结义：双方都回血
+        wugu:     { effectValue: 1.1, playFit: 1.0, keepFit: 0.8, effectType: 'buff', isAoe: true },   // 五谷丰登：双方都摸
+        taoyuan:  { effectValue: 1, playFit: 1.0, keepFit: 0.8, effectType: 'buff', isAoe: true },   // 桃园结义：双方都回血
 
         // ===== 即时锦囊 - 控制/特殊类 =====
-        tiesuo:   { effectValue: 1, playFit: 1.1, keepFit: 0.8, effectType: 'debuff' }, // 铁索连环：可重铸
+        // filterSide: 阵营过滤覆盖字段（优先于 effectType 推断）
+        //   - 未设置时：_filterCardTargets 根据 effectType 推断（debuff→enemy, buff→ally, 无→self）
+        //   - 'any'：跳过阵营过滤（铁索连环可横置敌人也可解除队友横置，目标由价值评估决定）
+        tiesuo:   { effectValue: 1, playFit: 1.1, keepFit: 0.8, effectType: 'debuff', filterSide: 'any' }, // 铁索连环：可重铸
         wuxie:    {
             effectValue: 1.4, playFit: 0.8, keepFit: 1.6, effectType: 'buff',
             keepDiminishing: [1.0, 0.7, 0.4, 0.2]    // 无懈递减：第2张留存价值降低（机会有限）

@@ -358,6 +358,8 @@
             modifier: () => ({ playBonus: 1.0, reason: 'tiesuo_target_vertical_enemy' })
         },
         // 铁索连环对横置队友提权（解除队友横置状态，避免被传递伤害）
+        // invertForTarget: true 标记对 target 而言是"受益"（解除横置），从 debuff 反转为 buff
+        // 用于 target 视角评估：sourceView = isEnemy ? -targetView : targetView，正确得到正值（收益）
         {
             id: 'tiesuo_target_chained_ally',
             cardKey: 'tiesuo',
@@ -366,7 +368,7 @@
                 if (!isAlly(context?.owner, target)) return false;
                 return target && target.chained === true;
             },
-            modifier: () => ({ playBonus: 1.2, reason: 'tiesuo_target_chained_ally' })
+            modifier: () => ({ playBonus: 1.2, invertForTarget: true, reason: 'tiesuo_target_chained_ally' })
         },
         // 铁索连环对藤甲敌人额外提权（藤甲受火伤+1，连接后传火伤收益大）
         // 与 tiesuo_target_vertical_enemy 叠加：竖置藤甲敌人总 +1.5

@@ -150,7 +150,8 @@
         HEAL_ONE: 2.0,
         DAMAGE_ONE: 2.0,
         DISCARD_ONE: 1.0,
-        STEAL_ONE: 1.0,
+        STEAL_ONE: 2.0,
+        HLIMIT_REDUCE_ONE: 3.0,
 
         // 修饰符
         ATTACK_DISTANCE_BASE: 0.8,
@@ -219,57 +220,9 @@
         neutral_utility:  { side: 'any', effectType: 'fixed', fixedValue: 1.5 }
     };
 
-    /**
-     * 卡牌效果映射表
-     *
-     * 统一替换 AIBrain.getCardValue 和 executeAntiWasteStrategy.baseValue 两份重复价值表。
-     * 字段说明：
-     *   - baseValue   : 卡牌固有价值（EVU）
-     *   - effectType  : 效果类型（heal/damage/draw/discard/control/fixed）
-     *   - amount      : 效果数量
-     *   - target      : 目标类型（self/enemy/all_enemies/all_allies/all/any）
-     *   - isAoe       : 是否 AOE
-     *   - controlSubtype : 控制子类型（控制类专用）
-     *   - dynamicSubtype : 子类型动态判断（如铁索连环）
-     *   - isFire      : 是否火焰伤害
-     */
-    const CARD_EFFECT_MAP = {
-        // 基础牌
-        sha:      { baseValue: 2.4, effectType: 'damage',  amount: 1, target: 'enemy' },
-        shan:     { baseValue: 1.0, effectType: 'fixed',   fixedValue: 1.0, target: 'self' },
-        tao:      { baseValue: 2.0, effectType: 'heal',    amount: 1, target: 'self' },
-        jiu:      { baseValue: 1.5, effectType: 'fixed',   fixedValue: 1.5, target: 'self' },
-
-        // 即时锦囊 - 摸牌类
-        wuzhong:  { baseValue: 2.0, effectType: 'draw',    amount: 2, target: 'self' },
-
-        // 即时锦囊 - AOE 伤害类
-        nanman:   { baseValue: 0,   effectType: 'damage',  amount: 1, target: 'all_enemies', isAoe: true },
-        wanjian:  { baseValue: 0,   effectType: 'damage',  amount: 1, target: 'all_enemies', isAoe: true },
-
-        // 即时锦囊 - 单体伤害类
-        juedou:   { baseValue: 2.4, effectType: 'damage',  amount: 1, target: 'enemy' },
-        huogong:  { baseValue: 2.4, effectType: 'damage',  amount: 1, target: 'enemy', isFire: true },
-
-        // 即时锦囊 - 弃牌/获取类
-        guohe:    { baseValue: 1.2, effectType: 'discard', amount: 1, target: 'enemy' },
-        shunshou: { baseValue: 1.2, effectType: 'draw',    amount: 1, target: 'self', fromEnemy: true },
-
-        // 延时锦囊 - 控制类
-        lebusishu:{ baseValue: 3.0, effectType: 'control', target: 'enemy', controlSubtype: 'skip_play' },
-        bingliang:{ baseValue: 2.0, effectType: 'control', target: 'enemy', controlSubtype: 'skip_draw' },
-        tiesuo:   { baseValue: 1.0, effectType: 'control', target: 'any',   dynamicSubtype: true },
-
-        // 即时锦囊 - 借刀
-        jiedao:   { baseValue: 2.0, effectType: 'damage',  amount: 1, target: 'enemy' },
-
-        // 即时锦囊 - 群体增益
-        wugu:     { baseValue: 1.5, effectType: 'draw',    amount: 1, target: 'all', isAoe: true },
-        taoyuan:  { baseValue: 1.5, effectType: 'heal',    amount: 1, target: 'all_allies', isAoe: true },
-
-        // 装备牌
-        equip:    { baseValue: 1.5, effectType: 'fixed',   fixedValue: 1.5, target: 'self' }
-    };
+    // v5: CARD_EFFECT_MAP 已废弃，被 card_values.js 的 CARD_TABLE 完全替代
+    // 卡牌权重计算改用系统 B（SkillRegistry.evaluateCardWithModifiers / evaluateCardValueForTarget）
+    // 卡牌阵营过滤改用 CARD_TABLE.effectType（详见 ActionWeightCalculator._filterCardTargets）
 
     /**
      * 技能 baseValue 重算表（单位 EVU，2026-07-07 按 VALUE_COMPOSITION_RULES 重算）
@@ -293,41 +246,41 @@
         jizhi: 1.0,           // 用锦囊摸1张 = 1.0
         lianying: 1.0,        // 空手牌摸1张 = 1.0
         biyue: 1.0,           // 回合结束摸1张 = 1.0
-        songwei: 1.0,         // 魏判定黑则摸1（触发即摸1，判定概率属触发条件不计）
-        luoying: 1.0,         // 收弃牌中的梅花 = 摸1 = 1.0
+        songwei: 1.0,         // 魏判定黑则摸1 = 1.0
+        luoying: 1.0,         // 收弃牌中的梅花 = 获取1 = 1.0
         yingzi: 1.0,          // 摸牌阶段+1 = 1.0
-        jianxiong: 1.0,       // 受伤后获伤害牌 = 获1 = 1.0
-        huangtian: 1.0,       // 收群势力闪/闪电 = 获1 = 1.0（主公技，势力盟友属常规配置）
+        jianxiong: 1.0,       // 受伤后获伤害牌（已使用进弃牌堆）= 获取1 = 1.0
+        huangtian: 1.0,       // 收群势力闪/闪电 = 获取1 = 1.0
         jingce: 1.8,          // 用牌≥体力摸2张 = 2.0 - 0.2(限制性条件)
-        xiaoji: 2.0,          // 失装备摸2张 = 2.0（失装备属常见触发）
-        yiji: 2.0,            // 受伤摸2张 = 2.0（受伤属常见触发）
-        rende: 2.0,           // 给牌+回1血 = 回1血 2.0（给牌为团队内转移，净值为0）
-        zhiheng: 2.0,         // 弃牌换等量 = 摸2 = 2.0（弃牌代价由 riskLevel 处理）
-        kurou: 2.0,           // 失1血摸2张 = 摸2 = 2.0（HP代价由 riskLevel 处理）
+        xiaoji: 2.0,          // 失装备摸2张 = 2.0
+        yiji: 2.0,            // 受伤摸2张 = 2.0
+        rende: 2.0,           // 给牌(团队转移净值0)+回1血(2.0) = 2.0
+        zhiheng: 2.0,         // 弃牌换等量 ≈ 摸2 = 2.0
+        kurou: 1.5,           // 失1血摸2张 = 2.0 - 0.5(代价) = 1.5
         niepan: 9.0,          // 3血(6.0)+3牌(3.0) = 9.0
 
         // === 回血类（heal N = N × 2.0）===
         qingnang: 2.0,        // 弃1回1血 = 2.0
-        jieyin: 4.0,          // 双方回1血 = 2×2.0 = 4.0
-        jijiu: 2.0,           // 红牌当桃 = 回1血 = 2.0（转换消耗属桃的代价）
+        jieyin: 3.8,          // 双方回1血(4.0) - 0.2(需已受伤男性) = 3.8
+        jijiu: 2.0,           // 红牌当桃 = 回1血 = 2.0
         jiuyuan: 2.0,         // 吴桃+1 = 额外回1血 = 2.0
 
         // === 伤害类（damage N = N × 2.0，含固有概率）===
-        fanjian: 1.3,         // 弃1+给牌，猜错造1伤：0.75×2.0=1.5，-0.2(暴露手牌) = 1.3
-        ganglie: 1.5,         // 受伤判定非红桃：0.75×2.0(弃2或受1伤) = 1.5
-        juece: 2.0,           // 结束对失牌者造1伤 = 2.0（失牌为常见场景）
-        leiji: 1.0,           // 出闪判定黑桃2雷伤：0.25×4.0 = 1.0
+        fanjian: 1.7,         // 0.75×2.0(猜错造1伤)+0.2(对方暴露手牌) = 1.7
+        ganglie: 1.5,         // 0.75×2.0(非红桃造1伤或弃2) = 1.5
+        juece: 2.0,           // 结束对失牌者造1伤 = 2.0
+        leiji: 1.0,           // 出闪判定黑桃2雷伤 = 0.25×4.0 = 1.0
 
-        // === 弃牌类（discard/steal N = N × 1.0）===
-        tuxi: 2.0,            // 取2敌人各1张 = 2.0（己方收益）
-        fankui: 1.0,          // 受伤获来源1张 = 1.0
+        // === 弃牌/窃取类（discard=1.0, steal=2.0）===
+        tuxi: 4.0,            // 窃取2敌人各1张 = 2×2.0 = 4.0
+        fankui: 2.0,          // 窃取来源1张 = 2.0
         mengjin: 0.8,         // 杀被闪后弃1牌 = 1.0 - 0.2(需目标出闪) = 0.8
         qixi: 1.0,            // 黑牌当过河拆桥 = 弃敌1 = 1.0
 
         // === 控制类（按 CONTROL_SUBTYPE_VALUES）===
         guose: 3.0,           // 方块当乐不思蜀 = skip_play 3.0
-        lianhuan: 1.0,         // 梅花当铁索连环 = chain 1.0
-        fangzhu: 3.0,         // 受伤令翻面+摸X补偿 = flip 5.0 - 补偿2.0(平均X=2) = 3.0
+        lianhuan: 1.0,        // 梅花当铁索连环 = chain 1.0
+        fangzhu: 3.0,         // 翻面(5.0) - 补偿2.0(平均X=2) = 3.0
 
         // === AOE 类（动态计算，baseValue 占位）===
         luanji: 0,            // 同花色2张当万箭（customEvaluate）
@@ -335,43 +288,43 @@
         fencheng: 0,          // 限定令弃X或受2火伤（customEvaluate）
 
         // === 攻击/防御增益 ===
-        wusheng: 1.5,         // 红牌当杀 = 多出牌机会 1.5（转换=多出杀，用户规则）
-        paoxiao: 1.5,         // 杀无次数限制 = 多出牌机会 1.5
-        jijiang: 1.8,         // 求蜀势力杀 = 2.0(造1伤) - 0.2(需蜀盟友) = 1.8
-        longdan: 2.0,         // 杀闪互转 = (1.5+1.5)/1.5 = 2.0（两用法各=多出牌1.5）
-        kongcheng: 1.8,       // 空手牌免杀/决斗 = 2.0(免1伤) - 0.2(需空手) = 1.8
+        wusheng: 1.5,         // 红牌当杀 = 多出牌 1.5
+        paoxiao: 1.5,         // 杀无次数限制 = 多出牌 1.5
+        jijiang: 1.8,         // 造1伤(2.0) - 0.2(需蜀盟友) = 1.8
+        longdan: 2.0,         // (1.5+1.5)/1.5 = 2.0
+        kongcheng: 1.8,       // 免1伤(2.0) - 0.2(需空手) = 1.8
         qianxun: 2.0,         // 免顺手(1.0)/乐(3.0) 平均 ≈ 2.0
-        weimu: 2.0,           // 免黑锦囊 = 2.0（黑色占50%，触发即免1锦囊）
-        hujia: 1.8,           // 求魏势力闪 = 2.0(免1伤) - 0.2(需魏盟友) = 1.8
+        weimu: 2.0,           // 免黑锦囊 = 2.0
+        hujia: 1.8,           // 免1伤(2.0) - 0.2(需魏盟友) = 1.8
 
         // === 特殊/中性 ===
-        guanxing: 2.5,        // 看顶牌排列（战略价值，无法直接量化）
-        jiushi: 1.5,          // 翻面当酒 = 酒价值 1.5（翻面代价由 riskLevel）
-        tianyi: 2.8,          // 拼点赢：+1目标(1.0)+无视距离(1.0)+无视防具(1.0) - 0.2(需赢) = 2.8
-        mieji: 2.0,           // 弃黑锦囊令弃牌取一 = 弃1(1.0)+取1(1.0) = 2.0
-        dingpin: 1.0,         // 弃牌令判定：0.5×摸X(2.0) = 1.0（翻面风险由 riskLevel）
+        guanxing: 2.5,        // 看顶牌排列（战略价值）
+        jiushi: 1.5,          // 翻面当酒 = 酒价值 1.5
+        tianyi: 2.8,          // +1目标(1.0)+无视距离(1.0)+无视防具(1.0)-0.2(需赢) = 2.8
+        mieji: 1.7,           // 弃1(1.0)+获取弃牌1(1.0)-0.3(条件综合) = 1.7
+        dingpin: 1.0,         // 0.5×摸X(平均2.0) = 1.0
         faen: 1.0,            // 翻面/横置时摸1张 = 1.0
         hangshang: 3.0,       // 收死者所有牌 = 平均获3张 = 3.0
         duanchang: 3.0,       // 死亡令杀者失去技能（战略价值）
 
         // === 判定改判类 ===
-        guicai: 2.0,          // 打1牌改判定（改判战略价值，1牌代价由 riskLevel）
+        guicai: 2.0,          // 打1牌改判定（改判战略价值）
         guidao: 2.0,          // 替换判定牌（类似鬼才）
-        tiandu: 1.0,          // 获得判定牌 = 摸1 = 1.0
+        tiandu: 1.0,          // 获得判定牌 = 获取1 = 1.0
 
         // === 其他主动技 ===
-        lijian: 1.8,          // 弃1令两男决斗 = 2.0(造1伤) - 0.2(需男性) = 1.8
-        tieji: 2.5,           // 杀命中判定红不可闪 = 2.0(杀伤) + 0.5(期望pierce=0.5×1.0) = 2.5
-        luoyi: 2.0,           // 少摸1牌本回合杀+1伤 = 2.0(+1伤，摸牌代价由 riskLevel）
-        liuli: 1.8,           // 弃1转移杀目标 = 2.0(免1伤) - 0.2(需范围内目标) = 1.8
-        beige: 2.8,           // 弃牌判定：0.25×(翻面5+回血2+摸2+弃2) = 2.75 ≈ 2.8
-        qianxi: 1.3,          // 杀距离1目标，非红桃减体力上限：0.75×2.0 - 0.2(距离1) = 1.3
+        lijian: 1.8,          // 造1伤(2.0) - 0.2(需男性) = 1.8
+        tieji: 2.5,           // 2.0(杀伤)+0.5(期望pierce=0.5×1.0) = 2.5
+        luoyi: 2.0,           // +1伤 = 2.0
+        liuli: 1.8,           // 免1伤(2.0) - 0.2(需范围内目标) = 1.8
+        beige: 2.8,           // 0.25×(翻面5+回血2+摸2+弃2) = 2.75 ≈ 2.8
+        qianxi: 2.0,          // 0.75×3.0(减体力上限) - 0.2(距离1) = 2.05 ≈ 2.0
 
-        // === 新增（原表缺失）===
-        wushuang: 2.0,        // 杀需2闪/决斗需2杀 = 增强 杀 ≈ 2.0（半穿透价值）
+        // === 锁定技 / 距离 / 特殊 ===
+        wushuang: 2.0,        // 杀需2闪/决斗需2杀 = 半穿透价值
         qicai: 1.0,           // 锦囊无距离限制 = 无视距离 1.0
-        mashu: 0.9,           // 距离-1 = 攻击距离 0.8+0.1 = 0.9
-        wansha: 2.0           // 回合内限濒死者用桃 = 限制敌方回血 ≈ 2.0
+        mashu: 0.9,           // 距离-1 = 攻击距离 0.8+0.1
+        wansha: 2.0           // 回合内限濒死者用桃 = 限制敌方回血
     };
 
     // 导出（兼容 Node.js 和浏览器环境）
@@ -381,7 +334,6 @@
             CONTROL_SUBTYPE_VALUES,
             VALUE_COMPOSITION_RULES,
             EFFECT_CATEGORY_REGISTRY,
-            CARD_EFFECT_MAP,
             SKILL_BASE_VALUES
         };
     } else {
@@ -389,7 +341,6 @@
         window.CONTROL_SUBTYPE_VALUES = CONTROL_SUBTYPE_VALUES;
         window.VALUE_COMPOSITION_RULES = VALUE_COMPOSITION_RULES;
         window.EFFECT_CATEGORY_REGISTRY = EFFECT_CATEGORY_REGISTRY;
-        window.CARD_EFFECT_MAP = CARD_EFFECT_MAP;
         window.SKILL_BASE_VALUES = SKILL_BASE_VALUES;
     }
 })();

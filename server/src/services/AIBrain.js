@@ -1163,21 +1163,24 @@ export class AIGameRunner {
                             if (!stillCurrent || stillCurrent.id !== player.id) break;
                             if (this.gameEngine.phase !== 'play') break;
 
-                            const skillDecision = await aiBrain.makeDecision(player, 'useSkill');
-                            if (skillDecision?.action === 'useSkill') {
-                                const result = await this.gameEngine.activateSkill(skillDecision.skillId, player.id, skillDecision.targetIds);
+                            // v5: 统一决策入口（卡牌+技能在同一个 EVU 池中竞争，消除"先技能后卡牌"硬顺序）
+                            const bestAction = await aiBrain.actionDecisionEngine.selectBestAction(player, {});
+                            if (!bestAction) break;
+
+                            if (bestAction.action === 'useSkill') {
+                                const result = await this.gameEngine.activateSkill(bestAction.skillId, player.id, bestAction.targetIds);
                                 if (result?.success) {
                                     playCount++;
                                     await this.delay(this.cardDelay);
                                     continue;
                                 }
+                                break;  // 技能执行失败，结束出牌阶段
                             }
 
-                            const cardDecision = await aiBrain.makeDecision(player, 'useCard');
-                            if (cardDecision?.action === 'useCard') {
+                            if (bestAction.action === 'useCard') {
                                 // 前置组合查找：选出最优牌后、执行前，检查是否有前置牌需先出
                                 // 例如：选中杀 → 查找手牌中是否有酒 → 有酒先出酒 → 再出杀
-                                const selectedCard = player.handCards.find(c => c.id === cardDecision.cardId);
+                                const selectedCard = player.handCards.find(c => c.id === bestAction.cardId);
                                 const registry = this.gameEngine.skillRegistry;
                                 if (selectedCard && registry && typeof registry.findPrePlayCards === 'function') {
                                     const prePlayCards = registry.findPrePlayCards(player, selectedCard, {
@@ -1193,11 +1196,11 @@ export class AIGameRunner {
                                         if (preResult?.success) {
                                             playCount++;
                                             await this.delay(this.cardDelay);
-                                            continue;  // 回到循环顶部，下一轮会重新决策（此时酒已出，杀仍会被选中）
+                                            continue;
                                         }
                                     }
                                 }
-                                const result = await this.gameEngine.useCard(player.id, cardDecision.cardId, cardDecision.targetIds);
+                                const result = await this.gameEngine.useCard(player.id, bestAction.cardId, bestAction.targetIds);
                                 if (result?.success) {
                                     playCount++;
                                     await this.delay(this.cardDelay);
