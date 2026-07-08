@@ -38,6 +38,7 @@
  */
 
 import { BaseSkill, SKILL_SOURCES, SKILL_TYPES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { Utils } from '../../utils/Utils.js';
 
 export class LiuliSkill extends BaseSkill {
     constructor(meta, engine) {
@@ -151,7 +152,7 @@ export class LiuliSkill extends BaseSkill {
         ctx.redirected = true;
         ctx.newTarget = newTarget;
 
-        this.engine.log(`${player.name} 发动【流离】，弃置【${discardCard.name}】，将杀转移给 ${newTarget.name}`, 'skill');
+        this.engine.log(`${player.name} 发动【流离】，弃置${Utils.formatCard(discardCard)}，将杀转移给 ${newTarget.name}`, 'skill');
         this.engine.emit('skill_activated', {
             playerId: player.id,
             skillId: 'liuli',

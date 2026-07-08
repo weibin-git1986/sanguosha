@@ -90,8 +90,9 @@ export class TrickSystem {
 
     // ===== 顶层薄委托方法（保持 GameEngine.executeXxx 兼容性）=====
     async executeWuzhong(player) { return this.immediateTrickSystem.executeWuzhong(player); }
-    async executeGuohe(player, target, card) { return this.immediateTrickSystem.executeGuohe(player, target, card); }
-    async executeShunshou(player, target, card) { return this.immediateTrickSystem.executeShunshou(player, target, card); }
+    // 2026-07-07 流程对齐：additionalData 携带预选的 targetCardId
+    async executeGuohe(player, target, card, additionalData = {}) { return this.immediateTrickSystem.executeGuohe(player, target, card, additionalData); }
+    async executeShunshou(player, target, card, additionalData = {}) { return this.immediateTrickSystem.executeShunshou(player, target, card, additionalData); }
     async executeJuedou(initiator, target, card) { return this.immediateTrickSystem.executeJuedou(initiator, target, card); }
     async executeHuogong(player, target, card) { return this.immediateTrickSystem.executeHuogong(player, target, card); }
     async executeTiesuo(player, targets, card) { return this.immediateTrickSystem.executeTiesuo(player, targets, card); }

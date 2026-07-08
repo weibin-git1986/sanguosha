@@ -50,12 +50,17 @@ export class ImmediateTrickSystem {
             reason: 'wuzhong'
         });
         const cards = result.cards;
-        e.log(`${e.getPlayerLogName(player)} 使用【无中生有】，摸${cards.length}张牌`, 'card', { playerId: player.id, cardKey: 'wuzhong', drawCount: cards.length });
+        // 仅输出效果（使用 log 已由 useCard 统一入口输出，此处不重复）
+        e.log(`${e.getPlayerLogName(player)} 摸了${cards.length}张牌（无中生有）`, 'card', { playerId: player.id, cardKey: 'wuzhong', drawCount: cards.length });
         return { success: true, cards: cards.map(c => c.toJSON ? c.toJSON() : c) };
     }
 
     // ===== 过河拆桥 =====
-    async executeGuohe(player, target, card) {
+    // 2026-07-07 流程对齐：目标卡牌选择提前到无懈可击之前
+    //   - additionalData.targetCardId 由 GameEngine._resolveTargetCardForGuoheShunshou 在无懈前预选
+    //   - 若 additionalData.targetCardId 存在则直接使用
+    //   - 兜底：预选失效时用 selectTargetCardForTrick（AI 决策，不再弹窗，避免与无懈前弹窗重复）
+    async executeGuohe(player, target, card, additionalData = {}) {
         const e = this.engine;
         if (!target) return { success: false, error: '需要目标' };
 
@@ -68,51 +73,29 @@ export class ImmediateTrickSystem {
         const available = e.getTargetCards(target);
         if (available.length === 0) return { success: true };
 
-        const guoheResp = await e.requestResponse(player, {
-            responseType: 'guohe_select',
-            reason: `请选择要弃置 ${target.name} 的哪张牌`,
-            extraEmitData: {
-                targetId: target.id,
-                availableCards: available.map(c => ({
-                    cardId: c.cardId,
-                    card: c.card.toJSON ? c.card.toJSON() : c.card,
-                    zone: c.zone,
-                    slot: c.slot
-                }))
-            },
-            aiDecide: async () => {
-                await e.aiWait(800, 400, 400);
-                // 使用通用辅助函数：拆对方 1 张牌，选价值最高（dismantle 场景）
-                const registry = e.skillRegistry;
-                if (registry && typeof registry.pickBestCardsForAction === 'function') {
-                    const best = registry.pickBestCardsForAction(available, {
-                        target,
-                        scenario: 'dismantle',
-                        count: 1,
-                        pick: 'high',
-                        context: { evaluator: player, gameState: e.getGameState() }
-                    });
-                    return { card: best[0]?.card || available[0].card };
-                }
-                // 兜底：随机选
-                return { card: available[Math.floor(Math.random() * available.length)].card };
-            }
-        });
+        // 使用预选的目标卡牌（流程对齐：无懈前已选定）
+        let cardInfo = null;
+        if (additionalData.targetCardId) {
+            cardInfo = available.find(c => c.cardId === additionalData.targetCardId);
+        }
 
-        if (guoheResp.cardId) {
-            const cardInfo = available.find(c => c.cardId === guoheResp.cardId);
-            if (cardInfo) {
-                await e.removeCardFromTarget(target, cardInfo);
-                e.log(`${e.getPlayerLogName(player)} 对 ${e.getPlayerLogName(target)} 使用【过河拆桥】弃置了${cardInfo.zone === 'hand' ? '手牌' : cardInfo.zone === 'equip' ? '装备' : '判定牌'}${Utils.formatCard(cardInfo.card)}`, 'card');
-                e.emit('card_removed', { targetId: target.id, cardId: cardInfo.cardId, card: cardInfo.card.toJSON ? cardInfo.card.toJSON() : cardInfo.card, zone: cardInfo.zone, gameState: e.getGameState() });
-                return { success: true, discarded: cardInfo.card.toJSON ? cardInfo.card.toJSON() : cardInfo.card };
-            }
+        // 兜底：预选失效（极端情况）→ AI 决策取首张，避免流程卡住；不再弹窗
+        if (!cardInfo) {
+            cardInfo = this.selectTargetCardForTrick(player, target, 'guohe', available);
+        }
+
+        if (cardInfo) {
+            await e.removeCardFromTarget(target, cardInfo);
+            e.log(`${e.getPlayerLogName(player)} 对 ${e.getPlayerLogName(target)} 使用【过河拆桥】弃置了${cardInfo.zone === 'hand' ? '手牌' : cardInfo.zone === 'equip' ? '装备' : '判定牌'}${Utils.formatCard(cardInfo.card)}`, 'card');
+            e.emit('card_removed', { targetId: target.id, cardId: cardInfo.cardId, card: cardInfo.card.toJSON ? cardInfo.card.toJSON() : cardInfo.card, zone: cardInfo.zone, gameState: e.getGameState() });
+            return { success: true, discarded: cardInfo.card.toJSON ? cardInfo.card.toJSON() : cardInfo.card };
         }
         return { success: true };
     }
 
     // ===== 顺手牵羊 =====
-    async executeShunshou(player, target, card) {
+    // 2026-07-07 流程对齐：目标卡牌选择提前到无懈可击之前（同 executeGuohe）
+    async executeShunshou(player, target, card, additionalData = {}) {
         const e = this.engine;
         if (!target) return { success: false, error: '需要目标' };
 
@@ -125,49 +108,51 @@ export class ImmediateTrickSystem {
         const available = e.getTargetCards(target);
         if (available.length === 0) return { success: true };
 
-        const shunshouResp = await e.requestResponse(player, {
-            responseType: 'shunshou_select',
-            reason: `请选择要获得 ${target.name} 的哪张牌`,
-            extraEmitData: {
-                targetId: target.id,
-                availableCards: available.map(c => ({
-                    cardId: c.cardId,
-                    card: c.card.toJSON ? c.card.toJSON() : c.card,
-                    zone: c.zone,
-                    slot: c.slot
-                }))
-            },
-            aiDecide: async () => {
-                await e.aiWait(800, 400, 400);
-                // 使用通用辅助函数：获取对方 1 张牌，选价值最高（take 场景）
-                // 自动考虑持有者 + 获取者的技能修饰器
-                const registry = e.skillRegistry;
-                if (registry && typeof registry.pickBestCardsForAction === 'function') {
-                    const best = registry.pickBestCardsForAction(available, {
-                        target,
-                        taker: player,
-                        scenario: 'take',
-                        count: 1,
-                        pick: 'high',
-                        context: { evaluator: player, gameState: e.getGameState() }
-                    });
-                    return { card: best[0]?.card || available[0].card };
-                }
-                // 兜底：随机选
-                return { card: available[Math.floor(Math.random() * available.length)].card };
-            }
-        });
+        // 使用预选的目标卡牌（流程对齐：无懈前已选定）
+        let cardInfo = null;
+        if (additionalData.targetCardId) {
+            cardInfo = available.find(c => c.cardId === additionalData.targetCardId);
+        }
 
-        if (shunshouResp.cardId) {
-            const cardInfo = available.find(c => c.cardId === shunshouResp.cardId);
-            if (cardInfo) {
-                await e.takeCardFromPlayer(target, cardInfo.card, player, { reason: 'shunshou' });
-                e.log(`${e.getPlayerLogName(player)} 对 ${e.getPlayerLogName(target)} 使用【顺手牵羊】获得了${cardInfo.zone === 'hand' ? '手牌' : cardInfo.zone === 'equip' ? '装备' : '判定牌'}${Utils.formatCard(cardInfo.card)}`, 'card');
-                e.emit('card_stolen', { sourceId: player.id, targetId: target.id, cardId: cardInfo.cardId, zone: cardInfo.zone, gameState: e.getGameState() });
-                return { success: true, gained: cardInfo.card.toJSON ? cardInfo.card.toJSON() : cardInfo.card };
-            }
+        // 兜底：预选失效（极端情况）→ AI 决策取首张，避免流程卡住；不再弹窗
+        if (!cardInfo) {
+            cardInfo = this.selectTargetCardForTrick(player, target, 'shunshou', available);
+        }
+
+        if (cardInfo) {
+            await e.takeCardFromPlayer(target, cardInfo.card, player, { reason: 'shunshou' });
+            e.log(`${e.getPlayerLogName(player)} 对 ${e.getPlayerLogName(target)} 使用【顺手牵羊】获得了${cardInfo.zone === 'hand' ? '手牌' : cardInfo.zone === 'equip' ? '装备' : '判定牌'}${Utils.formatCard(cardInfo.card)}`, 'card');
+            e.emit('card_stolen', { sourceId: player.id, targetId: target.id, cardId: cardInfo.cardId, zone: cardInfo.zone, gameState: e.getGameState() });
+            return { success: true, gained: cardInfo.card.toJSON ? cardInfo.card.toJSON() : cardInfo.card };
         }
         return { success: true };
+    }
+
+    /**
+     * AI 决策：为过河拆桥/顺手牵羊选择目标卡牌
+     * 公共方法，供 GameEngine.useCard 在无懈可击询问前调用，确保 AI 也走"先选目标卡牌再问无懈"的统一流程
+     * @param {Object} player   使用方
+     * @param {Object} target   目标
+     * @param {string} cardKey  'guohe' 或 'shunshou'
+     * @param {Array}  available 可选卡牌列表（getTargetCards 返回值）；若不传则内部调用 getTargetCards
+     * @returns {Object|null} cardInfo { card, cardId, zone, slot? }
+     */
+    selectTargetCardForTrick(player, target, cardKey, available = null) {
+        const e = this.engine;
+        if (!target) return null;
+        const list = available || e.getTargetCards(target);
+        if (list.length === 0) return null;
+
+        const registry = e.skillRegistry;
+        if (registry && typeof registry.pickBestCardsForAction === 'function') {
+            const scenario = cardKey === 'guohe' ? 'dismantle' : 'take';
+            const opts = { target, scenario, count: 1, pick: 'high', context: { evaluator: player, gameState: e.getGameState() } };
+            if (cardKey === 'shunshou') opts.taker = player;
+            const best = registry.pickBestCardsForAction(list, opts);
+            return best[0] || list[0];
+        }
+        // 兜底：随机选
+        return list[Math.floor(Math.random() * list.length)];
     }
 
     // ===== 决斗 =====
@@ -181,8 +166,7 @@ export class ImmediateTrickSystem {
             return { success: false, error: beforeTargetCtx.cancelReason || '目标不可被指定' };
         }
 
-        e.log(`${e.getPlayerLogName(initiator)} 对 ${e.getPlayerLogName(target)} 使用【决斗】`, 'card', { playerId: initiator.id, targetId: target.id, cardKey: 'juedou' });
-
+        // 移除重复 log（useCard 入口已输出"使用了（花色 点数）【决斗】，目标：Y"）
         let attacker = target;
         let defender = initiator;
 
@@ -224,8 +208,7 @@ export class ImmediateTrickSystem {
             return { success: false, error: beforeTargetCtx.cancelReason || '目标不可被指定' };
         }
 
-        e.log(`${e.getPlayerLogName(player)} 对 ${e.getPlayerLogName(target)} 使用【火攻】`, 'card', { playerId: player.id, targetId: target.id, cardKey: 'huogong' });
-
+        // 移除重复 log（useCard 入口已输出"使用了（花色 点数）【火攻】，目标：Y"）
         if (target.handCards.length === 0) {
             e.log(`${e.getPlayerLogName(target)} 没有手牌，火攻无效`, 'system');
             return { success: true, effective: false };
@@ -334,7 +317,7 @@ export class ImmediateTrickSystem {
             });
         }
 
-        e.log(`${e.getPlayerLogName(player)} 使用【铁索连环】，目标：${targetNames}`, 'card', { playerId: player.id, targetIds: validTargets.map(t => t.id), cardKey: 'tiesuo' });
+        // 移除重复 log（useCard 入口已输出"使用了【铁索连环】，目标：..."）
         return { success: true };
     }
 
@@ -350,7 +333,8 @@ export class ImmediateTrickSystem {
             if (card) wuguCards.push(card);
         }
 
-        e.log(`使用【五谷丰登】，亮出 ${wuguCards.length} 张牌`, 'card', { cardKey: 'wugu', playerCount: count });
+        // 仅输出效果（使用 log 已由 useCard 统一入口输出）
+        e.log(`亮出 ${wuguCards.length} 张牌（五谷丰登）`, 'card', { cardKey: 'wugu', playerCount: count });
 
         const revealedCards = [...wuguCards];
         const selectedCards = [];
@@ -480,16 +464,18 @@ export class ImmediateTrickSystem {
         }
 
         if (!targetB) {
-            const attackRange = e.getAttackRange(targetA);
             const validTargets = e.players.filter(p => !p.isDead && p.id !== targetA.id && e.isInAttackRange(targetA, p));
             if (validTargets.length === 0) {
                 return { success: false, error: '目标攻击范围内没有其他角色' };
             }
             if (player.isAI) {
-                const nonTeammates = validTargets.filter(p => !e.isTeammate(player, p));
-                targetB = nonTeammates.length > 0
-                    ? nonTeammates.reduce((a, b) => a.hp < b.hp ? a : b)
-                    : validTargets[0];
+                // isTeammate 接收 ID（GameEngine.isTeammate(player1Id, player2Id)）
+                // 无非队友 targetB 时返回失败，不强制选队友（避免误伤）
+                const nonTeammates = validTargets.filter(p => !e.isTeammate(player.id, p.id));
+                if (nonTeammates.length === 0) {
+                    return { success: false, error: '无可选的非队友攻击目标' };
+                }
+                targetB = nonTeammates.reduce((a, b) => a.hp < b.hp ? a : b);
             } else {
                 e.emit('response_required', {
                     playerId: player.id,
@@ -607,7 +593,7 @@ export class ImmediateTrickSystem {
 
             const skillName = convertedBy ? (e.skillRegistry?.getPlayerSkill?.(targetA, convertedBy)?.name || convertedBy) : null;
             if (skillName) {
-                e.log(`${e.getPlayerLogName(targetA)} 发动【${skillName}】，将${combineCards.map(c => c.name).join('+')}当【杀】使用（借刀杀人）`, 'skill', {
+                e.log(`${e.getPlayerLogName(targetA)} 发动【${skillName}】，将${combineCards.map(c => Utils.formatCard(c)).join('+')}当【杀】使用（借刀杀人）`, 'skill', {
                     playerId: targetA.id, skillId: convertedBy, useAs: 'sha'
                 });
             }
@@ -654,7 +640,7 @@ export class ImmediateTrickSystem {
         });
         if (convertedBy) {
             const skillName = e.skillRegistry?.getPlayerSkill?.(targetA, convertedBy)?.name || convertedBy;
-            e.log(`${e.getPlayerLogName(targetA)} 发动【${skillName}】，将【${shaCard.name}】当【杀】使用（借刀杀人）`, 'skill', {
+            e.log(`${e.getPlayerLogName(targetA)} 发动【${skillName}】，将${Utils.formatCard(shaCard)}当【杀】使用（借刀杀人）`, 'skill', {
                 playerId: targetA.id, skillId: convertedBy, useAs: 'sha'
             });
         } else {

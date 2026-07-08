@@ -33,6 +33,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { Utils } from '../../utils/Utils.js';
 
 export class YijiSkill extends ActiveSkill {
     constructor(meta, engine) {
@@ -107,7 +108,7 @@ export class YijiSkill extends ActiveSkill {
 
             const targetResp = await e.requestPlayerChoice(self, 'yiji_distribute', {
                 emitData: {
-                    reason: `【遗计】请选择将【${card.name}】交给哪位玩家，或跳过自己保留`,
+                    reason: `【遗计】请选择将${Utils.formatCard(card)}交给哪位玩家，或跳过自己保留`,
                     cardId: card.id,
                     cardName: card.name,
                     availableTargets: validTargets.map(p => ({ id: p.id, name: p.name }))

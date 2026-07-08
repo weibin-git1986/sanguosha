@@ -34,6 +34,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { Utils } from '../../utils/Utils.js';
 
 const SUIT_NAMES = {
     heart: '♥', spade: '♠', club: '♣', diamond: '♦'
@@ -154,14 +155,14 @@ export class GuidaoSkill extends ActiveSkill {
             source: 'judge',
             fromPlayer: player
         });
-        e.log(`${e.getPlayerLogName(self)} 发动【鬼道】，获得被换下的判定牌【${resultCard.name}】`, 'skill', {
+        e.log(`${e.getPlayerLogName(self)} 发动【鬼道】，获得被换下的判定牌${Utils.formatCard(resultCard)}`, 'skill', {
             playerId: self.id,
             skill: 'guidao',
             replacedCardId: resultCard.id
         });
 
         // 8. 日志 + 事件
-        e.log(`${e.getPlayerLogName(self)} 发动【鬼道】，用【${replaceCard.name}】替换判定牌`, 'skill', {
+        e.log(`${e.getPlayerLogName(self)} 发动【鬼道】，用${Utils.formatCard(replaceCard)}替换判定牌`, 'skill', {
             playerId: self.id,
             skill: 'guidao',
             originalCardId: resultCard.id,

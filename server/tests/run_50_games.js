@@ -42,12 +42,40 @@ async function runOneGame(gameIndex) {
     }
 
     const engine = new GameEngine();
-    const aiRunner = new AIGameRunner(engine);
+    // fastMode：禁用所有决策延时，用于批量模拟测试（延时仅供实时 UI 显示用）
+    engine.fastMode = true;
+    const aiRunner = new AIGameRunner(engine, new Map(), { fastMode: true });
 
     const eventCounts = {};
     TRACKED_EVENTS.forEach(e => { eventCounts[e] = 0; });
+    const skillUseCount = {};   // skillId → 次数
+    const cardUseCount = {};    // cardKey → 次数
+    const errorLogs = [];       // 收集 console.error
+    const originalConsoleError = console.error;
+    const errorCapture = (...args) => {
+        const msg = args.map(a => typeof a === 'string' ? a : (a?.message || JSON.stringify(a))).join(' ');
+        if (msg.includes('[AIBrain]') || msg.includes('[ActionDecisionEngine]') || msg.includes('[SkillRegistry]') || msg.includes('[GameEngine]') || msg.includes('Error') || msg.includes('error')) {
+            errorLogs.push(msg.slice(0, 300));
+        }
+    };
+    console.error = errorCapture;
+
     TRACKED_EVENTS.forEach(eventName => {
         engine.on(eventName, () => { eventCounts[eventName]++; });
+    });
+    engine.on('skill_activated', (data) => {
+        const sid = data?.skillId || data?.skill || 'unknown';
+        skillUseCount[sid] = (skillUseCount[sid] || 0) + 1;
+    });
+    engine.on('card_use', (data) => {
+        const card = data?.card;
+        const key = card?.key || card?.name || 'unknown';
+        cardUseCount[key] = (cardUseCount[key] || 0) + 1;
+    });
+    engine.on('card_played', (data) => {
+        const card = data?.card;
+        const key = card?.key || card?.name || 'unknown';
+        cardUseCount[key] = (cardUseCount[key] || 0) + 1;
     });
 
     let turnCount = 0;
@@ -64,7 +92,8 @@ async function runOneGame(gameIndex) {
             if (resolved) return;
             resolved = true;
             clearTimeout(timeoutId);
-            resolve({ success: true, eventCounts, turnCount, winner: data.winner, playerDeathCount, mode: useIdentity ? 'ID' : 'FREE', players: playerCount });
+            console.error = originalConsoleError;
+            resolve({ success: true, eventCounts, turnCount, winner: data.winner, playerDeathCount, mode: useIdentity ? 'ID' : 'FREE', players: playerCount, skillUseCount, cardUseCount, errorLogs });
         });
     });
 
@@ -73,7 +102,8 @@ async function runOneGame(gameIndex) {
             if (resolved) return;
             resolved = true;
             const alive = engine.players.filter(p => !p.isDead);
-            resolve({ success: false, error: `Timeout (${MAX_WAIT / 1000}s), alive=${alive.length}, phase=${engine.phase}`, eventCounts, turnCount, playerDeathCount, mode: useIdentity ? 'ID' : 'FREE', players: playerCount });
+            console.error = originalConsoleError;
+            resolve({ success: false, error: `Timeout (${MAX_WAIT / 1000}s), alive=${alive.length}, phase=${engine.phase}`, eventCounts, turnCount, playerDeathCount, mode: useIdentity ? 'ID' : 'FREE', players: playerCount, skillUseCount, cardUseCount, errorLogs });
         }, MAX_WAIT);
     });
 
@@ -108,13 +138,14 @@ async function runOneGame(gameIndex) {
     } catch (err) {
         runnerStopped = true;
         clearTimeout(timeoutId);
+        console.error = originalConsoleError;
         engine.removeAllListeners();
-        return { gameIndex, success: false, error: err.message, eventCounts, turnCount: 0, playerDeathCount: 0 };
+        return { gameIndex, success: false, error: err.message, eventCounts, turnCount: 0, playerDeathCount: 0, skillUseCount, cardUseCount, errorLogs };
     }
 }
 
 async function main() {
-    const TOTAL = 50;
+    const TOTAL = parseInt(process.argv[2] || '50', 10);
     let passed = 0, failed = 0;
     const results = [];
     const startTime = Date.now();
@@ -209,7 +240,61 @@ async function main() {
     }
 
     console.log(`\n事件覆盖率: ${triggered}/${TRACKED_EVENTS.length} (${(triggered / TRACKED_EVENTS.length * 100).toFixed(1)}%)`);
-    console.log(`结束: ${new Date().toISOString()}`);
+
+    // ===== 技能使用统计 =====
+    const totalSkillUse = {};
+    results.forEach(r => {
+        if (r.skillUseCount) {
+            for (const [sid, cnt] of Object.entries(r.skillUseCount)) {
+                totalSkillUse[sid] = (totalSkillUse[sid] || 0) + cnt;
+            }
+        }
+    });
+    console.log(`\n技能使用统计 (总计 ${Object.keys(totalSkillUse).length} 种技能):`);
+    Object.entries(totalSkillUse).sort((a, b) => b[1] - a[1]).forEach(([sid, cnt]) => {
+        console.log(`  ${sid.padEnd(20)} ${cnt}`);
+    });
+
+    // ===== 卡牌使用统计 =====
+    const totalCardUse = {};
+    results.forEach(r => {
+        if (r.cardUseCount) {
+            for (const [key, cnt] of Object.entries(r.cardUseCount)) {
+                totalCardUse[key] = (totalCardUse[key] || 0) + cnt;
+            }
+        }
+    });
+    console.log(`\n卡牌使用统计 (总计 ${Object.keys(totalCardUse).length} 种卡牌):`);
+    Object.entries(totalCardUse).sort((a, b) => b[1] - a[1]).forEach(([key, cnt]) => {
+        console.log(`  ${key.padEnd(15)} ${cnt}`);
+    });
+
+    // ===== 收集的错误日志 =====
+    const allErrorLogs = [];
+    results.forEach(r => {
+        if (r.errorLogs && r.errorLogs.length > 0) {
+            r.errorLogs.forEach(msg => allErrorLogs.push({ game: r.gameIndex, msg }));
+        }
+    });
+    if (allErrorLogs.length > 0) {
+        console.log(`\n⚠ 捕获错误日志 (${allErrorLogs.length} 条):`);
+        // 去重统计
+        const msgCount = {};
+        allErrorLogs.forEach(e => {
+            const key = e.msg.slice(0, 150);
+            msgCount[key] = (msgCount[key] || 0) + 1;
+        });
+        Object.entries(msgCount).sort((a, b) => b[1] - a[1]).slice(0, 30).forEach(([msg, cnt]) => {
+            console.log(`  [${cnt}次] ${msg}`);
+        });
+        if (Object.keys(msgCount).length > 30) {
+            console.log(`  ... 还有 ${Object.keys(msgCount).length - 30} 种错误未显示`);
+        }
+    } else {
+        console.log(`\n✓ 无错误日志`);
+    }
+
+    console.log(`\n结束: ${new Date().toISOString()}`);
     console.log(`${'='.repeat(60)}\n`);
 
     process.exit(failed > 0 ? 1 : 0);

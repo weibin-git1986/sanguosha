@@ -28,6 +28,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { Utils } from '../../utils/Utils.js';
 
 // 红色花色（急救可转换）
 const RED_SUITS = new Set(['heart', 'diamond']);
@@ -191,7 +192,7 @@ export class JijiuSkill extends ActiveSkill {
             convertedTo: 'tao'
         });
 
-        e.log(`${e.getPlayerLogName(player)} 发动【急救】，将【${selectedCard.name}】当作【桃】使用`, 'skill', {
+        e.log(`${e.getPlayerLogName(player)} 发动【急救】，将${Utils.formatCard(selectedCard)}当作【桃】使用`, 'skill', {
             playerId: player.id,
             skill: 'jijiu',
             targetId: dyingTarget.id

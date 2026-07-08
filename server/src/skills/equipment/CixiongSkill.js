@@ -32,6 +32,7 @@
  */
 
 import { EquipmentSkill, SKILL_SOURCES, SKILL_TYPES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { Utils } from '../../utils/Utils.js';
 
 export class CixiongSkill extends EquipmentSkill {
     constructor(meta, engine) {
@@ -122,7 +123,7 @@ export class CixiongSkill extends EquipmentSkill {
 
             if (discardCard) {
                 await e.discardCard(target, discardCard, { reason: 'cixiong' });
-                e.log(`${e.getPlayerLogName(target)} 弃置了【${discardCard.name}】`, 'card');
+                e.log(`${e.getPlayerLogName(target)} 弃置了${Utils.formatCard(discardCard)}`, 'card');
             }
         } else {
             // 让攻击者摸一张牌（走 drawCardsAsync 统一入口，触发完整 6 个时点）

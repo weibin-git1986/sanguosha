@@ -22,7 +22,6 @@
  */
 
 import { ActionWeightCalculator, ACTION_WEIGHT_CONFIG } from './ActionWeightCalculator.js';
-import { SHA_KEYS } from '../skills/BaseSkill.js';
 import { CARD_TABLE } from '../../../shared/card_values.js';
 
 export class ActionDecisionEngine {
@@ -96,15 +95,18 @@ export class ActionDecisionEngine {
             );
             if (!activation.activate) continue;
 
-            // 2. 优先用 customEvaluate（乱武/焚城等复杂技能）
+            // 2. 优先用 customEvaluate（乱武/焚城/苦肉等复杂技能）
+            // customEvaluate 已精确计算净收益（含代价），返回 >0 即为正收益
             const skillInstance = registry.getPlayerSkill(player, skill.id);
             let weight;
+            let usedCustomEvaluate = false;
             const customWeight = skillInstance?.customEvaluate?.(player, context, this.calculator);
             if (customWeight !== null && customWeight !== undefined) {
                 weight = customWeight;
                 // customEvaluate 返回 ≤0 表示净收益非正（乱击/乱武 AOE 净收益 ≤0），
                 // 不建议发动，直接跳过（用户硬约束：AOE 净收益 > 0 即可用）
                 if (weight <= 0) continue;
+                usedCustomEvaluate = true;
             } else {
                 // 3. 用 getEffects 获取多效果列表，计算权重
                 // 仅当 getEffects 返回非空数组时才传 effects，
@@ -120,11 +122,16 @@ export class ActionDecisionEngine {
             }
 
             // 4. 风险阈值过滤（按 riskLevel 分层）
-            const meta = this.calculator._getSkillMeta(skill.id);
-            const riskLevel = meta?.riskLevel || 1;
-            const threshold = ACTION_WEIGHT_CONFIG.RISK_THRESHOLDS[riskLevel] || 0;
-            if (threshold > 0 && weight < threshold) {
-                continue;
+            // 仅对走 calculateSkillWeight 路径（粗略估算，未精确计算代价）的技能生效。
+            // customEvaluate 已精确计算净收益（含代价/概率加权），返回 >0 即为正收益，
+            // 按"只要有正收益就应触发"原则不应被风险阈值阻止。
+            if (!usedCustomEvaluate) {
+                const meta = this.calculator._getSkillMeta(skill.id);
+                const riskLevel = meta?.riskLevel || 1;
+                const threshold = ACTION_WEIGHT_CONFIG.RISK_THRESHOLDS[riskLevel] || 0;
+                if (threshold > 0 && weight < threshold) {
+                    continue;
+                }
             }
 
             // 5. 构建决策对象
@@ -178,9 +185,15 @@ export class ActionDecisionEngine {
 
             if (isAoe) {
                 // AOE：累加所有合法目标的 source 视角净收益
+                // 危险血量感知：队友 hp ≤ 2 时损失放大 ×1.5（防止误杀低血队友）
+                const aiBrain = this.engine.aiBrain;
                 weight = 0;
                 for (const t of validTargets) {
-                    weight += this._evaluateCardNetValue(card, player, t, ctx);
+                    let v = this._evaluateCardNetValue(card, player, t, ctx);
+                    if (aiBrain && v < 0 && t.hp <= 2 && !aiBrain.isEnemy(player, t)) {
+                        v *= 1.5;
+                    }
+                    weight += v;
                 }
             } else if (card.needTarget === false || card.type === 'equip') {
                 // 无目标卡牌：目标是自己（validTargets = [player]），取 sourceView(自己)
@@ -193,9 +206,24 @@ export class ActionDecisionEngine {
                     if (!target) continue;
                     weight = this._evaluateCardNetValue(card, player, target, ctx);
                 } else if (card.key === 'jiedao') {
-                    // 借刀杀人：选第一个有武器的目标
-                    target = validTargets[0];
-                    weight = this._evaluateCardNetValue(card, player, target, ctx);
+                    // 借刀杀人：遍历所有有武器的目标，过滤掉无非队友 targetB 的（避免误伤队友）
+                    let bestValue = -Infinity;
+                    for (const t of validTargets) {
+                        // 模拟 targetB 选择：查找 targetA 攻击范围内的非队友
+                        const hasNonTeammateTargetB = this.engine.players.some(p =>
+                            !p.isDead && p.id !== t.id &&
+                            this.engine.isInAttackRange(t, p) &&
+                            !this.engine.isTeammate(player.id, p.id)
+                        );
+                        if (!hasNonTeammateTargetB) continue;
+                        const v = this._evaluateCardNetValue(card, player, t, ctx);
+                        if (v > bestValue) {
+                            bestValue = v;
+                            target = t;
+                        }
+                    }
+                    if (!target) continue;
+                    weight = bestValue;
                 } else {
                     // 通用单目标：遍历合法目标取 sourceView 最大值
                     let bestValue = -Infinity;
@@ -431,20 +459,13 @@ export class ActionDecisionEngine {
     }
 
     _isCardUsable(player, card, context) {
-        // 响应牌（闪/无懈可击）不能在出牌阶段主动使用
-        if (card.usageType === 'response') return false;
-        // 杀次数检查：复用 GameEngine.getAvailableShaCount 统一入口
-        // 官方规则：sha/huosha/leisha/bing_sha 共享同一杀次数配额（用 SHA_KEYS 判断）
-        // getAvailableShaCount = max(0, getShaLimit - getCurrentShaCount)，已含咆哮/诸葛连弩等修饰
-        if (SHA_KEYS.includes(card.key)) {
-            const available = this.engine.getAvailableShaCount
-                ? this.engine.getAvailableShaCount(player)
-                : Math.max(0, (this.engine.getShaLimit?.(player) ?? 1) - (this.engine.shaCount?.get(player.id) || 0));
-            if (available <= 0) return false;
-        }
-        // 注意：前置组合查找（prePlayDependencies）不在此处检查
-        // 前置组合是"出牌顺序优化"，不是"出牌资格过滤"，应在 AI 出牌循环中处理
-        return true;
+        // 转发到 GameEngine.canUseCard 统一入口
+        // AI 和真实玩家共用同一套资格性检查，避免双端不一致
+        const usable = this.engine.canUseCard(player, card, {
+            useAs: context?.useAs || null,
+            isVirtualCard: context?.isVirtualCard || false
+        });
+        return usable.ok;
     }
 
     _skillNeedsTarget(player, skillId, meta) {

@@ -43,6 +43,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { Utils } from '../../utils/Utils.js';
 
 export class BeigeSkill extends ActiveSkill {
     constructor(meta, engine) {
@@ -132,7 +133,7 @@ export class BeigeSkill extends ActiveSkill {
 
         // 6. 弃置选中的牌
         await e.discardCard(self, discardCard, { reason: 'beige', from: isEquipCard ? 'equip' : 'hand' });
-        e.log(`${e.getPlayerLogName(self)} 弃置了【${discardCard.name}】`, 'card', { playerId: self.id });
+        e.log(`${e.getPlayerLogName(self)} 弃置了${Utils.formatCard(discardCard)}`, 'card', { playerId: self.id });
 
         // 7. 判定（performJudge）
         const beigeJudgeCard = { name: '悲歌', key: 'beige', toJSON: () => ({ name: '悲歌', key: 'beige' }) };

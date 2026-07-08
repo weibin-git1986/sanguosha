@@ -44,6 +44,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { Utils } from '../../utils/Utils.js';
 import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class LijianSkill extends ActiveSkill {
@@ -181,7 +182,7 @@ export class LijianSkill extends ActiveSkill {
 
         const handBefore = player.handCards.length;
 
-        e.log(`${e.getPlayerLogName(player)} 发动【离间】，弃置【${discardCard.name}】，让 ${e.getPlayerLogName(target1)} 对 ${e.getPlayerLogName(target2)} 发起决斗`, 'skill', {
+        e.log(`${e.getPlayerLogName(player)} 发动【离间】，弃置${Utils.formatCard(discardCard)}，让 ${e.getPlayerLogName(target1)} 对 ${e.getPlayerLogName(target2)} 发起决斗`, 'skill', {
             playerId: player.id,
             skill: 'lijian',
             targetIds: [target1.id, target2.id],

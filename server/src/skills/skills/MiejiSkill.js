@@ -29,6 +29,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { Utils } from '../../utils/Utils.js';
 import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class MiejiSkill extends ActiveSkill {
@@ -125,7 +126,7 @@ export class MiejiSkill extends ActiveSkill {
             destination: 'deck_top'  // 走牌堆顶（需要 verify CardFlowSystem 是否支持 'deck_top'，见 MIGRATION 批 14 备注）
         });
 
-        e.log(`${e.getPlayerLogName(player)} 发动【灭计】,将【${trickCard.name}】(黑色锦囊)置于牌堆顶,并对 ${e.getPlayerLogName(target)} 使用`, 'skill', {
+        e.log(`${e.getPlayerLogName(player)} 发动【灭计】,将${Utils.formatCard(trickCard)}(黑色锦囊)置于牌堆顶,并对 ${e.getPlayerLogName(target)} 使用`, 'skill', {
             playerId: player.id,
             skill: 'mieji',
             targetId: target.id,
@@ -165,7 +166,7 @@ export class MiejiSkill extends ActiveSkill {
             source: 'discard'  // 从弃牌堆获得
         });
 
-        e.log(`${e.getPlayerLogName(target)} 弃置了【${discardedCard.name}】,${e.getPlayerLogName(player)} 获得了该牌`, 'card');
+        e.log(`${e.getPlayerLogName(target)} 弃置了${Utils.formatCard(discardedCard)},${e.getPlayerLogName(player)} 获得了该牌`, 'card');
 
         // 11. emit
         //     P45 修复：不再直接 emit skill_activated，改由 GameEngine.activateSkill 统一 emit

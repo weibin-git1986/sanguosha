@@ -34,6 +34,7 @@
  */
 
 import { EquipmentSkill, SKILL_SOURCES, SKILL_TYPES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { Utils } from '../../utils/Utils.js';
 
 export class QilinSkill extends EquipmentSkill {
     constructor(meta, engine) {
@@ -121,7 +122,7 @@ export class QilinSkill extends EquipmentSkill {
         if (!discardHorse || !discardHorse.card) return;
 
         await e.discardCard(target, discardHorse.card, { from: 'equip' });
-        e.log(`${e.getPlayerLogName(player)} 发动【麒麟弓】弃置了 ${e.getPlayerLogName(target)} 的【${discardHorse.card.name}】`, 'skill');
+        e.log(`${e.getPlayerLogName(player)} 发动【麒麟弓】弃置了 ${e.getPlayerLogName(target)} 的${Utils.formatCard(discardHorse.card)}`, 'skill');
         e.emit('equip_effect', {
             playerId: player.id,
             equip: '麒麟弓',

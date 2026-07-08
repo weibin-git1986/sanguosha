@@ -32,6 +32,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS, SHA_KEYS } from '../BaseSkill.js';
+import { Utils } from '../../utils/Utils.js';
 import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class LuanjiSkill extends ActiveSkill {
@@ -224,7 +225,7 @@ export class LuanjiSkill extends ActiveSkill {
             destination: 'discard'
         });
 
-        e.log(`${e.getPlayerLogName(player)} 发动【乱击】，将两张【${selectedCards[0].name}】(花色${this._getSuitName(selectedCards[0])}) 当【万箭齐发】使用${e.getFormatStateChange ? e.getFormatStateChange(player, { handBefore }) : ''}`, 'skill', {
+        e.log(`${e.getPlayerLogName(player)} 发动【乱击】，将两张${Utils.formatCard(selectedCards[0])}(花色${this._getSuitName(selectedCards[0])}) 当【万箭齐发】使用${e.getFormatStateChange ? e.getFormatStateChange(player, { handBefore }) : ''}`, 'skill', {
             playerId: player.id,
             skill: 'luanji',
             sourceCards: selectedCards.map(c => ({ id: c.id, name: c.name, suit: c.suit, rank: c.rank })),
@@ -310,7 +311,7 @@ export class LuanjiSkill extends ActiveSkill {
         e.emit('response_required', {
             playerId: player.id,
             responseType: 'luanji_selectSecondCard',
-            reason: `【乱击】请选择与【${firstCard.name}】(花色${firstSuit}) 配对的第二张手牌`,
+            reason: `【乱击】请选择与${Utils.formatCard(firstCard)}(花色${firstSuit}) 配对的第二张手牌`,
             availableCards: candidates.map(c => ({ id: c.id, name: c.name, suit: c.suit, rank: c.rank })),
             timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
         });

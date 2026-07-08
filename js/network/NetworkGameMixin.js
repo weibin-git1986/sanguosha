@@ -1218,7 +1218,10 @@ class NetworkGameMixin {
                     availableCards: enrichedCards
                 }));
             } else if (responseType === 'wuxie') {
-                this.game.showOnlineResponseDialog(buildDialogOptions({
+                // 2026-07-07 流程对齐：过河拆桥/顺手牵羊携带目标卡牌信息
+                // targetCardZone='hand' 时只展示"一张手牌"，不暴露内容
+                // targetCardZone='equip'/'judge' 时展示具体卡牌（targetCard 字段由服务端下发）
+                const wuxieOptions = {
                     title: '是否使用【无懈可击】',
                     reason: reason || '是否使用【无懈可击】？',
                     message: reason || '是否使用【无懈可击】？',
@@ -1228,7 +1231,16 @@ class NetworkGameMixin {
                     targetPlayerId: data.targetPlayerId,
                     targetPlayerName: data.targetPlayerName,
                     timeout: data.timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.WUXIE : 16)
-                }));
+                };
+                if (data.targetCardZone) {
+                    wuxieOptions.targetCardZone = data.targetCardZone;
+                    wuxieOptions.targetCardName = data.targetCardName || null;
+                    if (data.targetCard && data.targetCardZone !== 'hand') {
+                        // 装备/判定区：enrich 后展示具体卡牌
+                        wuxieOptions.targetCard = GameNetworkAdapter.enrichCard(data.targetCard);
+                    }
+                }
+                this.game.showOnlineResponseDialog(buildDialogOptions(wuxieOptions));
             } else if (responseType === 'guanshi_activate') {
                 this.showYesNoDialog({
                     responseType: 'guanshi_activate',

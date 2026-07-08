@@ -33,6 +33,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { Utils } from '../../utils/Utils.js';
 import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class QixiSkill extends ActiveSkill {
@@ -150,8 +151,13 @@ export class QixiSkill extends ActiveSkill {
             return;
         }
 
-        // 6. 复用 e.executeGuohe 实现过河拆桥效果
-        e.log(`${e.getPlayerLogName(player)} 发动【奇袭】，将【${selectedCard.name}】当【过河拆桥】对 ${e.getPlayerLogName(target)} 使用`, 'skill', {
+        // 6. 消耗源牌（从手牌移除并加入弃牌堆）
+        // 复用 useCardFromHand 统一入口，与正常使用过河拆桥的消耗流程一致
+        // 必须在 executeGuohe 之前执行，否则目标无牌时源牌不会被消耗 → AI 无限循环
+        await e.useCardFromHand(player, selectedCard, { reason: 'qixi', toDiscardPile: true });
+
+        // 7. 复用 e.executeGuohe 实现过河拆桥效果
+        e.log(`${e.getPlayerLogName(player)} 发动【奇袭】，将${Utils.formatCard(selectedCard)}当【过河拆桥】对 ${e.getPlayerLogName(target)} 使用`, 'skill', {
             playerId: player.id,
             skill: 'qixi',
             targetId: target.id,

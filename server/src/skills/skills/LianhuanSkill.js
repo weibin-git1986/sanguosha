@@ -39,6 +39,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { Utils } from '../../utils/Utils.js';
 import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class LianhuanSkill extends ActiveSkill {
@@ -184,7 +185,7 @@ export class LianhuanSkill extends ActiveSkill {
      * 重铸分支：弃铁索连环 + 摸1张牌
      */
     async _handleRecast(player, selectedCard, ctx, e) {
-        e.log(`${e.getPlayerLogName(player)} 发动【连环】重铸【${selectedCard.name}】`, 'skill', {
+        e.log(`${e.getPlayerLogName(player)} 发动【连环】重铸${Utils.formatCard(selectedCard)}`, 'skill', {
             playerId: player.id,
             skill: 'lianhuan',
             actionType: 'recast',
@@ -262,7 +263,7 @@ export class LianhuanSkill extends ActiveSkill {
         };
 
         // 4. 复用 e.executeTiesuo 实现横置/解除横置 + 无懈可击
-        e.log(`${e.getPlayerLogName(player)} 发动【连环】，将【${selectedCard.name}】当【铁索连环】对 ${targets.map(t => e.getPlayerLogName(t)).join('、')} 使用`, 'skill', {
+        e.log(`${e.getPlayerLogName(player)} 发动【连环】，将${Utils.formatCard(selectedCard)}当【铁索连环】对 ${targets.map(t => e.getPlayerLogName(t)).join('、')} 使用`, 'skill', {
             playerId: player.id,
             skill: 'lianhuan',
             actionType: 'use',

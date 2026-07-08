@@ -47,6 +47,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { Utils } from '../../utils/Utils.js';
 import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class FanjianSkill extends ActiveSkill {
@@ -210,17 +211,17 @@ export class FanjianSkill extends ActiveSkill {
         // 8. 给牌（player → target）
         const handBefore = target.handCards.length;
         await e.giveCardFromHand(player, cardToGive, target, { reason: 'fanjian' });
-        e.log(`${e.getPlayerLogName(target)} 获得并展示了【${cardToGive.name}】（手牌: ${handBefore}→${target.handCards.length}）`, 'card');
+        e.log(`${e.getPlayerLogName(target)} 获得并展示了${Utils.formatCard(cardToGive)}（手牌: ${handBefore}→${target.handCards.length}）`, 'card');
 
         // 9. 比较花色
         const cardSuit = typeof cardToGive.suit === 'object' ? cardToGive.suit.name : cardToGive.suit;
         let damaged = false;
         if (cardSuit !== suit) {
             await e.dealDamageAsync(target, player, 1, 'normal');
-            e.log(`【${cardToGive.name}】的花色${cardSuit}与${suit}不同，${e.getPlayerLogName(target)}受到1点伤害`, 'damage');
+            e.log(`${Utils.formatCard(cardToGive)}的花色${cardSuit}与${suit}不同，${e.getPlayerLogName(target)}受到1点伤害`, 'damage');
             damaged = true;
         } else {
-            e.log(`【${cardToGive.name}】的花色${cardSuit}与${suit}相同，无事发生`, 'system');
+            e.log(`${Utils.formatCard(cardToGive)}的花色${cardSuit}与${suit}相同，无事发生`, 'system');
         }
 
         // 10. ctx.result（限一次的 recordSkillUsed 由 GameEngine.activateSkill 末尾统一兜底）

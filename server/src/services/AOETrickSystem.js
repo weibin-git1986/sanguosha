@@ -47,7 +47,7 @@ export class AOETrickSystem {
         }
         if (filteredTargets.length === 0) return { success: false, error: '没有可作用的目标' };
 
-        e.log(`${e.getPlayerLogName(player)} 使用【${cardName}】`, 'card', { playerId: player.id, cardKey, targetCount: filteredTargets.length });
+        // 移除重复 log（useCard 入口已输出"使用了【X】"）
 
         const totalTargets = filteredTargets.length;
         for (let tIdx = 0; tIdx < totalTargets; tIdx++) {
@@ -98,7 +98,7 @@ export class AOETrickSystem {
         const targets = e.players.filter(p => !p.isDead);
         const taoyuanCard = { key: 'taoyuan', name: '桃园结义', type: 'trick' };
 
-        e.log(`${e.getPlayerLogName(player)} 使用【桃园结义】`, 'card', { playerId: player.id, cardKey: 'taoyuan', targetCount: targets.length });
+        // 移除重复 log（useCard 入口已输出"使用了【桃园结义】"）
 
         const totalTargets = targets.length;
         for (let tIdx = 0; tIdx < totalTargets; tIdx++) {

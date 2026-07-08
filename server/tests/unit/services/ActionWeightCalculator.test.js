@@ -305,9 +305,11 @@ describe('ActionWeightCalculator - filterTargetsByEffect', () => {
         expect(result).not.toContain(ally);
     });
 
-    it('卡牌 tao（target=self）→ 仅返回自己', () => {
+    it('卡牌 tao（effectType=buff）→ 返回自己+队友（官方规则：桃可救濒死队友）', () => {
         const result = calc.filterTargetsByEffect(player, 'tao', [player, ally, enemy], true);
-        expect(result).toEqual([player]);
+        expect(result).toContain(player);
+        expect(result).toContain(ally);
+        expect(result).not.toContain(enemy);
     });
 
     it('卡牌 tiesuo（target=any）→ 不筛选，返回全部', () => {

@@ -67,6 +67,12 @@ class CardUsageValidator extends BaseValidator {
                     this.log('桃只能在出牌阶段对自己使用', 'error');
                     return { valid: false, reason: '桃只能在出牌阶段对自己使用', duration: performance.now() - startTime };
                 }
+                // 官方规则：出牌阶段桃仅在 HP < maxHp 时可使用（满体力时无效果）
+                // 对齐服务端 GameEngine.canUseCard 的 requiresHpLtMax 检查
+                if (player.hp >= player.maxHp) {
+                    this.log('体力已满，无法使用桃', 'error');
+                    return { valid: false, reason: '体力已满，无法使用桃', duration: performance.now() - startTime };
+                }
             }
 
             this.log('卡牌使用合法性判定通过');

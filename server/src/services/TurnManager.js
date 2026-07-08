@@ -572,12 +572,25 @@ export class TurnManager {
 
     aiSelectDiscard(player, count) {
         if (!player.isAI || !player.handCards || player.handCards.length === 0) return [];
-        const sorted = [...player.handCards].sort((a, b) => {
-            const priority = { basic: 0, trick: 1, equip: 2 };
-            return (priority[a.category] || 0) - (priority[b.category] || 0);
+
+        // 复用 SkillRegistry.pickBestCardsForAction 统一入口（self_discard 场景，选价值最低）
+        // 与 BaseSkill.pickLowestValueCards 走同一套评估（含 keepFit + keepDiminishing + 技能修饰器）
+        const registry = this.engine?.skillRegistry;
+        if (!registry || typeof registry.pickBestCardsForAction !== 'function') {
+            // 兜底：registry 不可用时按类型粗排
+            const fallback = [...player.handCards].sort((a, b) =>
+                (a.type === 'equip' ? 2.0 : 1.0) - (b.type === 'equip' ? 2.0 : 1.0)
+            );
+            return fallback.slice(0, count);
+        }
+
+        return registry.pickBestCardsForAction(player.handCards, {
+            target: player,
+            scenario: 'self_discard',
+            count,
+            pick: 'low',
+            context: { phase: 'discard' }
         });
-        const toDiscard = sorted.slice(0, count);
-        return toDiscard;
     }
 
     // ========== 内部辅助 ==========

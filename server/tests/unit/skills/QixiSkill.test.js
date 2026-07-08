@@ -75,6 +75,12 @@ function makeEngine(opts = {}) {
         trickSystem: {
             executeGuohe: opts.executeGuohe || vi.fn().mockResolvedValue({ success: true, discarded: [] })
         },
+        // 源牌消耗：mock useCardFromHand（实际从手牌移除并加入弃牌堆）
+        useCardFromHand: opts.useCardFromHand || vi.fn(async (player, card) => {
+            const idx = player.handCards?.findIndex(c => c.id === card.id);
+            if (idx !== -1) player.handCards.splice(idx, 1);
+            return card;
+        }),
         // 保留旧引用（向下兼容）
         executeGuohe: opts.executeGuohe || vi.fn().mockResolvedValue({ success: true, discarded: [] }),
         waitForResponse: vi.fn().mockResolvedValue({})

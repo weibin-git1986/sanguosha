@@ -69,7 +69,8 @@ function makeEngine(opts = {}) {
     const players = opts.players || [];
     const e = {
         players,
-        gameState: opts.gameState || {},
+        gameState: opts.gameState || 'playing',
+        phase: 'play',
         aiBrain: {
             isEnemy: (p1, p2) => p1.faction !== p2.faction,
             getAllies: (p) => e.players.filter(x => !x.isDead && x.faction === p.faction),
@@ -78,11 +79,43 @@ function makeEngine(opts = {}) {
         hasUsedSkillThisTurn: () => false,
         shaCount: new Map(),
         getShaLimit: () => 1,
+        getCurrentPlayer: () => players[0] || null,
+        // 统一资格检查：mock 版本
+        // 真实实现见 GameEngine.canUseCard（AI 和真实玩家共用）
+        // 默认放行，让 ActionDecisionEngine 测试聚焦于决策逻辑；
+        // 资格检查的单元测试由 GameEngine.test.js 覆盖
+        // 但仍模拟关键规则：响应牌不可主动用、杀次数、桃满血
+        canUseCard: (player, card, options = {}) => {
+            const { useAs = null, isVirtualCard = false } = options;
+            if (!player || player.isDead) return { ok: false, reason: '玩家无效' };
+            if (!isVirtualCard && card.usageType === 'response' && !useAs) {
+                return { ok: false, reason: '响应牌不能主动使用' };
+            }
+            const effectiveKey = useAs || card.key;
+            const SHA_KEYS = ['sha', 'huosha', 'leisha', 'bing_sha'];
+            if (SHA_KEYS.includes(effectiveKey)) {
+                const available = Math.max(0, e.getShaLimit(player) - (e.shaCount.get(player.id) || 0));
+                if (available <= 0) return { ok: false, reason: '杀次数已用尽' };
+            }
+            if (effectiveKey === 'tao' && player.hp >= player.maxHp) {
+                return { ok: false, reason: '体力已满' };
+            }
+            return { ok: true };
+        },
         // 合法性验证基础设施：mock 版本（不模拟距离/技能过滤，返回所有非死亡非自己玩家）
         getValidTargets: (playerId, cardKey, card) => {
             return e.players
                 .filter(p => !p.isDead && p.id !== playerId)
                 .map(p => ({ id: p.id, name: p.name, distance: 1 }));
+        },
+        // 借刀杀人 targetB 筛选用：mock 版本（测试不模拟距离，默认在攻击范围内）
+        isInAttackRange: (attacker, target) => true,
+        // 借刀杀人 targetB 筛选用：与 aiBrain.isEnemy 对称（同阵营=队友）
+        isTeammate: (id1, id2) => {
+            const p1 = e.players.find(p => p.id === id1);
+            const p2 = e.players.find(p => p.id === id2);
+            if (!p1 || !p2) return false;
+            return p1.faction === p2.faction;
         },
         skillRegistry: {
             _metaCache: new Map(),
@@ -139,8 +172,17 @@ describe('ActionDecisionEngine - selectBestCard', () => {
         expect(result).toBeNull();
     });
 
-    it('tao 无目标（自己满血）→ 仍可选（self 类不筛选）', async () => {
+    it('tao 自己满血 → 不可用（官方规则：满血不能用桃，requiresHpLtMax）', async () => {
         const player = makePlayer('p1', { hp: 4, maxHp: 4, handCards: [makeCard({ key: 'tao', id: 'c1' })] });
+        const engine = makeEngine({ players: [player] });
+        const decider = new ActionDecisionEngine(engine);
+
+        const result = await decider.selectBestCard(player, {});
+        expect(result).toBeNull();  // 满血时桃不可用
+    });
+
+    it('tao 自己受伤 → 可用（hp < maxHp）', async () => {
+        const player = makePlayer('p1', { hp: 3, maxHp: 4, handCards: [makeCard({ key: 'tao', id: 'c1' })] });
         const engine = makeEngine({ players: [player] });
         const decider = new ActionDecisionEngine(engine);
 

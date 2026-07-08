@@ -98,10 +98,7 @@ export class FenchengSkill extends ActiveSkill {
         // 3. 标记限定技已用
         if (e.markSkillLimit) e.markSkillLimit('fencheng', self.id);
 
-        e.log(`${e.getPlayerLogName(self)} 发动【焚城】`, 'skill', {
-            playerId: self.id,
-            skill: 'fencheng'
-        });
+        // 移除重复 log（activateSkill 入口已统一输出"发动【焚城】"）
 
         // 5. 依次处理其他角色
         const currentIndex = e.players.findIndex(p => p.id === self.id);
@@ -143,15 +140,20 @@ export class FenchengSkill extends ActiveSkill {
                     choice = 'damage';
                 } else {
                     // 弃 minDiscard 张
+                    // 复用 pickLowestValueCards 统一入口（self_discard 场景，选价值最低的牌）
+                    // 避免随机 slice(-n) 弃掉高价值牌（桃/无懈可击等）
                     const n = Math.min(handCount, minDiscard);
                     discardedCount = n;
                     if (n > 0) {
-                        const discarded = target.handCards.slice(-n);
+                        const discarded = this.pickLowestValueCards(target.handCards, target, n, {
+                            reason: 'fencheng'
+                        });
                         for (const c of discarded) {
                             await e.discardCard(target, c, { reason: 'fencheng' });
                         }
                         e.log(`${e.getPlayerLogName(target)} 弃置了${n}张牌`, 'card', {
-                            playerId: target.id
+                            playerId: target.id,
+                            cards: discarded.map(c => ({ id: c.id, name: c.name, suit: c.suit, rank: c.rank }))
                         });
                     }
                     lastDiscardCount = n;

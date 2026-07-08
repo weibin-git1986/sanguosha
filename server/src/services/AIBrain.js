@@ -31,8 +31,6 @@ export class AIBrain {
                 return this.decideRespond(player, context);
             case 'selectTarget':
                 return this.decideSelectTarget(player, context);
-            case 'discard':
-                return this.decideDiscard(player, context);
             case 'judge':
                 return this.decideJudge(player, context);
             default:
@@ -190,35 +188,6 @@ export class AIBrain {
             default:
                 return { targetIds: [availableTargets[0].id] };
         }
-    }
-
-    decideDiscard(player, context) {
-        const { maxDiscard } = context;
-        if (maxDiscard <= 0) {
-            return { cardIds: [] };
-        }
-
-        const handCards = [...player.handCards];
-        const toDiscard = [];
-
-        // 统一走 SkillRegistry.evaluateCardWithModifiers（self_discard 场景，用 keepFit）
-        const registry = this.gameEngine?.skillRegistry;
-        const evalCtx = { scenario: 'self_discard', phase: 'discard' };
-        const sortedCards = handCards.sort((a, b) => {
-            const valueA = registry && registry.evaluateCardWithModifiers
-                ? registry.evaluateCardWithModifiers(a, player, evalCtx)
-                : (a.type === 'equip' ? 2.0 : 1.0);
-            const valueB = registry && registry.evaluateCardWithModifiers
-                ? registry.evaluateCardWithModifiers(b, player, evalCtx)
-                : (b.type === 'equip' ? 2.0 : 1.0);
-            return valueA - valueB;
-        });
-
-        for (let i = 0; i < maxDiscard && i < sortedCards.length; i++) {
-            toDiscard.push(sortedCards[i].id);
-        }
-
-        return { cardIds: toDiscard };
     }
 
     decideJudge(player, context) {
@@ -1103,33 +1072,6 @@ export class AIGameRunner {
         this.aiBrains.set(playerId, aiBrain);
     }
 
-    async runAITurn(player) {
-        if (!player.isAI) return;
-        const aiBrain = this.aiBrains.get(player.id) || new AIBrain(this.gameEngine);
-        this.aiBrains.set(player.id, aiBrain);
-        await this.delay(this.turnDelay);
-        const phase = this.gameEngine.phase;
-        let decision;
-        switch (phase) {
-            case 'judge':
-                decision = await aiBrain.makeDecision(player, 'judge');
-                break;
-            case 'draw':
-                decision = await aiBrain.makeDecision(player, 'useSkill');
-                break;
-            case 'play':
-                decision = await aiBrain.makeDecision(player, 'useCard');
-                break;
-            case 'discard':
-                const maxDiscard = player.handCards.length - player.maxHp;
-                if (maxDiscard > 0) {
-                    decision = await aiBrain.makeDecision(player, 'discard', { maxDiscard });
-                }
-                break;
-        }
-        return decision;
-    }
-
     async runAITurnForPlayer(player) {
         if (!player || !player.isAI) return;
         if (this.isRunning) {
@@ -1221,18 +1163,17 @@ export class AIGameRunner {
                             await this.gameEngine.endTurn(player.id);
                         }
                         return;
-                    } else if (phase === 'discard') {
-                        const handLimit = this.gameEngine.getHandLimit(player);
-                        const excess = player.handCards.length - handLimit;
-                        if (excess > 0) {
-                            const decision = await aiBrain.makeDecision(player, 'discard', { maxDiscard: excess });
-                            if (decision?.cardIds?.length > 0) {
-                                await this.gameEngine.discardCardsByIds(player.id, decision.cardIds);
-                            }
+                    } else if (phase === 'discard' || phase === 'end') {
+                        // 异常恢复：TurnManager.endTurn 链式调用中断后（如 executeDiscardPhase 内部异常），
+                        // phase 可能停留在 discard/end。此时直接调 endTurn 续接链：
+                        // endTurn → executeDiscardPhase（excess=0 跳过）→ executeEndPhase → nextPlayer → startTurn
+                        // 避免 AIGameRunner 卡在 discard/end 阶段无限循环
+                        try {
+                            await this.gameEngine.endTurn(player.id);
+                        } catch (e) {
+                            console.error(`[AIGameRunner] Failed to resume endTurn at phase=${phase}:`, e);
                         }
-                        await this.delay(this.phaseDelay);
-                    } else if (phase === 'end') {
-                        await this.delay(this.phaseDelay);
+                        return;
                     } else if (phase === 'idle' || phase === 'hero_select') {
                         break;
                     }
@@ -1240,7 +1181,7 @@ export class AIGameRunner {
                     console.error(`[AIGameRunner] AI turn error:`, error);
                     try {
                         const current = this.gameEngine.getCurrentPlayer();
-                        if (current && current.id === player.id && this.gameEngine.phase === 'play') {
+                        if (current && current.id === player.id) {
                             await this.gameEngine.endTurn(player.id);
                         }
                     } catch (endTurnError) {
@@ -1257,12 +1198,21 @@ export class AIGameRunner {
 
     async executeAntiWasteStrategy(player, aiBrain) {
         const handCards = player.handCards;
-        const excess = handCards.length - player.hp;
+        // 复用统一入口 GameEngine.getHandLimit（走 modifyHandLimit 时点，支持技能修改手牌上限）
+        const handLimit = this.gameEngine?.getHandLimit?.(player) ?? player.hp;
+        const excess = handCards.length - handLimit;
         if (excess <= 0) return;
 
         const trickCards = handCards.filter(c => c.type === 'trick');
         for (const card of trickCards) {
-            if (player.handCards.length <= player.hp) break;
+            if (player.handCards.length <= handLimit) break;
+
+            // 复用统一基础设施 _isCardUsable 过滤不可用卡牌
+            // 避免重复造轮子：与 selectBestAction 走同一套可用性判断
+            const decisionEngine = aiBrain.actionDecisionEngine;
+            if (decisionEngine && typeof decisionEngine._isCardUsable === 'function') {
+                if (!decisionEngine._isCardUsable(player, card, {})) continue;
+            }
 
             // 使用统一卡牌价值评估系统获取基础价值（EVU 尺度）
             // 走玩家自己的技能修饰器（self_use 场景）

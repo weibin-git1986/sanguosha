@@ -38,6 +38,8 @@ export class WuxieSystem {
      *   - futureTargets {Player[]} 多目标全部目标列表（AOE/多目标杀统一化）
      *   - index {number}         当前目标在 futureTargets 中的索引
      *   - total {number}         总目标数
+     *   - targetCard {Object}    2026-07-07 流程对齐：过河拆桥/顺手牵羊预选的目标卡牌
+     *                              { card, cardId, zone, slot? }，携带到 emit 让无懈者看到
      *   - originalContext {Object} 链式反无懈时的原始上下文（内部透传，外部一般不传）
      * @returns {boolean} true=无懈可击生效（卡牌被抵消）；false=无懈可击未生效（卡牌继续生效）
      */
@@ -50,6 +52,7 @@ export class WuxieSystem {
             futureTargets = null,
             index = 0,
             total = 0,
+            targetCard = null,
             originalContext = null
         } = opts;
 
@@ -62,13 +65,14 @@ export class WuxieSystem {
             card,
             futureTargets,
             index,
-            total
+            total,
+            targetCard
         };
 
-        console.log(`[无懈可击] 开始询问: cardName=${cardName}, cardKey=${cardKey || 'null'}, sourcePlayer=${sourcePlayer ? sourcePlayer.name : 'null'}, targetPlayer=${targetPlayer ? targetPlayer.name : 'null'}, index=${index}, total=${total}`);
+        console.log(`[无懈可击] 开始询问: cardName=${cardName}, cardKey=${cardKey || 'null'}, sourcePlayer=${sourcePlayer ? sourcePlayer.name : 'null'}, targetPlayer=${targetPlayer ? targetPlayer.name : 'null'}, index=${index}, total=${total}, targetCardId=${targetCard ? targetCard.cardId : 'null'}`);
 
         // ===== 步骤 1：判定前时点（可短路）=====
-        const beforeCtx = { sourcePlayer, cardName, cardKey, card, targetPlayer, blocked: false };
+        const beforeCtx = { sourcePlayer, cardName, cardKey, card, targetPlayer, targetCard, blocked: false };
         await e.triggerTiming('beforeWuxie', beforeCtx);
         if (beforeCtx.blocked) {
             console.log(`[无懈可击] beforeWuxie 短路，不进行无懈可击判定`);
@@ -85,11 +89,12 @@ export class WuxieSystem {
             if (player.isDead) continue;
 
             const wuxieCards = player.handCards.filter(c => c.key === 'wuxie');
+            if (wuxieCards.length === 0) continue;  // 无无懈可击直接跳过，不打印日志
+
             console.log(`[无懈可击] 检查 ${player.name}: 有 ${wuxieCards.length} 张无懈可击, isAI=${player.isAI}`);
-            if (wuxieCards.length === 0) continue;
 
             // ===== 步骤 2：询问无懈可击 =====
-            const message = this._buildMessage(sourcePlayer, cardName, targetPlayer);
+            const message = this._buildMessage(sourcePlayer, cardName, targetPlayer, targetCard);
 
             // AI 决策上下文（透传给 AIBrain.shouldUseWuxie）
             const aiContext = {
@@ -107,6 +112,7 @@ export class WuxieSystem {
                 futureTargets,
                 index,
                 total,
+                targetCard,
                 originalContext,
                 responded: false,
                 cardId: null,
@@ -122,7 +128,7 @@ export class WuxieSystem {
             } else if (player.isAI) {
                 response = await this._askAIForWuxie(player, aiContext);
             } else {
-                response = await this._askHumanForWuxie(player, sourcePlayer, cardName, targetPlayer, message);
+                response = await this._askHumanForWuxie(player, sourcePlayer, cardName, targetPlayer, message, targetCard);
             }
 
             if ((response.response === 'use' || response.response === 'wuxie') && response.cardId) {
@@ -181,7 +187,10 @@ export class WuxieSystem {
 
     // ===== 私有方法 =====
 
-    _buildMessage(sourcePlayer, cardName, targetPlayer) {
+    _buildMessage(sourcePlayer, cardName, targetPlayer, targetCard = null) {
+        // 2026-07-07 流程对齐：过河拆桥/顺手牵羊在无懈询问时展示具体被针对的卡牌
+        // 手牌不暴露内容（只说"一张手牌"），装备/判定区公开卡名
+        const targetCardDesc = targetCard ? this._formatTargetCardDesc(targetCard) : '';
         if (!sourcePlayer) {
             return `正在对 ${targetPlayer ? targetPlayer.name : '某角色'} 的【${cardName}】进行判定，是否使用【无懈可击】抵消？`;
         }
@@ -190,14 +199,37 @@ export class WuxieSystem {
                 // 链式反询问：sourcePlayer 出了无懈可击
                 return `${sourcePlayer.name} 使用了【无懈可击】，是否使用【无懈可击】抵消？`;
             }
+            if (targetCardDesc) {
+                return `${sourcePlayer.name} 对 ${targetPlayer.name} 使用【${cardName}】（指定${targetCardDesc}），是否使用【无懈可击】抵消？`;
+            }
             return `${sourcePlayer.name} 对 ${targetPlayer.name} 使用【${cardName}】，是否使用【无懈可击】抵消？`;
         }
         return `${sourcePlayer.name} 使用【${cardName}】，是否使用【无懈可击】抵消？`;
     }
 
-    async _askHumanForWuxie(player, sourcePlayer, cardName, targetPlayer, message) {
+    /**
+     * 2026-07-07 流程对齐：格式化目标卡牌描述
+     * 手牌隐藏内容（只说"一张手牌"），装备/判定区公开卡名
+     */
+    _formatTargetCardDesc(targetCard) {
+        if (!targetCard) return '';
+        if (targetCard.zone === 'hand') {
+            return '一张手牌';
+        }
+        if (targetCard.zone === 'equip') {
+            const name = targetCard.card?.name || '装备';
+            return `装备区【${name}】`;
+        }
+        if (targetCard.zone === 'judge') {
+            const name = targetCard.card?.name || '判定牌';
+            return `判定区【${name}】`;
+        }
+        return '';
+    }
+
+    async _askHumanForWuxie(player, sourcePlayer, cardName, targetPlayer, message, targetCard = null) {
         const e = this.engine;
-        e.emit('response_required', {
+        const emitPayload = {
             playerId: player.id,
             responseType: 'wuxie',
             reason: message,
@@ -208,7 +240,19 @@ export class WuxieSystem {
             targetPlayerName: targetPlayer ? targetPlayer.name : null,
             timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.WUXIE,
             gameState: e.getGameState(player.id)
-        });
+        };
+        // 2026-07-07 流程对齐：携带目标卡牌信息，客户端展示给无懈者
+        if (targetCard) {
+            emitPayload.targetCardId = targetCard.cardId || null;
+            emitPayload.targetCardZone = targetCard.zone || null;
+            emitPayload.targetCardName = targetCard.card?.name || null;
+            emitPayload.targetCardSlot = targetCard.slot || null;
+            // 装备/判定区的卡牌内容公开，手牌只公开 zone
+            if (targetCard.zone !== 'hand' && targetCard.card) {
+                emitPayload.targetCard = targetCard.card.toJSON ? targetCard.card.toJSON() : targetCard.card;
+            }
+        }
+        e.emit('response_required', emitPayload);
         return await e.waitForResponse(player.id, 'wuxie', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.WUXIE);
     }
 

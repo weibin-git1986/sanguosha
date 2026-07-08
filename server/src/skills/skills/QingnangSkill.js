@@ -40,6 +40,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { Utils } from '../../utils/Utils.js';
 import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class QingnangSkill extends ActiveSkill {
@@ -166,7 +167,7 @@ export class QingnangSkill extends ActiveSkill {
         //    注意：限一次的 recordSkillUsed 由 GameEngine.activateSkill 末尾统一兜底
         //    本类内不调 recordSkillUsed，避免与兜底冲突导致 usedCount 翻倍
         //    P45 修复：不再直接 emit skill_activated，改由 GameEngine.activateSkill 统一 emit
-        e.log(`${e.getPlayerLogName(player)} 发动【青囊】，弃【${selectedCard.name}】令 ${e.getPlayerLogName(target)} 回复1点体力`, 'skill', {
+        e.log(`${e.getPlayerLogName(player)} 发动【青囊】，弃${Utils.formatCard(selectedCard)}令 ${e.getPlayerLogName(target)} 回复1点体力`, 'skill', {
             playerId: player.id,
             skill: 'qingnang',
             targetId: target.id,

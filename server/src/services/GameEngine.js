@@ -24,6 +24,7 @@ import { ChainStateSystem } from './ChainStateSystem.js';
 import { DeathSystem } from './DeathSystem.js';
 import { SkillRegistry } from '../skills/SkillRegistry.js';
 import { SHA_KEYS, isShaCard } from '../skills/BaseSkill.js';
+import { CARD_TABLE } from '../../../shared/card_values.js';
 import { SKILL_REGISTRY_BOOTSTRAP } from '../skills/bootstrap.js';
 import { Utils } from '../utils/Utils.js';
 import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
@@ -134,6 +135,8 @@ export class GameEngine extends EventEmitter {
         this.cannotPlayPlayers = new Map();
         this.skillUsedThisTurn = new Map();
         this.skillUsedInGame = new Map();
+        // fastMode：批量模拟/测试时禁用 aiWait 延时（不影响 AIGameRunner 自身的 delay）
+        this.fastMode = false;
     }
 
     aiThinkTime(base = 800, variance = 400, min = 400) {
@@ -142,6 +145,7 @@ export class GameEngine extends EventEmitter {
     }
 
     async aiWait(base = 800, variance = 400, min = 400) {
+        if (this.fastMode) return;
         await this.sleep(this.aiThinkTime(base, variance, min));
     }
 
@@ -840,6 +844,10 @@ export class GameEngine extends EventEmitter {
         return this.turnManager.resetTurnLimits(player);
     }
 
+    getHandLimit(player) {
+        return this.turnManager.getHandLimit(player);
+    }
+
     getSkillLimit(skillId) {
         return this.turnManager.getSkillLimit(skillId);
     }
@@ -1061,6 +1069,82 @@ export class GameEngine extends EventEmitter {
      */
     getAvailableShaCount(player) {
         return Math.max(0, this.getShaLimit(player) - this.getCurrentShaCount(player));
+    }
+
+    /**
+     * 卡牌使用资格检查（同步、无副作用）
+     *
+     * 统一入口：AI（ActionDecisionEngine）和真实玩家（useCard）共用同一套资格性检查。
+     * 与 SkillRegistry.canUseSkill 对称：canUseSkill 管技能，canUseCard 管卡牌。
+     *
+     * 设计边界：
+     *   - 资格性检查（在此处）：与具体目标无关，可在选目标前判定
+     *     （玩家状态/回合/response牌/杀次数/requiresHpLtMax/桃阶段）
+     *   - 目标性检查（不在此处）：需要具体目标
+     *     （距离/canBeTargetedByCard），由 getValidTargets/_getValidCardTargets 处理
+     *   - 时点取消（不在此处）：beforeUseCard 等异步时点，由 useCard 内部处理
+     *
+     * @param {Player} player - 使用者
+     * @param {Card} card - 卡牌
+     * @param {object} options
+     *   - useAs {string} 转化后的卡牌 key（武圣/龙胆/朱雀羽扇）
+     *   - isVirtualCard {boolean} 是否虚拟牌（酒诗等"视为使用"）
+     *   - skipPhaseCheck {boolean} 跳过回合检查（响应场景，如闪响应杀）
+     * @returns {{ ok: boolean, reason?: string }}
+     */
+    canUseCard(player, card, options = {}) {
+        const { useAs = null, isVirtualCard = false, skipPhaseCheck = false } = options;
+
+        // ===== 1. 游戏状态 =====
+        if (this.gameState === 'ended') return { ok: false, reason: '游戏已结束' };
+        if (!player) return { ok: false, reason: '玩家不存在' };
+        if (player.isDead) return { ok: false, reason: '玩家已死亡' };
+
+        // ===== 2. 回合检查（出牌阶段主动使用时）=====
+        if (!skipPhaseCheck) {
+            const currentPlayer = this.getCurrentPlayer();
+            if (!currentPlayer) return { ok: false, reason: '无当前回合玩家' };
+            if (player.id !== currentPlayer.id && this.phase === GAME_PHASES.PLAY) {
+                return { ok: false, reason: '不是你的回合' };
+            }
+            if (currentPlayer.isDead) return { ok: false, reason: '当前回合玩家已死亡' };
+        }
+
+        // ===== 3. 卡牌有效性 =====
+        if (!isVirtualCard) {
+            if (!card) return { ok: false, reason: '卡牌无效' };
+        } else {
+            if (!card || !card.key) return { ok: false, reason: '虚拟牌无效' };
+        }
+
+        // ===== 4. 响应牌检查（虚拟牌无 usageType，跳过）=====
+        if (!isVirtualCard && card.usageType === 'response' && !useAs) {
+            return { ok: false, reason: '此牌只能在被使用锦囊牌时响应使用' };
+        }
+
+        // ===== 5. 基于 effectiveKey 的检查（转化技 useAs 优先）=====
+        const effectiveKey = useAs || card.key;
+
+        // 5.1 杀次数检查（sha/huosha/leisha 共享配额）
+        if (SHA_KEYS.includes(effectiveKey)) {
+            const available = this.getAvailableShaCount(player);
+            if (available <= 0) return { ok: false, reason: '杀的使用次数已用尽' };
+        }
+
+        // 5.2 数据驱动前置条件（CARD_TABLE 声明）
+        // 官方规则：出牌阶段桃仅在 HP < maxHp 时可使用（满体力时无效果，不应浪费）
+        const entry = CARD_TABLE[effectiveKey];
+        if (entry?.requiresHpLtMax && player.hp >= player.maxHp) {
+            return { ok: false, reason: '体力已满，无法使用桃' };
+        }
+
+        // 5.3 酒每回合限一次（官方规则：每回合限用一次）
+        // 仅对"出牌阶段主动使用"生效；濒死时使用酒回血不受此限制（走 dying 路径，不经 canUseCard）
+        if (effectiveKey === 'jiu' && this.jiuUsedPlayers?.has(player.id)) {
+            return { ok: false, reason: '酒每回合限用一次' };
+        }
+
+        return { ok: true };
     }
 
     /**
@@ -1342,23 +1426,8 @@ export class GameEngine extends EventEmitter {
     }
 
     async useCard(playerId, cardId, targetIds = [], additionalData = {}) {
-        if (this.gameState === 'ended') return { success: false, error: '游戏已结束' };
-
         const player = this.getPlayer(playerId);
         if (!player) return { success: false, error: '玩家不存在' };
-
-        if (player.isDead) {
-            return { success: false, error: '玩家已死亡' };
-        }
-
-        const currentPlayer = this.getCurrentPlayer();
-        if (playerId !== currentPlayer.id && this.phase === GAME_PHASES.PLAY) {
-            return { success: false, error: '不是你的回合' };
-        }
-
-        if (currentPlayer.isDead) {
-            return { success: false, error: '当前回合玩家已死亡' };
-        }
 
         // 虚拟牌支持（2026-06-28）：酒诗等"视为使用卡"技能可传 additionalData.virtualCard
         // 虚拟牌不消耗手牌，但仍走 useCard 完整流程（card_played/card_use/afterUseCard/executeCardEffect）
@@ -1383,12 +1452,14 @@ export class GameEngine extends EventEmitter {
         let cardKey = card.key;
         let effectiveCardName = card.name || cardKey;
 
-        // 虚拟牌无 usageType/needTarget 字段，跳过这些守卫
-        if (!isVirtualCardUse) {
-            if (card.usageType === 'response' && !useAs) {
-                return { success: false, error: '此牌只能在被使用锦囊牌时响应使用' };
-            }
-        }
+        // 统一资格性检查（复用 canUseCard 统一入口）
+        // 修复三项遗漏：单目标杀次数/requiresHpLtMax/回合检查
+        // AI 和真实玩家共用同一套检查，避免双端不一致
+        const usable = this.canUseCard(player, card, {
+            useAs,
+            isVirtualCard: isVirtualCardUse
+        });
+        if (!usable.ok) return { success: false, error: usable.reason };
 
         const targets = (targetIds || []).map(tid => this.getPlayer(tid)).filter(p => p);
 
@@ -1519,7 +1590,13 @@ export class GameEngine extends EventEmitter {
         player.cardsUsedThisTurn = (player.cardsUsedThisTurn || 0) + 1;
 
         const targetNames = targets.map(t => this.getPlayerLogName(t)).join('、');
-        this.log(`${this.getPlayerLogName(player)} 使用了【${effectiveCardName}】${targetNames ? '，目标：' + targetNames : ''}`, 'card', {
+        // 统一用 Utils.formatCard 输出花色点数（与装备替换/装备了日志格式一致，消除同名歧义）
+        // 转化技场景：转化前已有"发动【X】，将（原牌）当【杀】使用"的详细 log，
+        //   此处输出转化后的卡牌名（无原牌花色点数），避免重复
+        const cardDisplay = convertedBy
+            ? `【${effectiveCardName}】`
+            : Utils.formatCard(card);
+        this.log(`${this.getPlayerLogName(player)} 使用了${cardDisplay}${targetNames ? '，目标：' + targetNames : ''}`, 'card', {
             playerId,
             cardKey: cardKey,
             cardName: effectiveCardName,
@@ -1552,10 +1629,26 @@ export class GameEngine extends EventEmitter {
             await this.triggerTiming('onUseTrick', { player, card, cardKey });
         }
 
+        // 2026-07-07 流程对齐：过河拆桥/顺手牵羊的目标卡牌选择提前到无懈可击之前
+        // 官方规则：使用方声明使用时即选定目标卡牌，无懈者可看到具体被针对的卡牌
+        // _resolveTargetCardForGuoheShunshou 负责：
+        //   - 客户端预选（additionalData.targetCardId）→ 校验合法性
+        //   - 人类玩家未预选 → requestResponse 弹窗选择（联机模式由服务端驱动）
+        //   - AI 玩家 → selectTargetCardForTrick 自动决策
+        let wuxieTargetCard = null;
+        if ((cardKey === 'guohe' || cardKey === 'shunshou') && targetPlayer) {
+            wuxieTargetCard = await this._resolveTargetCardForGuoheShunshou(player, targetPlayer, cardKey, additionalData);
+            if (wuxieTargetCard) {
+                // 写回 additionalData，供后续 executeCardEffect 直接使用，避免重复决策
+                additionalData.targetCardId = wuxieTargetCard.cardId;
+            }
+        }
+
         if (needWuxie) {
             isCancelled = await this.askForWuxie(player, effectiveCardName, targetPlayer, {
                 cardKey,
-                card
+                card,
+                targetCard: wuxieTargetCard
             });
         }
 
@@ -1633,35 +1726,19 @@ export class GameEngine extends EventEmitter {
     }
 
     _getSkillName(skillId) {
-        const nameMap = {
-            // 转换技能
-            'wusheng': '武圣', 'longdan': '龙胆', 'qixi': '奇袭',
-            'guose': '国色', 'lianhuan': '连环', 'luanji': '乱击',
-            'zhuque': '朱雀羽扇',
-            // 主动技能
-            'guanxing': '观星', 'luoyi': '裸衣', 'rende': '仁德',
-            'zhiheng': '制衡', 'fanjian': '反间', 'lijian': '离间',
-            'tuxi': '突袭', 'kurou': '苦肉', 'qingnang': '青囊',
-            'jizhi': '集智', 'luoying': '落英', 'luoyi': '裸衣',
-            'tianyi': '天义', 'jieyin': '结姻', 'xiaoji': '枭姬',
-            'qianxi': '潜袭', 'jingce': '精策', 'dingpin': '定品',
-            // 触发/锁定技
-            'lianying': '连营', 'biyue': '闭月', 'juece': '绝策',
-            'guicai': '鬼才', 'tiandu': '天妒', 'guidao': '鬼道',
-            'huangtian': '黄天', 'kongcheng': '空城', 'mengjin': '猛进',
-            'jianxiong': '奸雄', 'hujia': '护驾', 'fankui': '反馈',
-            'ganglie': '刚烈', 'qiaobian': '巧变', 'jiuyuan': '救援',
-            'keji': '克己', 'duoshi': '度势', 'yiji': '遗计',
-            'qingguo': '倾国', 'shensu': '神速', 'zhiyu': '智愚',
-            'paoxiao': '咆哮', 'wushuang': '无双', 'yingzi': '英姿',
-            'liuli': '流离', 'qicai': '奇才', 'mashu': '马术',
-            'jijiu': '急救', 'jiushi': '酒诗', 'beige': '悲歌',
-            'duanchang': '断肠', 'hangshang': '行殇', 'songwei': '颂威',
-            'faen': '法恩', 'niepan': '涅槃', 'wansha': '完杀',
-            'weimu': '帷幕', 'shuangxiong': '双雄', 'jijiang': '激将',
-            'neizhi': '内志', 'guhuo': '蛊惑'
-        };
-        return nameMap[skillId] || skillId;
+        // 优先从 skillRegistry 动态获取元数据 name（避免硬编码维护负担）
+        const meta = this.skillRegistry?.get?.(skillId);
+        if (meta?.name) return meta.name;
+        // 兜底：返回 skillId（registry 不可用时）
+        return skillId;
+    }
+
+    /**
+     * 获取技能显示名（与 _getSkillName 一致，统一入口）
+     * 用于 log 输出，避免"发动【fencheng】"这种英文 ID 显示
+     */
+    _getSkillDisplayName(skillId) {
+        return this._getSkillName(skillId);
     }
 
     /**
@@ -1755,7 +1832,8 @@ export class GameEngine extends EventEmitter {
                     return await this.trickSystem.executeCardEffect(cardKey, player, targets, card);
                 }
                 // 其他立刻型（无中生有/过河拆桥/顺手牵羊/决斗/火攻）：传 target[0]
-                return await this.trickSystem.executeCardEffect(cardKey, player, targets[0], card);
+                // 2026-07-07 流程对齐：过河拆桥/顺手牵羊需要 additionalData.targetCardId（预选的目标卡牌）
+                return await this.trickSystem.executeCardEffect(cardKey, player, targets[0], card, additionalData);
             }
             case 'wuxie':
                 return { success: true };
@@ -1935,7 +2013,7 @@ export class GameEngine extends EventEmitter {
 
     executeJiu(player) {
         this.jiuUsedPlayers.set(player.id, true);
-        this.log(`${this.getPlayerLogName(player)} 使用了【酒】，下一张杀伤害+1`, 'card', { playerId: player.id, cardKey: 'jiu' });
+        // 移除重复 log（useCard 入口已输出"使用了【酒】"）
         return { success: true };
     }
 
@@ -1943,12 +2021,69 @@ export class GameEngine extends EventEmitter {
         return this.trickSystem.executeWuzhong(player);
     }
 
-    async executeGuohe(player, target, card) {
-        return this.trickSystem.executeGuohe(player, target, card);
+    async executeGuohe(player, target, card, additionalData = {}) {
+        return this.trickSystem.executeGuohe(player, target, card, additionalData);
     }
 
-    async executeShunshou(player, target, card) {
-        return this.trickSystem.executeShunshou(player, target, card);
+    async executeShunshou(player, target, card, additionalData = {}) {
+        return this.trickSystem.executeShunshou(player, target, card, additionalData);
+    }
+
+    /**
+     * 2026-07-07 流程对齐：为过河拆桥/顺手牵羊在无懈可击询问前确定目标卡牌
+     * 职责：
+     *   - 客户端预选（additionalData.targetCardId）→ 校验合法性后直接返回
+     *   - 人类玩家未预选 → requestResponse 弹窗选择（联机模式由服务端驱动 emit response_required）
+     *   - AI 玩家 → 委托 ImmediateTrickSystem.selectTargetCardForTrick 自动决策
+     *   - 校验 targetCardId 必须在目标的手牌/装备/判定区中
+     * 不修改任何状态，仅返回 cardInfo 或 null；超时/未选择时取首张兜底，避免流程卡住
+     * @returns {Promise<Object|null>} { card, cardId, zone, slot? }
+     */
+    async _resolveTargetCardForGuoheShunshou(player, target, cardKey, additionalData) {
+        if (!target || target.isDead) return null;
+        const available = this.getTargetCards(target);
+        if (available.length === 0) return null;
+
+        // 客户端预选：从 additionalData 读取 targetCardId
+        if (additionalData.targetCardId) {
+            const found = available.find(c => c.cardId === additionalData.targetCardId);
+            if (found) return found;
+            // 预选失效（卡牌已被技能移走等极端情况）：落入下方兜底决策
+            console.warn(`[GameEngine] targetCardId=${additionalData.targetCardId} 不在目标的可拆牌范围内，落入兜底决策`);
+        }
+
+        // 未预选：人类玩家弹窗选择 / AI 玩家自动决策
+        // 联机模式下客户端无法预选目标的手牌（牌 ID 不可见），故由服务端统一发起 response_required
+        const responseType = cardKey === 'guohe' ? 'guohe_select' : 'shunshou_select';
+        const reason = cardKey === 'guohe'
+            ? `请选择要弃置 ${target.name} 的哪张牌`
+            : `请选择要获得 ${target.name} 的哪张牌`;
+
+        const resp = await this.requestResponse(player, {
+            responseType,
+            reason,
+            extraEmitData: {
+                targetId: target.id,
+                availableCards: available.map(c => ({
+                    cardId: c.cardId,
+                    card: c.card.toJSON ? c.card.toJSON() : c.card,
+                    zone: c.zone,
+                    slot: c.slot
+                }))
+            },
+            aiDecide: async () => {
+                await this.aiWait(800, 400, 400);
+                return { card: this.trickSystem.immediateTrickSystem.selectTargetCardForTrick(player, target, cardKey, available)?.card };
+            }
+        });
+
+        if (resp.cardId) {
+            const found = available.find(c => c.cardId === resp.cardId);
+            if (found) return found;
+        }
+
+        // 兜底：超时/未选择/响应异常 → 取首张，避免流程卡住（executeGuohe/Shunshou 仍会校验 targetCardId）
+        return available[0];
     }
 
     // 第 32 批 P33a（2026-06-15）：getTargetCards 委托 CardQueryService
@@ -3367,6 +3502,7 @@ export class GameEngine extends EventEmitter {
     }
 
     sleep(ms) {
+        if (this.fastMode) return Promise.resolve();
         return new Promise(resolve => setTimeout(resolve, ms));
     }
 
@@ -3443,7 +3579,7 @@ export class GameEngine extends EventEmitter {
         // P45 修复：技能可通过设置 activateCtx.cancelled = true 取消发动
         // （如限一次命中、玩家取消 askSkillUse、超时、未选牌等提前 return 路径）
         if (activateCtx.cancelled) {
-            this.log(`${this.getPlayerLogName(player)} 取消发动【${skillId}】`, 'skill', {
+            this.log(`${this.getPlayerLogName(player)} 取消发动【${this._getSkillDisplayName(skillId)}】`, 'skill', {
                 playerId,
                 skillId,
                 reason: activateCtx.cancelReason || 'cancelled'
@@ -3461,7 +3597,7 @@ export class GameEngine extends EventEmitter {
             }
         }
 
-        this.log(`${this.getPlayerLogName(player)} 发动【${skillId}】`, 'skill', {
+        this.log(`${this.getPlayerLogName(player)} 发动【${this._getSkillDisplayName(skillId)}】`, 'skill', {
             playerId,
             skillId,
             targetIds: targetIds || [],
@@ -5174,7 +5310,7 @@ export class GameEngine extends EventEmitter {
         // 确保动画完成后才 emit response_required（选牌弹窗）+ 启动超时计时器，
         // 这样客户端弹窗出现时与服务端超时计时器同步启动，玩家拥有完整的超时时间操作。
         const PINDIAN_START_ANIMATION_DELAY = 1500;
-        await new Promise(resolve => setTimeout(resolve, PINDIAN_START_ANIMATION_DELAY));
+        await this.sleep(PINDIAN_START_ANIMATION_DELAY);
 
         let initiatorCard = null;
         let targetCard = null;

@@ -109,7 +109,9 @@
                     return enemyLow > allyLow;
                 }
                 // 降级：无 enemies/allies 时只看敌方
-                return gameState.players.some(p =>
+                const players = gameState.players;
+                if (!Array.isArray(players)) return false;
+                return players.some(p =>
                     p.id !== owner.id && !p.isDead && p.hp <= 2
                 );
             },

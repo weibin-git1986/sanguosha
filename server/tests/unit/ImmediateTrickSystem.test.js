@@ -3,21 +3,22 @@
  *
  * P39 回归测试：AI 玩家使用过河拆桥/顺手牵羊时，必须能成功从目标玩家处弃/拿牌
  *
- * 根因（修复前）：
- *   - executeGuohe / executeShunshou 的 aiDecide 返回 `{ card: available[...] }`
- *   - `available[i]` 是 CardQueryService.getTargetCards 返回的包装对象 { card, cardId, zone, slot }
- *   - 包装对象没有 .id 字段
- *   - requestResponse 读 `decision.card?.id` 始终为 undefined
- *   - 后续 `if (shunshouResp.cardId)` 走不到 takeCardFromPlayer / removeCardFromTarget
- *
- * 修复：aiDecide 改为返回 `{ card: available[...].card }`（真 Card 对象）
+ * 2026-07-07 流程对齐更新：
+ *   - 目标卡牌选择提前到无懈可击之前（GameEngine._resolveTargetCardForGuoheShunshou）
+ *   - executeGuohe / executeShunshou 现在接受 additionalData.targetCardId（预选卡牌）
+ *   - 兜底路径改为调用 selectTargetCardForTrick（AI 决策，不再弹窗 requestResponse）
+ *   - 测试用例同步更新：覆盖"预选路径"与"兜底路径"两种调用方式
  *
  * 回归测试覆盖：
- * 1. AI 顺手牵羊 → 获得目标的真实手牌
- * 2. AI 过河拆桥 → 弃置目标的真实手牌
+ * 1. AI 顺手牵羊 → 传入预选 targetCardId → 获得目标的真实手牌
+ * 2. AI 顺手牵羊 → 未预选 → 兜底 selectTargetCardForTrick → takeCardFromPlayer 被调用
  * 3. AI 顺手牵羊 → 装备牌
- * 4. AI 顺手牵羊 → 目标无牌时安全返回（不会因 .card 报错）
- * 5. AI 过河拆桥 → 判定牌
+ * 4. AI 顺手牵羊 → 目标无牌时安全返回
+ * 5. AI 过河拆桥 → 传入预选 targetCardId → 弃置目标的真实手牌
+ * 6. AI 过河拆桥 → 未预选 → 兜底 selectTargetCardForTrick → removeCardFromTarget 被调用
+ * 7. AI 过河拆桥 → 判定牌
+ * 8. AI 过河拆桥 → 目标无牌时安全返回
+ * 9. selectTargetCardForTrick 返回的 cardInfo 结构正确（包含真 Card）
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -69,6 +70,7 @@ function makeEngine(opts = {}) {
         getPlayerLogName: vi.fn(p => p.name || p.id),
         aiWait: vi.fn().mockResolvedValue(undefined),
         // requestResponse: 模拟真实 requestResponse 行为（读 decision.card.id）
+        // 2026-07-07 流程对齐：executeGuohe/Shunshou 不再调用 requestResponse，保留 mock 以便验证不被调用
         requestResponse: vi.fn(async (player, options) => {
             if (player.isAI && options.aiDecide) {
                 const decision = await options.aiDecide();
@@ -102,7 +104,9 @@ function makeEngine(opts = {}) {
         gainCardsToHandAsync: opts.gainCardsToHandAsync || vi.fn().mockResolvedValue({ success: true }),
         drawCardsAsync: opts.drawCardsAsync || vi.fn().mockResolvedValue({ success: true, cards: [] }),
         discardCard: opts.discardCard || vi.fn().mockResolvedValue({ success: true }),
-        getGameState: opts.getGameState || vi.fn(() => ({ phase: 'play', players: [] }))
+        getGameState: opts.getGameState || vi.fn(() => ({ phase: 'play', players: [] })),
+        // skillRegistry: 默认不提供，使 selectTargetCardForTrick 走随机兜底
+        skillRegistry: opts.skillRegistry || null
     };
     return e;
 }
@@ -129,29 +133,29 @@ describe('ImmediateTrickSystem - P39 修复：AI 顺手牵羊/过河拆桥能正
 
     // ==================== 顺手牵羊 ====================
     describe('executeShunshou - AI 路径', () => {
-        it('P39-1: AI 顺手牵羊 → 应正确获得目标的真实手牌（有 cardId）', async () => {
-            // 修复前：aiDecide 返回包装对象，cardId 为 undefined → takeCardFromPlayer 不会被调用
-            // 修复后：aiDecide 返回真 Card，cardId 有值 → takeCardFromPlayer 被调用
-            await ts.executeShunshou(ai, target, ai.handCards[0]);
+        it('P39-1: AI 顺手牵羊 → 传入预选 targetCardId → 应正确获得目标的真实手牌', async () => {
+            // 2026-07-07 流程对齐：目标卡牌由 GameEngine._resolveTargetCardForGuoheShunshou 预选
+            // executeShunshou 通过 additionalData.targetCardId 接收预选结果
+            await ts.executeShunshou(ai, target, ai.handCards[0], { targetCardId: 'target_card_1' });
 
-            expect(e.requestResponse).toHaveBeenCalled();
-            // requestResponse 的 aiDecide 内部应该返回 decision.card.id = 'target_card_1'
-            const reqCall = e.requestResponse.mock.calls[0];
-            const aiDecide = reqCall[1].aiDecide;
-            const decision = await aiDecide();
-            expect(decision.card).toBeDefined();
-            expect(decision.card.id).toBe('target_card_1');  // 真 Card 的 id
-            expect(decision.card.name).toBe('杀');
+            // 预选路径不应调用 requestResponse（已由上层 _resolveTargetCardForGuoheShunshou 完成）
+            expect(e.requestResponse).not.toHaveBeenCalled();
+            // takeCardFromPlayer 必须被调用，且参数是真 Card
+            expect(e.takeCardFromPlayer).toHaveBeenCalledWith(
+                target,
+                expect.objectContaining({ id: 'target_card_1', name: '杀' }),
+                ai,
+                expect.objectContaining({ reason: 'shunshou' })
+            );
         });
 
-        it('P39-2: AI 顺手牵羊 → 模拟 requestResponse 完整流程 → takeCardFromPlayer 被调用', async () => {
-            // 更接近真实场景的测试：让 mock requestResponse 执行 aiDecide
-            // 验证最终的 takeCardFromPlayer 会被调用
+        it('P39-2: AI 顺手牵羊 → 未预选 → 兜底 selectTargetCardForTrick → takeCardFromPlayer 被调用', async () => {
+            // 兜底路径：不传 additionalData.targetCardId，executeShunshou 内部调用 selectTargetCardForTrick
             await ts.executeShunshou(ai, target, ai.handCards[0]);
 
-            // 关键：takeCardFromPlayer 必须被调用
-            // 修复前 cardId 为 null → 不会进入 if 分支 → takeCardFromPlayer 不被调用
-            // 修复后 cardId 有效 → 进入 if 分支 → takeCardFromPlayer 被调用
+            // 兜底路径不应调用 requestResponse（改为 selectTargetCardForTrick，避免重复弹窗）
+            expect(e.requestResponse).not.toHaveBeenCalled();
+            // takeCardFromPlayer 必须被调用（兜底也会选一张）
             expect(e.takeCardFromPlayer).toHaveBeenCalledWith(
                 target,
                 expect.objectContaining({ id: 'target_card_1', name: '杀' }),
@@ -165,7 +169,7 @@ describe('ImmediateTrickSystem - P39 修复：AI 顺手牵羊/过河拆桥能正
             target.handCards = [];
             target.equipments.weapon = equip;
 
-            await ts.executeShunshou(ai, target, ai.handCards[0]);
+            await ts.executeShunshou(ai, target, ai.handCards[0], { targetCardId: 'equip_1' });
 
             expect(e.takeCardFromPlayer).toHaveBeenCalledWith(
                 target,
@@ -179,7 +183,6 @@ describe('ImmediateTrickSystem - P39 修复：AI 顺手牵羊/过河拆桥能正
             target.handCards = [];
             target.equipments = { weapon: null, armor: null, horseMinus: null, horsePlus: null, treasure: null };
 
-            // 不应抛错（修复前 .card 也不会报错因为 available.length === 0 时直接 return）
             const result = await ts.executeShunshou(ai, target, ai.handCards[0]);
             expect(result.success).toBe(true);
             expect(e.takeCardFromPlayer).not.toHaveBeenCalled();
@@ -188,22 +191,20 @@ describe('ImmediateTrickSystem - P39 修复：AI 顺手牵羊/过河拆桥能正
 
     // ==================== 过河拆桥 ====================
     describe('executeGuohe - AI 路径', () => {
-        it('P39-5: AI 过河拆桥 → 应正确弃置目标的真实手牌（有 cardId）', async () => {
-            await ts.executeGuohe(ai, target, ai.handCards[0]);
+        it('P39-5: AI 过河拆桥 → 传入预选 targetCardId → 应正确弃置目标的真实手牌', async () => {
+            await ts.executeGuohe(ai, target, ai.handCards[0], { targetCardId: 'target_card_1' });
 
-            expect(e.requestResponse).toHaveBeenCalled();
-            const reqCall = e.requestResponse.mock.calls[0];
-            const aiDecide = reqCall[1].aiDecide;
-            const decision = await aiDecide();
-            expect(decision.card).toBeDefined();
-            expect(decision.card.id).toBe('target_card_1');
-            expect(decision.card.name).toBe('杀');
+            expect(e.requestResponse).not.toHaveBeenCalled();
+            expect(e.removeCardFromTarget).toHaveBeenCalledWith(
+                target,
+                expect.objectContaining({ cardId: 'target_card_1' })
+            );
         });
 
-        it('P39-6: AI 过河拆桥 → 模拟 requestResponse 完整流程 → removeCardFromTarget 被调用', async () => {
+        it('P39-6: AI 过河拆桥 → 未预选 → 兜底 selectTargetCardForTrick → removeCardFromTarget 被调用', async () => {
             await ts.executeGuohe(ai, target, ai.handCards[0]);
 
-            // 关键：removeCardFromTarget 必须被调用
+            expect(e.requestResponse).not.toHaveBeenCalled();
             expect(e.removeCardFromTarget).toHaveBeenCalledWith(
                 target,
                 expect.objectContaining({ cardId: 'target_card_1' })
@@ -215,7 +216,7 @@ describe('ImmediateTrickSystem - P39 修复：AI 顺手牵羊/过河拆桥能正
             target.handCards = [];
             e.judgeCards.set(target.id, [judgeCard]);
 
-            await ts.executeGuohe(ai, target, ai.handCards[0]);
+            await ts.executeGuohe(ai, target, ai.handCards[0], { targetCardId: 'judge_1' });
 
             expect(e.removeCardFromTarget).toHaveBeenCalledWith(
                 target,
@@ -233,22 +234,25 @@ describe('ImmediateTrickSystem - P39 修复：AI 顺手牵羊/过河拆桥能正
         });
     });
 
-    // ==================== 接口契约验证 ====================
-    describe('接口契约：aiDecide 返回值', () => {
-        it('P39-9: aiDecide 返回的 decision.card 必须是真 Card（有 .id .name .suit），不是包装对象', async () => {
-            await ts.executeShunshou(ai, target, ai.handCards[0]);
+    // ==================== selectTargetCardForTrick 接口契约验证 ====================
+    describe('接口契约：selectTargetCardForTrick 返回值', () => {
+        it('P39-9: selectTargetCardForTrick 返回的 cardInfo 必须包含真 Card（有 .id .name .suit）', async () => {
+            // 2026-07-07 流程对齐：selectTargetCardForTrick 是公共 AI 决策方法
+            // 返回 { card, cardId, zone, slot? }，其中 card 必须是真 Card 对象
+            const cardInfo = ts.selectTargetCardForTrick(ai, target, 'shunshou');
 
-            const reqCall = e.requestResponse.mock.calls[0];
-            const aiDecide = reqCall[1].aiDecide;
-            const decision = await aiDecide();
-
+            expect(cardInfo).toBeDefined();
+            expect(cardInfo.card).toBeDefined();
             // 真 Card 有这些字段
-            expect(decision.card).toHaveProperty('id');
-            expect(decision.card).toHaveProperty('name');
-            expect(decision.card).toHaveProperty('suit');
-            // 包装对象有的 zone/slot/cardId 字段不应该出现在真 Card 上
-            expect(decision.card).not.toHaveProperty('zone');
-            expect(decision.card).not.toHaveProperty('cardId');
+            expect(cardInfo.card).toHaveProperty('id');
+            expect(cardInfo.card).toHaveProperty('name');
+            expect(cardInfo.card).toHaveProperty('suit');
+            // cardInfo 包装对象有的 zone/cardId 字段
+            expect(cardInfo).toHaveProperty('zone');
+            expect(cardInfo).toHaveProperty('cardId');
+            // 但 card 本身不应有 zone/cardId（它是真 Card，不是包装对象）
+            expect(cardInfo.card).not.toHaveProperty('zone');
+            expect(cardInfo.card).not.toHaveProperty('cardId');
         });
     });
 });

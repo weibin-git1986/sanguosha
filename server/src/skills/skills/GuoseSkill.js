@@ -36,6 +36,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { Utils } from '../../utils/Utils.js';
 import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class GuoseSkill extends ActiveSkill {
@@ -225,7 +226,7 @@ export class GuoseSkill extends ActiveSkill {
             target.judgeCards.push(selectedCard);
         }
 
-        e.log(`${e.getPlayerLogName(player)} 发动【国色】，将【${originalCardInfo.name}】当【乐不思蜀】对 ${e.getPlayerLogName(target)} 使用`, 'skill', {
+        e.log(`${e.getPlayerLogName(player)} 发动【国色】，将${Utils.formatCard(originalCardInfo)}当【乐不思蜀】对 ${e.getPlayerLogName(target)} 使用`, 'skill', {
             playerId: player.id,
             skill: 'guose',
             targetId: target.id,

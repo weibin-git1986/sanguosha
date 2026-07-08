@@ -13233,13 +13233,147 @@ class Game {
         
         return true;
     }
-    
-    async askForWuxie(sourcePlayer, cardName, targetPlayer = null) {
+
+    // ==================== 2026-07-07 流程对齐：过河拆桥/顺手牵羊目标卡牌预选 ====================
+    // 官方规则：使用方声明使用时即选定目标卡牌，无懈者可看到具体被针对的卡牌
+    // 单机模式由客户端预选（人类弹窗 / AI 决策），联机模式由服务端 _resolveTargetCardForGuoheShunshou 驱动
+
+    /**
+     * 获取目标玩家所有可被过河拆桥/顺手牵羊指定的卡牌
+     * 镜像服务端 CardQueryService.getTargetCards，返回统一的 { card, cardId, zone, slot? } 结构
+     * @param {Player} target 目标玩家
+     * @returns {Array<{card, cardId, zone, slot?}>}
+     */
+    getTargetCardsForTrick(target) {
+        if (!target || target.isDead) return [];
+        const result = [];
+        // 手牌
+        for (const card of target.hand) {
+            result.push({ card, cardId: card.id, zone: 'hand' });
+        }
+        // 装备
+        for (const slot of ['weapon', 'armor', 'horseMinus', 'horsePlus']) {
+            const equip = target.equips[slot];
+            if (equip) {
+                result.push({ card: equip, cardId: equip.id, zone: 'equip', slot });
+            }
+        }
+        // 判定牌
+        for (const card of target.judging) {
+            result.push({ card, cardId: card.id, zone: 'judge' });
+        }
+        return result;
+    }
+
+    /**
+     * AI 决策：为过河拆桥/顺手牵羊选择目标卡牌
+     * 镜像服务端 ImmediateTrickSystem.selectTargetCardForTrick
+     * 复用客户端 AdvancedAI.evaluateCardValue 进行手牌价值评估；装备/判定牌按优先级
+     * @param {Player} player   使用方
+     * @param {Player} target   目标
+     * @param {string} cardKey  'guohe' 或 'shunshou'
+     * @param {Array}  available 可选卡牌列表（getTargetCardsForTrick 返回值）；若不传则内部调用
+     * @returns {Object|null} cardInfo { card, cardId, zone, slot? }
+     */
+    selectTargetCardForTrick(player, target, cardKey, available = null) {
+        if (!target) return null;
+        const list = available || this.getTargetCardsForTrick(target);
+        if (list.length === 0) return null;
+
+        // 装备优先级（参考 AdvancedAI.selectEquipTarget）
+        const equipPriority = { weapon: 100, armor: 90, horsePlus: 70, horseMinus: 60 };
+
+        let best = null;
+        let bestScore = -Infinity;
+
+        for (const item of list) {
+            let score = 50; // 手牌基础分
+            if (item.zone === 'equip') {
+                score = equipPriority[item.slot] || 50;
+                // 顺手牵羊：装备直接到手，价值更高
+                if (cardKey === 'shunshou') score += 10;
+            } else if (item.zone === 'judge') {
+                // 判定牌：乐不思蜀/兵粮寸断/闪电
+                score = 80;
+                if (item.card.key === 'shandian') score = 95; // 闪电高价值
+            } else if (item.zone === 'hand' && player.advancedAI) {
+                // 手牌：用 AdvancedAI.evaluateCardValue 评估
+                score = player.advancedAI.evaluateCardValue(item.card, this, { alivePlayers: this.players.filter(p => !p.isDead) });
+            }
+
+            if (score > bestScore) {
+                bestScore = score;
+                best = item;
+            }
+        }
+
+        return best || list[0];
+    }
+
+    /**
+     * 过河拆桥/顺手牵羊：在无懈可击询问前预选目标卡牌
+     * 镜像服务端 GameEngine._resolveTargetCardForGuoheShunshou（单机模式版）
+     * - 人类玩家：弹出 askForCardSelect 让玩家选择
+     * - AI 玩家：调用 selectTargetCardForTrick 决策
+     * @param {Player} player   使用方
+     * @param {Player} target   目标
+     * @param {string} cardKey  'guohe' 或 'shunshou'
+     * @returns {Promise<Object|null>} cardInfo { card, cardId, zone, slot? }
+     */
+    async _resolveTargetCardForGuoheShunshou(player, target, cardKey) {
+        if (!target || target.isDead) return null;
+        const available = this.getTargetCardsForTrick(target);
+        if (available.length === 0) return null;
+
+        if (!player.isAI) {
+            // 人类玩家：弹窗选择
+            const handCards = target.hand;
+            const allCards = available.map(c => c.card);
+            const result = await this.askForCardSelect(
+                cardKey === 'guohe' ? '过河拆桥' : '顺手牵羊',
+                cardKey === 'guohe'
+                    ? `请选择要弃置 ${target.name} 的哪张牌`
+                    : `请选择要获得 ${target.name} 的哪张牌（必须选择一张）`,
+                allCards,
+                handCards
+            );
+            if (result.confirmed && result.card) {
+                return available.find(c => c.card === result.card);
+            }
+            // 取消或超时：取首张兜底，避免流程卡住
+            return available[0];
+        }
+
+        // AI：决策
+        return this.selectTargetCardForTrick(player, target, cardKey, available);
+    }
+
+    /**
+     * 格式化目标卡牌描述（用于无懈可击询问消息）
+     * 镜像服务端 WuxieSystem._formatTargetCardDesc
+     * - 手牌：仅显示"一张手牌"（不暴露具体内容）
+     * - 装备/判定牌：显示具体名称
+     */
+    _formatTargetCardDesc(targetCard) {
+        if (!targetCard) return '';
+        if (targetCard.zone === 'hand') return '一张手牌';
+        if (targetCard.zone === 'equip') {
+            const name = targetCard.card?.name || '装备';
+            return `装备区【${name}】`;
+        }
+        if (targetCard.zone === 'judge') {
+            const name = targetCard.card?.name || '判定牌';
+            return `判定区【${name}】`;
+        }
+        return '';
+    }
+
+    async askForWuxie(sourcePlayer, cardName, targetPlayer = null, targetCard = null) {
         if (!this.skillManager) {
             return false;
         }
 
-        console.log(`[无懈可击] 开始询问无懈可击: cardName=${cardName}, sourcePlayer=${sourcePlayer ? sourcePlayer.name : 'null'}, targetPlayer=${targetPlayer ? targetPlayer.name : 'null'}`);
+        console.log(`[无懈可击] 开始询问无懈可击: cardName=${cardName}, sourcePlayer=${sourcePlayer ? sourcePlayer.name : 'null'}, targetPlayer=${targetPlayer ? targetPlayer.name : 'null'}, targetCardId=${targetCard ? targetCard.cardId : 'null'}`);
 
         const startIdx = sourcePlayer ? (this.players.indexOf(sourcePlayer) + 1) % this.players.length : 0;
         const playerCount = this.players.length;
@@ -13253,18 +13387,21 @@ class Game {
             const wuxieCards = player.hand.filter(c => c.key === 'wuxie');
             console.log(`[无懈可击] 检查 ${player.name}: 有 ${wuxieCards.length} 张无懈可击, isAI=${player.isAI}`);
             if (wuxieCards.length === 0) continue;
-            
+
             let message;
+            const targetCardDesc = targetCard ? this._formatTargetCardDesc(targetCard) : '';
             if (!sourcePlayer) {
                 message = `正在对 ${targetPlayer ? targetPlayer.name : '某角色'} 的【${cardName}】进行判定，是否使用【无懈可击】抵消？`;
             } else if (targetPlayer && targetPlayer !== sourcePlayer) {
-                message = `${sourcePlayer.name} 对 ${targetPlayer.name} 使用【${cardName}】，是否使用【无懈可击】抵消？`;
+                message = targetCardDesc
+                    ? `${sourcePlayer.name} 对 ${targetPlayer.name} 使用【${cardName}】（指定${targetCardDesc}），是否使用【无懈可击】抵消？`
+                    : `${sourcePlayer.name} 对 ${targetPlayer.name} 使用【${cardName}】，是否使用【无懈可击】抵消？`;
             } else {
                 message = `${sourcePlayer.name} 使用【${cardName}】，是否使用【无懈可击】抵消？`;
             }
-            
+
             const result = await this.askForResponse(player, 'wuxie', cardName, sourcePlayer, null, message);
-            
+
             if (result.confirmed && result.card) {
                 await this.animateResponseCard(result.card, player);
                 await player.useCardFromHand(result.card, this, { reason: 'use' });

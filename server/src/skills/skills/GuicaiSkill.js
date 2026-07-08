@@ -36,6 +36,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { Utils } from '../../utils/Utils.js';
 
 const SUIT_NAMES = {
     heart: '♥', spade: '♠', club: '♣', diamond: '♦'
@@ -129,7 +130,7 @@ export class GuicaiSkill extends ActiveSkill {
         await e.discardCards([resultCard], player);
 
         // 7. 日志 + 事件
-        e.log(`${e.getPlayerLogName(self)} 发动【鬼才】，用【${replaceCard.name}】代替判定牌`, 'skill', {
+        e.log(`${e.getPlayerLogName(self)} 发动【鬼才】，用${Utils.formatCard(replaceCard)}代替判定牌`, 'skill', {
             playerId: self.id,
             skill: 'guicai',
             originalCardId: resultCard.id,

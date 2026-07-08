@@ -4861,9 +4861,16 @@ class Player {
         const isDelayLocal = card.data.usageType === CARD_USAGE_TYPES.DELAY;
         const isMultiTarget = card.key === 'tiesuo';
         const needWuxie = isTrick && card.key !== 'wuxie' && !isAOE && !isDelayLocal && !isMultiTarget;
-        
+
+        // 2026-07-07 流程对齐：过河拆桥/顺手牵羊的目标卡牌选择提前到无懈可击之前
+        // 官方规则：使用方声明使用时即选定目标卡牌，无懈者可看到具体被针对的卡牌
+        let preselectedTargetCard = null;
+        if ((card.key === 'guohe' || card.key === 'shunshou') && target && !target.isDead) {
+            preselectedTargetCard = await game._resolveTargetCardForGuoheShunshou(this, target, card.key);
+        }
+
         if (needWuxie) {
-            const isCancelled = await game.askForWuxie(this, card.name, target);
+            const isCancelled = await game.askForWuxie(this, card.name, target, preselectedTargetCard);
             if (isCancelled) {
                 // 卡牌已经在上面放入弃牌堆了，这里直接返回
                 return;
@@ -4904,84 +4911,26 @@ class Player {
                 game.log(`${this.name} 摸了两张牌`, 'system');
                 // 卡牌已在上方通用代码中放入弃牌堆
                 break;
-                
+
             case 'guohe':
-                if (target && !target.isDead) {
-                    const handCards = [...target.hand];
-                    const equipCards = [];
-                    Object.entries(target.equips).forEach(([slot, equip]) => {
-                        if (equip) equipCards.push(equip);
-                    });
-                    const judgeCards = [...target.judging];
-                    const allCards = [...handCards, ...equipCards, ...judgeCards];
-                    
-                    if (allCards.length > 0) {
-                        let toDiscard;
-                        
-                        if (!this.isAI) {
-                            const result = await game.askForCardSelect(
-                                '过河拆桥',
-                                `请选择要弃置 ${target.name} 的哪张牌`,
-                                allCards,
-                                handCards
-                            );
-                            if (result.confirmed && result.card) {
-                                toDiscard = result.card;
-                            } else {
-                                toDiscard = allCards[Utils.randomInt(0, allCards.length - 1)];
-                            }
-                        } else {
-                            toDiscard = allCards[Utils.randomInt(0, allCards.length - 1)];
-                        }
-                        
-                        await target.discardCard(toDiscard, game, { reason: 'guohe' });
-                        game.log(`弃置了 ${target.name} 的【${toDiscard.getFullName()}】`, 'system');
-                    }
+                // 2026-07-07 流程对齐：目标卡牌已在无懈前预选，直接使用
+                if (target && !target.isDead && preselectedTargetCard) {
+                    await target.discardCard(preselectedTargetCard.card, game, { reason: 'guohe' });
+                    game.log(`弃置了 ${target.name} 的【${preselectedTargetCard.card.getFullName()}】`, 'system');
                 }
                 // 卡牌已在上方通用代码中放入弃牌堆
                 break;
 
             case 'shunshou':
-                if (target && !target.isDead) {
+                // 2026-07-07 流程对齐：目标卡牌已在无懈前预选，直接使用
+                if (target && !target.isDead && preselectedTargetCard) {
                     const qicai = this.skills.find(s => s.name === '奇才');
                     if (!qicai && Utils.calculateDistance(game, this, target) !== 1) {
                         game.log(`${target.name} 距离太远，无法使用【顺手牵羊】`, 'system');
                         return;
                     }
-
-                    const handCards = [...target.hand];
-                    const equipCards = [];
-                    Object.entries(target.equips).forEach(([slot, equip]) => {
-                        if (equip) equipCards.push(equip);
-                    });
-                    const judgeCards = [...target.judging];
-                    const allCards = [...handCards, ...equipCards, ...judgeCards];
-                    
-                    if (allCards.length > 0) {
-                        let toSteal;
-                        
-                        if (!this.isAI) {
-                            let cardSelected = false;
-                            while (!cardSelected) {
-                                const result = await game.askForCardSelect(
-                                    '顺手牵羊',
-                                    `请选择要获得 ${target.name} 的哪张牌（必须选择一张）`,
-                                    allCards,
-                                    handCards
-                                );
-                                if (result.confirmed && result.card) {
-                                    toSteal = result.card;
-                                    cardSelected = true;
-                                }
-                            }
-                        } else {
-                            toSteal = allCards[Utils.randomInt(0, allCards.length - 1)];
-                        }
-                        
-                        await target.takeCardFromPlayer(toSteal, game, this, { reason: 'shunshou' });
-                        
-                        game.log(`获得 ${target.name} 的【${toSteal.getFullName()}】`, 'system');
-                    }
+                    await target.takeCardFromPlayer(preselectedTargetCard.card, game, this, { reason: 'shunshou' });
+                    game.log(`获得 ${target.name} 的【${preselectedTargetCard.card.getFullName()}】`, 'system');
                 }
                 // 卡牌已在上方通用代码中放入弃牌堆
                 break;
