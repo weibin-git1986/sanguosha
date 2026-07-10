@@ -455,19 +455,63 @@ export class BaseSkill {
     }
 
     // ============================================
+    // 判定生效判定钩子（第 25 批 2026-07-09 新增）
+    // ============================================
+    // 设计目的：消除 JudgeSystem.checkJudgeEffectiveness 中的硬编码 switch-case，
+    //   让判定型技能（如铁骑/八卦阵/雷击）在自己类中实现判定生效逻辑，
+    //   符合"不硬编码 + 责权明确 + 技能类自管理"原则。
+    // 调用约定：
+    //   - JudgeSystem.performJudge 在 checkJudgeEffectiveness 时，
+    //     先遍历技能实例调用本钩子；任一返回 boolean 即采用，跳过内置规则
+    //   - 返回 null = 未识别，走 JudgeSystem 内置规则（判定型锦囊：乐不思蜀/兵粮寸断/闪电）
+    //
+    // ⚠️ 适用范围（避免混用）：
+    //   - 本钩子仅适用于"二元判定"技能：判定结果分"生效/未生效"两种
+    //     例：铁骑（红色=生效，黑色=未生效）、八卦阵（红色=生效，黑色=未生效）、
+    //         雷击（黑桃=生效，非黑桃=未生效）
+    //   - **不适用**于"多分支判定"技能：判定结果有多种效果，全部"生效"
+    //     例：悲歌（4 种花色都生效，只是效果不同）、鬼才/鬼道（改判，不判定生效）
+    //   - 多分支判定技能应直接读取判定牌的 suit，在自己的方法中分支处理效果
+    // ============================================
+
+    /**
+     * 判定生效判定钩子（仅适用于"二元判定"技能）
+     *
+     * 默认实现返回 null，表示本技能不参与判定生效判定。
+     * 二元判定型技能（如铁骑/八卦阵/雷击）应重写此方法返回 true/false。
+     *
+     * ⚠️ 不要用于多分支判定技能（如悲歌 4 花色效果、鬼才改判），
+     *    这类技能应直接读取 resultCard.suit 在自己的方法中分支处理。
+     *
+     * @param {object} judgeCard - 判定牌对象（含 key/name）
+     * @param {object} resultCard - 判定结果牌
+     * @returns {boolean|null} true=生效 / false=未生效 / null=本技能不参与
+     */
+    checkJudgeEffectiveness(judgeCard, resultCard) {
+        return null;
+    }
+
+    // ============================================
     // AI 决策辅助方法（供子类复用，避免重复造轮子）
     // ============================================
 
     /**
-     * 检查当前是否可以使用杀（供武圣/龙胆/激将等"无杀时转换"技能复用）
-     * 包含三重前置检查：
-     *   1. 攻击范围内有有效目标
-     *   2. 未达杀次数上限
-     *   3. 手牌中无杀（有杀时不需要转换）
+     * 杀使用前置条件检查（通用，不含"手牌中是否有杀"判断）
+     *
+     * 适用场景：
+     *   - 任何"需要出杀"的技能（含装备转换技丈八蛇矛）
+     *   - 不区分"有杀时直接出"还是"无杀时转换出"
+     *
+     * 检查内容：
+     *   1. 攻击范围内有有效目标（其他存活玩家）
+     *   2. 当前出牌阶段未达杀次数上限
+     *
      * @param {Player} player - 当前玩家
      * @returns {{ canUse: boolean, reason: string }}
+     *   - canUse=true 时 reason='ok'
+     *   - canUse=false 时 reason 为具体阻塞原因
      */
-    _canUseShaNow(player) {
+    _checkShaPrerequisites(player) {
         const engine = this.engine;
         if (!engine) return { canUse: false, reason: 'no_engine' };
 
@@ -482,8 +526,35 @@ export class BaseSkill {
         const shaLimit = engine.getShaLimit?.(player) || 1;
         if (shaCount >= shaLimit) return { canUse: false, reason: 'sha_limit_reached' };
 
-        // 3. 手牌中无杀（有杀时不需要转换）
-        const hasSha = (player.handCards || []).some(c => c.key === 'sha');
+        return { canUse: true, reason: 'ok' };
+    }
+
+    /**
+     * 检查当前是否可以使用杀（供武圣/龙胆/激将等"无杀时转换"技能复用）
+     *
+     * 语义说明：
+     *   - 本方法专为"无杀时才需要转换"的主动转换技设计
+     *   - 第 3 条检查"手牌中无真杀"是这类技能的语义约束：
+     *     玩家有真杀时直接用真杀，无需转换
+     *   - 不适用于丈八蛇矛等"合牌出杀"装备技（玩家可能即便有杀
+     *     也想用丈八蛇矛合牌出杀，比如保留真杀做防御）
+     *
+     * 检查内容（三重前置检查）：
+     *   1. 攻击范围内有有效目标（复用 _checkShaPrerequisites）
+     *   2. 未达杀次数上限（复用 _checkShaPrerequisites）
+     *   3. 手牌中无真杀（含火杀/雷杀/冰杀等变种，有杀时不需要转换）
+     *
+     * @param {Player} player - 当前玩家
+     * @returns {{ canUse: boolean, reason: string }}
+     */
+    _canUseShaNow(player) {
+        // 复用通用前置条件检查（目标 + 杀次数）
+        const prereq = this._checkShaPrerequisites(player);
+        if (!prereq.canUse) return prereq;
+
+        // 3. 手牌中无真杀（含杀变种：huosha/leisha/bing_sha 等）
+        //    有真杀时直接用真杀，不需要转换技
+        const hasSha = (player.handCards || []).some(c => isShaCard(c.key));
         if (hasSha) return { canUse: false, reason: 'already_has_sha' };
 
         return { canUse: true, reason: 'ok' };

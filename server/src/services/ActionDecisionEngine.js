@@ -176,12 +176,18 @@ export class ActionDecisionEngine {
             const entry = CARD_TABLE[card.key];
             const isAoe = entry?.isAoe === true;
 
+            // 修复（2026-07-09）：跳过 onlyAsPrePlay 卡牌（如酒）
+            //   酒的唯一作用是 buff 下一张杀，应通过 prePlay 机制在选杀时自动先出，
+            //   不应作为独立卡牌被选中（否则可能选中酒后不使用杀，浪费酒 buff）
+            if (entry?.onlyAsPrePlay === true) continue;
+
             // 统一复用基础设施获取合法目标列表
             const validTargets = this._getValidCardTargets(player, card);
             if (validTargets.length === 0) continue;  // 无合法目标 → 卡牌不可用
 
             let weight;
             let target = null;
+            let jiedaoExtraTargetB = null;  // 借刀杀人的 targetB（weaponHolder 在 target，targetB 在此）
 
             if (isAoe) {
                 // AOE：累加所有合法目标的 source 视角净收益
@@ -207,23 +213,28 @@ export class ActionDecisionEngine {
                     weight = this._evaluateCardNetValue(card, player, target, ctx);
                 } else if (card.key === 'jiedao') {
                     // 借刀杀人：遍历所有有武器的目标，过滤掉无非队友 targetB 的（避免误伤队友）
+                    // 同时选出最佳 targetB（targetA 攻击范围内血量最低的非队友），返回 [targetA, targetB]
                     let bestValue = -Infinity;
+                    let jiedaoTargetB = null;
                     for (const t of validTargets) {
-                        // 模拟 targetB 选择：查找 targetA 攻击范围内的非队友
-                        const hasNonTeammateTargetB = this.engine.players.some(p =>
+                        // 查找 targetA 攻击范围内的非队友，选血量最低的作为 targetB
+                        const validTargetBs = this.engine.players.filter(p =>
                             !p.isDead && p.id !== t.id &&
                             this.engine.isInAttackRange(t, p) &&
                             !this.engine.isTeammate(player.id, p.id)
                         );
-                        if (!hasNonTeammateTargetB) continue;
+                        if (validTargetBs.length === 0) continue;
                         const v = this._evaluateCardNetValue(card, player, t, ctx);
                         if (v > bestValue) {
                             bestValue = v;
                             target = t;
+                            // 复用 ImmediateTrickSystem 的 targetB 选择策略：血量最低
+                            jiedaoTargetB = validTargetBs.reduce((a, b) => a.hp < b.hp ? a : b);
                         }
                     }
                     if (!target) continue;
                     weight = bestValue;
+                    jiedaoExtraTargetB = jiedaoTargetB;
                 } else {
                     // 通用单目标：遍历合法目标取 sourceView 最大值
                     let bestValue = -Infinity;
@@ -244,7 +255,7 @@ export class ActionDecisionEngine {
             const decision = {
                 action: 'useCard',
                 cardId: card.id,
-                targetIds: target ? [target.id] : [],
+                targetIds: target ? (jiedaoExtraTargetB ? [target.id, jiedaoExtraTargetB.id] : [target.id]) : [],
                 weight
             };
             candidates.push({ type: 'card', card, weight, decision });

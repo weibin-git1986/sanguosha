@@ -106,16 +106,9 @@ export class SongweiSkill extends ActiveSkill {
         // 6. 暗双将亮将
         e.checkAndRevealForSkill(self, '颂威');
 
-        // 7. 摸 1 张牌（走 P5 统一入口 drawCardsAsync 触发完整 6 个时点）
-        const handBefore = self.handCards?.length || 0;
-        const drawResult = await e.drawCardsAsync(self, 1, {
-            phase: 'skill',
-            reason: 'songwei'
-        });
-        const drawnCards = drawResult.cards || [];
-
-        // 8. 日志 + 事件
-        e.log(`${e.getPlayerLogName(self)} 发动主公技【颂威】，摸一张牌`, 'skill', {
+        // 第 31 批修复（2026-07-10）：技能声明日志在效果之前输出（与 JizhiSkill 第 27 批修复一致）
+        // 摸牌细节由 drawCardsAsync 内部统一输出
+        e.log(`${e.getPlayerLogName(self)} 发动主公技【颂威】`, 'skill', {
             playerId: self.id,
             skill: 'songwei',
             targetId: player.id
@@ -124,10 +117,17 @@ export class SongweiSkill extends ActiveSkill {
             playerId: self.id,
             skillId: 'songwei',
             targets: [player.id],
-            result: { success: true, triggered: true, drawnCards: drawnCards.map(c => c.toJSON ? c.toJSON() : c) },
+            result: { success: true, triggered: true },
             timestamp: Date.now()
         });
-        // 注：drawCardsAsync 内部已 emit('card_draw')，不需要再补
+
+        // 7. 摸 1 张牌（走 P5 统一入口 drawCardsAsync 触发完整 6 个时点）
+        const handBefore = self.handCards?.length || 0;
+        const drawResult = await e.drawCardsAsync(self, 1, {
+            phase: 'skill',
+            reason: 'songwei'
+        });
+        const drawnCards = drawResult.cards || [];
     }
 
     /**

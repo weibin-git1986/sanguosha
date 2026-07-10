@@ -37,6 +37,7 @@
  */
 
 import { EquipmentSkill, SKILL_SOURCES, SKILL_TYPES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { Utils } from '../../utils/Utils.js';
 
 export class ZhangbaSkill extends EquipmentSkill {
     constructor(meta, engine) {
@@ -144,18 +145,70 @@ export class ZhangbaSkill extends EquipmentSkill {
         const { targets = [], additionalData = {} } = ctx;
         const cardIds = additionalData.cardIds || [];
 
-        // 1. 校验输入
-        if (cardIds.length < 2) {
+        // 0. 基础守卫：手牌 >= 2
+        if (!player.handCards || player.handCards.length < 2) {
             ctx.cancelled = true;
             ctx.cancelReason = 'not_enough_cards';
             return { success: false, error: '丈八蛇矛需要 2 张手牌' };
         }
-        if (targets.length === 0) {
-            ctx.cancelled = true;
-            ctx.cancelReason = 'no_target';
-            return { success: false, error: '需要选择目标' };
+
+        // 1. 检查杀使用前置条件（复用统一接口：杀次数 + 攻击范围内有目标）
+        // 注：丈八蛇矛是装备转换技，不用 _canUseShaNow（其"手牌中无杀"检查对丈八蛇矛不适用）
+        const isOwnPlayPhase = (e.phase === 'play' && e.getCurrentPlayer().id === player.id);
+        if (isOwnPlayPhase) {
+            const shaCheck = this._checkShaPrerequisites(player);
+            if (!shaCheck.canUse) {
+                ctx.cancelled = true;
+                ctx.cancelReason = shaCheck.reason;
+                return { success: false, error: `杀使用前置条件不满足: ${shaCheck.reason}` };
+            }
         }
-        const target = targets[0];
+
+        // 2. 选 2 张手牌（ctx.additionalData.cardIds 已有 → 直接用；否则 AI 走 aiSelectCard / 人类走询问）
+        let cardsToRemove = [];
+        if (cardIds.length >= 2) {
+            for (const cid of cardIds) {
+                const card = player.handCards.find(c => c.id === cid);
+                if (card) cardsToRemove.push(card);
+            }
+        }
+        if (cardsToRemove.length < 2) {
+            // P50 修复：AI 路径内部选牌（与 WushengSkill 模式一致）
+            // 之前直接 cancel 'not_enough_cards'，导致 AI 激活后必取消
+            if (player.isAI) {
+                const picked = this.aiSelectCard(player, player.handCards, {}, e.getGameState?.(player.id) || {});
+                if (picked && picked.length >= 2) {
+                    cardsToRemove = picked;
+                }
+            }
+            // 人类玩家路径：可在此处补充 requestPlayerChoice 选牌（当前测试仅 AI，暂略）
+        }
+        if (cardsToRemove.length < 2) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'card_not_in_hand';
+            return { success: false, error: '手牌不存在' };
+        }
+
+        // 3. 选目标（ctx.targets 已有 → 直接用；否则内部选攻击范围内存活目标）
+        let target = targets[0];
+        if (!target) {
+            // P50 修复：AI / 无预选目标时内部选目标（与 WushengSkill 模式一致）
+            // 之前直接 cancel 'no_target'，导致 AI 激活后必取消
+            const validTargets = e.players.filter(p =>
+                !p.isDead && p.id !== player.id && e.isInAttackRange(player, p)
+            );
+            if (validTargets.length === 0) {
+                ctx.cancelled = true;
+                ctx.cancelReason = 'no_valid_target';
+                return { success: false, error: '攻击范围内没有可用目标' };
+            }
+            // AI：选 hp 最低者（最大化击杀概率）；人类：暂取第一个（后续可扩展询问）
+            if (player.isAI) {
+                target = validTargets.sort((a, b) => a.hp - b.hp)[0];
+            } else {
+                target = validTargets[0];
+            }
+        }
         if (!target || target.isDead) {
             ctx.cancelled = true;
             ctx.cancelReason = 'target_dead';
@@ -167,41 +220,20 @@ export class ZhangbaSkill extends EquipmentSkill {
             return { success: false, error: '距离过远' };
         }
 
-        // 2. 检查杀使用次数
-        const shaLimit = e.getShaLimit(player);
-        const currentShaCount = e.shaCount.get(player.id) || 0;
-        const isOwnPlayPhase = (e.phase === 'play' && e.getCurrentPlayer().id === player.id);
-        if (isOwnPlayPhase && currentShaCount >= shaLimit) {
-            ctx.cancelled = true;
-            ctx.cancelReason = 'sha_limit_reached';
-            return { success: false, error: '杀的使用次数已用尽' };
-        }
-
-        // 3. 找出要移除的 2 张手牌
-        const cardsToRemove = [];
-        for (const cid of cardIds) {
-            const card = player.handCards.find(c => c.id === cid);
-            if (card) {
-                cardsToRemove.push(card);
-            }
-        }
-        if (cardsToRemove.length < 2) {
-            ctx.cancelled = true;
-            ctx.cancelReason = 'card_not_in_hand';
-            return { success: false, error: '手牌不存在' };
-        }
-
-        // 4. 移除手牌 + 弃牌
-        for (const card of cardsToRemove) {
-            player.handCards = player.handCards.filter(c => c.id !== card.id);
-        }
-        await e.discardCards(cardsToRemove, player, 'use');
-
-        // 5. 日志 + 技能激活事件
-        e.log(`${e.getPlayerLogName(player)} 发动【丈八蛇矛】，2 张手牌当杀使用`, 'skill', {
+        // 4. 日志 + 技能激活事件（在弃牌之前输出）
+        //    第 35 批修复（2026-07-10）：日志移到 loseCardsFromHandAsync 之前，保证 afterCardDiscarded 时点触发的日志在弃牌日志之后
+        const cardsDisplay = cardsToRemove.map(c => Utils.formatCard(c)).join('+');
+        e.log(`${e.getPlayerLogName(player)} 发动【丈八蛇矛】，将${cardsDisplay}当【杀】使用`, 'skill', {
             playerId: player.id,
             skillId: 'zhangba',
             targetIds: [target.id]
+        });
+
+        // 5. 移除手牌 + 进弃牌堆（走统一入口 loseCardsFromHandAsync）
+        await e.loseCardsFromHandAsync(player, cardsToRemove, {
+            reason: 'use',
+            destination: 'discard',
+            silent: true
         });
         ctx.result = { success: true, usedAsSha: true };
 
@@ -245,17 +277,41 @@ export class ZhangbaSkill extends EquipmentSkill {
     }
 
     /**
-     * AI 决策：手牌 >= 2 + 有可用目标 → 发动
+     * AI 决策：手牌 >= 2 + 出牌阶段 + 杀次数未用尽 + 攻击范围内有存活目标 → 发动
+     *
+     * 复用 BaseSkill._checkShaPrerequisites（杀次数 + 目标检查统一接口），
+     * 不用 _canUseShaNow 因为丈八蛇矛是"合牌出杀"装备技，玩家可能即便有真杀
+     * 也想合牌出杀（保留真杀做防御）。
+     *
      * 调用方（getAIResponse 'sha' 分支 / P1.3 后走 SkillRegistry.getAvailableShaCards）
      * 已先检查"是否有真杀"，进入 aiSelectCard 时玩家无真杀。
+     *
+     * P50 修复：原实现仅检查 handCards>=2 + hp>0，未检查杀次数/目标/阶段，
+     * 导致 AI 在杀次数用尽或无可用目标时仍激活，onActivateSkill 取消，
+     * 产生大量"取消发动【丈八蛇矛】"日志并提前结束出牌阶段。
      */
     aiShouldActivate(player, context, gameState) {
-        // 装备技能一般是装备即生效，但丈八蛇矛需要主动发动
-        // 保守策略：手牌 >= 2（合牌最小消耗）+ 未濒死 → 发动
-        if (player.handCards && player.handCards.length >= 2 && player.hp > 0) {
-            return { activate: true, reason: 'zhangba_attack' };
+        // 基础守卫：手牌 >= 2 + 未濒死
+        if (!player.handCards || player.handCards.length < 2 || player.hp <= 0) {
+            return { activate: false, reason: 'preserve_hand' };
         }
-        return { activate: false, reason: 'preserve_hand' };
+        const e = this.engine;
+        if (!e) return { activate: false, reason: 'no_engine' };
+
+        // 必须是自己的出牌阶段
+        const isOwnPlayPhase = (e.phase === 'play' && e.getCurrentPlayer()?.id === player.id);
+        if (!isOwnPlayPhase) {
+            return { activate: false, reason: 'not_play_phase' };
+        }
+
+        // 复用统一接口：杀次数 + 攻击范围内有目标
+        // 注：不用 _canUseShaNow（它有"手牌中无真杀"检查，对丈八蛇矛不适用）
+        const shaCheck = this._checkShaPrerequisites(player);
+        if (!shaCheck.canUse) {
+            return { activate: false, reason: shaCheck.reason };
+        }
+
+        return { activate: true, reason: 'zhangba_attack' };
     }
 
     /**

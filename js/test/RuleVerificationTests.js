@@ -365,15 +365,15 @@ class SkillRuleTests {
         console.log('\n【夏侯惇-刚烈】测试');
         console.log('-'.repeat(40));
 
-        const xiahouyuan = RuleTestUtils.createMockPlayer('p1', '夏侯惇', HERO_DATABASE.xiahouyuan, 4);
+        const xiahoudun = RuleTestUtils.createMockPlayer('p1', '夏侯惇', HERO_DATABASE.xiahoudun, 4);
 
         // 测试1: 刚烈技能存在
-        const hasGanglie = xiahouyuan.hasSkill('刚烈');
+        const hasGanglie = xiahoudun.hasSkill('刚烈');
         RuleTestUtils.assert(hasGanglie, '夏侯惇应该有刚烈技能');
         RuleTestUtils.log('✅ 测试1通过: 刚烈技能存在', 'pass');
 
         // 测试2: 刚烈是被动技能
-        const ganglieSkill = xiahouyuan.skills.find(s => s.name === '刚烈');
+        const ganglieSkill = xiahoudun.skills.find(s => s.name === '刚烈');
         RuleTestUtils.assertEqual(ganglieSkill.type, 'passive', '刚烈应该是被动技能');
         RuleTestUtils.log('✅ 测试2通过: 刚烈是被动技能', 'pass');
 

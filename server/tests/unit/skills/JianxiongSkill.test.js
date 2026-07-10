@@ -54,6 +54,12 @@ function makeEngine(opts = {}) {
         deck: opts.deck || { discardPile: [], drawMultiple: vi.fn() },
         askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         gainCardsAsync: opts.gainCardsAsync || vi.fn(async (player, card) => { player.handCards.push(card); }),
+        // 第 28 批修复（2026-07-09）：新增 gainCardsToHandAsync mock（JianxiongSkill 改用统一入口）
+        gainCardsToHandAsync: opts.gainCardsToHandAsync || vi.fn(async (player, cards) => {
+            if (!Array.isArray(cards)) cards = [cards];
+            for (const c of cards) player.handCards.push(c);
+            return cards;
+        }),
         log: vi.fn(), emit: vi.fn(), checkAndRevealForSkill: vi.fn(),
         getPlayerLogName: vi.fn((p) => p.name || p.id),
         getAlivePlayers: vi.fn(() => e.players.filter(p => !p.isDead))
@@ -101,20 +107,20 @@ describe('JianxiongSkill - onAfterDamage 时点逻辑', () => {
     it('玩家取消发动 → 不获得牌', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new JianxiongSkill(JIANXIONG_META, e).onAfterDamage(ctx, player);
-        expect(e.gainCardsAsync).not.toHaveBeenCalled();
+        expect(e.gainCardsToHandAsync).not.toHaveBeenCalled();
     });
 
     it('**单张伤害牌场景**：获得 1 张 damageCard', async () => {
         await new JianxiongSkill(JIANXIONG_META, e).onAfterDamage(ctx, player);
-        expect(e.gainCardsAsync).toHaveBeenCalledTimes(1);
-        expect(e.gainCardsAsync).toHaveBeenCalledWith(player, damageCard);
+        expect(e.gainCardsToHandAsync).toHaveBeenCalledTimes(1);
+        expect(e.gainCardsToHandAsync).toHaveBeenCalledWith(player, [damageCard], expect.objectContaining({ reason: 'jianxiong' }));
     });
 
     it('**无 isBlack 限制**：黑色伤害牌也能获得（官方规则无颜色限制）', async () => {
         const blackDamage = makeCard({ suit: 'spade', id: 'damage_black', name: '♠杀' });
         player.lastDamageCard = blackDamage;
         await new JianxiongSkill(JIANXIONG_META, e).onAfterDamage(ctx, player);
-        expect(e.gainCardsAsync).toHaveBeenCalledWith(player, blackDamage);
+        expect(e.gainCardsToHandAsync).toHaveBeenCalledWith(player, [blackDamage], expect.objectContaining({ reason: 'jianxiong' }));
     });
 
     it('**转化牌场景**：获得所有 convertedCards（多张）', async () => {
@@ -123,9 +129,9 @@ describe('JianxiongSkill - onAfterDamage 时点逻辑', () => {
         const transDamageCard = makeCard({ id: 'damage_trans', convertedCards: [conv1, conv2] });
         player.lastDamageCard = transDamageCard;
         await new JianxiongSkill(JIANXIONG_META, e).onAfterDamage(ctx, player);
-        expect(e.gainCardsAsync).toHaveBeenCalledTimes(2);
-        expect(e.gainCardsAsync).toHaveBeenNthCalledWith(1, player, conv1);
-        expect(e.gainCardsAsync).toHaveBeenNthCalledWith(2, player, conv2);
+        expect(e.gainCardsToHandAsync).toHaveBeenCalledTimes(2);
+        expect(e.gainCardsToHandAsync).toHaveBeenNthCalledWith(1, player, [conv1], expect.objectContaining({ reason: 'jianxiong' }));
+        expect(e.gainCardsToHandAsync).toHaveBeenNthCalledWith(2, player, [conv2], expect.objectContaining({ reason: 'jianxiong' }));
     });
 
     it('**lastDamageSourceCards 备用字段**：取该数组', async () => {
@@ -134,9 +140,9 @@ describe('JianxiongSkill - onAfterDamage 时点逻辑', () => {
         player.lastDamageCard = makeCard({ id: 'damage_no_conv' });  // 无 convertedCards
         player.lastDamageSourceCards = [src1, src2];
         await new JianxiongSkill(JIANXIONG_META, e).onAfterDamage(ctx, player);
-        expect(e.gainCardsAsync).toHaveBeenCalledTimes(2);
-        expect(e.gainCardsAsync).toHaveBeenNthCalledWith(1, player, src1);
-        expect(e.gainCardsAsync).toHaveBeenNthCalledWith(2, player, src2);
+        expect(e.gainCardsToHandAsync).toHaveBeenCalledTimes(2);
+        expect(e.gainCardsToHandAsync).toHaveBeenNthCalledWith(1, player, [src1], expect.objectContaining({ reason: 'jianxiong' }));
+        expect(e.gainCardsToHandAsync).toHaveBeenNthCalledWith(2, player, [src2], expect.objectContaining({ reason: 'jianxiong' }));
         // 清理备用字段
         expect(player.lastDamageSourceCards).toBeNull();
     });
@@ -197,7 +203,8 @@ describe('JianxiongSkill - 与 SkillRegistry 集成', () => {
         const ctx = { target: player, source, amount: 1, type: 'normal' };
         await e.skillRegistry.dispatchTiming('afterDamage', ctx, player);
         expect(e.askSkillUse).toHaveBeenCalled();
-        expect(e.gainCardsAsync).toHaveBeenCalledWith(player, damageCard);
+        // 第 28 批修复（2026-07-09）：改用 gainCardsToHandAsync 统一入口
+        expect(e.gainCardsToHandAsync).toHaveBeenCalledWith(player, [damageCard], expect.objectContaining({ reason: 'jianxiong' }));
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '奸雄');
     });
 });

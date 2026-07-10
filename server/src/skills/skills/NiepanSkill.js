@@ -90,6 +90,20 @@ export class NiepanSkill extends LimitedSkill {
         });
         if (!useNiepan) return;
 
+        // 第 31 批修复（2026-07-10）：技能声明日志在所有效果之前输出（与 JizhiSkill 第 27 批修复一致）
+        // 原问题：汇总日志在弃牌+翻面+摸牌+回血之后输出，导致摸牌日志先于技能声明日志
+        e.log(`${e.getPlayerLogName(player)} 发动【涅槃】`, 'skill', {
+            playerId: player.id,
+            skill: 'niepan'
+        });
+        e.emit('skill_activated', {
+            playerId: player.id,
+            skillId: 'niepan',
+            targets: [],
+            message: '涅槃：濒死自救',
+            result: { success: true, triggered: true, isLimited: true }
+        });
+
         // 5. 收集所有需要弃置的牌
         const handCardsToDiscard = [...(player.handCards || [])];
         const equipCardsToDiscard = [];
@@ -110,7 +124,9 @@ export class NiepanSkill extends LimitedSkill {
         if (handCardsToDiscard.length > 0) {
             await e.loseCardsFromHandAsync(player, handCardsToDiscard, {
                 reason: 'niepan',
-                destination: 'discard'
+                destination: 'discard',
+                // 第 31 批修复（2026-07-10）：声明日志已提前输出，此处不重复输出弃牌日志
+                silentLog: true
             });
         }
 
@@ -139,18 +155,16 @@ export class NiepanSkill extends LimitedSkill {
             });
         }
 
-        // 9. 摸 3 张牌（走统一入口 gainCardsToHandAsync）
-        const drawnCards = [];
-        for (let i = 0; i < 3; i++) {
-            const card = e.deck?.draw?.();
-            if (card) drawnCards.push(card);
-        }
-        if (drawnCards.length > 0) {
-            await e.gainCardsToHandAsync(player, drawnCards, {
-                reason: 'niepan',
-                source: 'deck'
-            });
-        }
+        // 9. 摸 3 张牌
+        // 第 28 批修复（2026-07-09）：改用统一入口 drawCardsAsync
+        //   - 旧实现走 e.deck.draw() + gainCardsToHandAsync，违反 P5 硬约束"禁止 deck.draw + handCards.push 模式"
+        //   - drawCardsAsync 委托给 CardFlowSystem.executeDraw，触发完整 6 个摸牌时点 + emit card_draw
+        //   - 内部已调 gainCardsToHandAsync，不需要再单独调
+        const drawResult = await e.drawCardsAsync(player, 3, {
+            phase: 'skill',
+            reason: 'niepan'
+        });
+        const drawnCards = drawResult.cards || [];
 
         // 10. 回复体力至 3 点（特殊 amount = 恢复至满血）
         //     第 31 批 P31b（2026-06-15）：统一调 HealSystem.healAsync（amount=3），不再硬编码
@@ -160,41 +174,14 @@ export class NiepanSkill extends LimitedSkill {
         // 始终调 healAsync（让 maxHp 修正统一走底层）；amount=0 时底层会跳过
         await e.healSystem.healAsync(player, player, targetMaxHp - player.hp, {
             reason: 'niepan',
-            skill: 'niepan',
-            skipLog: true  // 保留下方统一 skill 日志
+            skill: 'niepan'
+            // 第 31 批修复（2026-07-10）：移除 skipLog=true，让 HealSystem 输出回血日志
+            // 原汇总日志已移除（声明日志提前），回血信息由 HealSystem 统一输出
         });
 
-        // 11. log + emit
-        e.log(`${e.getPlayerLogName(player)} 发动【涅槃】，弃置所有牌（手${handCardsToDiscard.length} 装${equipCardsToDiscard.length} 判${judgeCardsToDiscard.length}），回复体力至${player.hp}，摸3张牌`, 'skill', {
-            playerId: player.id,
-            skill: 'niepan',
-            discardedCounts: {
-                hand: handCardsToDiscard.length,
-                equip: equipCardsToDiscard.length,
-                judge: judgeCardsToDiscard.length
-            },
-            drawnCount: drawnCards.length,
-            currentHp: player.hp
-        });
-        e.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'niepan',
-            targets: [],
-            message: '涅槃：濒死自救',
-            result: {
-                success: true,
-                triggered: true,
-                isConvert: false,  // 涅盘不是卡牌转换
-                isLimited: true,
-                discardedCounts: {
-                    hand: handCardsToDiscard.length,
-                    equip: equipCardsToDiscard.length,
-                    judge: judgeCardsToDiscard.length
-                },
-                drawnCount: drawnCards.length,
-                currentHp: player.hp
-            }
-        });
+        // 11. [已移除] 汇总日志 + emit — 第 31 批修复（2026-07-10）
+        //   声明日志和 emit 已提前到步骤4（询问通过后），此处不再重复
+        //   摸牌细节由 drawCardsAsync 内部统一输出，回血细节由 HealSystem 统一输出
 
         // 12. 标记限定技已使用（基类 LimitedSkill 维护）
         this.markUsed(player);

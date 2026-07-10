@@ -31,6 +31,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS, SKILL_TYPES } from '../BaseSkill.js';
+import { Utils } from '../../utils/Utils.js';
 
 export class FenchengSkill extends ActiveSkill {
     constructor(meta, engine) {
@@ -98,7 +99,11 @@ export class FenchengSkill extends ActiveSkill {
         // 3. 标记限定技已用
         if (e.markSkillLimit) e.markSkillLimit('fencheng', self.id);
 
-        // 移除重复 log（activateSkill 入口已统一输出"发动【焚城】"）
+        // 技能激活日志由技能类自行输出
+        e.log(`${e.getPlayerLogName(self)} 发动【焚城】`, 'skill', {
+            playerId: self.id,
+            skillId: 'fencheng'
+        });
 
         // 5. 依次处理其他角色
         const currentIndex = e.players.findIndex(p => p.id === self.id);
@@ -114,6 +119,11 @@ export class FenchengSkill extends ActiveSkill {
         const results = [];
 
         for (const target of orderedOthers) {
+            // 第 25 批重构（2026-07-09）：游戏结束守卫双重保险
+            // 1. 核心入口（dealDamageAsync/discardCard）在 gameState='ended' 时返回 {success:false}
+            // 2. 时点系统统一拦截，不再 dispatch 任何时点
+            // 3. 此处保留前置检查作为显式 break 点，避免循环继续做无意义工作
+            if (e.gameState === 'ended') break;
             if (target.isDead) continue;
 
             const minDiscard = lastDiscardCount + 1;
@@ -148,23 +158,22 @@ export class FenchengSkill extends ActiveSkill {
                         const discarded = this.pickLowestValueCards(target.handCards, target, n, {
                             reason: 'fencheng'
                         });
-                        for (const c of discarded) {
-                            await e.discardCard(target, c, { reason: 'fencheng' });
-                        }
-                        e.log(`${e.getPlayerLogName(target)} 弃置了${n}张牌`, 'card', {
+                        e.log(`${e.getPlayerLogName(target)} 弃置了${n}张牌：${discarded.map(c => Utils.formatCard(c)).join('、')}`, 'card', {
                             playerId: target.id,
                             cards: discarded.map(c => ({ id: c.id, name: c.name, suit: c.suit, rank: c.rank }))
                         });
+                        for (const c of discarded) {
+                            await e.discardCard(target, c, { reason: 'fencheng', silentLog: true });
+                        }
                     }
                     lastDiscardCount = n;
                 }
             }
 
             if (choice === 'damage') {
+                // 第 24 批修复（2026-07-09）：dealDamageAsync 内部已输出详细伤害日志
+                // （含来源、类型、剩余体力），此处不再重复输出简略伤害日志
                 await e.dealDamageAsync(target, self, 2, 'fire');
-                e.log(`${e.getPlayerLogName(target)} 受到 2 点火焰伤害`, 'damage', {
-                    playerId: target.id
-                });
                 lastDiscardCount = 0;
             }
 

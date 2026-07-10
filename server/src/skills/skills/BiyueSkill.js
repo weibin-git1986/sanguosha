@@ -61,6 +61,12 @@ export class BiyueSkill extends ActiveSkill {
         // 2. 暗双将亮将
         e.checkAndRevealForSkill(player, '闭月');
 
+        // 第 27 批修复（2026-07-09）：补充技能发动日志，与其他技能（集智/苦肉等）保持一致
+        e.log(`${e.getPlayerLogName(player)} 发动【闭月】`, 'skill', {
+            playerId: player.id,
+            skill: 'biyue'
+        });
+
         // 3. 摸一张牌（P5 摸牌流程统一，2026-06-11：走 executeDraw 触发完整时点）
         const drawResult = await e.drawCardsAsync(player, 1, {
             phase: 'skill',

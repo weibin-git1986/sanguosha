@@ -1,4 +1,4 @@
-﻿/**
+/**
  * GanglieSkill.test.js
  *
  * 第 23 批（2026-06-12）：彻底清理双轨后
@@ -12,7 +12,7 @@ describe('GanglieSkill - smoke test (第 23 批)', () => {
     it('GANGLIE_META 元数据正确', () => {
         expect(GANGLIE_META.id).toBe('ganglie');
         expect(GANGLIE_META.name).toBe('刚烈');
-        expect(GANGLIE_META.heroId).toBe('xiahouyuan');
+        expect(GANGLIE_META.heroId).toBe('xiahoudun');
         expect(GANGLIE_META.source).toBe(SKILL_SOURCES.HERO);
         expect(GANGLIE_META.behavior).toBe(SKILL_BEHAVIORS.ACTIVE);
         expect(GANGLIE_META.triggers).toContain('afterDamage');

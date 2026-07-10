@@ -74,23 +74,24 @@ export class XiaojiSkill extends ActiveSkill {
         // 4. 暗双将亮将
         e.checkAndRevealForSkill(player, '枭姬');
 
+        // 第 31 批修复（2026-07-10）：技能声明日志在效果之前输出（与 JizhiSkill 第 27 批修复一致）
+        // 摸牌细节由 drawCardsAsync 内部统一输出
+        // 原问题：声明日志在 drawCardsAsync 之后且包在 if(cards.length>0) 内，导致时序颠倒+摸0张时声明日志缺失
+        e.log(`${e.getPlayerLogName(player)} 发动【枭姬】`, 'skill', {
+            playerId: player.id,
+            skill: 'xiaoji'
+        });
+        e.emit('skill_activated', {
+            playerId: player.id,
+            skillId: 'xiaoji',
+            result: { success: true, triggered: true }
+        });
+
         // 5. 摸两张牌（P5 摸牌流程统一，2026-06-11：走 executeDraw 触发完整时点）
         const drawResult = await e.drawCardsAsync(player, 2, {
             phase: 'skill',
             reason: 'xiaoji'
         });
-
-        if (drawResult.cards && drawResult.cards.length > 0) {
-            e.log(`${e.getPlayerLogName(player)} 发动【枭姬】，摸 ${drawResult.cards.length} 张牌`, 'skill', {
-                playerId: player.id,
-                skill: 'xiaoji'
-            });
-            e.emit('skill_activated', {
-                playerId: player.id,
-                skillId: 'xiaoji',
-                result: { success: true, triggered: true, cardCount: drawResult.cards.length }
-            });
-        }
     }
 
     /**

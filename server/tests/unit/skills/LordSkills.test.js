@@ -505,7 +505,7 @@ describe('激将 (jijiang) - onAskingForSha 流程', () => {
         expect(e.emit).not.toHaveBeenCalled();
     });
 
-    it('蜀势力帮手有杀 → ctx.responded=true + respondedBy + viaSkill=激将 + _virtualSha', async () => {
+    it('蜀势力帮手有杀 → ctx.responded=true + respondedBy + viaSkill=激将 + virtualSha', async () => {
         // AI 路径：JijiangSkill._askHelperForSha 中走 this.engine.getAIResponse(helper, 'sha')
         guanyu.isAI = true;
         e.getAIResponse = vi.fn().mockReturnValue({ response: 'sha', cardId: guanyu.handCards[0].id });
@@ -515,10 +515,13 @@ describe('激将 (jijiang) - onAskingForSha 流程', () => {
         expect(ctx.responded).toBe(true);
         expect(ctx.respondedBy).toBe(guanyu.id);
         expect(ctx.viaSkill).toBe('激将');
-        expect(ctx._virtualSha).toBeDefined();
-        expect(ctx._virtualSha.key).toBe('sha');
-        expect(ctx._virtualSha._viaSkill).toBe('激将');
-        expect(ctx._virtualSha._helperId).toBe(guanyu.id);
+        // 第 25 批修复（2026-07-09）：字段名对齐 ShaResponseSystem（无下划线前缀）
+        expect(ctx.virtualSha).toBeDefined();
+        expect(ctx.virtualSha.key).toBe('sha');
+        expect(ctx.virtualSha._viaSkill).toBe('激将');
+        expect(ctx.virtualSha._helperId).toBe(guanyu.id);
+        // helper 字段同步对齐
+        expect(ctx.helper).toBe(guanyu);
     });
 
     it('蜀势力帮手拒绝 → ctx 不标记 responded', async () => {

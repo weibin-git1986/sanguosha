@@ -62,20 +62,33 @@ export class WushuangSkill extends LockedSkill {
     }
 
     /**
-     * 决斗中对方需要的【杀】数量
-     * 完美复刻 官方规则"与你【决斗】的角色每次需打出两张【杀】"
+     * 决斗中当前需要出杀的一方所需的【杀】数量
+     * 官方规则："与你【决斗】的角色每次需打出两张【杀】" — 只有对方需要 2 张
      *
-     * 第 24 批（2026-06-12）修复：增加 defender.isDead 检查
-     * 原实现只检查 attacker.isDead；无双作为 defender 时已死亡，无双不应生效
+     * 第 36 批修复（2026-07-10）：官方规则对齐
+     *   原实现总是返回 2，导致吕布自己作为 attacker（当前需要出杀的一方）时也被要求 2 张杀
+     *   官方规则：吕布自己只需 1 张，对方（与吕布决斗的角色）需要 2 张
+     *   修复：attacker === this._owner（吕布自己出杀）→ 返回 1（不参与 max 提升）
+     *         attacker !== this._owner（对方出杀）→ 返回 2（无双生效）
+     *
+     * 决斗循环（ImmediateTrickSystem.executeJuedou）：
+     *   let attacker = target, defender = initiator;
+     *   while: 询问 attacker 出 needShaCount 张杀 → 交换 attacker/defender
+     *   所以 attacker 始终是"当前需要出杀的一方"
+     *
+     * 第 24 批（2026-06-12）：增加 defender.isDead 检查
      * 死亡边界：attacker 或 defender 任一死亡 → 返回 1（无双不生效）
      *
-     * @returns {number} 2（无双强制 2 张）
+     * @returns {number} 1（吕布自己出杀）/ 2（对方出杀）
      */
     getRequiredShaCountForJuedou(attacker, defender, card, ctx) {
-        // 无双对自己的决斗和对方的决斗都生效
         if (attacker.isDead || defender.isDead) return 1;
+
+        // 吕布自己作为 attacker（当前需要出杀的一方）→ 无双不影响自己，返回 1
+        if (this._owner && attacker.id === this._owner.id) return 1;
+
+        // 对方作为 attacker（与吕布决斗的角色）→ 无双生效，返回 2
         // 暗双将模式：无双生效时自动亮将（revealBehavior='auto'，fire-and-forget）
-        // this._owner 即无双重叠方（SkillRegistry 扫描决斗双方技能实例）
         if (this.engine?.revealHiddenSkillIfNeeded && this._owner) {
             this.engine.revealHiddenSkillIfNeeded(this._owner, '无双').catch(err => {
                 console.error('[WushuangSkill] revealHiddenSkillIfNeeded 失败:', err);

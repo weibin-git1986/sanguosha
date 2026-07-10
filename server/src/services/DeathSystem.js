@@ -35,18 +35,20 @@
 //   │           await this.processPlayerDeath(target, source)           │
 //   └─────────────────────────────────────────────────────────────────┘
 //
-// 流程图（processPlayerDeath）：
+// 流程图（processPlayerDeath）— 官方规则对齐（2026-07-10 用户硬约束）：
 //   ┌─────────────────────────────────────────────────────────────────┐
-//   │ 1. 暗双将自动亮将                                                 │
-//   │ 2. 日志（"X 死亡"）                                              │
-//   │ 3. 清理横置/闪电（按用户规则不触发 beforeUnchain / 法恩）         │
-//   │ 4. killer.killCount++                                            │
-//   │ 5. 击败奖励（身份场/2v2/混战）→ drawCardsAsync（统一入口）         │
-//   │ 6. 收集所有牌 → allCardsToDiscard                                 │
-//   │ 7. dispatchTiming('onDeath', ctx) → 行殇/断肠                     │
-//   │ 8. 剩余牌弃掉 → emit('player_death')                             │
-//   │ 9. checkGameEnd() → emit('game_end') if ended                   │
+//   │ 1. 暗双将自动亮将 + 死亡日志                                     │
+//   │ 2. 清理横置/闪电（按用户规则不触发 beforeUnchain / 法恩）         │
+//   │ 3. killer.killCount++                                            │
+//   │ 4. checkGameEnd（官方第1步：亮身份+检测结束）→ 结束则 return      │
+//   │ 5. 收集所有牌 → allCardsToDiscard                                 │
+//   │ 6. dispatchTiming('onDeath', ctx)（官方第2步：行殇/断肠）         │
+//   │ 7. 弃牌（官方第3步：落英在此触发 afterCardDiscarded）             │
+//   │ 8. emit('player_death')                                          │
+//   │ 9. 击败奖励（官方第4步：反贼摸3张 / 主公杀忠臣弃所有牌）         │
 //   └─────────────────────────────────────────────────────────────────┘
+//
+// 关键时序（官方规则）：弃牌（含落英）必须在奖惩之前
 //
 // 时点列表：
 //   1. onDying            死亡前（仅占位，未来扩展）
@@ -68,6 +70,7 @@
 //           **禁止**再硬编码 `target.hp <= 0` 后直接 isDead=true
 
 import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
+import { Utils } from '../utils/Utils.js';
 
 export class DeathSystem {
     constructor(engine) {
@@ -278,6 +281,15 @@ export class DeathSystem {
                     const respCard = player.handCards.find(c => c.id === resp.cardId);
                     if (respCard) {
                         const isJiuCard = respCard.key === 'jiu';
+                        const isTaoCard = respCard.key === 'tao';
+
+                        // 第 36 批修复（2026-07-10）：通用 tao 弹窗只处理桃/酒
+                        //   原问题：缺少卡牌类型检查，AI 可能返回非桃/酒卡牌（如闪、借刀杀人）导致违规救援
+                        //   修复：只接受桃/酒，非桃/酒卡牌跳过（急救走 onDyingAskCard 时点）
+                        if (!isTaoCard && !isJiuCard) {
+                            // 非桃/酒卡牌不能用于救援，跳过本轮询问
+                            break;
+                        }
 
                         if (isJiuCard && !isSelf) {
                             // 酒不能救其他玩家（酒诗技能仅能自救），跳过本轮询问，交给下一名玩家
@@ -288,6 +300,17 @@ export class DeathSystem {
                         // 统一设计方案 B（2026-06-28）：急救走 onDyingAskCard 时点，通用 tao 弹窗只处理桃/酒
                         // 红色非桃的急救转换逻辑已移至 JijiuSkill.onDyingAskCard
                         await e.useCardFromHand(player, respCard, { reason: 'use' });
+
+                        // 第 30 批修复（2026-07-10）：补充桃/酒使用日志
+                        // 原问题：濒死救援路径绕过 useCard 统一入口，useCardFromHand 默认 silentLog=true，
+                        //   导致回复体力日志出现但"谁使用了哪张桃"的 [card] 日志缺失
+                        e.log(`${e.getPlayerLogName(player)} 使用了${Utils.formatCard(respCard)}救援${e.getPlayerLogName(target)}`, 'card', {
+                            playerId: player.id,
+                            cardKey: respCard.key,
+                            cardName: respCard.name,
+                            targetId: target.id,
+                            cardId: respCard.id
+                        });
 
                         // 第 31 批 P31a（2026-06-15）：统一调底层 HealSystem.healAsync
                         // 桃 / 酒（在濒死时回 1 点）走同一接口
@@ -340,12 +363,19 @@ export class DeathSystem {
      * 唯一死亡清理入口（语义化动作名，与 handleXxx 前缀彻底分离）
      * 救援失败/特殊死亡 → 清理横置/闪电 + 击败奖励 + 弃牌 + 触发行殇/断肠 + 游戏结束检查
      *
+     * 官方规则对齐（2026-07-10 用户硬约束）：
+     *   1. 亮身份 + 检测游戏结束条件
+     *   2. 死亡时技能（行殇/断肠）
+     *   3. 弃置所有牌（落英触发）
+     *   4. 奖惩（反贼摸3张 / 主公杀忠臣弃所有牌）
+     *
      * @param {Object} player - 死亡玩家
      * @param {Object|null} killer - 击杀者（可为 null，如绝杀/自己濒死）
      */
     async processPlayerDeath(player, killer) {
         const e = this.engine;
 
+        // === 步骤 1：暗双将自动亮将 + 死亡日志 ===
         if (player.isDualHeroMode && player.dualHeroSubMode === 'an') {
             const hasRevealedPrimary = player.heroes.some(h => h.slot === 'primary' && h.status === 'revealed');
             if (!hasRevealedPrimary) {
@@ -379,83 +409,32 @@ export class DeathSystem {
         //    从而触发"横置/重置后"相关技能（如陈群的【法恩】）的情况。"
         //   → **直接字段修改，不触发 beforeUnchain / afterUnchain 时点，不触发法恩**
         //   → 死亡本身**清理**横置状态（无时点）
-        player.chained = false;
-        if (e.judgeCards.has(player.id)) {
-            e.judgeCards.set(player.id, e.judgeCards.get(player.id).filter(c => c.key !== 'shandian'));
-        }
-        player.judgeCards = player.judgeCards.filter(c => c.key !== 'shandian');
 
+        // === 步骤 2：清理横置状态 ===
+        // 第 19 批（2026-06-12）：玩家死亡清理横置 — 按用户规则**不**经 ChainStateSystem
+        //   直接字段修改，不触发 beforeUnchain / afterUnchain 时点，不触发法恩
+        // 第 36 批修复（2026-07-10）：闪电不再在此处直接过滤掉
+        //   原问题：步骤 2 直接从 player.judgeCards 过滤掉闪电但不放入弃牌堆，导致闪电"消失"
+        //   修复：闪电保留在判定区，在步骤 5 被收集到 allCardsToDiscard，在步骤 7 被弃置到弃牌堆
+        //   官方规则：死亡角色弃置所有牌（手牌+装备区+判定区），包括闪电
+        player.chained = false;
+
+        // === 步骤 3：killer.killCount++ ===
         if (killer) {
             if (!killer.killCount) killer.killCount = 0;
             killer.killCount++;
         }
 
-        // === 处理击败奖励（P5 摸牌流程统一，2026-06-11 走 executeDraw）===
-        if (killer && killer !== player && !killer.isDead) {
-            // 1. 身份场击败奖励
-            if (e.gameMode === 'identity') {
-                if (player.role === 'rebel') {
-                    e.log(`${e.getPlayerLogName(player)} 是反贼，${e.getPlayerLogName(killer)} 获得3张牌`, 'system');
-                    await e.drawCardsAsync(killer, 3, {
-                        phase: 'reward',
-                        reason: 'kill_rebel'
-                    });
-                    // 注：drawCardsAsync 内部已 emit('card_draw')
-                }
-
-                if (player.role === 'loyalist' && killer.role === 'lord') {
-                    e.log(`${e.getPlayerLogName(killer)} 杀死了忠臣${e.getPlayerLogName(player)}，弃置所有牌！`, 'system');
-                    const discardedCards = [];
-                    const luoyingCards = [];
-
-                    const handCards = [...killer.handCards];
-                    for (const card of handCards) {
-                        discardedCards.push({ ...card, zone: 'hand' });
-                        luoyingCards.push(card);
-                    }
-                    killer.handCards = [];
-
-                    const equipSlots = ['weapon', 'armor', 'horseMinus', 'horsePlus'];
-                    for (const slot of equipSlots) {
-                        const equip = killer.equipments[slot];
-                        if (equip) {
-                            discardedCards.push({ ...equip, zone: 'equip', slot });
-                            await e.discardCard(killer, equip, { from: 'equip' });
-                        }
-                    }
-
-                    e.emit('player_discard', {
-                        playerId: killer.id,
-                        cards: discardedCards
-                    });
-                }
-            }
-            // 2. 2v2场击败奖励
-            else if (e.gameMode === '2v2') {
-                const deadTeam = player.team;
-                if (deadTeam) {
-                    const teammates = e.players.filter(p => !p.isDead && p.team === deadTeam && p.id !== player.id);
-                    for (const teammate of teammates) {
-                        e.log(`${e.getPlayerLogName(teammate)} 的队友${e.getPlayerLogName(player)}死亡，${e.getPlayerLogName(teammate)}获得1张牌`, 'system');
-                        await e.drawCardsAsync(teammate, 1, {
-                            phase: 'reward',
-                            reason: 'teammate_death_2v2'
-                        });
-                        // 注：drawCardsAsync 内部已 emit('card_draw')
-                    }
-                }
-            }
-            // 3. 混战模式击败奖励
-            else if (e.gameMode === 'free') {
-                e.log(`${e.getPlayerLogName(killer)} 杀死了${e.getPlayerLogName(player)}，获得1张牌`, 'system');
-                await e.drawCardsAsync(killer, 1, {
-                    phase: 'reward',
-                    reason: 'kill_reward_free'
-                });
-                // 注：drawCardsAsync 内部已 emit('card_draw')
-            }
+        // === 步骤 4：checkGameEnd（官方第1步：亮身份+检测结束）===
+        // 官方规则：角色死亡 → 亮出身份牌 → 检测游戏结束条件
+        // 若游戏结束（如主公死亡），不再执行后续行殇/弃牌/奖惩
+        const gameEndResult = e.checkGameEnd();
+        if (gameEndResult) {
+            this._emitGameEnd(gameEndResult);
+            return true; // game ended
         }
 
+        // === 步骤 5：收集所有牌 → allCardsToDiscard ===
         const allCardsToDiscard = [];
 
         const handCards = [...player.handCards];
@@ -469,7 +448,12 @@ export class DeathSystem {
             const equip = player.equipments[slot];
             if (equip) {
                 allCardsToDiscard.push({ card: equip, zone: 'equip', slot });
-                await e.discardCard(player, equip, { from: 'equip' });
+                // 第 33 批修复（2026-07-10）：只清理装备槽 + 解绑技能实例 + emit equip_change（UI）
+                //   不调用 discardCard（会在此时触发 afterCardDiscarded，导致落英在步骤 5 提前触发）
+                //   统一在步骤 7 弃置所有牌，保证落英在正确的时序触发
+                player.equipments[slot] = null;
+                e._detachEquipmentSkill(player, equip);
+                e.emit('equip_change', { playerId: player.id, slot, card: null, timestamp: Date.now() });
             }
         }
 
@@ -478,22 +462,41 @@ export class DeathSystem {
             allCardsToDiscard.push({ card, zone: 'judge' });
         }
         player.judgeCards = [];
+        // 第 36 批修复（2026-07-10）：同步清理 e.judgeCards Map
+        //   原步骤 2 直接过滤闪电导致 e.judgeCards 未同步；现闪电在步骤 5 统一收集弃置
+        if (e.judgeCards.has(player.id)) {
+            e.judgeCards.delete(player.id);
+        }
 
-        // 检查行殇技能
+        // === 步骤 6：onDeath 时点（官方第2步：行殇/断肠）===
         await e.triggerTiming('onDeath', { player, killer, allCardsToDiscard });
 
-        // 剩下的牌才正常弃掉
+        // === 步骤 7：弃牌（官方第3步：落英在此触发 afterCardDiscarded）===
+        // 第 33 批修复（2026-07-10）：装备牌也加入统一弃置
+        //   原问题：装备牌在步骤 5 通过 discardCard 提前弃置（触发 afterCardDiscarded），
+        //   手牌/判定牌在步骤 7 弃置，导致落英触发时序不一致（装备 ♣ 牌先于手牌 ♣ 牌触发）
+        //   修复：步骤 5 只清理装备槽，所有牌统一在步骤 7 通过 discardCards 弃置
         const discardedCards = [];
-        const luoyingCards = [];
+        const cardsToDispose = [];
         for (const item of allCardsToDiscard) {
             discardedCards.push({ ...item.card, zone: item.zone, slot: item.slot });
-            luoyingCards.push(item.card);
+            cardsToDispose.push(item.card);
         }
 
-        if (luoyingCards.length > 0) {
-            await e.discardCards(luoyingCards, player);
+        // 第 32 批修复（2026-07-10）：补充死亡玩家弃牌日志
+        // 原问题：e.discardCards 是底层方法，只将牌放入弃牌堆+触发时点，不输出人类可读日志
+        //   导致死亡玩家的弃牌日志缺失，无法从日志判断死亡玩家弃了哪些牌
+        if (cardsToDispose.length > 0) {
+            const cardNames = cardsToDispose.map(c => Utils.formatCard(c)).join('、');
+            e.log(`${e.getPlayerLogName(player)} 弃置了${cardsToDispose.length}张牌：${cardNames}`, 'card', {
+                playerId: player.id,
+                reason: 'death_discard',
+                cardCount: cardsToDispose.length
+            });
+            await e.discardCards(cardsToDispose, player);
         }
 
+        // === 步骤 8：emit('player_death') ===
         e.emit('player_death', {
             playerId: player.id,
             killerId: killer?.id,
@@ -501,36 +504,136 @@ export class DeathSystem {
             discardedCards
         });
 
-        const gameEndResult = e.checkGameEnd();
-        if (gameEndResult) {
-            e.gameState = 'ended';
-            e.log(`游戏结束！${gameEndResult.reason}`, 'system', { winner: gameEndResult.winner, reason: gameEndResult.reason });
-            // 增强结算数据，包含完整玩家信息
-            const playerResults = e.players.map(p => ({
-                id: p.id,
-                name: p.name,
-                role: p.role,
-                team: p.team,
-                isDead: p.isDead,
-                faction: p.faction,
-                hero: p.hero ? { key: p.hero.key, name: p.hero.name, avatar: p.hero.avatar } : null,
-                heroes: p.heroes ? p.heroes.map(h => h && h.data ? { key: h.data.key, name: h.data.name, avatar: h.data.avatar } : null) : null,
-                isDualHeroMode: p.isDualHeroMode || false,
-                stats: {
-                    kills: p.killCount || 0,
-                    damageDealt: p.damageDealt || 0,
-                    cardsUsed: p.cardsUsedThisTurn || 0,
-                    cardsDrawn: 0,
-                    healsGiven: 0
-                }
-            }));
-            gameEndResult.players = playerResults;
-            gameEndResult.gameMode = e.gameMode;
-            gameEndResult.turnCount = e.turnCount;
-            e.emit('game_end', gameEndResult);
-            return true; // game ended
-        }
+        // === 步骤 9：击败奖励（官方第4步：反贼摸3张 / 主公杀忠臣弃所有牌）===
+        await this._executeKillReward(player, killer);
+
         return false; // game continues
+    }
+
+    /**
+     * 游戏结束事件发射辅助方法（公共设施，避免重复）
+     * 提取原因：checkGameEnd 在多处调用，game_end 事件组装逻辑一致（硬性规则 5：提取公共辅助函数）
+     */
+    _emitGameEnd(gameEndResult) {
+        const e = this.engine;
+        e.gameState = 'ended';
+        e.gameWinner = gameEndResult.winner;
+        e.log(`游戏结束！${gameEndResult.reason}`, 'system', { winner: gameEndResult.winner, reason: gameEndResult.reason });
+        // 增强结算数据，包含完整玩家信息
+        const playerResults = e.players.map(p => ({
+            id: p.id,
+            name: p.name,
+            role: p.role,
+            team: p.team,
+            isDead: p.isDead,
+            faction: p.faction,
+            hero: p.hero ? { key: p.hero.key, name: p.hero.name, avatar: p.hero.avatar } : null,
+            heroes: p.heroes ? p.heroes.map(h => h && h.data ? { key: h.data.key, name: h.data.name, avatar: h.data.avatar } : null) : null,
+            isDualHeroMode: p.isDualHeroMode || false,
+            stats: {
+                kills: p.killCount || 0,
+                damageDealt: p.damageDealt || 0,
+                cardsUsed: p.cardsUsedThisTurn || 0,
+                cardsDrawn: 0,
+                healsGiven: 0
+            }
+        }));
+        gameEndResult.players = playerResults;
+        gameEndResult.gameMode = e.gameMode;
+        gameEndResult.turnCount = e.turnCount;
+        e.emit('game_end', gameEndResult);
+    }
+
+    /**
+     * 击败奖励辅助方法（官方第4步）
+     * 提取原因：击败奖励是独立职责，从 processPlayerDeath 提取使主流程更清晰（硬性规则 3：责权区分明确）
+     * 统一入口：摸牌走 drawCardsAsync（P5 硬约束）
+     */
+    async _executeKillReward(player, killer) {
+        const e = this.engine;
+        if (!killer || killer === player || killer.isDead) return;
+
+        // 1. 身份场击败奖励
+        if (e.gameMode === 'identity') {
+            if (player.role === 'rebel') {
+                e.log(`${e.getPlayerLogName(player)} 是反贼，${e.getPlayerLogName(killer)} 获得3张牌`, 'system');
+                await e.drawCardsAsync(killer, 3, {
+                    phase: 'reward',
+                    reason: 'kill_rebel'
+                });
+                // 注：drawCardsAsync 内部已 emit('card_draw')
+            }
+
+            if (player.role === 'loyalist' && killer.role === 'lord') {
+                // 第 36 批修复（2026-07-10）：
+                //   1. 添加弃牌清单日志（符合"多目标卡牌日志必须包含完整目标对象"规范）
+                //   2. 手牌走 loseCardsFromHandAsync 统一入口（触发完整时点，如 afterCardDiscarded/落英）
+                //   3. 日志在弃置之前输出（保证 afterCardDiscarded 时点触发的日志在弃牌日志之后）
+                const handCardsToDiscard = [...killer.handCards];
+                const equipSlots = ['weapon', 'armor', 'horseMinus', 'horsePlus'];
+                const equipCardsToDiscard = [];
+                for (const slot of equipSlots) {
+                    const equip = killer.equipments[slot];
+                    if (equip) {
+                        equipCardsToDiscard.push({ card: equip, slot });
+                    }
+                }
+
+                const allCardsToDiscard = [...handCardsToDiscard, ...equipCardsToDiscard.map(e => e.card)];
+
+                if (allCardsToDiscard.length > 0) {
+                    const cardsDisplay = allCardsToDiscard.map(c => Utils.formatCard(c)).join('、');
+                    e.log(`${e.getPlayerLogName(killer)} 杀死了忠臣${e.getPlayerLogName(player)}，弃置所有牌：${cardsDisplay}`, 'system');
+                } else {
+                    e.log(`${e.getPlayerLogName(killer)} 杀死了忠臣${e.getPlayerLogName(player)}，弃置所有牌！`, 'system');
+                }
+
+                // 手牌走统一入口 loseCardsFromHandAsync
+                if (handCardsToDiscard.length > 0) {
+                    await e.loseCardsFromHandAsync(killer, handCardsToDiscard, {
+                        reason: 'lord_kill_loyalist',
+                        destination: 'discard',
+                        silentLog: true
+                    });
+                }
+
+                // 装备走 discardCard
+                const discardedCards = handCardsToDiscard.map(c => ({ ...c, zone: 'hand' }));
+                for (const { card, slot } of equipCardsToDiscard) {
+                    discardedCards.push({ ...card, zone: 'equip', slot });
+                    await e.discardCard(killer, card, { from: 'equip', silentLog: true });
+                }
+
+                e.emit('player_discard', {
+                    playerId: killer.id,
+                    cards: discardedCards
+                });
+            }
+        }
+        // 2. 2v2场击败奖励
+        else if (e.gameMode === '2v2') {
+            const deadTeam = player.team;
+            if (deadTeam) {
+                const teammates = e.players.filter(p => !p.isDead && p.team === deadTeam && p.id !== player.id);
+                for (const teammate of teammates) {
+                    e.log(`${e.getPlayerLogName(teammate)} 的队友${e.getPlayerLogName(player)}死亡，${e.getPlayerLogName(teammate)}获得1张牌`, 'system');
+                    await e.drawCardsAsync(teammate, 1, {
+                        phase: 'reward',
+                        reason: 'teammate_death_2v2'
+                    });
+                    // 注：drawCardsAsync 内部已 emit('card_draw')
+                }
+            }
+        }
+        // 3. 混战模式击败奖励
+        else if (e.gameMode === 'free') {
+            e.log(`${e.getPlayerLogName(killer)} 杀死了${e.getPlayerLogName(player)}，获得1张牌`, 'system');
+            await e.drawCardsAsync(killer, 1, {
+                phase: 'reward',
+                reason: 'kill_reward_free'
+            });
+            // 注：drawCardsAsync 内部已 emit('card_draw')
+        }
     }
 
     // ============================================================

@@ -96,6 +96,20 @@ function makeEngine(opts = {}) {
             return cards;
         }),
         waitForResponse: vi.fn().mockResolvedValue({}),
+        // P50：连环改用 requestPlayerChoice 统一入口
+        // mock 行为：AI 玩家走 aiChoice 回调；人类玩家走 waitForResponse + parseResponse
+        // 注：测试可在 makeEngine 后重赋 e.waitForResponse 来模拟不同响应
+        requestPlayerChoice: vi.fn().mockImplementation(async (player, responseType, options) => {
+            if (player.isAI && typeof options?.aiChoice === 'function') {
+                return options.aiChoice();
+            }
+            const timeout = e.TIMEOUT_CONFIG?.RESPONSE_TIMEOUTS?.DEFAULT || 15000;
+            const resp = await e.waitForResponse(player.id, responseType, timeout);
+            if (typeof options?.parseResponse === 'function') {
+                return options.parseResponse(resp);
+            }
+            return resp;
+        }),
         // 2026-06-11 第 8 批补正：3 个基础接口 mock
         isAlly: opts.isAlly || vi.fn((p1, p2) => p1.faction === p2.faction),
         isElementDamage: opts.isElementDamage || vi.fn((c) =>

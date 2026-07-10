@@ -96,7 +96,7 @@ export class GuicaiSkill extends ActiveSkill {
                 sourcePlayerId: player.id,
                 extraEmitData: {
                     judgeCard: judgeCardJson,
-                    judgeResult: resultCardJson
+                    resultCard: resultCardJson
                 }
             });
             if (!useGuicai) return null;
@@ -111,7 +111,7 @@ export class GuicaiSkill extends ActiveSkill {
                 pickFrom: 'card',
                 extraEmitData: {
                     judgeCard: judgeCardJson,
-                    judgeResult: resultCardJson,
+                    resultCard: resultCardJson,
                     availableCards: self.handCards.map(c => e.judgeSystem?._toJSON ? e.judgeSystem._toJSON(c) : c)
                 }
             });
@@ -123,19 +123,20 @@ export class GuicaiSkill extends ActiveSkill {
         // 4. 暗双将亮将（触发技走非 activateSkill 路径，需在技能类内部调用亮将）
         e.checkAndRevealForSkill?.(self, '鬼才');
 
-        // 5. 移除手牌
-        self.handCards = self.handCards.filter(c => c.id !== replaceCard.id);
-
-        // 6. 原判定牌作废（鬼才是"代替"，原判定牌进入弃牌堆 — 与鬼道的"替换"不同）
-        await e.discardCards([resultCard], player);
-
-        // 7. 日志 + 事件
+        // 5. 日志 + 事件（在弃牌之前输出）
+        //    第 35 批修复（2026-07-10）：日志移到 discardCards 之前，保证 afterCardDiscarded 时点触发的日志在弃牌日志之后
         e.log(`${e.getPlayerLogName(self)} 发动【鬼才】，用${Utils.formatCard(replaceCard)}代替判定牌`, 'skill', {
             playerId: self.id,
             skill: 'guicai',
             originalCardId: resultCard.id,
             newCardId: replaceCard.id
         });
+
+        // 6. 移除手牌
+        self.handCards = self.handCards.filter(c => c.id !== replaceCard.id);
+
+        // 7. 原判定牌作废（鬼才是"代替"，原判定牌进入弃牌堆 — 与鬼道的"替换"不同）
+        await e.discardCards([resultCard], player);
         e.emit('skill_activated', {
             playerId: self.id,
             skillId: 'guicai',

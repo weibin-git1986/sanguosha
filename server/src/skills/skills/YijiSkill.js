@@ -75,15 +75,9 @@ export class YijiSkill extends ActiveSkill {
         // 2. 暗双将亮将
         e.checkAndRevealForSkill(self, '遗计');
 
-        // 3. 摸 2*damage 张牌（走 P5 统一入口 drawCardsAsync 触发完整 6 个时点）
-        const handBefore = self.handCards.length;
-        const drawResult = await e.drawCardsAsync(self, drawCount, {
-            phase: 'skill',
-            reason: 'yiji'
-        });
-        const drawnCards = drawResult.cards;
-
-        e.log(`${e.getPlayerLogName(self)} 发动【遗计】，摸${drawCount}张牌${e.utils?.formatStateChange ? e.utils.formatStateChange(self, { handBefore }) : ''}`, 'skill', {
+        // 第 31 批修复（2026-07-10）：技能声明日志在效果之前输出（与 JizhiSkill 第 27 批修复一致）
+        // 摸牌细节由 drawCardsAsync 内部统一输出
+        e.log(`${e.getPlayerLogName(self)} 发动【遗计】`, 'skill', {
             playerId: self.id,
             skill: 'yiji',
             drawCount
@@ -95,7 +89,14 @@ export class YijiSkill extends ActiveSkill {
             result: { success: true, triggered: true, drawCount },
             timestamp: Date.now()
         });
-        // 注：drawCardsAsync 内部已 emit('card_draw')，不需要再补
+
+        // 3. 摸 2*damage 张牌（走 P5 统一入口 drawCardsAsync 触发完整 6 个时点）
+        const handBefore = self.handCards.length;
+        const drawResult = await e.drawCardsAsync(self, drawCount, {
+            phase: 'skill',
+            reason: 'yiji'
+        });
+        const drawnCards = drawResult.cards;
 
         // 4. 可选分配（每张牌独立选择任意存活角色）
         const validTargets = e.players.filter(p => !p.isDead);
@@ -142,7 +143,7 @@ export class YijiSkill extends ActiveSkill {
     async _giveCard(self, target, card, e) {
         const hb = self.handCards.length;
         await e.giveCardFromHand(self, card, target, { reason: 'yiji' });
-        e.log(`${e.getPlayerLogName(self)} 将${e.utils?.formatCard ? e.utils.formatCard(card) : card.name}交给了${e.getPlayerLogName(target)}${e.utils?.formatStateChange ? e.utils.formatStateChange(self, { handBefore: hb }) : ''}`, 'skill', {
+        e.log(`${e.getPlayerLogName(self)} 将${Utils.formatCard(card)}交给了${e.getPlayerLogName(target)}`, 'skill', {
             playerId: self.id,
             skill: 'yiji',
             targetId: target.id

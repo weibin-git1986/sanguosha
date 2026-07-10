@@ -519,7 +519,7 @@ const SKILL_DATABASE = {
     'ganglie': {
         id: 'ganglie',
         name: '刚烈',
-        heroId: 'xiahouyuan',
+        heroId: 'xiahoudun',
         type: SKILL_TYPES.ACTIVE,
         effectCategory: SKILL_EFFECT_CATEGORIES.DAMAGE_DIRECT,
         targetType: SKILL_TARGET_TYPES.ENEMY,

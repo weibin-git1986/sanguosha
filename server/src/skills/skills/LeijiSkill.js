@@ -130,29 +130,25 @@ export class LeijiSkill extends ActiveSkill {
         });
 
         // 6. 判定
+        // 第 25 批修复（2026-07-09）：performJudge 第一个参数应是被判定者（leijiTarget）
+        //   原代码传 self（雷击拥有者），导致日志显示"张角 进行【雷击】判定"，应为"张辽 进行"
+        //   雷击规则：对目标进行判定，判定牌在目标判定区
         const leijiJudgeCard = { name: '雷击', key: 'leiji', toJSON() { return { name: '雷击', key: 'leiji' }; } };
-        const judgeCard = await e.performJudge(self, leijiJudgeCard);
+        const judgeCard = await e.performJudge(leijiTarget, leijiJudgeCard);
         if (!judgeCard) {
             e.log('牌堆为空，【雷击】判定失败', 'system');
             return;
         }
-        e.log(`${e.getPlayerLogName(leijiTarget)} 的判定牌为【${judgeCard.name || '?'}】`, 'card', {
-            playerId: leijiTarget.id,
-            card: judgeCard.toJSON ? judgeCard.toJSON() : judgeCard
-        });
 
         const suitName = typeof judgeCard.suit === 'object' ? judgeCard.suit.name : judgeCard.suit;
 
         // 7. 修复 P0 BUG：官方规则为"若为黑桃"（任意点数），不限制 2-9
+        // 修复（2026-07-09）：
+        //   - 黑桃时：dealDamageAsync 内部已输出 [damage] 伤害日志，此处不再重复输出
+        //     （原日志在 dealDamageAsync 之后输出，导致死亡日志出现在伤害结论之前，时序错乱）
+        //   - 非黑桃时：JudgeSystem.performJudge 已输出"【雷击】判定结果：未通过"，此处不再重复
         if (suitName === 'spade') {
             await e.dealDamageAsync(leijiTarget, self, 2, 'thunder');
-            e.log(`判定结果为黑桃，${e.getPlayerLogName(leijiTarget)} 受到 2 点雷电伤害！`, 'skill', {
-                playerId: leijiTarget.id,
-                damage: 2,
-                element: 'thunder'
-            });
-        } else {
-            e.log(`判定结果不为黑桃，【雷击】失败`, 'system');
         }
     }
 
@@ -169,5 +165,20 @@ export class LeijiSkill extends ActiveSkill {
         if (leijiTargets.length === 0) return { activate: false, reason: 'no_target' };
         // 有可作用目标 + 25% 概率黑桃判定 → 净收益正
         return { activate: true, reason: 'leiji_smart' };
+    }
+
+    /**
+     * 判定生效判定钩子（第 25 批 2026-07-09）
+     *
+     * 雷击规则：判定结果为黑桃（任意点数）→ 生效（造成2点雷电伤害）
+     * 注：P0 BUG 修复时已明确"任意点数"，不限制 2-9（那是闪电的规则）
+     *
+     * @param {object} judgeCard - 判定牌对象（含 key/name）
+     * @param {object} resultCard - 判定结果牌
+     * @returns {boolean|null} true=黑桃生效 / false=非黑桃未生效 / null=非雷击判定
+     */
+    checkJudgeEffectiveness(judgeCard, resultCard) {
+        if (judgeCard?.key !== 'leiji') return null;
+        return resultCard?.suit === 'spade';
     }
 }

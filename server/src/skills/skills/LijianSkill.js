@@ -169,10 +169,29 @@ export class LijianSkill extends ActiveSkill {
             discardCard = player.handCards.find(c => c.id === ctx.additionalData.cardIds[0]);
         }
         if (!discardCard) {
-            const result = await e.requestPlayerChoice(player, 'lijian_card', {
-                reason: '发动【离间】，请选择一张手牌弃置'
+            // 走 askAndPick 统一入口（修复 P0 bug：原 requestPlayerChoice AI 路径返回 null，
+            // 取 result.card 抛 "Cannot read properties of null (reading 'card')"）
+            const pickResult = await e.askAndPick(player, {
+                responseType: 'lijian_card',
+                skillName: '离间',
+                reason: '发动【离间】，请选择一张手牌弃置',
+                pickFrom: 'cards',
+                maxPick: 1,
+                extraEmitData: {
+                    handCardIds: player.handCards.map(c => c.id)
+                },
+                aiPick: () => {
+                    // AI 选弃牌：复用 aiSelectCard（弃第一张手牌）
+                    const picked = this.aiSelectCard(player, player.handCards, {}, {});
+                    if (picked) {
+                        return { used: true, cardIds: [picked.id] };
+                    }
+                    return { used: false };
+                }
             });
-            discardCard = result.card;
+            if (pickResult.used && pickResult.cardIds?.length > 0) {
+                discardCard = player.handCards.find(c => c.id === pickResult.cardIds[0]);
+            }
         }
         if (!discardCard) {
             ctx.cancelled = true;
@@ -190,7 +209,7 @@ export class LijianSkill extends ActiveSkill {
         });
 
         // 6. 弃牌
-        await e.discardCard(player, discardCard, { reason: 'lijian' });
+        await e.discardCard(player, discardCard, { reason: 'lijian', silentLog: true });
 
         // 7. 发起决斗（target1 对 target2）
         const juedouCard = {

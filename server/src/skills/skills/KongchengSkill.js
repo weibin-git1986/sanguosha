@@ -29,7 +29,7 @@
  * - 元数据已统一为 LOCKED 类型
  */
 
-import { LockedSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { LockedSkill, SKILL_SOURCES, SKILL_BEHAVIORS, SHA_KEYS } from '../BaseSkill.js';
 
 export class KongchengSkill extends LockedSkill {
     constructor(meta, engine) {
@@ -52,8 +52,9 @@ export class KongchengSkill extends LockedSkill {
     canBeTargetedByCard(player, cardKey, card, ctx) {
         if (player.isDead) return true;
         if (player.handCards.length > 0) return true;
-        // 手牌为空 + 杀/决斗 → 过滤
-        return !(cardKey === 'sha' || cardKey === 'juedou');
+        // 手牌为空 + 杀（含雷杀/火杀/冰杀）/决斗 → 过滤
+        // 复用 BaseSkill 导出的 SHA_KEYS，避免硬编码杀变体清单
+        return !(SHA_KEYS.includes(cardKey) || cardKey === 'juedou');
     }
 
     /**
@@ -71,7 +72,7 @@ export class KongchengSkill extends LockedSkill {
         if (this.canBeTargetedByCard(player, cardKey, card, context)) return;  // 可以成为目标 → 不处理
 
         const e = this.engine;
-        const cardName = cardKey === 'sha' ? '杀' : '决斗';
+        const cardName = SHA_KEYS.includes(cardKey) ? '杀' : '决斗';
         await e.revealHiddenSkillIfNeeded(player, '空城');
         e.log(`${e.getPlayerLogName(player)} 发动【空城】，手牌为空时不可成为【${cardName}】的目标`, 'skill', { playerId: player.id, skill: 'kongcheng' });
         e.emit('skill_activated', { playerId: player.id, skillId: 'kongcheng', message: `空城：不可被${cardName}` });

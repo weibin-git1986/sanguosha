@@ -47,6 +47,12 @@ export class CardQueryService {
      * 从目标移除一张卡（手牌/装备/判定区）
      * 内部处理：触发 afterHandCardLost / afterEquipLost 时点
      *
+     * 第 29 批重构（2026-07-09）：
+     *   - 手牌区改用统一入口 loseCardsFromHandAsync（触发完整时点：cardLost_after 等，连营可正确触发）
+     *   - 装备/判定区保留手动处理（loseCardsFromHandAsync 只处理手牌，装备区有额外副作用需保留）
+     *   - silentLog: true 避免与上层调用方日志重复（过河拆桥/寒冰剑已有自己的汇总日志）
+     *   - silent: true 避免 emit cards_discarded（上层调用方已 emit card_removed/equip_effect）
+     *
      * @param {Object} target - 目标玩家
      * @param {Object} cardInfo - { card, cardId, zone, slot? }
      */
@@ -67,13 +73,15 @@ export class CardQueryService {
         }
 
         if (cardInfo.zone === 'hand') {
-            const previousCount = target.handCards.length;
-            target.handCards = target.handCards.filter(c => c.id !== cardInfo.cardId);
-            await e.discardCards([cardInfo.card], target);
-            if (target.handCards.length === 0 && previousCount > 0) {
-                await e.triggerTiming('afterHandCardLost', { playerId: target.id, lostCount: 1 });
-            }
+            // 手牌区：走统一入口 loseCardsFromHandAsync
+            await e.loseCardsFromHandAsync(target, [cardInfo.card], {
+                reason: 'discard',
+                destination: 'discard',
+                silentLog: true,  // 上层（过河拆桥/寒冰剑）已有自己的汇总日志
+                silent: true      // 上层已 emit card_removed/equip_effect，避免重复
+            });
         } else if (cardInfo.zone === 'equip') {
+            // 装备区：保留手动处理（装备区有额外副作用：equip_change + afterEquipLost + _detachEquipmentSkill）
             const slot = cardInfo.slot || Object.keys(target.equipments).find(key =>
                 target.equipments[key] && target.equipments[key].id === cardInfo.card.id);
             if (slot) {
@@ -86,6 +94,7 @@ export class CardQueryService {
                 e._detachEquipmentSkill(target, oldEquip || cardInfo.card);
             }
         } else if (cardInfo.zone === 'judge') {
+            // 判定区：保留手动处理（判定区不走 loseCardsFromHandAsync）
             const judgeList = e.judgeCards.get(target.id) || [];
             e.judgeCards.set(target.id, judgeList.filter(c => (c.id || c.key) !== cardInfo.cardId));
             target.judgeCards = target.judgeCards.filter(c => (c.id || c.key) !== cardInfo.cardId);

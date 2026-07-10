@@ -34,6 +34,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { Utils } from '../../utils/Utils.js';
 
 const EQUIP_SLOTS = ['weapon', 'armor', 'horseMinus', 'horsePlus'];
 
@@ -137,7 +138,17 @@ export class MengjinSkill extends ActiveSkill {
         const discardedCard = pickResult.card;
 
         // 7. 弃置该牌
-        await e.discardCard(target, discardedCard, { reason: 'mengjin' });
+        // 第 28 批修复（2026-07-09）：
+        //   - silentLog: true 避免与下方汇总日志重复（手牌分支会输出"弃置了N张牌"）
+        //   - 装备区分支走 discardEquip 不输出日志，需由本处汇总日志统一覆盖
+        //   - 与制衡/定品/结姻等技能模式一致：技能类负责输出汇总日志含弃牌明细
+        //   - 结果日志不重复"发动【猛进】"前缀（激活日志已在上方输出），与刚烈模式一致
+        e.log(`【猛进】${e.getPlayerLogName(source)} 弃置了${e.getPlayerLogName(target)}的${Utils.formatCard(discardedCard)}`, 'card', {
+            playerId: source.id,
+            targetId: target.id,
+            card: discardedCard.toJSON ? discardedCard.toJSON() : discardedCard
+        });
+        await e.discardCard(target, discardedCard, { reason: 'mengjin', silentLog: true });
 
         return {
             success: true,

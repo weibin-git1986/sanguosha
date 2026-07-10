@@ -162,7 +162,7 @@ export class RendeSkill extends ActiveSkill {
             player.markers.rende.cardsGivenThisTurn++;
         }
 
-        e.log(`${e.getPlayerLogName(player)} 发动【仁德】，交给 ${e.getPlayerLogName(target)} ${cardsToGive.length}张牌${e.getPlayerLogName(player)} (手牌: ${handBefore}→${player.handCards.length})`, 'skill', {
+        e.log(`${e.getPlayerLogName(player)} 发动【仁德】，交给 ${e.getPlayerLogName(target)} ${cardsToGive.length}张牌 (手牌: ${handBefore}→${player.handCards.length})`, 'skill', {
             playerId: player.id,
             skill: 'rende',
             targetId: target.id,
@@ -176,13 +176,12 @@ export class RendeSkill extends ActiveSkill {
             const healAmount = Math.min(1, player.maxHp - player.hp);
             if (healAmount > 0) {
                 const hpBefore = player.hp;
+                // 第 32 批修复（2026-07-10）：移除 skipLog: true，让 HealSystem 输出独立 [heal] 日志
                 await e.healSystem.healAsync(player, player, healAmount, {
                     reason: 'rende',
-                    skill: 'rende',
-                    skipLog: true  // 保留下方统一 skill 日志
+                    skill: 'rende'
                 });
                 healed = true;
-                e.log(`${e.getPlayerLogName(player)} 【仁德】给出的牌首次达到两张，回复${healAmount}点体力`, 'skill', { playerId: player.id, hpBefore, amount: healAmount });
             }
         }
 

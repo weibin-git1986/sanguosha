@@ -70,6 +70,8 @@ function makeEngine(opts = {}) {
         getPlayerLogName: vi.fn((p) => p.name || p.id),
         waitForResponse: vi.fn().mockResolvedValue({}),
         discardCards: opts.discardCards || vi.fn().mockResolvedValue(undefined),
+        // 第 24 批修复（2026-07-09）：青囊弃牌改用 loseCardsFromHandAsync 统一入口
+        loseCardsFromHandAsync: opts.loseCardsFromHandAsync || vi.fn().mockResolvedValue(undefined),
         // 第 31 批 P31b（2026-06-15）：HealSystem.healAsync 统一入口
         // Mock 内部调用 e.emit('heal', ...) 兼容旧测试断言（参照 flipStateSystem/chainStateSystem mock 范式）
         healSystem: {
@@ -192,7 +194,8 @@ describe('QingnangSkill - onActivateSkill 时点逻辑', () => {
         e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new QingnangSkill(QINGNANG_META, e).onActivateSkill(ctx, player);
         expect(e.askSkillUse).toHaveBeenCalled();
-        expect(e.discardCards).toHaveBeenCalledWith([ctx.sourceCard], player, 'qingnang');
+        // 第 24 批修复（2026-07-09）：弃牌改用 loseCardsFromHandAsync 统一入口
+        expect(e.loseCardsFromHandAsync).toHaveBeenCalledWith(player, [ctx.sourceCard], expect.objectContaining({ reason: 'qingnang', destination: 'discard' }));
         expect(e.healSystem.healAsync).toHaveBeenCalledWith(target, player, 1, expect.objectContaining({ reason: 'qingnang', skill: 'qingnang' }));
         // 第 24 批（2026-06-12）：recordSkillUsed 由 GameEngine.activateSkill 末尾统一兜底
         // 本类内不调，避免与兜底冲突导致 usedCount 翻倍
@@ -201,7 +204,7 @@ describe('QingnangSkill - onActivateSkill 时点逻辑', () => {
     it('玩家取消发动 → 不弃牌不回复', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new QingnangSkill(QINGNANG_META, e).onActivateSkill(ctx, player);
-        expect(e.discardCards).not.toHaveBeenCalled();
+        expect(e.loseCardsFromHandAsync).not.toHaveBeenCalled();
         expect(e.healSystem.healAsync).not.toHaveBeenCalled();
         expect(e.recordSkillUsed).not.toHaveBeenCalled();
     });
@@ -213,7 +216,7 @@ describe('QingnangSkill - onActivateSkill 时点逻辑', () => {
         await new QingnangSkill(QINGNANG_META, e).onActivateSkill(ctx, player);
         // 已用过时根本不应询问
         expect(e.askSkillUse).not.toHaveBeenCalled();
-        expect(e.discardCards).not.toHaveBeenCalled();
+        expect(e.loseCardsFromHandAsync).not.toHaveBeenCalled();
     });
 
     it('目标体力已满（hp >= maxHp）→ 兜底分支，不弃牌不回复', async () => {
@@ -235,7 +238,7 @@ describe('QingnangSkill - onActivateSkill 时点逻辑', () => {
         e.waitForResponse = vi.fn().mockResolvedValue({});
         await new QingnangSkill(QINGNANG_META, e).onActivateSkill(ctx, player);
         // 没有可选目标时直接 return（不弃牌不回复）
-        expect(e.discardCards).not.toHaveBeenCalled();
+        expect(e.loseCardsFromHandAsync).not.toHaveBeenCalled();
     });
 
     it('P47：发动时不再调用 checkAndRevealForSkill（已由 activateSkill 入口统一处理）', async () => {
@@ -375,7 +378,8 @@ describe('QingnangSkill - 与 SkillRegistry 集成', () => {
         await e.skillRegistry.dispatchTiming('onActivateSkill', ctx, player);
 
         expect(e.askSkillUse).toHaveBeenCalled();
-        expect(e.discardCards).toHaveBeenCalledWith([card], player, 'qingnang');
+        // 第 24 批修复（2026-07-09）：弃牌改用 loseCardsFromHandAsync 统一入口
+        expect(e.loseCardsFromHandAsync).toHaveBeenCalledWith(player, [card], expect.objectContaining({ reason: 'qingnang', destination: 'discard' }));
         expect(e.healSystem.healAsync).toHaveBeenCalledWith(target, player, 1, expect.objectContaining({ reason: 'qingnang', skill: 'qingnang' }));
         // P47：checkAndRevealForSkill 已由 activateSkill 入口统一处理，skill 类内不再调用
         expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();

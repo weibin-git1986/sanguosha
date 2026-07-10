@@ -39,6 +39,7 @@
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
 import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
+import { Utils } from '../../utils/Utils.js';
 
 export class TuxiSkill extends ActiveSkill {
     constructor(meta, engine) {
@@ -135,6 +136,11 @@ export class TuxiSkill extends ActiveSkill {
         const e = this.engine;
         e.checkAndRevealForSkill(player, '突袭');
 
+        // 第 28 批修复（2026-07-09）：将"发动【突袭】"激活日志从循环内移到循环前
+        //   避免多目标时输出多次"发动【突袭】"冗余日志
+        //   循环内只输出"获得 X 的 Y牌"结果日志
+        e.log(`${e.getPlayerLogName(player)} 发动【突袭】`, 'skill', { playerId: player.id, skill: 'tuxi' });
+
         const tuxiTargets = [];
         for (const targetId of targetIds) {
             const target = e.players.find(p => p.id === targetId);
@@ -144,7 +150,7 @@ export class TuxiSkill extends ActiveSkill {
                 const stolenCard = target.handCards[randomIndex];
                 await e.takeCardFromHand(target, stolenCard, player, { reason: 'tuxi' });
                 e.log(
-                    `${e.getPlayerLogName(player)} 发动【突袭】，获得 ${e.getPlayerLogName(target)} 的一张牌`,
+                    `【突袭】${e.getPlayerLogName(player)} 获得 ${e.getPlayerLogName(target)} 的${Utils.formatCard(stolenCard)}`,
                     'skill',
                     { playerId: player.id, skill: 'tuxi', targetId: target.id }
                 );

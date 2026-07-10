@@ -131,25 +131,33 @@ export class BeigeSkill extends ActiveSkill {
         // 5. 暗双将亮将
         e.checkAndRevealForSkill(self, '悲歌');
 
-        // 6. 弃置选中的牌
-        await e.discardCard(self, discardCard, { reason: 'beige', from: isEquipCard ? 'equip' : 'hand' });
+        // 6. 弃置选中的牌（先输出日志，再实际弃置 — 保证落英等 afterCardDiscarded 时点触发的日志在弃牌日志之后）
         e.log(`${e.getPlayerLogName(self)} 弃置了${Utils.formatCard(discardCard)}`, 'card', { playerId: self.id });
+        await e.discardCard(self, discardCard, { reason: 'beige', from: isEquipCard ? 'equip' : 'hand', silentLog: true });
 
         // 7. 判定（performJudge）
+        // 官方规则对齐（2026-07-09 用户确认）：悲歌"令其进行判定"中的"其"指受伤害目标
+        // 所以判定执行人是 target（受伤害者），不是 self（蔡文姬）
         const beigeJudgeCard = { name: '悲歌', key: 'beige', toJSON: () => ({ name: '悲歌', key: 'beige' }) };
         const judgeCard = await e.performJudge(target, beigeJudgeCard);
         if (!judgeCard) return;
 
         const suitName = typeof judgeCard.suit === 'object' ? judgeCard.suit.name : judgeCard.suit;
-        const effect = await this._applyBeigeEffect(target, source, suitName, e, damage);
-        e.log(`${e.getPlayerLogName(self)} 发动【悲歌】，判定为${suitName}，效果：${effect}`, 'skill', {
+
+        // 第 27 批修复（2026-07-09）：技能激活日志在效果执行之前输出（声明在前、执行在后）
+        // 原实现：先 _applyBeigeEffect（含翻面日志）后输出技能激活日志 → 时序颠倒
+        // 修复：按 suitName 预映射效果名，先输出技能日志，再执行效果
+        const EFFECT_NAMES_BY_SUIT = { spade: '翻面', heart: '回血', diamond: '摸牌', club: '弃牌' };
+        const effectName = EFFECT_NAMES_BY_SUIT[suitName] || '未知';
+        e.log(`${e.getPlayerLogName(self)} 发动【悲歌】，判定为${Utils.formatSuit(suitName)}，效果：${effectName}`, 'skill', {
             playerId: self.id,
             skill: 'beige',
             targetId: target.id,
             sourceId: source?.id,
-            suit: suitName,
-            effect
+            suit: suitName
         });
+
+        const effect = await this._applyBeigeEffect(target, source, suitName, e, damage);
 
         // 8. 事件
         e.emit('skill_activated', {
@@ -179,19 +187,20 @@ export class BeigeSkill extends ActiveSkill {
         } else if (suitName === 'heart') {
             // 红桃：其回复 1 点体力（统一调 HealSystem.healAsync）
             // 第 31 批 P31b（2026-06-15）：不再硬编码 target.hp = Math.min(...)
+            // 第 30 批修复（2026-07-09）：移除 skipLog: true，让 HealSystem 输出回血日志
+            //   原注释"保留下方统一 system 日志"但下方并无统一日志，导致回血日志缺失
             if (target.hp < target.maxHp) {
                 await e.healSystem.healAsync(target, source, 1, {
                     reason: 'beige',
-                    skill: 'beige',
-                    skipLog: true  // 保留下方统一 system 日志
+                    skill: 'beige'
                 });
             }
             return 'heal';
         } else if (suitName === 'diamond') {
             // 方块：其摸两张牌（**走 P5 统一入口 drawCardsAsync 触发完整 6 个时点**）
-            (async () => {
-                await e.drawCardsAsync(target, 2, { phase: 'skill', reason: 'beige_diamond' });
-            })();
+            // 第 30 批修复（2026-07-09）：移除 IIFE，改为 await，确保摸牌在技能效果内完成
+            //   原 IIFE 不 await 导致异步执行，可能在技能日志之前或之后输出摸牌日志，时序混乱
+            await e.drawCardsAsync(target, 2, { phase: 'skill', reason: 'beige_diamond' });
             return 'draw';
         } else if (suitName === 'club') {
             // 梅花：伤害来源弃置两张牌
@@ -201,39 +210,54 @@ export class BeigeSkill extends ActiveSkill {
                 const allSourceCards = [...sourceHand, ...sourceEquip];
                 const maxDiscard = Math.min(2, allSourceCards.length);
                 if (maxDiscard > 0) {
-                    (async () => {
-                        const cardIdsResp = await e.requestPlayerChoice(source, 'beige_club_discard', {
-                            emitData: {
-                                reason: `【悲歌】判定为梅花，请选择${maxDiscard}张牌弃置（手牌/装备）`,
-                                availableCardIds: allSourceCards.map(c => c.id),
-                                maxDiscard
-                            },
-                            aiChoice: () => {
-                                // AI 选价值最低的 maxDiscard 张
-                                const sorted = [...allSourceCards].sort((a, b) => {
-                                    const typeOrder = { basic: 0, trick: 1, equip: 2 };
-                                    return (typeOrder[a.type] || 0) - (typeOrder[b.type] || 0);
-                                });
-                                return { cardIds: sorted.slice(0, maxDiscard).map(c => c.id) };
+                    // 第 30 批修复（2026-07-09）：移除 IIFE，改为 await
+                    //   原 IIFE 不 await 导致异步执行，requestPlayerChoice 可能在技能效果之后才完成
+                    const cardIdsResp = await e.requestPlayerChoice(source, 'beige_club_discard', {
+                        emitData: {
+                            reason: `【悲歌】判定为梅花，请选择${maxDiscard}张牌弃置（手牌/装备）`,
+                            availableCardIds: allSourceCards.map(c => c.id),
+                            maxDiscard
+                        },
+                        aiChoice: () => {
+                            // AI 选价值最低的 maxDiscard 张
+                            const sorted = [...allSourceCards].sort((a, b) => {
+                                const typeOrder = { basic: 0, trick: 1, equip: 2 };
+                                return (typeOrder[a.type] || 0) - (typeOrder[b.type] || 0);
+                            });
+                            return { cardIds: sorted.slice(0, maxDiscard).map(c => c.id) };
+                        }
+                    });
+                    if (cardIdsResp && cardIdsResp.cardIds) {
+                        // 先收集要弃置的牌（不实际弃置），用于汇总日志
+                        const discardInfos = [];
+                        for (const cid of cardIdsResp.cardIds.slice(0, maxDiscard)) {
+                            let c = sourceHand.find(cc => cc.id === cid);
+                            let isEq = false;
+                            if (!c) {
+                                const slot = ['weapon', 'armor', 'horseMinus', 'horsePlus'].find(s => source.equipments[s]?.id === cid);
+                                if (slot) {
+                                    c = source.equipments[slot];
+                                    isEq = true;
+                                }
                             }
-                        });
-                        if (cardIdsResp && cardIdsResp.cardIds) {
-                            for (const cid of cardIdsResp.cardIds.slice(0, maxDiscard)) {
-                                let c = sourceHand.find(cc => cc.id === cid);
-                                let isEq = false;
-                                if (!c) {
-                                    const slot = ['weapon', 'armor', 'horseMinus', 'horsePlus'].find(s => source.equipments[s]?.id === cid);
-                                    if (slot) {
-                                        c = source.equipments[slot];
-                                        isEq = true;
-                                    }
-                                }
-                                if (c) {
-                                    await e.discardCard(source, c, { reason: 'beige', from: isEq ? 'equip' : 'hand' });
-                                }
+                            if (c) {
+                                discardInfos.push({ card: c, isEq });
                             }
                         }
-                    })();
+                        // 先输出汇总日志（保证落英等 afterCardDiscarded 时点触发的日志在弃牌日志之后）
+                        if (discardInfos.length > 0) {
+                            const cards = discardInfos.map(d => d.card);
+                            e.log(`${e.getPlayerLogName(source)} 因【悲歌】梅花效果，弃置了${cards.length}张牌：${cards.map(c => Utils.formatCard(c)).join('、')}`, 'card', {
+                                playerId: source.id,
+                                cards: cards.map(c => c.toJSON ? c.toJSON() : c),
+                                reason: 'beige_club'
+                            });
+                            // 实际弃置（silentLog: true，汇总日志已说明）
+                            for (const info of discardInfos) {
+                                await e.discardCard(source, info.card, { reason: 'beige', from: info.isEq ? 'equip' : 'hand', silentLog: true });
+                            }
+                        }
+                    }
                 }
             }
             return 'discard';

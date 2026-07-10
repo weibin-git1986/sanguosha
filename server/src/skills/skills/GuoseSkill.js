@@ -185,7 +185,25 @@ export class GuoseSkill extends ActiveSkill {
             return;
         }
 
-        // 5. 弃源牌（手牌 → discardCard，装备 → discardEquip）
+        // 5. 弃源牌前的准备工作：记录原始卡牌信息用于日志
+        const originalCardInfo = {
+            id: selectedCard.id,
+            key: selectedCard.key,
+            name: selectedCard.name,
+            suit: selectedCard.suit,
+            rank: selectedCard.rank
+        };
+
+        // 6. 技能声明日志（在弃牌之前输出）
+        //    第 35 批修复（2026-07-10）：日志移到 discardEquip 之前，保证 afterCardDiscarded 时点触发的日志在弃牌日志之后
+        e.log(`${e.getPlayerLogName(player)} 发动【国色】，将${Utils.formatCard(originalCardInfo)}当【乐不思蜀】对 ${e.getPlayerLogName(target)} 使用`, 'skill', {
+            playerId: player.id,
+            skill: 'guose',
+            targetId: target.id,
+            sourceCard: originalCardInfo
+        });
+
+        // 7. 弃源牌（手牌 → removeCard，装备 → discardEquip）
         // P47 修复：暗双将亮将已由 activateSkill 入口统一处理，此处不再调用 checkAndRevealForSkill
         const fromEquip = !(player.handCards || []).includes(selectedCard);
         if (fromEquip) {
@@ -198,14 +216,7 @@ export class GuoseSkill extends ActiveSkill {
             }
         }
 
-        // 6. 转换卡牌（修改 key/name/标识）
-        const originalCardInfo = {
-            id: selectedCard.id,
-            key: selectedCard.key,
-            name: selectedCard.name,
-            suit: selectedCard.suit,
-            rank: selectedCard.rank
-        };
+        // 8. 转换卡牌（修改 key/name/标识）
         selectedCard.key = 'lebusishu';
         selectedCard.name = '乐不思蜀';
         selectedCard.isConvertedCard = true;
@@ -213,7 +224,7 @@ export class GuoseSkill extends ActiveSkill {
         selectedCard.convertedCards = [originalCardInfo];
         selectedCard.originalKey = originalCardInfo.key;
 
-        // 7. 放到目标判定区（去重：已有乐不思蜀不重复放）
+        // 9. 放到目标判定区（去重：已有乐不思蜀不重复放）
         if (!e.judgeCards.has(target.id)) {
             e.judgeCards.set(target.id, []);
         }
@@ -225,13 +236,6 @@ export class GuoseSkill extends ActiveSkill {
             target.judgeCards = target.judgeCards || [];
             target.judgeCards.push(selectedCard);
         }
-
-        e.log(`${e.getPlayerLogName(player)} 发动【国色】，将${Utils.formatCard(originalCardInfo)}当【乐不思蜀】对 ${e.getPlayerLogName(target)} 使用`, 'skill', {
-            playerId: player.id,
-            skill: 'guose',
-            targetId: target.id,
-            sourceCard: originalCardInfo
-        });
 
         e.log(`${e.getPlayerLogName(target)} 判定区被放置了【乐不思蜀】`, 'card');
 

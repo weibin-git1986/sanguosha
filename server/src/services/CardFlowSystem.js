@@ -144,6 +144,7 @@ export class CardFlowSystem {
      *   - reason:        'discard' | 'damage' | 'skill' | 'phase' | 'phase_timeout' | ...
      *   - skipCheck:     boolean
      *   - skipTiming:    boolean 是否跳过 discardBefore/After 时点（GameEngine.discardCards 兼容入口）
+     *   - silentLog:     boolean 透传给 loseCardsFromHandAsync，控制人类可读日志输出
      * @returns {Object} { discarded, cards }
      */
     async executeDiscard(player, cards, options = {}) {
@@ -192,12 +193,14 @@ export class CardFlowSystem {
 
         // 1. 手牌部分走 loseCardsFromHandAsync（统一入口，内部处理移到弃牌堆 + afterCardDiscarded）
         //    用 skipHandCardsChanged=true 避免末尾重复触发
+        //    透传 silentLog：由上层调用方决定是否输出人类可读日志
         let discarded = [];
         if (handCardsToDiscard.length > 0) {
             const handLost = await e.loseCardsFromHandAsync(player, handCardsToDiscard, {
                 reason: ctx.reason,
                 destination: 'discard',
-                skipHandCardsChanged: true
+                skipHandCardsChanged: true,
+                silentLog: options.silentLog
             });
             discarded.push(...handLost);
         }

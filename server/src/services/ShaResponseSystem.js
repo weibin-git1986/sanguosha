@@ -16,6 +16,7 @@
 import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
 import { ACTION_TYPES } from './GameEngine.js';
 import { SHA_KEYS } from '../skills/BaseSkill.js';
+import { Utils } from '../utils/Utils.js';
 
 export class ShaResponseSystem {
     constructor(engine) {
@@ -188,9 +189,11 @@ export class ShaResponseSystem {
                     const isConverted = aiResp.convertedBy && !shaKeys.includes(responseCard.key);
                     if (isConverted) {
                         const skillName = e._getSkillName(aiResp.convertedBy);
-                        e.log(`${e.getPlayerLogName(player)} 发动【${skillName}】将【${responseCard.name}】当【杀】打出`, 'skill');
+                        // 第 25 批修复（2026-07-09）：统一转化技日志格式，与主动使用一致（逗号分隔）
+                        const respondTo = isAoe === 'nanman' ? '南蛮入侵' : (card?.name || '决斗');
+                        e.log(`${e.getPlayerLogName(player)} 发动【${skillName}】，将${Utils.formatCard(responseCard)}当【杀】打出，响应【${respondTo}】`, 'skill');
                     } else {
-                        e.log(`${e.getPlayerLogName(player)} 打出【杀】响应【${isAoe === 'nanman' ? '南蛮入侵' : (card?.name || '决斗')}】${index > 0 ? `（${index + 1}）` : ''}`, 'card', { playerId: player.id, cardKey: 'sha', responseTo: isAoe || 'juedou' });
+                        e.log(`${e.getPlayerLogName(player)} 打出${Utils.formatCard(responseCard)}响应【${isAoe === 'nanman' ? '南蛮入侵' : (card?.effectiveName || card?.name || '决斗')}】${index > 0 ? `（${index + 1}）` : ''}`, 'card', { playerId: player.id, cardKey: 'sha', responseTo: isAoe || 'juedou' });
                     }
                     await e.playCardFromHand(player, responseCard, { reason: 'play' });
                     e.emit('player_response', {
@@ -227,9 +230,11 @@ export class ShaResponseSystem {
                 const isConverted = response.convertedBy && !shaKeys.includes(shaCard.key);
                 if (isConverted) {
                     const skillName = e._getSkillName(response.convertedBy);
-                    e.log(`${e.getPlayerLogName(player)} 发动【${skillName}】将【${shaCard.name}】当【杀】打出`, 'skill');
+                    // 第 25 批修复（2026-07-09）：统一转化技日志格式，与主动使用一致（逗号分隔）
+                    const respondTo = isAoe === 'nanman' ? '南蛮入侵' : (card?.name || '决斗');
+                    e.log(`${e.getPlayerLogName(player)} 发动【${skillName}】，将${Utils.formatCard(shaCard)}当【杀】打出，响应【${respondTo}】`, 'skill');
                 } else {
-                    e.log(`${e.getPlayerLogName(player)} 打出【杀】响应【${isAoe === 'nanman' ? '南蛮入侵' : (card?.name || '决斗')}】${index > 0 ? `（${index + 1}）` : ''}`, 'card', { playerId: player.id, cardKey: 'sha', responseTo: isAoe || 'juedou' });
+                    e.log(`${e.getPlayerLogName(player)} 打出${Utils.formatCard(shaCard)}响应【${isAoe === 'nanman' ? '南蛮入侵' : (card?.effectiveName || card?.name || '决斗')}】${index > 0 ? `（${index + 1}）` : ''}`, 'card', { playerId: player.id, cardKey: 'sha', responseTo: isAoe || 'juedou' });
                 }
                 await e.playCardFromHand(player, shaCard, { reason: 'play' });
                 e.emit('player_response', {

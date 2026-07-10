@@ -157,7 +157,7 @@ export class FanjianSkill extends ActiveSkill {
             });
             suit = suitResult.suit;
         }
-        e.log(`${e.getPlayerLogName(target)} 选择了花色${suit}`, 'skill');
+        e.log(`${e.getPlayerLogName(target)} 选择了花色${Utils.formatSuit(suit)}`, 'skill');
         e.emit('fanjian_suit_selected', {
             playerId: player.id,
             targetId: target.id,
@@ -213,15 +213,17 @@ export class FanjianSkill extends ActiveSkill {
         await e.giveCardFromHand(player, cardToGive, target, { reason: 'fanjian' });
         e.log(`${e.getPlayerLogName(target)} 获得并展示了${Utils.formatCard(cardToGive)}（手牌: ${handBefore}→${target.handCards.length}）`, 'card');
 
-        // 9. 比较花色
+        // 9. 比较花色（统一用英文键比较，日志用中文名）
         const cardSuit = typeof cardToGive.suit === 'object' ? cardToGive.suit.name : cardToGive.suit;
         let damaged = false;
         if (cardSuit !== suit) {
+            // 第 24 批修复（2026-07-09）：dealDamageAsync 内部已输出完整伤害日志
+            // （含来源、剩余体力/死亡），此处只输出花色比较原因，避免重复和顺序混乱
+            e.log(`${Utils.formatCard(cardToGive)}的花色${Utils.formatSuit(cardSuit)}与所选${Utils.formatSuit(suit)}不同`, 'skill');
             await e.dealDamageAsync(target, player, 1, 'normal');
-            e.log(`${Utils.formatCard(cardToGive)}的花色${cardSuit}与${suit}不同，${e.getPlayerLogName(target)}受到1点伤害`, 'damage');
             damaged = true;
         } else {
-            e.log(`${Utils.formatCard(cardToGive)}的花色${cardSuit}与${suit}相同，无事发生`, 'system');
+            e.log(`${Utils.formatCard(cardToGive)}的花色${Utils.formatSuit(cardSuit)}与所选${Utils.formatSuit(suit)}相同，无事发生`, 'system');
         }
 
         // 10. ctx.result（限一次的 recordSkillUsed 由 GameEngine.activateSkill 末尾统一兜底）

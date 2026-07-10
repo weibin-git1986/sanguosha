@@ -194,6 +194,10 @@ function makeEngine({
             discardLog.push({ card, player: player.id, from: 'equip' });
         },
 
+        // 第 33 批修复（2026-07-10）：补充 _detachEquipmentSkill mock
+        // 死亡流程步骤 5 清理装备槽时调用，测试 mock 中为空操作
+        _detachEquipmentSkill: () => {},
+
         discardCards: async (cards, player) => {
             for (const c of cards) discardLog.push({ card: c, player: player.id, from: 'multiple' });
         },

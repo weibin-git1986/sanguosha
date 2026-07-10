@@ -28,6 +28,17 @@ export class DelayTrickSystem {
         const e = this.engine;
         if (!target) return { success: false, error: '需要目标' };
 
+        // 官方规则对齐（2026-07-09 用户确认）：
+        //   - 同一目标判定区不能有两张同名延时锦囊（含闪电）
+        //   - 场上可以存在多张闪电，仅同一角色判定区不能同时存在两张
+        //   - 原"全局唯一闪电"检查已移除（违反规则）
+        const existingList = e.judgeCards.get(target.id) || [];
+        if (existingList.some(c => c.key === cardKey)) {
+            // 第 27 批修复（2026-07-09）：移除冗余日志
+            // GameEngine.useCard 入口已输出"使用了...失败：目标判定区已有相同延时锦囊，无法叠加"完整日志
+            return { success: false, error: '目标判定区已有相同延时锦囊，无法叠加' };
+        }
+
         const beforeTargetCtx = { source: player, target, cardKey, card, cancelled: false };
         await e.triggerTiming('beforeTargeted', beforeTargetCtx);
         if (beforeTargetCtx.cancelled) {
@@ -40,7 +51,7 @@ export class DelayTrickSystem {
         e.judgeCards.set(target.id, judgeList);
         target.judgeCards = judgeList;
 
-        e.log(`${e.getPlayerLogName(player)} 对 ${e.getPlayerLogName(target)} 使用【${this._getCardName(cardKey)}】`, 'card', { playerId: player.id, targetId: target.id, cardKey });
+        // 使用日志由 useCard 统一输出（含花色点数），此处不再重复记录
         e.emit('judge_placed', { playerId: player.id, targetId: target.id, cardKey, card: card.toJSON ? card.toJSON() : card, gameState: e.getGameState() });
 
         return { success: true };

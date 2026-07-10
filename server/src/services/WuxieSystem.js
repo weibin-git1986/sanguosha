@@ -21,6 +21,7 @@
 
 import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
 import { ACTION_TYPES } from './GameEngine.js';
+import { Utils } from '../utils/Utils.js';
 
 export class WuxieSystem {
     constructor(engine) {
@@ -69,13 +70,10 @@ export class WuxieSystem {
             targetCard
         };
 
-        console.log(`[无懈可击] 开始询问: cardName=${cardName}, cardKey=${cardKey || 'null'}, sourcePlayer=${sourcePlayer ? sourcePlayer.name : 'null'}, targetPlayer=${targetPlayer ? targetPlayer.name : 'null'}, index=${index}, total=${total}, targetCardId=${targetCard ? targetCard.cardId : 'null'}`);
-
         // ===== 步骤 1：判定前时点（可短路）=====
         const beforeCtx = { sourcePlayer, cardName, cardKey, card, targetPlayer, targetCard, blocked: false };
         await e.triggerTiming('beforeWuxie', beforeCtx);
         if (beforeCtx.blocked) {
-            console.log(`[无懈可击] beforeWuxie 短路，不进行无懈可击判定`);
             return false;
         }
 
@@ -90,8 +88,6 @@ export class WuxieSystem {
 
             const wuxieCards = player.handCards.filter(c => c.key === 'wuxie');
             if (wuxieCards.length === 0) continue;  // 无无懈可击直接跳过，不打印日志
-
-            console.log(`[无懈可击] 检查 ${player.name}: 有 ${wuxieCards.length} 张无懈可击, isAI=${player.isAI}`);
 
             // ===== 步骤 2：询问无懈可击 =====
             const message = this._buildMessage(sourcePlayer, cardName, targetPlayer, targetCard);
@@ -136,6 +132,16 @@ export class WuxieSystem {
                 if (wuxieCard) {
                     await e.useCardFromHand(player, wuxieCard, { reason: 'use' });
                     player.cardsUsedThisTurn = (player.cardsUsedThisTurn || 0) + 1;
+
+                    // 第 31 批修复（2026-07-10）：补充 [card] 使用日志
+                    // 原问题：useCardFromHand 不输出使用日志（reason='use' 时 silentLog=true），
+                    //   导致集智等 onUseTrick 时点触发的技能日志出现在"使用了无懈可击"日志之前，时序颠倒
+                    e.log(`${e.getPlayerLogName(player)} 使用了${Utils.formatCard(wuxieCard)}`, 'card', {
+                        playerId: player.id,
+                        cardKey: 'wuxie',
+                        cardName: wuxieCard.name,
+                        cardId: wuxieCard.id
+                    });
 
                     // ===== 步骤 3：onUseWuxie 时点 =====
                     await e.triggerTiming('onUseWuxie', { player, card: wuxieCard, cardKey: 'wuxie', sourcePlayer, targetPlayer, cardName });

@@ -98,6 +98,11 @@ export class Player {
         this.heroKey = heroData.id;
         this.maxHp = heroData.hp;
         this.hp = heroData.hp;
+        // 统一在 setHero 入口设置武将基础属性（性别/势力/名称）
+        // 修复：原实现遗漏 gender/faction，导致结姻/离间/雌雄双股剑等依赖性别的技能全部失效
+        this.name = heroData.name || this.name;
+        this.gender = heroData.gender;
+        this.faction = heroData.faction;
         this.skills = (heroData.skills || []).map(s => {
             if (typeof s === 'string') {
                 return { name: s, used: 0, type: 'passive', description: '' };

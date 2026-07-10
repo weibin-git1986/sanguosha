@@ -143,7 +143,8 @@ describe('TiejiSkill - onCanRespondShan', () => {
         e.performJudge = vi.fn().mockResolvedValue(makeCard({ suit: 'heart' }));
         await skill.onCanRespondShan(context, target);
         expect(context.responded).toBe(false);
-        expect(context.reason).toBe('tieqi');
+        // 第 24 批修复（2026-07-09）：reason 改用中文名，避免日志暴露英文 ID
+        expect(context.reason).toBe('铁骑');
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(sourcePlayer, '铁骑');
     });
 
@@ -236,7 +237,8 @@ describe('TiejiSkill - 与 SkillRegistry 集成', () => {
         await tiejiInstance.onCanRespondShan(context, target);
 
         expect(context.responded).toBe(false);
-        expect(context.reason).toBe('tieqi');
+        // 第 24 批修复（2026-07-09）：reason 改用中文名，避免日志暴露英文 ID
+        expect(context.reason).toBe('铁骑');
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(sourcePlayer, '铁骑');
     });
 

@@ -34,6 +34,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { Utils } from '../../utils/Utils.js';
 
 export const DINGPIN_META = {
     id: 'dingpin',
@@ -180,17 +181,24 @@ export class DingpinSkill extends ActiveSkill {
             return;
         }
 
-        // 选受伤目标
-        const injuredTargets = otherPlayers.filter(p => p.hp < p.maxHp);
+        // 选受伤目标（排除本回合已对其发动过定品的目标）
+        const injuredTargets = otherPlayers.filter(p =>
+            p.hp < p.maxHp && !player.markers.dingpin.usedOnTargets.has(p.id)
+        );
         if (injuredTargets.length === 0) {
-            if (e.log) e.log(`${player.name} 想发动【定品】但场上没有已受伤的角色`, 'system');
+            if (e.log) e.log(`${player.name} 想发动【定品】但没有可用的已受伤角色（均已对其发动过或无人受伤）`, 'system');
             context.cancelled = true;
             context.cancelReason = 'no_injured_targets';
             return;
         }
 
         // P47 修复：客户端已收集目标时，直接用 ctx.targets?.[0]
+        // P50 修复：验证预选目标是否在可用列表中（排除已对其发动过定品的目标）
         let target = context.targets?.[0];
+        if (target && !injuredTargets.find(p => p.id === target.id)) {
+            // 预选目标不可用（已对其发动过定品），清空以走 requestPlayerChoice 选其他目标
+            target = null;
+        }
         if (!target) {
             // 修复（2026-06-29）：requestPlayerChoice 第三参数应为 { aiChoice, emitData, parseResponse }
             // 原 reason/candidates 为顶层字段非有效选项；AI 玩家无 aiChoice 时返回 null
@@ -265,16 +273,16 @@ export class DingpinSkill extends ActiveSkill {
         }
 
         // 发动技能 + 弃牌
-        if (e.log) e.log(`${player.name} 发动【定品】`, 'skill');
+        // 第 27 批修复（2026-07-09）：
+        //   1. 汇总日志含弃牌明细（原日志缺卡牌名称）
+        //   2. 弃牌传 silentLog: true（汇总日志已说明，避免重复）
+        //   3. 移除手动 splice 兜底（discardCard 已封装完善：自动从 handCards 移除 + 触发时点）
+        e.log(`${e.getPlayerLogName(player)} 发动【定品】，弃置${Utils.formatCard(discardCard)}`, 'skill', {
+            playerId: player.id,
+            skill: 'dingpin'
+        });
 
-        // 弃置
-        if (typeof e.discardCard === 'function') {
-            await e.discardCard(player, discardCard, { reason: 'dingpin' });
-        } else {
-            // 兜底：直接从手牌中移除
-            const idx = player.handCards.indexOf(discardCard);
-            if (idx > -1) player.handCards.splice(idx, 1);
-        }
+        await e.discardCard(player, discardCard, { reason: 'dingpin', silentLog: true });
         // 记录本回合已用类别
         const category = this._getCardCategory(discardCard);
         player.markers.dingpin.usedCategories.add(category);
@@ -287,7 +295,9 @@ export class DingpinSkill extends ActiveSkill {
             context.result = { success: true, judgeFailed: true, targetId: target.id };
             return;
         }
-        if (e.log) e.log(`${target.name} 的判定牌为【${judgeCard?.name || '?'}】`, 'card');
+        // 第 25 批修复（2026-07-09）：移除重复日志
+        // JudgeSystem.performJudge 已输出"X 进行【定品】判定，判定牌为（花色点数）【牌名】"
+        // 此处再输出"X 的判定牌为【牌名】"是重复且缺花色点数
 
         const suitName = judgeCard?.suit?.name || judgeCard?.suit;
         const isBlack = suitName === 'spade' || suitName === 'club';
@@ -296,11 +306,12 @@ export class DingpinSkill extends ActiveSkill {
             // 摸 X = 已损失体力值
             const lostHp = target.maxHp - target.hp;
             if (lostHp > 0) {
-                const drawResult = await e.drawCardsAsync(target, lostHp, {
+                // 第 27 批修复（2026-07-09）：移除重复摸牌日志
+                // drawCardsAsync 内部已统一输出摸牌日志，技能层不应重复输出
+                await e.drawCardsAsync(target, lostHp, {
                     phase: 'skill',
                     reason: 'dingpin'
                 });
-                if (e.log) e.log(`${target.name} 因【定品】摸${lostHp}张牌`, 'card');
             }
             // 记录本回合已对 target 发动过
             player.markers.dingpin.usedOnTargets.add(target.id);

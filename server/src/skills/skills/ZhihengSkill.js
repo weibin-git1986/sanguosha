@@ -39,6 +39,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { Utils } from '../../utils/Utils.js';
 import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class ZhihengSkill extends ActiveSkill {
@@ -110,15 +111,31 @@ export class ZhihengSkill extends ActiveSkill {
                     .filter(([_, eq]) => eq !== null)
                     .map(([slot, eq]) => ({ ...eq, zone: 'equip', slot }))
             ];
-            e.emit('response_required', {
-                playerId: player.id,
+            // 复用 askAndPick 统一入口（AI 选牌走 aiPick 回调，复用 aiSelectCard 的 pickLowestValueCards）
+            const pickResult = await e.askAndPick(player, {
                 responseType: 'zhiheng_selectCards',
+                skillName: '制衡',
                 reason: '请选择要弃置的任意张牌（手牌/装备）',
-                availableCards: allCards.map(c => c.toJSON ? c.toJSON() : { ...c }),
-                timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
+                pickFrom: 'cards',
+                maxPick: allCards.length,
+                extraEmitData: {
+                    availableCards: allCards.map(c => c.toJSON ? c.toJSON() : { ...c })
+                },
+                aiPick: () => {
+                    // 复用技能类的 aiSelectCard（已实现 pickLowestValueCards）
+                    const selected = this.aiSelectCard(player, allCards, {}, {});
+                    if (selected && selected.length > 0) {
+                        return { used: true, cardIds: selected.map(c => c.id) };
+                    }
+                    return { used: false };
+                }
             });
-            const cardResp = await e.waitForResponse(player.id, 'zhiheng_selectCards', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
-            selectedCardIds = Array.isArray(cardResp.cardIds) ? cardResp.cardIds : (cardResp.cardId ? [cardResp.cardId] : []);
+            if (!pickResult.used || !pickResult.cardIds || pickResult.cardIds.length === 0) {
+                ctx.cancelled = true;
+                ctx.cancelReason = 'no_cards_selected';
+                return;
+            }
+            selectedCardIds = pickResult.cardIds;
         }
 
         if (selectedCardIds.length === 0) {
@@ -129,44 +146,64 @@ export class ZhihengSkill extends ActiveSkill {
 
         // P47 修复：暗双将亮将已由 activateSkill 入口统一处理，此处不再调用 checkAndRevealForSkill
 
-        // 5. 弃置每张牌（手牌 → discardCard，装备 → discardCard({from:'equip'})）
-        const discarded = [];
-        const lostEquips = [];
+        // 第 27 批修复（2026-07-09）：日志时序修正
+        // 原实现：先弃牌 → 摸牌 → 最后输出"发动【制衡】"汇总日志（时序颠倒）
+        //   且弃牌走 loseCardsFromHandAsync(reason='zhiheng')，silentLog 默认 true（因 reason 不在
+        //   ['discard','phase','phase_timeout'] 中）→ 弃牌日志完全缺失
+        // 修复：
+        //   1. 先输出"发动【制衡】"日志（声明发动，符合其他技能如集智/苦肉的时序规范）
+        //   2. 弃牌传 silentLog: true（避免逐张弃牌日志，汇总日志已说明弃置数量和牌名）
+        //   3. 摸牌日志由 drawCardsAsync → executeDraw 统一输出（统一入口，不重复）
+
+        // 5. 收集要弃置的牌（先不实际弃，用于汇总日志）
+        const cardsToDiscard = [];
         for (const cardId of selectedCardIds) {
             const handCard = player.handCards.find(c => c.id === cardId);
             if (handCard) {
-                await e.discardCard(player, handCard, { reason: 'zhiheng' });
-                discarded.push(handCard);
+                cardsToDiscard.push({ card: handCard, from: 'hand' });
                 continue;
             }
             const equipEntry = Object.entries(player.equipments || {}).find(([_, eq]) => eq && eq.id === cardId);
             if (equipEntry) {
                 const [slot, equipCard] = equipEntry;
-                lostEquips.push({ card: equipCard, slot });
-                await e.discardCard(player, equipCard, { reason: 'zhiheng', from: 'equip' });
-                discarded.push(equipCard);
+                cardsToDiscard.push({ card: equipCard, from: 'equip', slot });
             }
         }
 
-        if (discarded.length === 0) {
+        if (cardsToDiscard.length === 0) {
             ctx.cancelled = true;
             ctx.cancelReason = 'no_cards_discarded';
             return;
         }
 
-        // 7. 摸等量牌（P5 摸牌流程统一，2026-06-11：走 executeDraw 触发完整时点）
+        // 6. 先输出"发动【制衡】"日志（含弃置详情）
+        const discardedCards = cardsToDiscard.map(c => c.card);
+        e.log(`${e.getPlayerLogName(player)} 发动【制衡】，弃置 ${discardedCards.length}张牌：${discardedCards.map(c => Utils.formatCard(c)).join('、')}`, 'skill', {
+            playerId: player.id,
+            skill: 'zhiheng',
+            discardedCount: discardedCards.length
+        });
+
+        // 7. 实际弃置（silentLog: true，汇总日志已说明）
+        const discarded = [];
+        const lostEquips = [];
+        for (const item of cardsToDiscard) {
+            if (item.from === 'hand') {
+                await e.discardCard(player, item.card, { reason: 'zhiheng', silentLog: true });
+                discarded.push(item.card);
+            } else {
+                lostEquips.push({ card: item.card, slot: item.slot });
+                await e.discardCard(player, item.card, { reason: 'zhiheng', from: 'equip', silentLog: true });
+                discarded.push(item.card);
+            }
+        }
+
+        // 8. 摸等量牌（P5 摸牌流程统一，2026-06-11：走 executeDraw 触发完整时点）
         const drawResult = await e.drawCardsAsync(player, discarded.length, {
             phase: 'skill',
             reason: 'zhiheng'
         });
         const drawn = drawResult.cards || [];
-
-        e.log(`${e.getPlayerLogName(player)} 发动【制衡】，弃置 ${discarded.length}张牌并摸 ${drawn.length}张牌`, 'skill', {
-            playerId: player.id,
-            skill: 'zhiheng',
-            discardedCount: discarded.length,
-            drawnCount: drawn.length
-        });
 
         // drawCardsAsync 内部已 emit('card_draw')
 

@@ -137,6 +137,8 @@ export class GameEngine extends EventEmitter {
         this.skillUsedInGame = new Map();
         // fastMode：批量模拟/测试时禁用 aiWait 延时（不影响 AIGameRunner 自身的 delay）
         this.fastMode = false;
+        // 游戏胜者（未结束前为 null，自然结束时为 'lord'/'rebel'/'traitor' 等，全死局为 'none'）
+        this.gameWinner = null;
     }
 
     aiThinkTime(base = 800, variance = 400, min = 400) {
@@ -572,10 +574,12 @@ export class GameEngine extends EventEmitter {
             if (heroData) {
                 player.setHero({
                     id: heroData.id,
+                    name: heroData.name,
                     hp: heroData.hp,
+                    gender: heroData.gender,
+                    faction: heroData.faction,
                     skills: heroData.skills || heroData.skillIds || []
                 });
-                player.name = heroData.name;
                 if (player.role === 'lord') {
                     player.maxHp += 1;
                     player.hp = player.maxHp;
@@ -880,6 +884,9 @@ export class GameEngine extends EventEmitter {
     }
 
     async triggerTiming(timing, context = {}) {
+        // 第 25 批守卫（2026-07-09）：游戏结束后不再触发任何时点
+        // 设计：统一在时点入口拦截，避免技能类各自检查 gameState 漏检
+        if (this.gameState === 'ended') return;
         this.emit('timing', { timing, ...context });
 
         const handlers = this.timingHandlers[timing];
@@ -1050,17 +1057,15 @@ export class GameEngine extends EventEmitter {
 
     /**
      * 获取玩家当前回合已出杀数
-     * 用于判断 shaLimit
+     * 用于判断 shaLimit（canUseCard 预检查 / AI 候选过滤）
+     *
+     * 数据源：this.shaCount（Map<playerId, number>）
+     *   - 由 ShaUseSystem.execute（单目标杀）/ executeCardEffect（多目标杀）递增
+     *   - 由 TurnManager.startTurn / resetTurnLimits 重置为 0
+     *   - 与 ShaUseSystem.execute 内的检查读取同一字段，保证一致性
      */
     getCurrentShaCount(player) {
-        // 优先用 shaLimit 修饰器或本地状态
-        if (this.shaUsageThisTurn?.has?.(player.id)) {
-            return this.shaUsageThisTurn.get(player.id);
-        }
-        if (this._shaUsageThisTurn instanceof Map && this._shaUsageThisTurn.has(player.id)) {
-            return this._shaUsageThisTurn.get(player.id);
-        }
-        return 0;
+        return this.shaCount?.get(player.id) || 0;
     }
 
     /**
@@ -1127,6 +1132,12 @@ export class GameEngine extends EventEmitter {
 
         // 5.1 杀次数检查（sha/huosha/leisha 共享配额）
         if (SHA_KEYS.includes(effectiveKey)) {
+            // 第 30 批修复（2026-07-09）：天义拼点失败后禁止出杀
+            //   原 canUseCard 不检查 shaDisabled，导致 AI 可以尝试出杀到 executeSha 才被拒
+            //   应在 canUseCard 阶段拦截，避免"使用了杀→使用失败"的无意义流程
+            if (player.shaDisabled) {
+                return { ok: false, reason: '天义拼点失败，本回合不能使用杀' };
+            }
             const available = this.getAvailableShaCount(player);
             if (available <= 0) return { ok: false, reason: '杀的使用次数已用尽' };
         }
@@ -1227,7 +1238,10 @@ export class GameEngine extends EventEmitter {
         } else {
             await this.discardCards([judgeCard], player);
         }
-        this.log(`【${judgeCard.name}】被无懈可击抵消`, 'system');
+        // 第 31 批修复（2026-07-10）：移除冗余日志
+        // 原问题：WuxieSystem 已输出"X 使用【无懈可击】抵消了【Y】对 Z 的效果"日志（含使用者和目标），
+        //   此处再输出"【Y】被无懈可击抵消"是重复信息，且时序在 moveShandianToNext 之后（闪电移到下一判定区），
+        //   导致"被抵消"日志出现在"移到下一判定区"之后，时序倒置
     }
 
     async moveShandianToNext(player, shandianCard = null) {
@@ -1257,6 +1271,7 @@ export class GameEngine extends EventEmitter {
         if (aliveCount === 0) {
             this.log('所有玩家已阵亡，游戏结束', 'system');
             this.gameState = 'ended';
+            this.gameWinner = 'none';
             this.phase = GAME_PHASES.IDLE;
             return;
         }
@@ -1408,6 +1423,20 @@ export class GameEngine extends EventEmitter {
             }
 
             if (isValid) {
+                // 修复（2026-07-09）：接入 canBeTargetedByCard 聚合查询接口
+                // 原因：空城、谦逊、帷幕等锁定技应在目标选择阶段就过滤，而非使用后拦截
+                //   原实现只检查距离，未调用技能查询接口，导致空城诸葛亮被选为杀目标后
+                //   先输出"使用了【杀】"日志再被空城拦截回滚，时序违反官方规则
+                // 复用 SkillRegistry.canBeTargetedByCard 聚合接口（无副作用纯查询）
+                const ctx = { source: player, card, cardKey };
+                if (this.skillRegistry && typeof this.skillRegistry.canBeTargetedByCard === 'function') {
+                    const canBeTargeted = this.skillRegistry.canBeTargetedByCard(target, cardKey, card, ctx);
+                    if (!canBeTargeted) {
+                        isValid = false;
+                    }
+                }
+            }
+            if (isValid) {
                 validTargets.push({ id: target.id, name: target.name, distance });
             }
         }
@@ -1507,6 +1536,9 @@ export class GameEngine extends EventEmitter {
                 additionalData.useAs = useAs;
                 additionalData.convertedBy = zhuqueCtx.convertedBy;
                 convertedBy = zhuqueCtx.convertedBy;
+                // 透传 element（火杀→'fire'），由 ZhuqueSkill 设置
+                // ShaUseSystem.execute 从 additionalData.element 取伤害类型
+                if (zhuqueCtx.element) additionalData.element = zhuqueCtx.element;
             }
         }
 
@@ -1530,7 +1562,13 @@ export class GameEngine extends EventEmitter {
             card.isConvertedCard = true;
             card.convertedBy = convertedBy;
             card.convertedCards = [{ id: card.id, key: card.key, name: card.name, suit: card.suit, rank: card.rank }];
-            this.log(`${this.getPlayerLogName(player)} 发动【${skillName}】，将${Utils.formatCard(card)}当【${effectiveCardName}】使用`, 'skill', {
+            // 第 27 批修复（2026-07-09）：记录转化后牌名供下游响应系统使用
+            // 原问题：ShanResponseSystem/ShaResponseSystem 日志中使用 card.name 显示原始牌名（如"闪"），
+            //   而非转化后牌名（如"杀"），导致"响应【闪】"而非"响应【杀】"
+            card.effectiveName = effectiveCardName;
+            // 修复（2026-07-09）：转化技日志补充目标信息，替代被跳过的"使用了"日志
+            const convertedTargetNames = targets.map(t => this.getPlayerLogName(t)).join('、');
+            this.log(`${this.getPlayerLogName(player)} 发动【${skillName}】，将${Utils.formatCard(card)}当【${effectiveCardName}】使用${convertedTargetNames ? '，目标：' + convertedTargetNames : ''}`, 'skill', {
                 playerId,
                 skillId: convertedBy,
                 originalCardKey: card.key,
@@ -1558,7 +1596,13 @@ export class GameEngine extends EventEmitter {
 
         if (card.type === 'equip' && !useAs && !isVirtualCardUse) {
             player.removeCard(cardId);
-            const result = this.executeEquip(player, card);
+            // 第 27 批修复（2026-07-09）：补上缺失的 await
+            // 根因：executeEquip 是 async 函数，但此处调用未 await，导致装备操作异步延迟执行。
+            //   装备替换日志（executeEquip 内部的"替换装备"log）会延迟到 endTurn 之后的某个 await 点才输出，
+            //   表现为"回合结束后装备替换"的时序错乱。
+            //   同时 equip_change 事件、_attach/_detachEquipmentSkill 也会延迟执行，导致装备技能挂载/卸载时序异常。
+            // 修复：添加 await，确保装备操作在 useCard 返回前完成。
+            const result = await this.executeEquip(player, card);
             this.emit('card_played', {
                 playerId,
                 cardId,
@@ -1590,20 +1634,21 @@ export class GameEngine extends EventEmitter {
         player.cardsUsedThisTurn = (player.cardsUsedThisTurn || 0) + 1;
 
         const targetNames = targets.map(t => this.getPlayerLogName(t)).join('、');
-        // 统一用 Utils.formatCard 输出花色点数（与装备替换/装备了日志格式一致，消除同名歧义）
-        // 转化技场景：转化前已有"发动【X】，将（原牌）当【杀】使用"的详细 log，
-        //   此处输出转化后的卡牌名（无原牌花色点数），避免重复
-        const cardDisplay = convertedBy
-            ? `【${effectiveCardName}】`
-            : Utils.formatCard(card);
-        this.log(`${this.getPlayerLogName(player)} 使用了${cardDisplay}${targetNames ? '，目标：' + targetNames : ''}`, 'card', {
-            playerId,
-            cardKey: cardKey,
-            cardName: effectiveCardName,
-            targetIds: targetIds || [],
-            cardId: card.id,
-            convertedBy: convertedBy
-        });
+        // 修复（2026-07-09）：转化技场景跳过"使用了"日志
+        // 原因：转化技在第 1546 行已输出"发动【X】，将（源牌花色点数）当【目标牌】使用"完整日志
+        //   此处再输出"使用了【杀】"既重复又缺少花色点数，与统一格式不一致
+        // 保留 card_played 事件（下方 emit），前端/UI 依赖此事件，与日志输出解耦
+        if (!convertedBy) {
+            const cardDisplay = Utils.formatCard(card);
+            this.log(`${this.getPlayerLogName(player)} 使用了${cardDisplay}${targetNames ? '，目标：' + targetNames : ''}`, 'card', {
+                playerId,
+                cardKey: cardKey,
+                cardName: effectiveCardName,
+                targetIds: targetIds || [],
+                cardId: card.id,
+                convertedBy: convertedBy
+            });
+        }
 
         this.emit('card_played', {
             playerId,
@@ -1681,6 +1726,17 @@ export class GameEngine extends EventEmitter {
         const result = await this.executeCardEffect(cardKey, player, targets, additionalData, card);
 
         if (result && result.error) {
+            // 第 24 批修复（2026-07-09）：卡牌效果执行失败时输出说明性日志
+            // 原实现：useCard 在 executeCardEffect 之前已输出"使用了XXX"日志，
+            //   若延时锦囊同名检查失败等场景返回 error，日志中只看到"使用了闪电"
+            //   却看不到失败原因，造成"闪电叠加"等误判
+            // 修复：补充一条失败日志，明确说明使用被拒绝（通用，不硬编码特定卡牌）
+            this.log(`${this.getPlayerLogName(player)} 使用${Utils.formatCard(card)}失败：${result.error}`, 'card', {
+                playerId,
+                cardKey,
+                cardId: card.id,
+                error: result.error
+            });
             // 虚拟牌不入弃牌堆、不入手牌，跳过回滚
             if (!isVirtualCardUse) {
                 const discardIndex = this.deck.discardPile.findIndex(c => c.id === cardId);
@@ -1765,8 +1821,13 @@ export class GameEngine extends EventEmitter {
             case 'huosha':
             case 'leisha':
             case 'bing_sha':
-                additionalData.element = card?.element || additionalData.element || 'normal';
-                additionalData.cardColor = card?.color || additionalData.cardColor || null;
+                // P5 修复（2026-07-09）：转化场景（如朱雀羽扇）已在 useCard 第 1515 行
+                // 把 additionalData.element 显式设为 'fire'，应优先采用；
+                // 原顺序 card?.element || additionalData.element || 'normal' 因
+                // 原 sha 卡 element='normal'（truthy）短路，错误覆盖了转化后的 'fire'。
+                // 正确顺序：转化显式值 > 卡牌自带 element > 兜底 'normal'
+                additionalData.element = additionalData.element || card?.element || 'normal';
+                additionalData.cardColor = additionalData.cardColor || card?.color || null;
                 const isMultiTargetSha = additionalData.multiTarget || additionalData.tianyiWon || additionalData.fangtianEffect;
                 if (isMultiTargetSha && targets.length > 1) {
                     const isOwnPlayPhase = (this.phase === GAME_PHASES.PLAY && this.getCurrentPlayer().id === player.id);
@@ -1821,7 +1882,12 @@ export class GameEngine extends EventEmitter {
                 }
                 // 延时：传 target[0]
                 if (cardKey === 'lebusishu' || cardKey === 'bingliang' || cardKey === 'shandian') {
-                    return await this.trickSystem.executeCardEffect(cardKey, player, targets[0], card);
+                    // 第 25 批修复（2026-07-09）：闪电使用失败"需要目标"
+                    // 官方规则：闪电放置到使用者自己的判定区，不需要选择目标
+                    // 原实现：闪电传 targets[0]，AI 未传目标 → targets[0]=undefined → DelayTrickSystem 报"需要目标"
+                    // 修复：闪电的目标默认为使用者自己；乐不思蜀/兵粮寸断仍需玩家选择其他角色
+                    const delayTarget = (cardKey === 'shandian') ? (targets[0] || player) : targets[0];
+                    return await this.trickSystem.executeCardEffect(cardKey, player, delayTarget, card);
                 }
                 // 借刀：传 target[0], target[1]?
                 if (cardKey === 'jiedao') {
@@ -1856,11 +1922,13 @@ export class GameEngine extends EventEmitter {
 
         const oldEquip = player.equipments[slot];
         if (oldEquip) {
+            // 第 36 批修复（2026-07-10）：日志移到 discardCards 之前
+            // 保证 afterCardDiscarded 时点触发的日志（如落英）在替换装备日志之后
+            this.log(`${this.getPlayerLogName(player)} 替换装备${Utils.formatCard(oldEquip)}为${Utils.formatCard(card)}`, 'card', { playerId: player.id, slot, oldCard: oldEquip.key, newCard: card.key });
             await this.discardCards([oldEquip], player);
             await this.triggerTiming('afterEquipLost', { playerId: player.id, slot, lostCard: oldEquip });
             // P1+P2 合并（2026-06-13）：zhangba 装备被替换时先卸载 skill 实例
             this._detachEquipmentSkill(player, oldEquip);
-            this.log(`${this.getPlayerLogName(player)} 替换装备${Utils.formatCard(oldEquip)}为${Utils.formatCard(card)}`, 'card', { playerId: player.id, slot, oldCard: oldEquip.key, newCard: card.key });
         } else {
             this.log(`${this.getPlayerLogName(player)} 装备了${Utils.formatCard(card)}`, 'card', { playerId: player.id, slot, cardKey: card.key, cardName: card.name });
         }
@@ -2187,7 +2255,8 @@ export class GameEngine extends EventEmitter {
             return SUIT_NAMES_CN[suit] || suit;
         });
 
-        const cardDescs = selectedCards.map((c, i) => `${suitNames[i]}${c.rank || ''} ${c.name}`);
+        // 统一使用 Utils.formatCard 格式（（♠ 4）【雷杀】）
+        const cardDescs = selectedCards.map(c => Utils.formatCard(c));
         this.log(`${this.getPlayerLogName(player)} 展示了${cardDescs.join('、')}`, 'card');
 
         this.emit('card_shown', {
@@ -2263,12 +2332,12 @@ export class GameEngine extends EventEmitter {
         throw new Error('GameEngine.propagateChainDamageSync has been removed in Batch 20 (2026-06-12). Use GameEngine.propagateChainDamage (async) instead.');
     }
 
-    loseHp(target, amount) {
-        return this.damageSystem.loseHp(target, amount);
+    loseHp(target, amount, options) {
+        return this.damageSystem.loseHp(target, amount, options);
     }
 
-    async loseHpAsync(target, amount) {
-        return this.damageSystem.loseHpAsync(target, amount);
+    async loseHpAsync(target, amount, options) {
+        return this.damageSystem.loseHpAsync(target, amount, options);
     }
 
     async rescueDyingAsync(target, source) {
@@ -2484,32 +2553,15 @@ export class GameEngine extends EventEmitter {
     }
 
     checkAndHandlePlayerDeath(player) {
+        // 官方规则对齐（2026-07-10）：死亡流程统一走 DeathSystem.processPlayerDeath
+        // 原问题：checkAndHandlePlayerDeath 在 TurnManager 判定区死亡兜底路径调用，
+        //   重复实现 game_end emit 逻辑，且不走行殇/弃牌/奖惩，违反硬性规则 2（不重复造轮子）
+        // 修复：委托 DeathSystem 统一处理（但判定区死亡通常已通过 dealDamageAsync→rescueDyingAsync→processPlayerDeath 走过，
+        //   此处仅作兜底，若 isDead 已处理则 checkGameEnd 返回 null 不会重复 emit）
         if (player.isDead) {
             const gameEndResult = this.checkGameEnd();
             if (gameEndResult) {
-                this.gameState = 'ended';
-                const playerResults = this.players.map(p => ({
-                    id: p.id,
-                    name: p.name,
-                    role: p.role,
-                    team: p.team,
-                    isDead: p.isDead,
-                    faction: p.faction,
-                    hero: p.hero ? { key: p.hero.key, name: p.hero.name, avatar: p.hero.avatar } : null,
-                    heroes: p.heroes ? p.heroes.map(h => h && h.data ? { key: h.data.key, name: h.data.name, avatar: h.data.avatar } : null) : null,
-                    isDualHeroMode: p.isDualHeroMode || false,
-                    stats: {
-                        kills: p.killCount || 0,
-                        damageDealt: p.damageDealt || 0,
-                        cardsUsed: p.cardsUsedThisTurn || 0,
-                        cardsDrawn: 0,
-                        healsGiven: 0
-                    }
-                }));
-                gameEndResult.players = playerResults;
-                gameEndResult.gameMode = this.gameMode;
-                gameEndResult.turnCount = this.turnCount;
-                this.emit('game_end', gameEndResult);
+                this.deathSystem._emitGameEnd(gameEndResult);
                 return true; // game ended
             }
         }
@@ -2517,6 +2569,12 @@ export class GameEngine extends EventEmitter {
     }
 
     checkGameEnd() {
+        // 第 33 批修复（2026-07-10）：游戏已结束时直接返回 null，避免重复 emit game_end
+        // 原问题：processPlayerDeath 调 checkGameEnd → _emitGameEnd → gameState='ended'，
+        //   之后 checkAndHandlePlayerDeath 兜底路径再次调 checkGameEnd 仍返回结果，
+        //   导致 _emitGameEnd 被调用两次，输出重复的"游戏结束"日志
+        if (this.gameState === 'ended') return null;
+
         const alivePlayers = this.players.filter(p => !p.isDead);
 
         if (this.gameMode === GAME_MODES.IDENTITY) {
@@ -2616,6 +2674,7 @@ export class GameEngine extends EventEmitter {
 
         if (connectedHumans.length === 0) {
             this.gameState = 'ended';
+            this.gameWinner = 'none';
             this.log('所有玩家已断开连接，游戏结束', 'system');
 
             this.responseCallbacks.forEach((callback, pid) => {
@@ -3034,7 +3093,8 @@ export class GameEngine extends EventEmitter {
             // P0 修复：若 responseType 对应玩家拥有的技能，先问 aiShouldActivate
             if (responseType && this.skillRegistry?.hasPlayerSkill?.(player, responseType)) {
                 const context = { sourcePlayerId, targetPlayerId, dyingPlayerId, ...extraEmitData };
-                const actResult = this.skillRegistry.aiShouldActivate(player, responseType, context, this.getGameState?.(player.id) || {});
+                // 修复（2026-07-09 Bug 6）：AI 决策用完整 gameState（不传 viewerId，详见 askSkillUse 注释）
+                const actResult = this.skillRegistry.aiShouldActivate(player, responseType, context, this.getGameState?.() || {});
                 if (!actResult?.activate) {
                     return { response: 'pass', cardId: null, cardIds: null, virtual: null, viaSkill: null, useAs: null, convertedBy: null, raw: null };
                 }
@@ -3137,8 +3197,20 @@ export class GameEngine extends EventEmitter {
             // responseType 即 skillId（如 'fankui'/'ganglie' 等）
             // 守卫：仅当 responseType 对应玩家拥有的技能时才走钩子，否则 fallback 到原 return true
             if (responseType && this.skillRegistry?.hasPlayerSkill?.(player, responseType)) {
-                const context = { sourcePlayerId, reason, ...extraEmitData };
-                const result = this.skillRegistry.aiShouldActivate(player, responseType, context, this.getGameState?.(player.id) || {});
+                // 统一将 sourcePlayerId/targetId 转换为 source/target Player 对象
+                // 供技能类 aiShouldActivate(ctx) 直接使用（避免每个技能类重复 getPlayer 查询）
+                const source = sourcePlayerId ? this.getPlayer(sourcePlayerId) : null;
+                const targetId = extraEmitData?.targetId;
+                const target = targetId ? this.getPlayer(targetId) : null;
+                const context = { sourcePlayerId, source, targetId, target, reason, ...extraEmitData };
+                // 修复（2026-07-09 Bug 6）：AI 决策必须使用完整游戏状态，不传 viewerId。
+                //   原实现传 getGameState(player.id)（客户端显示视图），会隐藏其他玩家 handCards，
+                //   导致 QixiSkill/TuxiSkill 等技能的 aiShouldActivate 检查 p.handCards.length 时失败，
+                //   与 ActionDecisionEngine._collectSkillCandidates（传 this.engine.gameState 字符串，
+                //   技能回退到 this.engine.players 拿到完整数据）的决策结果不一致，
+                //   造成"第一次决策发动 → 第二次决策取消 → 取消发动"的噪音日志。
+                //   getGameState(viewerId) 仅供客户端显示，AI 是服务端决策，应有完整信息。
+                const result = this.skillRegistry.aiShouldActivate(player, responseType, context, this.getGameState?.() || {});
                 return result?.activate === true;
             }
             return true;
@@ -3199,7 +3271,8 @@ export class GameEngine extends EventEmitter {
             // P0 修复：先问 aiShouldActivate，再问 aiPick
             if (responseType && this.skillRegistry?.hasPlayerSkill?.(player, responseType)) {
                 const context = { sourcePlayerId, ...extraEmitData };
-                const actResult = this.skillRegistry.aiShouldActivate(player, responseType, context, this.getGameState?.(player.id) || {});
+                // 修复（2026-07-09 Bug 6）：AI 决策用完整 gameState（不传 viewerId，详见 askSkillUse 注释）
+                const actResult = this.skillRegistry.aiShouldActivate(player, responseType, context, this.getGameState?.() || {});
                 if (!actResult?.activate) return emptyResult();
             }
             if (aiPick) {
@@ -3327,7 +3400,8 @@ export class GameEngine extends EventEmitter {
         if (player.isAI) {
             // P0 修复：若 responseType 对应玩家拥有的技能，先问 aiShouldActivate
             if (responseType && this.skillRegistry?.hasPlayerSkill?.(player, responseType)) {
-                const actResult = this.skillRegistry.aiShouldActivate(player, responseType, { ...emitData }, this.getGameState?.(player.id) || {});
+                // 修复（2026-07-09 Bug 6）：AI 决策用完整 gameState（不传 viewerId，详见 askSkillUse 注释）
+                const actResult = this.skillRegistry.aiShouldActivate(player, responseType, { ...emitData }, this.getGameState?.() || {});
                 if (!actResult?.activate) return null;
             }
             return await (aiChoice ? aiChoice() : null);
@@ -3459,28 +3533,28 @@ export class GameEngine extends EventEmitter {
             return { success: false, error: '无效的弃牌数据' };
         }
 
-        const removed = player.removeCards(cardIds);
-        if (!removed || removed.length === 0) {
+        // 第 29 批重构（2026-07-09）：改用统一入口 loseCardsFromHandAsync
+        //   旧实现：player.removeCards + discardCards 老接口，绕过统一入口
+        //   新实现：loseCardsFromHandAsync 统一处理 splice + 时点 + 日志 + emit
+        //   - reason='phase' → silentLog 默认 false（输出"弃置了N张牌"日志），避免重复
+        //   - destination='discard' → 内部移到弃牌堆 + 触发 afterCardDiscarded + emit cards_discarded
+        //   - 内部自动触发 cardLost_after（连营可正确触发）、handCardsChanged、afterHandCardLost
+        //   - 保留 callback/timer 清理逻辑（waitForDiscard 的 Promise resolve 依赖此机制）
+        const cardsToRemove = [];
+        for (const cid of cardIds) {
+            const card = player.handCards.find(c => c.key === cid || c.id === cid);
+            if (card) cardsToRemove.push(card);
+        }
+        if (cardsToRemove.length === 0) {
             return { success: false, error: '没有找到要弃置的牌' };
         }
-        await this.discardCards(removed, player);
 
-        this.log(`${this.getPlayerLogName(player)} 弃置了${removed.length}张牌`, 'card', {
-            playerId,
-            cardCount: removed.length,
-            cardIds: removed.map(c => c.id),
-            cardNames: removed.map(c => c.name)
-        });
-        this.emit('cards_discarded', {
-            playerId: player.id,
-            cardIds: removed.map(c => c.id),
-            cards: removed.map(c => ({ key: c.key, name: c.name, suit: c.suit, rank: c.rank }))
+        const removed = await this.loseCardsFromHandAsync(player, cardsToRemove, {
+            reason: 'phase',
+            destination: 'discard'
         });
 
-        if (player.handCards.length === 0) {
-            await this.triggerTiming('afterHandCardLost', { playerId: player.id, lostCount: removed.length });
-        }
-
+        // 保留 callback/timer 清理逻辑（waitForDiscard 的 Promise resolve 依赖此机制）
         const callback = this.discardCallbacks.get(playerId);
         if (callback) {
             this.discardCallbacks.delete(playerId);
@@ -3579,12 +3653,14 @@ export class GameEngine extends EventEmitter {
         // P45 修复：技能可通过设置 activateCtx.cancelled = true 取消发动
         // （如限一次命中、玩家取消 askSkillUse、超时、未选牌等提前 return 路径）
         if (activateCtx.cancelled) {
-            this.log(`${this.getPlayerLogName(player)} 取消发动【${this._getSkillDisplayName(skillId)}】`, 'skill', {
+            // 第 27 批修复（2026-07-09）：使用 Utils.formatCancelReason 将英文 ID 转换为中文
+            const rawReason = activateCtx.cancelReason || 'cancelled';
+            this.log(`${this.getPlayerLogName(player)} 取消发动【${this._getSkillDisplayName(skillId)}】(原因: ${Utils.formatCancelReason(rawReason)})`, 'skill', {
                 playerId,
                 skillId,
-                reason: activateCtx.cancelReason || 'cancelled'
+                reason: rawReason
             });
-            return { success: false, error: activateCtx.cancelReason || 'cancelled' };
+            return { success: false, error: rawReason };
         }
 
         // 技能可选择性通过 activateCtx.result 传回执行结果
@@ -3597,13 +3673,9 @@ export class GameEngine extends EventEmitter {
             }
         }
 
-        this.log(`${this.getPlayerLogName(player)} 发动【${this._getSkillDisplayName(skillId)}】`, 'skill', {
-            playerId,
-            skillId,
-            targetIds: targetIds || [],
-            result: result || {}
-        });
-
+        // 技能激活日志由技能类自行输出（含详细效果信息如目标/卡牌/手牌变化），
+        // 框架不再重复输出"发动【X】"日志，避免技能层和系统层重复记录。
+        // 仅保留 skill_activated 事件供客户端显示技能动画。
         this.emit('skill_activated', {
             playerId,
             skillId,
@@ -4195,25 +4267,26 @@ export class GameEngine extends EventEmitter {
 
     /**
      * 玩家主动发动技能时点（onActivateSkill，2026-06-10 新增）
-     * 路由到 SkillRegistry.dispatchTiming，由订阅该时点的技能类（如 KurouSkill）处理
+     *
+     * P50 修复（2026-07-08）：改为只调用 skillId 对应的技能实例。
+     * 之前用 dispatchTiming 遍历所有订阅 onActivateSkill 的技能实例，
+     * 导致未检查 ctx.skillId 守卫的技能类（如 JieyinSkill）在其他技能的
+     * activateSkill 中被错误执行，设置 ctx.cancelled=true，
+     * 产生"取消发动【丈八蛇矛】(原因: player_declined)"等跨技能干扰日志。
      *
      * 设计原则：
-     * - 这是"玩家主动发动技能"通用事件流，**不**区分具体技能
-     * - 订阅了该时点的技能类都会被调用，类内部判断 ctx.skillId 决定是否处理
-     * - 未来其他出牌阶段主动技（仁德/制衡/反间/离间/奇袭/青囊/集智/天义/结姻/枭姬）可挂此同一时点
+     * - onActivateSkill 是"玩家主动发动特定技能"事件，不是"广播给所有技能"事件
+     * - 只调用 skillId 对应的技能实例的 onActivateSkill 方法
+     * - 技能类不再需要在 onActivateSkill 开头检查 ctx.skillId（但保留守卫作为防御性编程）
      */
     async handleTimingOnActivateSkill(context) {
-        // 第 24 批（2026-06-12）：修复 this.engine 误用
-        // 原 const e = this.engine; — GameEngine 类实例上没有 engine 属性（engine 是其他子系统存的反向引用）
-        // 改为直接 this.skillRegistry
         const { player, skillId } = context;
         if (!player || player.isDead) return;
         if (!skillId) return;
 
-        // 路由到 SkillRegistry：只让订阅了 onActivateSkill 且拥有该技能实例的类处理
-        if (this.skillRegistry?.hasPlayerSkill(player, skillId)) {
-            await this.skillRegistry.dispatchTiming('onActivateSkill', context, player);
-        }
+        const skill = this.skillRegistry?.getPlayerSkill(player, skillId);
+        if (!skill || typeof skill.onActivateSkill !== 'function') return;
+        await skill.onActivateSkill(context, player);
     }
 
     async handleTimingPlayAfter(context) {
@@ -4298,14 +4371,19 @@ export class GameEngine extends EventEmitter {
 
         // 第 23 批（2026-06-12）：完全走 SkillRegistry（移除 skillMigration 守卫 + 旧 switch 循环）
         // dispatchTiming 内部自动遍历该玩家所有监听 afterDamage 的技能（fankui/ganglie/jianxiong/yiji/fangzhu/jiushi）
+        // 注意：若 target 自己拥有悲歌（如蔡文姬受杀伤害），此处已触发一次悲歌
         if (this.skillRegistry) {
             await this.skillRegistry.dispatchTiming('afterDamage', context, target);
         }
 
         // 悲歌：遍历所有玩家检查是否有"任意角色响应"型技能
+        // 第 36 批修复（2026-07-10）：跳过 target 自身，避免悲歌被触发两次
+        //   原问题：target 自己有悲歌时，第一次 dispatch 已触发悲歌，for 循环再次 dispatch 导致重复触发
+        //   修复：for 循环中跳过 target（p.id === target.id），只处理其他玩家的悲歌
         if (this.skillRegistry && (target.lastDamageCard?.key === 'sha' || target.lastDamageCard?.key === 'huosha' || target.lastDamageCard?.key === 'leisha')) {
             for (const p of this.players) {
                 if (p.isDead) continue;
+                if (p.id === target.id) continue;  // 跳过 target（已在上面 dispatch 中处理）
                 if (p.handCards.length === 0 && Object.values(p.equipments || {}).filter(e => e !== null).length === 0) continue;
                 if (!this.skillRegistry.hasPlayerSkill(p, 'beige')) continue;
                 await this.skillRegistry.dispatchTiming('afterDamage', { ...context, responder: p }, p);
@@ -4659,7 +4737,7 @@ export class GameEngine extends EventEmitter {
      * 名称保留是为了向后兼容 50+ 处调用；新代码建议使用 moveCardToDiscard 别名。
      */
     async discardCard(player, card, options = {}) {
-        const { reason = 'discard', from = 'auto' } = options;
+        const { reason = 'discard', from = 'auto', silentLog } = options;
 
         if (!card) return null;
 
@@ -4676,8 +4754,11 @@ export class GameEngine extends EventEmitter {
             }
         }
 
+        // 第 28 批修复（2026-07-09）：透传 silentLog 给 discardCardFromHand
+        // 修复架构根因：此前只透传 reason，导致调用方传入的 silentLog 被丢弃
+        // 影响：MengjinSkill/BeigeSkill 梅花分支的 silentLog: false 完全无效，弃牌日志缺失
         if (zone === 'hand') {
-            await this.discardCardFromHand(player, card, { reason });
+            await this.discardCardFromHand(player, card, { reason, silentLog });
         } else if (zone === 'equip') {
             await this.discardEquip(player, card, reason);
         } else if (zone === 'judge') {
@@ -4703,13 +4784,16 @@ export class GameEngine extends EventEmitter {
         // 第 5 批 Step 3（2026-06-10）卡牌转移系统：
         //   委托给 loseCardsFromHandAsync(destination='discard') — 内部自动移到弃牌堆 + 触发 afterCardDiscarded
         //   **不**再单独调 e.discardCards（避免重复 emit cards_discarded 和 afterCardDiscarded）
-        const { reason = 'discard' } = options;
+        // 第 28 批修复（2026-07-09）：透传 silentLog 给 loseCardsFromHandAsync
+        //   修复架构根因：此前只透传 reason，silentLog 被丢弃
+        const { reason = 'discard', silentLog } = options;
 
         if (!Array.isArray(cards)) cards = [cards];
 
         return await this.loseCardsFromHandAsync(player, cards, {
             reason,
-            destination: 'discard'
+            destination: 'discard',
+            silentLog
         });
     }
 
@@ -4941,6 +5025,10 @@ export class GameEngine extends EventEmitter {
      *   - skipTransferBefore: bool（默认 false）=true 时跳过 cardTransfer_before
      *   - skipHandCardsChanged: bool（默认 false）=true 时跳过 handCardsChanged（特殊场景如连环"换位"）
      *   - silent: bool（默认 false）=true 时不 emit cards_discarded 事件
+     *   - silentLog: bool（默认 = reason 不在弃牌类中）=true 时不输出人类可读日志
+     *     * 只有 reason 为 'discard'/'phase'/'phase_timeout'（真正"弃牌"）时默认输出"[Game card] xxx 弃置了N张牌"
+     *     * 使用/打出/给牌/夺牌（reason='use'/'play'/'give'/'take'）默认不输出
+     *     * 调用方可用 silentLog: true/false 显式覆盖（技能已有自己的日志时传 true 避免重复）
      * @returns {Array<Card>} 成功移除的牌（被取消的牌会从结果中剔除）
      */
     async loseCardsFromHandAsync(player, cards, options = {}) {
@@ -4955,7 +5043,12 @@ export class GameEngine extends EventEmitter {
             //   即只有 destination='discard' 时默认 emit cards_discarded
             //   其他情况（destination='hand'/'equip'/'judge'/'deck'/null）默认不 emit
             //   调用方可用 silent: true/false 显式覆盖
-            silent = (destination !== 'discard')
+            silent = (destination !== 'discard'),
+            // silentLog：控制人类可读日志（this.log）
+            //   默认基于 reason 判断：只有 'discard'/'phase'/'phase_timeout'（真正"弃牌"）时输出
+            //   使用/打出/给牌/夺牌（reason='use'/'play'/'give'/'take'/'lose' 等）默认不输出
+            //   调用方可用 silentLog: true/false 显式覆盖
+            silentLog = !['discard', 'phase', 'phase_timeout'].includes(reason)
         } = options;
 
         if (!player) return [];
@@ -5065,6 +5158,20 @@ export class GameEngine extends EventEmitter {
                     count: lost.length,
                     destination,
                     timestamp: Date.now()
+                });
+            }
+
+            // 6.5 人类可读日志 — 除非显式静默
+            //    默认只有 destination='discard'（真正"弃牌"）时输出
+            //    技能调用方若已有自己的"发动【xx】..."日志，传 silentLog: true 避免重复
+            if (!silentLog) {
+                this.log(`${this.getPlayerLogName(player)} 弃置了${lost.length}张牌：${lost.map(c => Utils.formatCard(c)).join('、')}`, 'card', {
+                    playerId: player.id,
+                    cardCount: lost.length,
+                    cardIds: lost.map(c => c.id),
+                    cardNames: lost.map(c => c.name),
+                    reason,
+                    destination
                 });
             }
 
@@ -5385,11 +5492,13 @@ export class GameEngine extends EventEmitter {
             isTie = true;
         }
 
-        await this.discardCard(initiator, initiatorCard, { reason: 'pindian' });
-        await this.discardCard(target, targetCard, { reason: 'pindian' });
-
+        // 先输出拼点牌日志，再弃置 — 保证 afterCardDiscarded 时点触发的日志在弃牌日志之后
+        // 第 35 批修复（2026-07-10）：日志移到 discardCard 之前
         this.log(`${this.getPlayerLogName(initiator)} 拼点牌：${SUIT_NAMES[initiatorCard.suit] || initiatorCard.suit}${initiatorCard.rank}（点数${initiatorRank}）`, 'battle');
         this.log(`${this.getPlayerLogName(target)} 拼点牌：${SUIT_NAMES[targetCard.suit] || targetCard.suit}${targetCard.rank}（点数${targetRank}）`, 'battle');
+
+        await this.discardCard(initiator, initiatorCard, { reason: 'pindian', silentLog: true });
+        await this.discardCard(target, targetCard, { reason: 'pindian', silentLog: true });
 
         if (isTie) {
             this.log(`${skillName}：双方点数相同，平局！`, 'system');

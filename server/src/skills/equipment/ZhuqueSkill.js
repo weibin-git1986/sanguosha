@@ -80,6 +80,9 @@ export class ZhuqueSkill extends EquipmentSkill {
             ctx.zhuqueConverted = true;
             ctx.useAs = 'huosha';
             ctx.convertedBy = 'zhuque';
+            // 转化为火杀后必须传递 element='fire'，否则 ShaUseSystem.execute
+            // 会从 additionalData.element || 'normal' 默认取 'normal'，导致火杀造成普通伤害
+            ctx.element = 'fire';
         }
     }
 

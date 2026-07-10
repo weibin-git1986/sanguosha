@@ -111,6 +111,24 @@ export class FangzhuSkill extends ActiveSkill {
         const target = e.getPlayer(targetResp.targetId);
         if (!target || target.isDead || target.id === self.id) return;
 
+        // 第 30 批修复（2026-07-10）：技能声明日志在效果之前输出（与 JizhiSkill 第 27 批修复一致）
+        // 摸牌细节由 drawCardsAsync 内部统一输出，翻面在声明后执行
+        e.log(`${e.getPlayerLogName(self)} 发动【放逐】，令${e.getPlayerLogName(target)}翻面`, 'skill', {
+            playerId: self.id,
+            skill: 'fangzhu',
+            targetId: target.id,
+            lostHp,
+            drawCount: lostHp
+        });
+
+        e.emit('skill_activated', {
+            playerId: self.id,
+            skillId: 'fangzhu',
+            targets: [target.id],
+            result: { success: true, triggered: true, flipped: !target.flipped, drawCount: lostHp },
+            timestamp: Date.now()
+        });
+
         // 4. 翻面
         target.flipped = !target.flipped;
         e.emit('player_flip', { playerId: target.id, flipped: target.flipped });
@@ -134,22 +152,6 @@ export class FangzhuSkill extends ActiveSkill {
                 timestamp: Date.now()
             });
         }
-
-        e.log(`${e.getPlayerLogName(self)} 发动【放逐】，${e.getPlayerLogName(target)}翻面并摸${lostHp}张牌`, 'skill', {
-            playerId: self.id,
-            skill: 'fangzhu',
-            targetId: target.id,
-            lostHp,
-            drawCount: lostHp
-        });
-
-        e.emit('skill_activated', {
-            playerId: self.id,
-            skillId: 'fangzhu',
-            targets: [target.id],
-            result: { success: true, triggered: true, flipped: target.flipped, drawCount: lostHp },
-            timestamp: Date.now()
-        });
     }
 
     /**

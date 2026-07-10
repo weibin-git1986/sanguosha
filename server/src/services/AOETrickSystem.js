@@ -61,7 +61,8 @@ export class AOETrickSystem {
                 total: totalTargets
             });
             if (isWuxieCancelled) {
-                e.log(`【${cardName}】对 ${e.getPlayerLogName(target)} 的效果被无懈可击抵消`, 'system');
+                // 第 31 批修复（2026-07-10）：移除冗余日志
+                // WuxieSystem 已输出"X 使用【无懈可击】抵消了【Y】对 Z 的效果"日志（含使用者），此处不再重复
                 await e.sleep(800);
                 continue;
             }
@@ -111,7 +112,7 @@ export class AOETrickSystem {
                 total: totalTargets
             });
             if (isWuxieCancelled) {
-                e.log(`【桃园结义】对 ${e.getPlayerLogName(target)} 的效果被无懈可击抵消`, 'system');
+                // 第 31 批修复（2026-07-10）：移除冗余日志（同万箭齐发/南蛮入侵）
                 await e.sleep(800);
                 continue;
             }

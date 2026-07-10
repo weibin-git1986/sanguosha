@@ -77,24 +77,25 @@ export class JizhiSkill extends ActiveSkill {
         // 4. 暗双将亮将
         e.checkAndRevealForSkill(player, '集智');
 
+        // 第 27 批修复（2026-07-09）：日志时序对齐 + 去重
+        // 原实现：先 drawCardsAsync（内部输出摸牌日志）后输出"发动【集智】，摸一张牌"
+        //   → 时序颠倒（摸牌日志在技能发动日志之前）+ 摸牌信息重复
+        // 修复：先输出"发动【集智】"日志，再 drawCardsAsync（摸牌日志由 drawCardsAsync 统一输出）
+        e.log(`${e.getPlayerLogName(player)} 发动【集智】`, 'skill', {
+            playerId: player.id,
+            skill: 'jizhi'
+        });
+        e.emit('skill_activated', {
+            playerId: player.id,
+            skillId: 'jizhi',
+            result: { success: true, triggered: true }
+        });
+
         // 5. 摸一张牌（P5 摸牌流程统一，2026-06-11：走 executeDraw 触发完整时点）
-        const drawResult = await e.drawCardsAsync(player, 1, {
+        await e.drawCardsAsync(player, 1, {
             phase: 'skill',
             reason: 'jizhi'
         });
-
-        if (drawResult.cards && drawResult.cards.length > 0) {
-            e.log(`${e.getPlayerLogName(player)} 发动【集智】，摸一张牌`, 'skill', {
-                playerId: player.id,
-                skill: 'jizhi'
-            });
-            e.emit('skill_activated', {
-                playerId: player.id,
-                skillId: 'jizhi',
-                result: { success: true, triggered: true, cardCount: drawResult.cards.length }
-            });
-            // drawCardsAsync 内部已 emit('card_draw')
-        }
     }
 
     /**

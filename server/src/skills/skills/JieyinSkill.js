@@ -34,6 +34,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { Utils } from '../../utils/Utils.js';
 
 export class JieyinSkill extends ActiveSkill {
     constructor(meta, engine) {
@@ -58,7 +59,7 @@ export class JieyinSkill extends ActiveSkill {
         const e = this.engine;
 
         // 1. 检查限制（出牌阶段限一次）
-        const limit = e.skillMigration?.jieyin !== false ? e.skillLimit : null;
+        const limit = e.skillLimit;
         if (limit && !limit.checkAndUse('jieyin', self.id)) {
             ctx.cancelled = true;
             ctx.cancelReason = 'already_used';
@@ -72,14 +73,13 @@ export class JieyinSkill extends ActiveSkill {
             return;
         }
 
-        // 3. 守卫：自己或至少一名已受伤男性队友存在
+        // 3. 守卫：至少一名已受伤男性角色存在（官方规则要求目标必须是已受伤的男性角色）
         const selfWounded = self.hp < self.maxHp;
-        // 修复 P0：原 woundedMaleAllies 未过滤敌我，AI 路径可能治疗敌方男性
         // 人类玩家路径：保留全部受伤男性（玩家可自选）；AI 路径在 aiPick 中过滤
         const woundedMaleAllies = e.players.filter(p =>
             !p.isDead && p.id !== self.id && p.gender === 'male' && p.hp < p.maxHp
         );
-        if (!selfWounded && woundedMaleAllies.length === 0) {
+        if (woundedMaleAllies.length === 0) {
             ctx.cancelled = true;
             ctx.cancelReason = 'no_target';
             return;
@@ -103,7 +103,18 @@ export class JieyinSkill extends ActiveSkill {
 
         // 5. 选目标（"已受伤的男性角色"，含自己）
         // P47 修复：客户端已收集目标时，直接用 ctx.targets?.[0]
+        // P50 修复：验证预选目标合法性（非男性/满血/敌人时重新选择，避免 cancel）
         let target = ctx.targets?.[0];
+        if (target) {
+            // 验证预选目标：必须是已受伤男性（或自己且已受伤）
+            const isSelf = target.id === self.id;
+            const validTarget = isSelf
+                ? self.hp < self.maxHp
+                : (target.gender === 'male' && target.hp < target.maxHp && !target.isDead);
+            if (!validTarget) {
+                target = null;  // 清空以走内部选择
+            }
+        }
         if (!target) {
             // P47 修复：联机模式下客户端已确认发动，若目标未传递则直接取消，不走询问流程
             // （客户端已 clearSkillState，不再等待询问，走 askAndPick 会超时导致技能取消）
@@ -218,40 +229,43 @@ export class JieyinSkill extends ActiveSkill {
 
         // 8. 弃 2 张手牌（走 P5 统一入口 loseCardsFromHandAsync）
         // P47 修复：暗双将亮将已由 activateSkill 入口统一处理，此处不再调用 checkAndRevealForSkill
+        // 第 27 批修复（2026-07-09）：
+        //   reason='jieyin' 不在 ['discard','phase','phase_timeout'] 中，silentLog 默认 true（静默）
+        //   原注释错误地认为"内部已输出弃牌日志"，实际被静默。
+        //   修复：下方汇总日志含弃牌明细，此处传 silentLog: true 避免重复
         const handBefore = self.handCards.length;
-        await e.loseCardsFromHandAsync(self, discarded, { reason: 'jieyin' });
-        e.log(`${e.getPlayerLogName(self)} 弃置了【${discarded.map(c => c.name).join('、')}】`, 'card', {
-            playerId: self.id,
-            handBefore
-        });
 
-        // 9. 双方各回复 1 点体力（统一调 HealSystem.healAsync）
-        //    第 31 批 P31b（2026-06-15）：不再硬编码 self.hp / target.hp = Math.min(...)
-        let healedCount = 0;
-        if (self.hp < self.maxHp) {
-            await e.healSystem.healAsync(self, self, 1, {
-                reason: 'jieyin',
-                skill: 'jieyin',
-                skipLog: true
-            });
-            healedCount++;
-        }
-        if (target.id !== self.id && target.hp < target.maxHp) {
-            await e.healSystem.healAsync(target, self, 1, {
-                reason: 'jieyin',
-                skill: 'jieyin',
-                skipLog: true
-            });
-            healedCount++;
-        }
-
-        // 10. 日志 + 事件
-        //     P45 修复：不再直接 emit skill_activated，改由 GameEngine.activateSkill 统一 emit
-        e.log(`${e.getPlayerLogName(self)} 发动【结姻】${healedCount > 0 ? `，${healedCount === 2 ? '双方各' : ''}回复1点体力` : ''}`, 'skill', {
+        // 9. 技能声明日志（在效果之前输出）
+        //    第 32 批修复（2026-07-10）：移除 skipLog: true，让 HealSystem 输出独立 [heal] 日志
+        //    第 32 批补丁（2026-07-10）：声明日志移到 healAsync 之前，避免回复日志先于技能声明日志
+        //    第 34 批修复（2026-07-10）：日志移到 loseCardsFromHandAsync 之前，保证落英等 afterCardDiscarded 时点触发的日志在弃牌日志之后
+        e.log(`${e.getPlayerLogName(self)} 发动【结姻】，弃置${discarded.map(c => Utils.formatCard(c)).join('、')}`, 'skill', {
             playerId: self.id,
             skill: 'jieyin',
             targetId: target.id
         });
+        await e.loseCardsFromHandAsync(self, discarded, { reason: 'jieyin', silentLog: true });
+
+        // 10. 双方各回复 1 点体力（统一调 HealSystem.healAsync）
+        //     第 31 批 P31b（2026-06-15）：不再硬编码 self.hp / target.hp = Math.min(...)
+        let selfHealed = false;
+        let targetHealed = false;
+        if (self.hp < self.maxHp) {
+            await e.healSystem.healAsync(self, self, 1, {
+                reason: 'jieyin',
+                skill: 'jieyin'
+            });
+            selfHealed = true;
+        }
+        if (target.id !== self.id && target.hp < target.maxHp) {
+            await e.healSystem.healAsync(target, self, 1, {
+                reason: 'jieyin',
+                skill: 'jieyin'
+            });
+            targetHealed = true;
+        }
+
+        const healedCount = (selfHealed ? 1 : 0) + (targetHealed ? 1 : 0);
         ctx.result = {
             success: true,
             triggered: true,
@@ -267,19 +281,40 @@ export class JieyinSkill extends ActiveSkill {
      */
     aiShouldActivate(player, context, gameState) {
         if (player.handCards.length < 2) return { activate: false, reason: 'not_enough_hand' };
-        // 迁移自 AIBrain.decideJieyin：自己 HP≥2 才发动（避免自损进濒死）
-        if (player.hp < 2) return { activate: false, reason: 'hp_too_low' };
-        const selfWounded = player.hp < player.maxHp;
-        // 修复 P0：原 woundedMaleAllies 未过滤敌我，可能治疗敌方男性
-        const woundedMaleAllies = (gameState.players || []).filter(p =>
+        // 直接从 engine 查询实时玩家状态（不依赖 gameState 序列化，serializeState 不含 gender 字段）
+        const alivePlayers = this.engine?.players || gameState?.players || [];
+        // AI 策略：只在有受伤男性队友时发动（onActivateSkill 的 aiPick 也仅治疗队友，避免治疗敌人）
+        const woundedMaleAllies = alivePlayers.filter(p =>
             !p.isDead && p.id !== player.id && p.gender === 'male' && p.hp < p.maxHp &&
             this.isAlly(player, p)
         );
-        if (!selfWounded && woundedMaleAllies.length === 0) {
-            return { activate: false, reason: 'no_target' };
+        if (woundedMaleAllies.length === 0) {
+            return { activate: false, reason: 'no_wounded_male_ally' };
         }
-        return { activate: true, reason: 'jieyin_smart' };
+        return { activate: true, reason: 'has_wounded_male_ally' };
     }
+
+    /**
+     * AI 选择目标：已受伤男性队友中 hp 最低者
+     *
+     * P50 修复：_buildSkillDecision 会调此方法预选目标。
+     * 之前缺少 aiSelectTarget，_buildSkillDecision 用通用兜底选目标（可能选到非男性/满血/敌人），
+     * 传给 onActivateSkill 后因 gender/hp 校验失败而 cancel，产生"取消发动【结姻】"日志。
+     *
+     * @returns {Player|null} 受伤男性队友，null = 无合法目标
+     */
+    aiSelectTarget(player, candidates, context, gameState) {
+        const alivePlayers = this.engine?.players || gameState?.players || [];
+        const woundedMaleAllies = alivePlayers.filter(p =>
+            !p.isDead && p.id !== player.id && p.gender === 'male' && p.hp < p.maxHp &&
+            this.isAlly(player, p)
+        );
+        if (woundedMaleAllies.length === 0) return null;
+        // 选 hp 最低者（最大化回复收益）
+        const minHp = Math.min(...woundedMaleAllies.map(p => p.hp));
+        return woundedMaleAllies.find(p => p.hp === minHp) || woundedMaleAllies[0];
+    }
+
 }
 
 export const JIEYIN_META = {

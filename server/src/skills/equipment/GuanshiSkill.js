@@ -30,6 +30,7 @@
  */
 
 import { EquipmentSkill, SKILL_SOURCES, SKILL_TYPES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { Utils } from '../../utils/Utils.js';
 
 export class GuanshiSkill extends EquipmentSkill {
     constructor(meta, engine) {
@@ -89,10 +90,14 @@ export class GuanshiSkill extends EquipmentSkill {
             gameState: e.getGameState?.()
         });
         const discarded = luoyingCards.map(c => c.toJSON ? c.toJSON() : c);
+        e.log(`${e.getPlayerLogName(player)} 发动【贯石斧】，弃置${luoyingCards.map(c => Utils.formatCard(c)).join('、')}强制命中`, 'skill', {
+            playerId: player.id,
+            skill: 'guanshi',
+            discardedCards: discarded
+        });
         for (const c of luoyingCards) {
-            await e.discardCard(player, c, { reason: 'guanshi' });
+            await e.discardCard(player, c, { reason: 'guanshi', silentLog: true });
         }
-        e.log(`${e.getPlayerLogName(player)} 发动【贯石斧】强制命中！`, 'skill');
         e.emit('equip_effect', {
             playerId: player.id,
             equip: '贯石斧',

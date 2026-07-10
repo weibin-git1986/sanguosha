@@ -121,8 +121,9 @@ export class QilinSkill extends EquipmentSkill {
 
         if (!discardHorse || !discardHorse.card) return;
 
-        await e.discardCard(target, discardHorse.card, { from: 'equip' });
+        // 第 35 批修复（2026-07-10）：日志移到 discardCard 之前，保证 afterCardDiscarded 时点触发的日志在弃牌日志之后
         e.log(`${e.getPlayerLogName(player)} 发动【麒麟弓】弃置了 ${e.getPlayerLogName(target)} 的${Utils.formatCard(discardHorse.card)}`, 'skill');
+        await e.discardCard(target, discardHorse.card, { from: 'equip', silentLog: true });
         e.emit('equip_effect', {
             playerId: player.id,
             equip: '麒麟弓',

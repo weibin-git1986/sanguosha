@@ -275,7 +275,8 @@ describe('法恩 (faen) - AI 决策', () => {
         e.players.push(chenqun);
 
         const skill = new FaenSkill(FAEN_META, e);
-        const result = await skill.aiShouldActivate(chenqun, { player: { id: 'p2' } }, e);
+        // askSkillUse 统一将目标玩家放入 ctx.target（由 extraEmitData.targetId 转换）
+        const result = await skill.aiShouldActivate(chenqun, { target: { id: 'p2' } }, e);
         expect(result.activate).toBe(true);
         expect(result.reason).toContain('faen');
     });
@@ -287,7 +288,7 @@ describe('法恩 (faen) - AI 决策', () => {
         e.players.push(chenqun);
 
         const skill = new FaenSkill(FAEN_META, e);
-        const result = await skill.aiShouldActivate(chenqun, { player: { id: 'p2' } }, e);
+        const result = await skill.aiShouldActivate(chenqun, { target: { id: 'p2' } }, e);
         expect(result.activate).toBe(false);
         expect(result.reason).toBe('target_is_enemy');
     });
@@ -298,7 +299,7 @@ describe('法恩 (faen) - AI 决策', () => {
         e.players.push(chenqun);
 
         const skill = new FaenSkill(FAEN_META, e);
-        const result = await skill.aiShouldActivate(chenqun, { player: { id: 'p2' } }, e);
+        const result = await skill.aiShouldActivate(chenqun, { target: { id: 'p2' } }, e);
         expect(result.activate).toBe(false);
     });
 

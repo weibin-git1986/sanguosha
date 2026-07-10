@@ -67,6 +67,8 @@ export class LianhuanSkill extends ActiveSkill {
     /** 连环转换条件：梅花牌（♣ club） */
     canConvert(card, player) {
         if (!card) return false;
+        // 官方规则对齐（2026-07-09 用户确认）：连环本身规则就支持将梅花铁索连环当铁索连环使用
+        // 不在基础接口过滤；如需避免 AI 浪费转换，应在 AI 决策（aiSelectCard）中过滤
         const suit = card.suit;
         // 兼容 suit 为字符串或对象两种情况
         const suitName = typeof suit === 'object' ? suit.name : suit;
@@ -144,32 +146,46 @@ export class LianhuanSkill extends ActiveSkill {
         // 4. 选择动作：使用 / 重铸
         //   - 默认决策：≥2 个未连环的敌对 → 使用；否则 → 重铸
         //   - 玩家可选：ctx.additionalData.actionType
+        // 修复（2026-07-09 Bug 6）：enemiesUnchained 必须用 aiBrain.isEnemy 过滤真实敌对角色，
+        //   与 aiShouldActivate / aiSelectTarget 保持一致。
+        //   原实现取所有其他玩家，当所有敌人均已横置但队友未横置时，
+        //   enemiesUnchained（含队友）≥2 → defaultAction='use'，
+        //   但 aiSelectTarget 用 isEnemy 过滤后无 verticalEnemies → 返回 null → 取消发动。
+        const aiBrainDef = e?.aiBrain;
         const enemiesUnchained = e.players.filter(p =>
-            !p.isDead && p.id !== player.id && !p.chained
+            !p.isDead && p.id !== player.id && !p.chained &&
+            aiBrainDef && aiBrainDef.isEnemy(player, p)
         );
         const defaultAction = enemiesUnchained.length >= 2 ? 'use' : 'recast';
 
         let actionType = ctx.additionalData?.actionType || defaultAction;
 
         if (!ctx.additionalData?.actionType) {
-            // 让玩家选择（如果同时可行）
-            const allowUse = true;  // 使用总是可行
-            const allowRecast = true;  // 重铸总是可行
-            if (allowUse && allowRecast) {
-                e.emit('response_required', {
-                    playerId: player.id,
-                    responseType: 'lianhuan_selectAction',
+            // 让玩家选择（使用 / 重铸，两者都可行）
+            // P50 修复：改用 requestPlayerChoice 统一入口
+            //   - requestPlayerChoice 对 AI 玩家直接调 aiChoice 回调返回，不走 waitForResponse
+            //   - 对人类玩家走 emit('response_required') + waitForResponse + parseResponse
+            //   - 之前直接 emit + waitForResponse 绕过了统一入口，AI 玩家不响应导致 actionType=undefined
+            const actionResp = await e.requestPlayerChoice(player, 'lianhuan_selectAction', {
+                emitData: {
                     reason: '【连环】：选择动作（使用 / 重铸）',
                     options: [
                         { id: 'use', label: '使用（对 1-2 名角色横置/解除横置）' },
                         { id: 'recast', label: '重铸（弃此牌+摸1张）' }
                     ],
-                    default: defaultAction,
-                    timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
-                });
-                const actionResp = await e.waitForResponse(player.id, 'lianhuan_selectAction', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
-                actionType = actionResp.action || actionResp.response || defaultAction;
-            }
+                    default: defaultAction
+                },
+                aiChoice: () => {
+                    // AI 策略：沿用 defaultAction（由 enemiesUnchained 数量决定）
+                    return { action: defaultAction };
+                },
+                parseResponse: (resp) => {
+                    const action = resp.action || resp.response;
+                    if (action === 'use' || action === 'recast') return { action };
+                    return { action: defaultAction, fallback: true };
+                }
+            });
+            actionType = actionResp?.action || defaultAction;
         }
 
         if (actionType === 'recast') {
@@ -183,6 +199,11 @@ export class LianhuanSkill extends ActiveSkill {
 
     /**
      * 重铸分支：弃铁索连环 + 摸1张牌
+     *
+     * 语义说明：
+     *   - 重铸是"弃此牌 + 摸1张"的简单动作，无需选目标
+     *   - 走 e.recastCardAsync 统一入口（内部处理弃牌 + 摸牌 + 事件）
+     *   - 不需要 requestPlayerChoice（无目标选择）
      */
     async _handleRecast(player, selectedCard, ctx, e) {
         e.log(`${e.getPlayerLogName(player)} 发动【连环】重铸${Utils.formatCard(selectedCard)}`, 'skill', {
@@ -206,6 +227,16 @@ export class LianhuanSkill extends ActiveSkill {
 
     /**
      * 使用分支：选 1-2 名角色横置/解除横置
+     *
+     * 目标选择流程：
+     *   1. 若 ctx.targets 已有（客户端预选 / AI 决策引擎预选）→ 直接用
+     *   2. 否则走 requestPlayerChoice 统一入口选目标：
+     *      - AI 玩家：requestPlayerChoice 直接调 aiChoice 回调（内部用 aiSelectTarget 选目标）
+     *      - 人类玩家：emit('response_required') + waitForResponse + parseResponse
+     *
+     * P50 修复：之前 AI 玩家走 emit + waitForResponse 绕过统一入口，
+     * AI 不响应 waitForResponse（lianhuan_selectTargets 不在 getAIResponse 处理列表）
+     * 导致返回空 targetIds → no_target_selected → 取消发动。
      */
     async _handleUse(player, selectedCard, ctx, e) {
         // 1. 选 1-2 名目标
@@ -220,17 +251,40 @@ export class LianhuanSkill extends ActiveSkill {
                 ctx.cancelReason = 'no_target';
                 return;
             }
-            e.emit('response_required', {
-                playerId: player.id,
-                responseType: 'lianhuan_selectTargets',
-                reason: '【连环】：选择 1-2 名角色（横置/解除横置，可对自己）',
-                availableTargets: validTargets.map(p => ({ id: p.id, name: p.name, chained: p.chained, isSelf: p.id === player.id })),
-                min: 1,
-                max: 2,
-                timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
+            // P50 修复：改用 requestPlayerChoice 统一入口（AI 走 aiChoice，人类走 waitForResponse）
+            const targetResp = await e.requestPlayerChoice(player, 'lianhuan_selectTargets', {
+                emitData: {
+                    reason: '【连环】：选择 1-2 名角色（横置/解除横置，可对自己）',
+                    availableTargets: validTargets.map(p => ({
+                        id: p.id, name: p.name,
+                        chained: p.chained, isSelf: p.id === player.id
+                    })),
+                    min: 1,
+                    max: 2
+                },
+                aiChoice: () => {
+                    // AI 策略：用 aiSelectTarget 选 1-2 个目标
+                    // 第一目标：竖置敌人优先（横置传导伤害） / 次选横置队友（解除）
+                    const first = this.aiSelectTarget(player, validTargets, ctx, e.getGameState?.(player.id) || {});
+                    if (!first) return { targetIds: [] };
+                    const targetIds = [first.id];
+                    // 第二目标：在剩余目标中再选一个（连环可选 1-2 名角色）
+                    const remaining = validTargets.filter(p => p.id !== first.id);
+                    if (remaining.length > 0) {
+                        const second = this.aiSelectTarget(player, remaining, ctx, e.getGameState?.(player.id) || {});
+                        if (second && second.id !== first.id) {
+                            targetIds.push(second.id);
+                        }
+                    }
+                    return { targetIds };
+                },
+                parseResponse: (resp) => {
+                    const targetIds = resp.targetIds || (resp.targetId ? [resp.targetId] : []);
+                    if (targetIds.length === 0) return { fallback: true };
+                    return { targetIds };
+                }
             });
-            const targetResp = await e.waitForResponse(player.id, 'lianhuan_selectTargets', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
-            const targetIds = targetResp.targetIds || (targetResp.targetId ? [targetResp.targetId] : []);
+            const targetIds = targetResp?.targetIds || [];
             targets = validTargets.filter(p => targetIds.includes(p.id));
         }
 
@@ -240,13 +294,7 @@ export class LianhuanSkill extends ActiveSkill {
             return;
         }
 
-        // 2. 弃源牌（统一走 loseCardsFromHandAsync，destination='discard'）
-        await e.loseCardsFromHandAsync(player, [selectedCard], {
-            reason: 'lianhuan',
-            destination: 'discard'
-        });
-
-        // 3. 构造虚拟卡（key='tiesuo'，不修改 selectedCard）
+        // 2. 构造虚拟卡（key='tiesuo'，不修改 selectedCard）
         const virtualCard = {
             key: 'tiesuo',
             name: '铁索连环',
@@ -262,13 +310,21 @@ export class LianhuanSkill extends ActiveSkill {
             }
         };
 
-        // 4. 复用 e.executeTiesuo 实现横置/解除横置 + 无懈可击
+        // 3. 先输出技能声明日志（在弃置之前）
+        //    第 35 批修复（2026-07-10）：日志移到 loseCardsFromHandAsync 之前，保证 afterCardDiscarded 时点触发的日志在弃牌日志之后
         e.log(`${e.getPlayerLogName(player)} 发动【连环】，将${Utils.formatCard(selectedCard)}当【铁索连环】对 ${targets.map(t => e.getPlayerLogName(t)).join('、')} 使用`, 'skill', {
             playerId: player.id,
             skill: 'lianhuan',
             actionType: 'use',
             targetIds: targets.map(t => t.id),
             sourceCard: virtualCard.originalCard
+        });
+
+        // 4. 弃源牌（统一走 loseCardsFromHandAsync，destination='discard'）
+        await e.loseCardsFromHandAsync(player, [selectedCard], {
+            reason: 'lianhuan',
+            destination: 'discard',
+            silentLog: true
         });
 
         const tiesuoResult = await e.trickSystem.executeTiesuo(player, targets, virtualCard);
@@ -302,7 +358,14 @@ export class LianhuanSkill extends ActiveSkill {
             return { activate: false, reason: 'no_club_card' };
         }
         const e = this.engine;
-        const enemies = e.players.filter(p => !p.isDead && p.id !== player.id);
+        // 修复（2026-07-09 Bug 6）：enemies 必须用 aiBrain.isEnemy 过滤实际敌对角色，
+        //   与 aiSelectTarget 保持一致。原实现用 `p.id !== player.id` 取所有其他玩家，
+        //   导致队友被计入 unchainedEnemies → aiShouldActivate 返回 'use'，
+        //   但 aiSelectTarget 用 isEnemy 过滤后无 verticalEnemies → 返回 null → 取消发动。
+        const aiBrain = e?.aiBrain;
+        const enemies = e.players.filter(p =>
+            !p.isDead && p.id !== player.id && aiBrain && aiBrain.isEnemy(player, p)
+        );
         const unchainedEnemies = enemies.filter(p => !p.chained);
         if (unchainedEnemies.length < 2) {
             return { activate: true, reason: 'recast_only', actionType: 'recast' };
@@ -330,11 +393,18 @@ export class LianhuanSkill extends ActiveSkill {
     }
 
     /**
-     * AI 选择卡牌（默认第一张可转换的梅花牌）
+     * AI 选择卡牌
+     * 官方规则对齐（2026-07-09 用户确认）：基础接口不过滤铁索连环，但 AI 决策应避免浪费转换
+     * 策略：优先选非铁索连环的梅花牌；若全是铁索连环则取首张（规则允许）
      */
     aiSelectCard(player, candidates, context, gameState) {
         const convertibleCards = this.getConvertibleCards(player);
-        return convertibleCards[0] || null;
+        if (convertibleCards.length === 0) return null;
+        // 优先选非铁索连环的梅花牌（避免浪费转换）
+        const nonTiesuo = convertibleCards.filter(c => c.key !== 'tiesuo');
+        if (nonTiesuo.length > 0) return nonTiesuo[0];
+        // 兜底：全是铁索连环时取首张（规则允许，但 AI 不应主动发动此场景）
+        return convertibleCards[0];
     }
 
     /**

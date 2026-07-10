@@ -96,6 +96,18 @@ export class DamageSystem {
 
         e.emit('damage_after', { targetId: target.id, sourceId: source?.id, amount, type, fromChain });
 
+        // 第 33 批修复（2026-07-10）：铁索连环传导伤害必须在死亡结算之前
+        // 官方规则：当横置角色受到属性伤害（火焰/雷电）时，伤害先传导给所有其他横置角色，
+        // 然后再进行死亡结算。原代码将传导放在死亡结算之后，导致：
+        //   1. 死亡玩家先弃牌，然后才传导伤害（时序错误）
+        //   2. 若死亡导致游戏结束，传导不会执行（逻辑错误）
+        if (!fromChain && wasChainedBeforeDeath && (type === 'fire' || type === 'thunder')) {
+            e.ignoreArmorInDamage.delete(source?.id);
+            await this.propagateChainDamage(target, source, amount, type);
+        }
+
+        if (e.gameState === 'ended') return { success: true, remainingHp: target.hp, gameEnded: true };
+
         if (target.hp <= 0) {
             await e.triggerTiming('onDying', { player: target, source });
             await e.rescueDyingAsync(target, source);
@@ -118,17 +130,11 @@ export class DamageSystem {
 
         if (e.gameState === 'ended') return { success: true, remainingHp: target.hp, gameEnded: true };
 
-        if (!fromChain && wasChainedBeforeDeath && (type === 'fire' || type === 'thunder')) {
-            e.ignoreArmorInDamage.delete(source?.id);
-            await this.propagateChainDamage(target, source, amount, type);
-        }
-
         return { success: true, remainingHp: target.hp };
     }
 
     async propagateChainDamage(originTarget, source, originalAmount, type) {
         const e = this.engine;
-        e.log('【铁索连环】传导伤害！', 'skill');
 
         // 第 19 批（2026-06-12）：铁索连环传导 — 解除横置改用 ChainStateSystem
         // 旧实现：直接 `originTarget.chained = false` + emit('chain_unbind')
@@ -150,6 +156,11 @@ export class DamageSystem {
                 orderedChained.push(player);
             }
         }
+
+        // 第 27 批修复（2026-07-09）：仅当存在其他横置角色时才输出传导日志
+        // 避免单一横置角色（仅 originTarget）时仍打印"传导伤害"的误导性日志
+        if (orderedChained.length === 0) return;
+        e.log('【铁索连环】传导伤害！', 'skill');
 
         for (const chained of orderedChained) {
             if (e.gameState === 'ended') return;
@@ -183,16 +194,20 @@ export class DamageSystem {
         throw new Error('DamageSystem.propagateChainDamageSync has been removed in Batch 20 (2026-06-12). Use DamageSystem.propagateChainDamage (async) instead.');
     }
 
-    loseHp(target, amount) {
+    loseHp(target, amount, options = {}) {
         const e = this.engine;
         if (target.isDead) return { success: false, error: '目标已死亡' };
-        if (e.gameState === 'ended') return { success: false, error: '游戏已结束' };
+        if (e.gameState === 'ended') return { success: false, error: '游戏已结束', gameEnded: true };
 
         target.hp -= amount;
 
-        e.log(`${e.getPlayerLogName(target)} 失去${amount}点体力，剩余体力${target.hp}`, 'damage', {
-            targetId: target.id, amount, currentHp: target.hp, type: 'loseHp'
-        });
+        // silentLog：由上层调用决定是否输出人类可读日志（与 loseCardsFromHandAsync 的 silentLog 接口对齐）
+        // 上层已提供上下文日志时传 silentLog=true 避免重复
+        if (!options.silentLog) {
+            e.log(`${e.getPlayerLogName(target)} 失去${amount}点体力，剩余体力${target.hp}`, 'damage', {
+                targetId: target.id, amount, currentHp: target.hp, type: 'loseHp'
+            });
+        }
 
         e.emit('lose_hp', { targetId: target.id, amount, currentHp: target.hp, maxHp: target.maxHp });
         e.triggerTimingSync('afterLoseHp', { target, amount });
@@ -209,16 +224,20 @@ export class DamageSystem {
         return { success: true, remainingHp: target.hp };
     }
 
-    async loseHpAsync(target, amount) {
+    async loseHpAsync(target, amount, options = {}) {
         const e = this.engine;
         if (target.isDead) return { success: false, error: '目标已死亡' };
-        if (e.gameState === 'ended') return { success: false, error: '游戏已结束' };
+        if (e.gameState === 'ended') return { success: false, error: '游戏已结束', gameEnded: true };
 
         target.hp -= amount;
 
-        e.log(`${e.getPlayerLogName(target)} 失去${amount}点体力，剩余体力${target.hp}`, 'damage', {
-            targetId: target.id, amount, currentHp: target.hp, type: 'loseHp'
-        });
+        // silentLog：由上层调用决定是否输出人类可读日志（与 loseCardsFromHandAsync 的 silentLog 接口对齐）
+        // 上层已提供上下文日志时传 silentLog=true 避免重复
+        if (!options.silentLog) {
+            e.log(`${e.getPlayerLogName(target)} 失去${amount}点体力，剩余体力${target.hp}`, 'damage', {
+                targetId: target.id, amount, currentHp: target.hp, type: 'loseHp'
+            });
+        }
 
         e.emit('lose_hp', { targetId: target.id, amount, currentHp: target.hp, maxHp: target.maxHp });
         e.triggerTimingSync('afterLoseHp', { target, amount });

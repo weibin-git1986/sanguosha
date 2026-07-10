@@ -57,6 +57,15 @@ function makeEngine(opts = {}) {
         deck: opts.deck || { draw: vi.fn(() => ({ key: 'sha', id: `c${Math.random()}` })) },
         askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
         loseCardsFromHandAsync: opts.loseCardsFromHandAsync || vi.fn().mockResolvedValue(undefined),
+        // 第 28 批修复（2026-07-09）：新增 drawCardsAsync mock（NiepanSkill 改用统一入口）
+        drawCardsAsync: opts.drawCardsAsync || vi.fn().mockImplementation((p, count) => {
+            const cards = [];
+            for (let i = 0; i < count; i++) {
+                cards.push({ key: 'sha', id: `draw_${i}_${Math.random()}` });
+            }
+            p.handCards.push(...cards);
+            return Promise.resolve({ drawn: count, cards, source: 'top', skipped: false });
+        }),
         gainCardsToHandAsync: opts.gainCardsToHandAsync || vi.fn().mockImplementation((p, cards) => {
             p.handCards.push(...cards);
             return Promise.resolve();
@@ -387,6 +396,7 @@ describe('NiepanSkill - 端到端：dispatchTiming("onDyingAskSpecialty") 模拟
         expect(player.flipped).toBe(false);
         expect(player.chained).toBe(false);
         expect(engine.loseCardsFromHandAsync).toHaveBeenCalled();
-        expect(engine.gainCardsToHandAsync).toHaveBeenCalled();
+        // 第 28 批修复（2026-07-09）：涅槃摸牌改用 drawCardsAsync 统一入口
+        expect(engine.drawCardsAsync).toHaveBeenCalledWith(player, 3, expect.objectContaining({ reason: 'niepan' }));
     });
 });

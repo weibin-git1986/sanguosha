@@ -89,8 +89,11 @@ export class JijiangSkill extends BaseSkill {
                 ctx.respondedBy = helper.id;
                 ctx.viaSkill = '激将';
                 ctx.convertedBy = response.convertedBy || undefined;
-                ctx._helper = helper;
-                ctx._virtualSha = {
+                // 第 25 批修复（2026-07-09）：字段名与 ShaResponseSystem 对齐
+                // 原代码用 _helper/_virtualSha（带下划线），但 ShaResponseSystem 读取 helper/virtualSha
+                //   导致日志"??? 帮忙出【杀】"——helper 为 null，getPlayerLogName 返回 ???
+                ctx.helper = helper;
+                ctx.virtualSha = {
                     key: 'sha',
                     name: '杀',
                     type: 'basic',

@@ -165,7 +165,7 @@ describe('MengjinSkill - onAfterShaDodged 发动流程', () => {
     it('发动 → 弃置所选牌', async () => {
         e.requestPlayerChoice = vi.fn().mockResolvedValue({ card: handCard });
         await new MengjinSkill(MENGJIN_META, e).onAfterShaDodged({ target, source }, source);
-        expect(e.discardCard).toHaveBeenCalledWith(target, handCard, { reason: 'mengjin' });
+        expect(e.discardCard).toHaveBeenCalledWith(target, handCard, { reason: 'mengjin', silentLog: true });
     });
 
     it('发动 → emit skill_activated', async () => {

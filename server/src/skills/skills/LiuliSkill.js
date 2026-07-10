@@ -145,14 +145,14 @@ export class LiuliSkill extends BaseSkill {
         }
         if (!discardCard) return;
 
-        // 弃牌
-        await this.engine.discardCard(player, discardCard, { reason: 'liuli' });
+        // 弃牌（先输出日志，再实际弃置 — 保证落英等 afterCardDiscarded 时点触发的日志在弃牌日志之后）
+        this.engine.log(`${player.name} 发动【流离】，弃置${Utils.formatCard(discardCard)}，将杀转移给 ${newTarget.name}`, 'skill');
+        await this.engine.discardCard(player, discardCard, { reason: 'liuli', silentLog: true });
 
         // 标记 context 为已重定向
         ctx.redirected = true;
         ctx.newTarget = newTarget;
 
-        this.engine.log(`${player.name} 发动【流离】，弃置${Utils.formatCard(discardCard)}，将杀转移给 ${newTarget.name}`, 'skill');
         this.engine.emit('skill_activated', {
             playerId: player.id,
             skillId: 'liuli',

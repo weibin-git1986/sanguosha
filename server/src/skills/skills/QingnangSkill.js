@@ -151,27 +151,28 @@ export class QingnangSkill extends ActiveSkill {
             return;
         }
 
-        // 5. 弃牌
-        // P47 修复：暗双将亮将已由 activateSkill 入口统一处理，此处不再调用 checkAndRevealForSkill
-        await e.discardCards([selectedCard], player, 'qingnang');
-
-        // 6. 目标回复1点体力（统一调 HealSystem.healAsync）
-        //    第 31 批 P31b（2026-06-15）：不再硬编码 target.hp = Math.min(...)
-        await e.healSystem.healAsync(target, player, 1, {
-            reason: 'qingnang',
-            skill: 'qingnang',
-            skipLog: true  // 保留下方统一 skill 日志
-        });
-
-        // 7. log + emit
-        //    注意：限一次的 recordSkillUsed 由 GameEngine.activateSkill 末尾统一兜底
-        //    本类内不调 recordSkillUsed，避免与兜底冲突导致 usedCount 翻倍
-        //    P45 修复：不再直接 emit skill_activated，改由 GameEngine.activateSkill 统一 emit
-        e.log(`${e.getPlayerLogName(player)} 发动【青囊】，弃${Utils.formatCard(selectedCard)}令 ${e.getPlayerLogName(target)} 回复1点体力`, 'skill', {
+        // 5. 技能声明日志（在弃置之前输出）
+        //    第 32 批修复（2026-07-10）：移除 skipLog: true，让 HealSystem 输出独立 [heal] 日志
+        //    第 35 批修复（2026-07-10）：日志移到 loseCardsFromHandAsync 之前，保证 afterCardDiscarded 时点触发的日志在弃牌日志之后
+        e.log(`${e.getPlayerLogName(player)} 发动【青囊】，弃置${Utils.formatCard(selectedCard)}`, 'skill', {
             playerId: player.id,
             skill: 'qingnang',
             targetId: target.id,
             discardedCard: selectedCard.toJSON ? selectedCard.toJSON() : { id: selectedCard.id, name: selectedCard.name }
+        });
+
+        // 6. 弃牌（统一走 loseCardsFromHandAsync 入口，确保从手牌移除 + 触发完整时点）
+        await e.loseCardsFromHandAsync(player, [selectedCard], {
+            reason: 'qingnang',
+            destination: 'discard',
+            silentLog: true
+        });
+
+        // 7. 目标回复1点体力（统一调 HealSystem.healAsync，输出 [heal] 日志）
+        //    第 31 批 P31b（2026-06-15）：不再硬编码 target.hp = Math.min(...)
+        await e.healSystem.healAsync(target, player, 1, {
+            reason: 'qingnang',
+            skill: 'qingnang'
         });
         ctx.result = {
             success: true,

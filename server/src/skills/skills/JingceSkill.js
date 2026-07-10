@@ -69,15 +69,9 @@ export class JingceSkill extends ActiveSkill {
         // 3. 暗双将亮将
         e.checkAndRevealForSkill(player, '精策');
 
-        // 4. 摸两张牌（P5 摸牌流程统一，2026-06-11：走 executeDraw 触发完整时点）
-        const drawResult = await e.drawCardsAsync(player, 2, {
-            phase: 'skill',
-            reason: 'jingce'
-        });
-        const drawn = drawResult.cards || [];
-
-        // 5. log + emit
-        e.log(`${e.getPlayerLogName(player)} 发动【精策】，摸${drawn.length}张牌（本回合使用${cardsUsedThisTurn}张牌，体力${player.hp}）`, 'skill', {
+        // 第 31 批修复（2026-07-10）：技能声明日志在效果之前输出（与 JizhiSkill 第 27 批修复一致）
+        // 摸牌细节由 drawCardsAsync 内部统一输出
+        e.log(`${e.getPlayerLogName(player)} 发动【精策】`, 'skill', {
             playerId: player.id,
             skill: 'jingce',
             cardsUsed: cardsUsedThisTurn
@@ -85,9 +79,15 @@ export class JingceSkill extends ActiveSkill {
         e.emit('skill_activated', {
             playerId: player.id,
             skillId: 'jingce',
-            result: { success: true, triggered: true, drawCount: drawn.length, drawnCards: drawn.map(c => c.toJSON ? c.toJSON() : c) }
+            result: { success: true, triggered: true, drawCount: 2 }
         });
-        // drawCardsAsync 内部已 emit('card_draw')
+
+        // 4. 摸两张牌（P5 摸牌流程统一，2026-06-11：走 executeDraw 触发完整时点）
+        const drawResult = await e.drawCardsAsync(player, 2, {
+            phase: 'skill',
+            reason: 'jingce'
+        });
+        const drawn = drawResult.cards || [];
     }
 
     /**

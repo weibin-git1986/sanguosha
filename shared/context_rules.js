@@ -90,6 +90,24 @@
             modifier: () => ({ playBonus: 1.5, reason: 'jiu_with_killable_target' })
         },
 
+        // ===== 酒满血降权 =====
+        // 官方规则：酒用于回血时需 HP < maxHp；满血时酒仅可作为杀的增强使用
+        // AI 决策：满血时大幅降低酒的出牌适用度（playFit 1.1 - 0.8 = 0.3，AVOID 级别）
+        // 与 jiu_with_killable_target 规则叠加：
+        //   - 满血 + 无击杀目标/无杀：0.3（几乎不出，避免满血浪费酒）
+        //   - 满血 + 有击杀目标且有杀：0.3 + 1.5 = 1.8（仍可用于杀增强）
+        {
+            id: 'jiu_full_hp_devalue',
+            cardKey: 'jiu',
+            priority: 3,
+            condition: (gameState, owner, context) => {
+                if (!owner) return false;
+                // 满血判定：HP 达到上限时酒无法回血，仅剩杀增强用途
+                return owner.hp >= owner.maxHp;
+            },
+            modifier: () => ({ playBonus: -0.8, reason: 'jiu_full_hp_devalue' })
+        },
+
         // ===== AOE 伤害类锦囊（考虑友军误伤）=====
         // 敌方低血目标多于友军低血目标时，AOE 伤害锦囊提权
         // 净收益 = 敌方低血(≤2)数 - 友军低血(≤2)数，>0 时按净收益提权

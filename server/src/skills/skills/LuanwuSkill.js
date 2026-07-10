@@ -28,6 +28,7 @@
 
 import { LimitedSkill, SKILL_SOURCES, SKILL_BEHAVIORS, SHA_KEYS } from '../BaseSkill.js';
 import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
+import { Utils } from '../../utils/Utils.js';
 
 export class LuanwuSkill extends LimitedSkill {
     constructor(meta, engine) {
@@ -101,14 +102,26 @@ export class LuanwuSkill extends LimitedSkill {
         // 6. 遍历其他角色
         const affectedPlayers = [];
         for (const p of otherPlayers) {
+            // 第 25 批修复（2026-07-09）：游戏结束后立即停止后续结算
+            // 原实现：主公死亡 → gameState='ended' 但循环继续对剩余角色造成伤害
+            // 修复：每次循环开始检查游戏状态，若已结束则 break
+            if (e.gameState === 'ended') {
+                e.log(`【乱武】游戏已结束，停止后续结算`, 'skill');
+                break;
+            }
             if (p.isDead) continue;
 
             // 6.1 找距离最近的目标（排除自己）
             const closestTargets = this._findClosestTargets(p, player);
             if (closestTargets.length === 0) {
                 // 场上只有自己(已死) → 失去1点体力
-                await e.loseHpAsync(p, 1);
-                e.log(`${e.getPlayerLogName(p)} 没有可作用的目标,失去1点体力`, 'damage');
+                // silentLog=true 避免 loseHpAsync 系统日志与上下文日志重复
+                const loseResult = await e.loseHpAsync(p, 1, { silentLog: true });
+                // 修复（2026-07-09）：loseHpAsync 因 isDead 提前返回时不应输出误导日志
+                if (!loseResult.success) {
+                    continue;
+                }
+                e.log(`${e.getPlayerLogName(p)} 没有可作用的目标,失去1点体力，剩余体力${loseResult.remainingHp}`, 'damage');
                 affectedPlayers.push({ playerId: p.id, action: 'lose_hp', reason: 'no_target' });
                 continue;
             }
@@ -148,21 +161,36 @@ export class LuanwuSkill extends LimitedSkill {
             const shaCard = (p.handCards || []).find(c => SHA_KEYS.includes(c.key));
             if (!shaCard) {
                 // **官方规则：无法如此做者失去1点体力（loseHpAsync，无来源）**
-                await e.loseHpAsync(p, 1);
-                e.log(`${e.getPlayerLogName(p)} 无法对 ${e.getPlayerLogName(target)} 使用【杀】,失去1点体力`, 'damage');
+                // silentLog=true 避免 loseHpAsync 系统日志与上下文日志重复
+                const loseResult = await e.loseHpAsync(p, 1, { silentLog: true });
+                // 修复（2026-07-09）：loseHpAsync 因 isDead 提前返回时不应输出"失去1点体力"误导日志
+                // 原实现：无论 loseResult.success 是否为 true 都输出"失去1点体力，剩余体力X"
+                //   导致死亡玩家仍显示"失去1点体力"（实际未扣血，loseResult.remainingHp 为 undefined）
+                if (!loseResult.success) {
+                    continue;
+                }
+                e.log(`${e.getPlayerLogName(p)} 无法对 ${e.getPlayerLogName(target)} 使用【杀】,失去1点体力，剩余体力${loseResult.remainingHp}`, 'damage');
                 affectedPlayers.push({ playerId: p.id, action: 'lose_hp', reason: 'no_sha', targetId: target.id });
                 continue;
             }
 
             // 6.4 有杀 → 出杀
-            e.log(`${e.getPlayerLogName(p)} 对 ${e.getPlayerLogName(target)} 使用了一张【杀】`, 'card');
+            // 修复（2026-07-09）：日志格式对齐统一标准，使用 Utils.formatCard 展示花色点数
+            // 原实现："X 对 Y 使用了一张【杀】"缺少花色点数，与标准"使用了（花色 点数）【杀】"不一致
+            e.log(`${e.getPlayerLogName(p)} 使用了${Utils.formatCard(shaCard)}，目标：${e.getPlayerLogName(target)}`, 'card', {
+                playerId: p.id, cardKey: 'sha', cardId: shaCard.id, source: 'luanwu'
+            });
             affectedPlayers.push({ playerId: p.id, action: 'sha', targetId: target.id, cardId: shaCard.id });
 
             try {
                 // 弃杀（统一入口）
+                // 修复（2026-07-09）：silentLog: true
+                //   上方已输出"使用了（花色 点数）【杀】，目标：XX"日志
+                //   loseCardsFromHandAsync 默认输出"弃置了1张牌"会误导玩家以为牌被弃置而非使用
                 await e.loseCardsFromHandAsync(p, [shaCard], {
                     reason: 'luanwu',
-                    destination: 'discard'
+                    destination: 'discard',
+                    silentLog: true
                 });
                 // 复用 e.executeSha 走标准闪/伤害流程
                 // 标记 isLuanwuSha 让 GameEngine 知道这是乱武强制出杀,不会回退给"乱武发动者"作为伤害来源

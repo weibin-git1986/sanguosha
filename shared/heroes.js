@@ -135,13 +135,13 @@ const _SHARED_HERO_DATABASE = {
         avatar: 'images/heroes/guojia.jpg',
         skillIds: ['tiandu', 'yiji']
     },
-    'xiahouyuan': {
-        id: 'xiahouyuan',
+    'xiahoudun': {
+        id: 'xiahoudun',
         name: '夏侯惇',
         faction: 'wei',
         gender: 'male',
         hp: 4,
-        avatar: 'images/heroes/xiahouchun.jpg',
+        avatar: 'images/heroes/xiahoudun.jpg',
         skillIds: ['ganglie']
     },
     'zhangliao': {

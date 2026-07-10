@@ -367,6 +367,9 @@ export class SkillRegistry {
      */
     async dispatchTiming(timing, context, player) {
         if (!player) return [];
+        // 第 25 批守卫（2026-07-09）：游戏结束后不再 dispatch 任何时点
+        // 设计：统一在时点入口拦截，避免技能类各自检查 gameState 漏检
+        if (this.engine?.gameState === 'ended') return [];
         const instanceMap = this._playerSkills.get(player.id);
         if (!instanceMap) return [];
         const methodName = this._timingToMethodName(timing);
@@ -605,7 +608,10 @@ export class SkillRegistry {
             case 'zhiheng':
                 return player.handCards.length > 0;
             case 'jieyin':
-                return player.handCards.length >= 2 && this.engine.getAlivePlayers().some(p => p.id !== player.id && p.hp < p.maxHp && p.gender === 'male');
+                // 结姻可治疗自己（自己受伤）或已受伤的男性角色
+                return player.handCards.length >= 2 &&
+                    (player.hp < player.maxHp ||
+                     this.engine.getAlivePlayers().some(p => p.id !== player.id && p.hp < p.maxHp && p.gender === 'male'));
             case 'niepan':
                 return player.hp <= 0;
             case 'dingpin':

@@ -66,12 +66,9 @@ export class FaenSkill extends ActiveSkill {
 
         if (useFaen) {
             e.checkAndRevealForSkill(self, '法恩');
-            // P5 摸牌流程统一（2026-06-11）：走 executeDraw 触发完整 6 个时点
-            await e.drawCardsAsync(target, 1, {
-                phase: 'skill',
-                reason: `faen_${type}`
-            });
-            e.log(`${e.getPlayerLogName(self)} 发动【法恩】，${e.getPlayerLogName(target)}摸一张牌`, 'skill', {
+            // 第 30 批修复（2026-07-10）：技能声明日志在效果之前输出（与 JizhiSkill 第 27 批修复一致）
+            // 摸牌细节由 drawCardsAsync 内部统一输出，此处不重复
+            e.log(`${e.getPlayerLogName(self)} 发动【法恩】`, 'skill', {
                 playerId: self.id,
                 skill: 'faen',
                 targetId: target.id,
@@ -82,25 +79,32 @@ export class FaenSkill extends ActiveSkill {
                 skillId: 'faen',
                 result: { success: true, triggered: true, faenType: type }
             });
+            // P5 摸牌流程统一（2026-06-11）：走 executeDraw 触发完整 6 个时点
+            await e.drawCardsAsync(target, 1, {
+                phase: 'skill',
+                reason: `faen_${type}`
+            });
         }
     }
 
     /**
      * AI 决策：法恩是否应该发动
-     * @returns {Promise<{activate: boolean, reason?: string}>}
+     * @returns {{activate: boolean, reason?: string}}
      */
-    async aiShouldActivate(player, ctx, engine) {
+    aiShouldActivate(player, ctx, engine) {
         // 玩家死亡时不能发动
         if (player.isDead) {
             return { activate: false, reason: 'self_dead' };
         }
-        // 无受影响角色时不发动
-        if (!ctx?.player) {
+        // askSkillUse 统一将目标玩家放入 ctx.target（由 extraEmitData.targetId 转换而来）
+        // 原 ctx?.player 字段不存在，导致法恩永远 0 触发
+        const target = ctx?.target;
+        if (!target) {
             return { activate: false, reason: 'no_target' };
         }
         // 修复 P0：原永远 true，未检查目标是否队友
         // 法恩触发场景通常是角色被翻面/横置，若目标是敌人则不应给其摸牌
-        if (!this.isAlly(player, ctx.player)) {
+        if (!this.isAlly(player, target)) {
             return { activate: false, reason: 'target_is_enemy' };
         }
         return { activate: true, reason: 'faen_smart' };

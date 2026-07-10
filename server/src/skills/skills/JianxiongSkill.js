@@ -89,7 +89,7 @@ export class JianxiongSkill extends ActiveSkill {
             // 5a. 转化牌场景：取所有转化牌
             const gainedCards = [];
             for (const srcCard of convertedCards) {
-                const gained = this._gainCardFromDiscardOrDirect(target, srcCard);
+                const gained = await this._gainCardFromDiscardOrDirect(target, srcCard);
                 if (gained) gainedCards.push(gained);
             }
             target.lastDamageSourceCards = null;
@@ -116,8 +116,8 @@ export class JianxiongSkill extends ActiveSkill {
             });
         } else {
             // 5b. 单张伤害牌场景：取 damageCard
-            const gained = this._gainCardFromDiscardOrDirect(target, damageCard);
-            e.log(`${e.getPlayerLogName(target)} 发动【奸雄】，获得造成伤害的牌`, 'skill', {
+            const gained = await this._gainCardFromDiscardOrDirect(target, damageCard);
+            e.log(`${e.getPlayerLogName(target)} 发动【奸雄】，获得造成伤害的${gained ? 1 : 0}张牌`, 'skill', {
                 playerId: target.id,
                 skill: 'jianxiong',
                 handBefore,
@@ -158,8 +158,13 @@ export class JianxiongSkill extends ActiveSkill {
     /**
      * 从弃牌堆找牌，找到则拿出并加入手牌；找不到直接给 player
      * 复用 executeJianxiong 的逻辑
+     *
+     * 第 28 批修复（2026-07-09）：
+     *   - 改用统一入口 gainCardsToHandAsync（旧 gainCardsAsync 已 deprecated 别名）
+     *   - 补充 await（原代码异步操作未等待，可能导致后续逻辑提前执行）
+     *   - 补充 options（reason/source 用于触发完整时点）
      */
-    _gainCardFromDiscardOrDirect(player, card) {
+    async _gainCardFromDiscardOrDirect(player, card) {
         const e = this.engine;
         if (!card) return null;
         // 先在弃牌堆找
@@ -168,12 +173,17 @@ export class JianxiongSkill extends ActiveSkill {
             if (idx !== -1) {
                 const found = e.deck.discardPile[idx];
                 e.deck.discardPile.splice(idx, 1);
-                e.gainCardsAsync(player, found);
+                await e.gainCardsToHandAsync(player, [found], {
+                    reason: 'jianxiong',
+                    source: 'discard'
+                });
                 return found;
             }
         }
         // 弃牌堆找不到，直接给
-        e.gainCardsAsync(player, card);
+        await e.gainCardsToHandAsync(player, [card], {
+            reason: 'jianxiong'
+        });
         return card;
     }
 

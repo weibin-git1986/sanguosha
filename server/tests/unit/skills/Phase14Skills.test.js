@@ -495,7 +495,7 @@ describe('乱武 (luanwu) - 发动流程', () => {
         // P2 有杀 → 出杀
         expect(executeSha).toHaveBeenCalled();
         // P3 无杀 → loseHpAsync（v2:98 P0 修复：旧实现错误用 dealDamageAsync）
-        expect(loseHpAsync).toHaveBeenCalledWith(others[1], 1);
+        expect(loseHpAsync).toHaveBeenCalledWith(others[1], 1, { silentLog: true });
     });
 
     it('v2:98 P0 修复 - 无杀者用 loseHpAsync 而不是 dealDamageAsync', async () => {
@@ -525,9 +525,9 @@ describe('乱武 (luanwu) - 发动流程', () => {
         await s.onActivateSkill(ctx, jiaxu);
         // 所有人无杀 → 全部 loseHpAsync，校验调用顺序
         expect(loseHpAsync).toHaveBeenCalledTimes(3);
-        expect(loseHpAsync).toHaveBeenNthCalledWith(1, p4, 1);
-        expect(loseHpAsync).toHaveBeenNthCalledWith(2, p2, 1);
-        expect(loseHpAsync).toHaveBeenNthCalledWith(3, p3, 1);
+        expect(loseHpAsync).toHaveBeenNthCalledWith(1, p4, 1, { silentLog: true });
+        expect(loseHpAsync).toHaveBeenNthCalledWith(2, p2, 1, { silentLog: true });
+        expect(loseHpAsync).toHaveBeenNthCalledWith(3, p3, 1, { silentLog: true });
     });
 
     it('限定技已用 → 不发动', async () => {
@@ -649,7 +649,7 @@ describe('灭计 (mieji) - target 自己选弃牌', () => {
         const s = new MiejiSkill(MIEJI_META, e);
         const ctx = { skillId: 'mieji', additionalData: { cardId: lirui.handCards[0].id } };
         await s.onActivateSkill(ctx, lirui);
-        expect(discardCard).toHaveBeenCalledWith(target, discardedCard, { reason: 'mieji' });
+        expect(discardCard).toHaveBeenCalledWith(target, discardedCard, { reason: 'mieji', silentLog: true });
         expect(gainCardsToHandAsync).toHaveBeenCalledWith(lirui, [discardedCard], expect.objectContaining({ reason: 'mieji' }));
     });
 
@@ -670,7 +670,7 @@ describe('灭计 (mieji) - target 自己选弃牌', () => {
         const result = await s.onActivateSkill(ctx, lirui);
         expect(result.success).toBe(true);
         // target 选了自己的武器
-        expect(discardCard).toHaveBeenCalledWith(target, target.equipments.weapon, { reason: 'mieji' });
+        expect(discardCard).toHaveBeenCalledWith(target, target.equipments.weapon, { reason: 'mieji', silentLog: true });
     });
 });
 

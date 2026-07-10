@@ -99,7 +99,13 @@
         jiu:      {
             effectValue: 1.1, playFit: 1.1, keepFit: 1.1,
             keepDiminishing: [1.0, 0.5, 0.2, 0.1],   // 酒递减：第2张后组合机会降低
-            effectType: 'buff'                         // 酒是自身增益效果
+            effectType: 'buff',                        // 酒是自身增益效果
+            // 修复（2026-07-09）：酒仅作为【杀】的前置牌使用（prePlay 机制），
+            //   不应被智能决策引擎作为独立卡牌选中（酒的唯一作用是 buff 下一张杀）。
+            //   AI 出牌阶段选杀时会通过 prePlayDependencies 自动先出酒。
+            //   标记 onlyAsPrePlay 后 _collectCardCandidates 跳过此卡，
+            //   避免智能引擎选中酒但后续不使用杀导致酒 buff 浪费。
+            onlyAsPrePlay: true
         },
 
         // ===== 即时锦囊 - 摸牌类 =====

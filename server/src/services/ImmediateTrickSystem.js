@@ -50,8 +50,7 @@ export class ImmediateTrickSystem {
             reason: 'wuzhong'
         });
         const cards = result.cards;
-        // 仅输出效果（使用 log 已由 useCard 统一入口输出，此处不重复）
-        e.log(`${e.getPlayerLogName(player)} 摸了${cards.length}张牌（无中生有）`, 'card', { playerId: player.id, cardKey: 'wuzhong', drawCount: cards.length });
+        // 摸牌日志由 drawCardsAsync 统一输出（含手牌变化），此处不再重复记录
         return { success: true, cards: cards.map(c => c.toJSON ? c.toJSON() : c) };
     }
 
@@ -85,8 +84,11 @@ export class ImmediateTrickSystem {
         }
 
         if (cardInfo) {
-            await e.removeCardFromTarget(target, cardInfo);
+            // 第 30 批修复（2026-07-10）：日志在移除卡牌之前输出
+            // 原问题：removeCardFromTarget 移除装备时触发白银狮子等效果（heal 日志先出），
+            //   导致过河拆桥的 [card] 日志在 heal 日志之后，时序颠倒
             e.log(`${e.getPlayerLogName(player)} 对 ${e.getPlayerLogName(target)} 使用【过河拆桥】弃置了${cardInfo.zone === 'hand' ? '手牌' : cardInfo.zone === 'equip' ? '装备' : '判定牌'}${Utils.formatCard(cardInfo.card)}`, 'card');
+            await e.removeCardFromTarget(target, cardInfo);
             e.emit('card_removed', { targetId: target.id, cardId: cardInfo.cardId, card: cardInfo.card.toJSON ? cardInfo.card.toJSON() : cardInfo.card, zone: cardInfo.zone, gameState: e.getGameState() });
             return { success: true, discarded: cardInfo.card.toJSON ? cardInfo.card.toJSON() : cardInfo.card };
         }
@@ -120,8 +122,9 @@ export class ImmediateTrickSystem {
         }
 
         if (cardInfo) {
-            await e.takeCardFromPlayer(target, cardInfo.card, player, { reason: 'shunshou' });
+            // 第 30 批修复（2026-07-10）：日志在移除卡牌之前输出（同过河拆桥修复）
             e.log(`${e.getPlayerLogName(player)} 对 ${e.getPlayerLogName(target)} 使用【顺手牵羊】获得了${cardInfo.zone === 'hand' ? '手牌' : cardInfo.zone === 'equip' ? '装备' : '判定牌'}${Utils.formatCard(cardInfo.card)}`, 'card');
+            await e.takeCardFromPlayer(target, cardInfo.card, player, { reason: 'shunshou' });
             e.emit('card_stolen', { sourceId: player.id, targetId: target.id, cardId: cardInfo.cardId, zone: cardInfo.zone, gameState: e.getGameState() });
             return { success: true, gained: cardInfo.card.toJSON ? cardInfo.card.toJSON() : cardInfo.card };
         }
@@ -239,7 +242,9 @@ export class ImmediateTrickSystem {
             responseType: 'huogong_match',
             reason: `火攻：${target.name}展示了${suitIcon}花色，是否弃置一张${suitNameCN}花色手牌？`,
             extraEmitData: {
-                sourcePlayerId: target.id,
+                // 第 27 批修复（2026-07-09）：sourcePlayerId 应为使用方（player），不是展示方（target）
+                // 原实现设为 target.id 导致客户端误判动作来源
+                sourcePlayerId: player.id,
                 shownCard: shownCardData
             },
             aiDecide: async () => {
@@ -263,12 +268,15 @@ export class ImmediateTrickSystem {
         }
 
         if (matchCard) {
-            await e.discardCard(player, matchCard, { reason: 'huogong' });
-            e.log(`${e.getPlayerLogName(player)} 弃置了${suitNameCN}花色手牌，火攻生效`, 'card');
+            // 先输出日志，再实际弃置 — 保证落英等 afterCardDiscarded 时点触发的日志在弃牌日志之后
+            // 第 27 批修复（2026-07-09）：日志补充 target 信息，明确火攻对象
+            // 第 35 批修复（2026-07-10）：日志移到 discardCard 之前，保证 afterCardDiscarded 时点触发的日志在弃牌日志之后
+            e.log(`${e.getPlayerLogName(player)} 弃置${Utils.formatCard(matchCard)}，对 ${e.getPlayerLogName(target)} 火攻生效`, 'card', { playerId: player.id, targetId: target.id, cardKey: 'huogong' });
+            await e.discardCard(player, matchCard, { reason: 'huogong', silentLog: true });
             await e.dealDamageAsync(target, player, 1, 'fire', false, card);
             return { success: true, effective: true };
         } else {
-            e.log(`${e.getPlayerLogName(player)} 未弃置${suitNameCN}花色手牌，火攻无效`, 'card');
+            e.log(`${e.getPlayerLogName(player)} 未弃置${suitNameCN}花色手牌，对 ${e.getPlayerLogName(target)} 火攻无效`, 'card', { playerId: player.id, targetId: target.id, cardKey: 'huogong' });
             return { success: true, effective: false };
         }
     }
@@ -301,7 +309,7 @@ export class ImmediateTrickSystem {
                 total: totalTiesuoTargets
             });
             if (isWuxieCancelled) {
-                e.log(`【铁索连环】对 ${e.getPlayerLogName(target)} 的效果被无懈可击抵消`, 'system');
+                // 第 31 批修复（2026-07-10）：移除冗余日志（WuxieSystem 已输出含使用者的抵消日志）
                 await e.sleep(800);
                 continue;
             }
@@ -359,7 +367,7 @@ export class ImmediateTrickSystem {
                 total: totalWuguTargets
             });
             if (isWuxieCancelled) {
-                e.log(`【五谷丰登】对 ${e.getPlayerLogName(player)} 的效果被无懈可击抵消`, 'system');
+                // 第 31 批修复（2026-07-10）：移除冗余日志（同铁索连环）
                 await e.sleep(800);
                 continue;
             }
@@ -495,7 +503,10 @@ export class ImmediateTrickSystem {
             }
         }
 
-        e.log(`${e.getPlayerLogName(player)} 对 ${e.getPlayerLogName(targetA)} 使用【借刀杀人】，指定 ${e.getPlayerLogName(targetB)} 为攻击目标`, 'card', { playerId: player.id, targetId: targetA.id, cardKey: 'jiedao' });
+        // 第 27 批修复（2026-07-09）：简化日志，避免与 useCard 入口日志重复 targetA
+        // useCard 入口已输出"使用了（花色 点数）【借刀杀人】，目标：targetA"
+        // 此处只需补充 targetB 信息
+        e.log(`${e.getPlayerLogName(player)} 指定 ${e.getPlayerLogName(targetB)} 为攻击目标`, 'card', { playerId: player.id, targetId: targetB.id, cardKey: 'jiedao' });
 
         // 统一路径：让 targetA 出杀（AI 自动选/人类弹窗）
         // targetA 出的杀是"使用杀流程"（executeSha），不是"响应杀流程"（executeShaResponse）
@@ -585,11 +596,15 @@ export class ImmediateTrickSystem {
                 }))
             };
 
-            // 从手牌移除 2 张源牌并弃置
-            for (const card of combineCards) {
-                targetA.handCards = targetA.handCards.filter(c => c.id !== card.id);
-            }
-            await e.discardCards(combineCards, targetA, 'use');
+            // 从手牌移除 2 张源牌并进弃牌堆（走统一入口 loseCardsFromHandAsync）
+            // 第 29 批重构（2026-07-09）：改用统一入口，触发完整时点（连营可正确触发）
+            //   - silent:true 避免 emit cards_discarded（"使用"场景，非真正"弃牌"）
+            //   - silentLog 默认 true（reason='use'），与上层技能日志不重复
+            await e.loseCardsFromHandAsync(targetA, combineCards, {
+                reason: 'use',
+                destination: 'discard',
+                silent: true
+            });
 
             const skillName = convertedBy ? (e.skillRegistry?.getPlayerSkill?.(targetA, convertedBy)?.name || convertedBy) : null;
             if (skillName) {
@@ -643,8 +658,15 @@ export class ImmediateTrickSystem {
             e.log(`${e.getPlayerLogName(targetA)} 发动【${skillName}】，将${Utils.formatCard(shaCard)}当【杀】使用（借刀杀人）`, 'skill', {
                 playerId: targetA.id, skillId: convertedBy, useAs: 'sha'
             });
-        } else {
+            // 第 28 批修复（2026-07-09）：补充目标使用日志，与合牌模式（line 616）对齐
             e.log(`${e.getPlayerLogName(targetA)} 对 ${e.getPlayerLogName(targetB)} 使用【杀】（借刀杀人）`, 'card');
+            // 第 30 批修复（2026-07-10）：设置 effectiveName 供下游 ShanResponseSystem 使用
+            // 原问题：借刀杀人转化路径不走 executeUseCard，shaCard.effectiveName 未设置，
+            //   导致 ShanResponseSystem 响应日志显示原始牌名（如"闪"）而非"杀"
+            shaCard.effectiveName = '杀';
+        } else {
+            // 第 30 批修复（2026-07-10）：使用实际牌名（雷杀/火杀/杀），与 ShanResponseSystem 响应日志一致
+            e.log(`${e.getPlayerLogName(targetA)} 对 ${e.getPlayerLogName(targetB)} 使用【${shaCard.name}】（借刀杀人）`, 'card');
         }
 
         // 调用 executeSha 走完整的"使用杀流程"：杀使用时点 + 闪响应（targetB 走 executeShanResponse）+ 杀抵消后时点 + 伤害

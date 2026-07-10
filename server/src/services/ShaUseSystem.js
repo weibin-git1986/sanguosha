@@ -105,7 +105,11 @@ export class ShaUseSystem {
             target,
             card: shaCard,
             cardColor: additionalData.cardColor,
-            damageElement: additionalData.element || 'normal',
+            // 修复（2026-07-09）：伤害类型推导与 executeCardEffect（GameEngine.js:1820）对齐
+            //   顺序：转化显式值(additionalData.element) > 卡牌自带 element(shaCard.element) > 兜底 'normal'
+            //   原实现仅 additionalData.element || 'normal'，导致绕过 executeCardEffect 直接调
+            //   executeSha 的路径（乱武 LuanwuSkill / 借刀杀人 ImmediateTrickSystem）丢失火杀/雷杀类型
+            damageElement: additionalData.element || shaCard?.element || 'normal',
             ignoreArmor: false,
             unblockable: false,
             autoDodged: false
@@ -177,7 +181,7 @@ export class ShaUseSystem {
                         const skillInstance = convertedBy ? e.skillRegistry?.getPlayerSkill(attacker, convertedBy) : null;
                         const skillName = skillInstance?.name || convertedBy || '合牌';
 
-                        e.log(`${e.getPlayerLogName(attacker)} 发动【青龙偃月刀】+【${skillName}】继续出杀！`, 'skill');
+                        e.log(`${e.getPlayerLogName(attacker)} 发动【青龙偃月刀】继续出杀！目标：${e.getPlayerLogName(target)}`, 'skill');
                         e.emit('equip_effect', { playerId: attacker.id, equip: '青龙偃月刀', message: '青龙偃月刀：合牌续杀' });
 
                         if (convertedBy) {
@@ -205,11 +209,15 @@ export class ShaUseSystem {
                             }))
                         };
 
-                        // 从手牌中移除 2 张源牌并弃置
-                        for (const card of continueCards) {
-                            attacker.handCards = attacker.handCards.filter(c => c.id !== card.id);
-                        }
-                        await e.discardCards(continueCards, attacker, 'use');
+                        // 从手牌中移除 2 张源牌并进弃牌堆（走统一入口 loseCardsFromHandAsync）
+                        // 第 29 批重构（2026-07-09）：改用统一入口，触发完整时点（连营可正确触发）
+                        //   - silent:true 避免 emit cards_discarded（"使用"场景，非真正"弃牌"）
+                        //   - silentLog 默认 true（reason='use'），与上层技能日志不重复
+                        await e.loseCardsFromHandAsync(attacker, continueCards, {
+                            reason: 'use',
+                            destination: 'discard',
+                            silent: true
+                        });
 
                         // 续杀走完整杀结算流程
                         await e.executeSha(attacker, target, {
@@ -226,7 +234,7 @@ export class ShaUseSystem {
                 if (continueCard) {
                     const convertedBy = afterShaCtx.continueShaConvertedBy || null;
 
-                    e.log(`${e.getPlayerLogName(attacker)} 发动【青龙偃月刀】继续出杀！`, 'skill');
+                    e.log(`${e.getPlayerLogName(attacker)} 发动【青龙偃月刀】继续出杀！目标：${e.getPlayerLogName(target)}`, 'skill');
                     e.emit('equip_effect', { playerId: attacker.id, equip: '青龙偃月刀', message: '青龙偃月刀：继续出杀' });
 
                     // 如果有转换（convertedBy 来自 QinglongSkill 通过 getAvailableShaCards 反查），

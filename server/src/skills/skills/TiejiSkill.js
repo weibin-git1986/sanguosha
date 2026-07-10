@@ -109,14 +109,15 @@ export class TiejiSkill extends ActiveSkill {
 
         if (isRed) {
             context.responded = false;
-            context.reason = 'tieqi';
-            e.log(
-                `【铁骑】判定结果为红色，${e.getPlayerLogName(target)} 不能使用【闪】！`,
-                'skill',
-                { playerId: sourcePlayer.id, skill: 'tieqi' }
-            );
+            // 第 24 批修复（2026-07-09）：reason 用中文名，避免日志暴露英文 ID 'tieqi'
+            context.reason = '铁骑';
+            // 第 27 批修复（2026-07-09）：移除"不能使用闪"日志，避免与 ShanResponseSystem 的
+            // "不可响应【杀】（铁骑）"日志重复。ShanResponseSystem 统一输出不可响应日志。
+            // 此处只设置 responded=false + reason，ShanResponseSystem 会输出完整日志。
         } else {
-            e.log(`【铁骑】判定结果为黑色，效果未触发`, 'system');
+            // 修复（2026-07-09）：避免与 JudgeSystem 判定结果日志重复
+            // JudgeSystem 已输出"【铁骑】判定结果：未通过"，此处不再重复输出判定结果
+            // 红色时保留效果日志（明确告知"不能使用闪"），黑色时无需额外说明
         }
     }
 
@@ -140,6 +141,20 @@ export class TiejiSkill extends ActiveSkill {
      */
     aiSelectTarget(player, candidates, context, gameState) {
         return null;
+    }
+
+    /**
+     * 判定生效判定钩子（第 25 批 2026-07-09）
+     *
+     * 铁骑规则：判定结果为红色（红桃/方块）→ 生效（令目标不可出闪）
+     *
+     * @param {object} judgeCard - 判定牌对象（含 key/name）
+     * @param {object} resultCard - 判定结果牌
+     * @returns {boolean|null} true=红色生效 / false=黑色未生效 / null=非铁骑判定
+     */
+    checkJudgeEffectiveness(judgeCard, resultCard) {
+        if (judgeCard?.key !== 'tieji') return null;
+        return resultCard?.suit === 'heart' || resultCard?.suit === 'diamond';
     }
 }
 

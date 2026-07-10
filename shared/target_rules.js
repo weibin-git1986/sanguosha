@@ -428,6 +428,87 @@
                 return isShaCard(context?.card);
             },
             modifier: () => ({ playBonus: -0.5, reason: 'bagua_sha' })
+        },
+
+        // ============================================
+        // ===== AOE 伤害类锦囊的目标价值（南蛮入侵/万箭齐发） =====
+        // ============================================
+        // 源自旧 evaluateAOE 的规则点：
+        //   - 低血队友（hp≤2）受伤可能直接死亡 → 大幅降权
+        //   - 低血敌人（hp≤2）受伤可能直接击杀 → 提权
+        // 这些是 per-target 规则，AOE 累加时通过 _evaluateCardNetValue 自动生效
+        // 注：source-side 整体局势判断（敌人数对比、自己无响应等）属于 context_rules 范畴
+
+        // 南蛮入侵对低血量队友降权（避免误杀友军）
+        {
+            id: 'nanman_target_low_hp_ally',
+            cardKey: 'nanman',
+            priority: 9,
+            condition: (target, gameState, context) => {
+                if (!isAlly(context?.owner, target)) return false;
+                return target && target.hp <= 2;
+            },
+            modifier: () => ({ playBonus: -1.5, reason: 'nanman_target_low_hp_ally' })
+        },
+        // 万箭齐发对低血量队友降权（避免误杀友军）
+        {
+            id: 'wanjian_target_low_hp_ally',
+            cardKey: 'wanjian',
+            priority: 9,
+            condition: (target, gameState, context) => {
+                if (!isAlly(context?.owner, target)) return false;
+                return target && target.hp <= 2;
+            },
+            modifier: () => ({ playBonus: -1.5, reason: 'wanjian_target_low_hp_ally' })
+        },
+        // 南蛮入侵对低血量敌人提权（可能直接击杀）
+        {
+            id: 'nanman_target_low_hp_enemy',
+            cardKey: 'nanman',
+            priority: 7,
+            condition: (target, gameState, context) => {
+                if (!isEnemy(context?.owner, target)) return false;
+                return target && target.hp <= 2;
+            },
+            modifier: () => ({ playBonus: 1.0, reason: 'nanman_target_low_hp_enemy' })
+        },
+        // 万箭齐发对低血量敌人提权（可能直接击杀）
+        {
+            id: 'wanjian_target_low_hp_enemy',
+            cardKey: 'wanjian',
+            priority: 7,
+            condition: (target, gameState, context) => {
+                if (!isEnemy(context?.owner, target)) return false;
+                return target && target.hp <= 2;
+            },
+            modifier: () => ({ playBonus: 1.0, reason: 'wanjian_target_low_hp_enemy' })
+        },
+
+        // ============================================
+        // ===== 桃园结义的目标价值 =====
+        // ============================================
+        // 源自旧 evaluateTaoyuan 的规则点：
+        //   - 满血目标无治疗收益 → 降权（接近 0 价值）
+        //   - 受伤队友有治疗收益 → 提权
+
+        // 桃园结义对满血目标降权（治疗无收益）
+        {
+            id: 'taoyuan_target_full_hp',
+            cardKey: 'taoyuan',
+            priority: 8,
+            condition: (target) => target && target.hp >= target.maxHp,
+            modifier: () => ({ clampMax: CLAMP_PRESETS.AVOID, reason: 'taoyuan_target_full_hp' })
+        },
+        // 桃园结义对受伤队友提权（最大化治疗收益）
+        {
+            id: 'taoyuan_target_wounded_ally',
+            cardKey: 'taoyuan',
+            priority: 7,
+            condition: (target, gameState, context) => {
+                if (!isAlly(context?.owner, target)) return false;
+                return target && target.hp < target.maxHp;
+            },
+            modifier: () => ({ playBonus: 1.0, reason: 'taoyuan_target_wounded_ally' })
         }
     ];
 

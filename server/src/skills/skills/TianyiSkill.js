@@ -259,6 +259,31 @@ export class TianyiSkill extends ActiveSkill {
         }
         return { activate: true, reason: 'try_pindian' };
     }
+
+    /**
+     * AI 选择目标：有手牌的敌人中手牌最少者（拼点胜率更高）
+     *
+     * P50 修复：_buildSkillDecision 会调此方法预选目标。
+     * 之前缺少 aiSelectTarget，_buildSkillDecision 用通用兜底选目标（可能选到无手牌玩家），
+     * 传给 onActivateSkill 后因"没有手牌，无法拼点"而 cancel。
+     *
+     * @returns {Player|null} 有手牌的目标，null = 无合法目标
+     */
+    aiSelectTarget(player, candidates, context, gameState) {
+        const alivePlayers = this.engine?.players || gameState?.players || [];
+        // 拼点要求目标有手牌
+        const validTargets = alivePlayers.filter(p =>
+            !p.isDead && p.id !== player.id && p.handCards.length > 0
+        );
+        if (validTargets.length === 0) return null;
+        // 优先选敌人中手牌最少者（拼点胜率更高）
+        const enemies = validTargets.filter(p => this.isEnemy(player, p));
+        if (enemies.length > 0) {
+            return enemies.sort((a, b) => a.handCards.length - b.handCards.length)[0];
+        }
+        // 无敌人时选手牌最少的其他玩家
+        return validTargets.sort((a, b) => a.handCards.length - b.handCards.length)[0];
+    }
 }
 
 /**

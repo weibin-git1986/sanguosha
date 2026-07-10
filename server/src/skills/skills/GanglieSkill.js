@@ -37,11 +37,12 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { Utils } from '../../utils/Utils.js';
 
 export const GANGLIE_META = {
     id: 'ganglie',
     name: '刚烈',
-    heroId: 'xiahouyuan',
+    heroId: 'xiahoudun',
     source: SKILL_SOURCES.HERO,
     behavior: SKILL_BEHAVIORS.ACTIVE,
     triggers: ['afterDamage'],
@@ -167,21 +168,25 @@ export class GanglieSkill extends ActiveSkill {
             if (cardsToDiscard.length < 2) {
                 e.log(`【刚烈】${e.getPlayerLogName(source)} 未选够 2 张手牌，回退为受 1 点伤害`, 'system');
                 await e.dealDamageAsync(source, self, 1, 'normal');
-                e.log(`【刚烈】判定非红桃，${e.getPlayerLogName(source)} 受到 1 点伤害`, 'skill', { playerId: source.id, damage: 1 });
                 return;
             }
 
             const handBefore = source.handCards.length;
-            for (const c of cardsToDiscard) await e.discardCard(source, c, { reason: 'ganglie' });
-            e.log(`【刚烈】判定非红桃，${e.getPlayerLogName(source)} 弃置了 ${cardsToDiscard.length} 张牌`, 'skill', {
+            e.log(`【刚烈】判定非红桃，${e.getPlayerLogName(source)} 弃置了 ${cardsToDiscard.length} 张牌：${cardsToDiscard.map(c => Utils.formatCard(c)).join('、')}`, 'skill', {
                 playerId: source.id,
                 handBefore,
                 discarded: cardsToDiscard.map(c => c.name)
             });
+            for (const c of cardsToDiscard) await e.discardCard(source, c, { reason: 'ganglie', silentLog: true });
         } else {
             // 6b. 受 1 点伤害
+            // 第 27 批修复（2026-07-09）：移除 dealDamageAsync 之后的重复伤害日志
+            // 根因：dealDamageAsync 内部已输出 [damage] 伤害日志并处理死亡流程，
+            //   技能层在 dealDamageAsync 返回后再输出"判定非红桃，X 受到 1 点伤害"会导致：
+            //   1. 日志重复（[damage] + [skill] 双输出）
+            //   2. 时序错乱（若目标在 dealDamageAsync 中死亡，此日志会出现在死亡日志之后）
+            // 修复：伤害日志由 dealDamageAsync 统一输出，技能层不再重复记录
             await e.dealDamageAsync(source, self, 1, 'normal');
-            e.log(`【刚烈】判定非红桃，${e.getPlayerLogName(source)} 受到 1 点伤害`, 'skill', { playerId: source.id, damage: 1 });
         }
     }
 

@@ -36,12 +36,8 @@
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
 import { Utils } from '../../utils/Utils.js';
 
-const SUIT_NAMES = {
-    heart: '♥', spade: '♠', club: '♣', diamond: '♦'
-};
-const SUIT_NAMES_CN = {
-    heart: '红桃', spade: '黑桃', club: '草花', diamond: '方块'
-};
+// 复用公共花色映射（Utils.SUIT_TO_SYMBOL / Utils.formatSuit），避免重复造轮子
+// 第 24 批修复（2026-07-09）：统一服务端花色规范为"红桃/方块/黑桃/梅花"，原"草花"不符合规范
 
 export class GuidaoSkill extends ActiveSkill {
     constructor(meta, engine) {
@@ -79,9 +75,10 @@ export class GuidaoSkill extends ActiveSkill {
         if (blackCards.length === 0) return null;
 
         // 2. 构造 reason（包含判定牌花色与点数，与鬼才提示格式对齐）
+        // 复用公共花色映射 Utils.SUIT_TO_SYMBOL / Utils.formatSuit
         const judgeName = judgeCard.name || judgeCard.key || '';
-        const suitIcon = SUIT_NAMES[resultCard.suit] || '';
-        const suitNameCN = SUIT_NAMES_CN[resultCard.suit] || resultCard.suit;
+        const suitIcon = Utils.SUIT_TO_SYMBOL[resultCard.suit] || '';
+        const suitNameCN = Utils.formatSuit(resultCard.suit);
         const reason = `【${judgeName}】判定结果为${suitIcon}${resultCard.rank}【${resultCard.name}】（${suitNameCN}），是否使用【鬼道】打出一张黑色牌替换之？`;
         const judgeCardJson = e.judgeSystem?._toJSON ? e.judgeSystem._toJSON(judgeCard) : judgeCard;
         const resultCardJson = e.judgeSystem?._toJSON ? e.judgeSystem._toJSON(resultCard) : resultCard;
@@ -106,7 +103,7 @@ export class GuidaoSkill extends ActiveSkill {
                 sourcePlayerId: player.id,
                 extraEmitData: {
                     judgeCard: judgeCardJson,
-                    judgeResult: resultCardJson,
+                    resultCard: resultCardJson,
                     availableCards: availableCardsJson
                 }
             });
@@ -122,7 +119,7 @@ export class GuidaoSkill extends ActiveSkill {
                 pickFrom: 'card',
                 extraEmitData: {
                     judgeCard: judgeCardJson,
-                    judgeResult: resultCardJson,
+                    resultCard: resultCardJson,
                     availableCards: availableCardsJson
                 }
             });
@@ -134,35 +131,9 @@ export class GuidaoSkill extends ActiveSkill {
         // 4. 暗双将亮将（触发技走非 activateSkill 路径，需在技能类内部调用亮将）
         e.checkAndRevealForSkill?.(self, '鬼道');
 
-        // 5. 判断是否装备区
-        const isEquipCard = Object.values(self.equipments || {}).includes(replaceCard);
-
-        // 6. 移除牌（手牌 or 装备区）
-        if (isEquipCard) {
-            // 装备区牌：调用 engine.discardCard
-            await e.discardCard(self, replaceCard, { from: 'equip' });
-        } else {
-            // 手牌：直接 filter
-            self.handCards = self.handCards.filter(c => c.id !== replaceCard.id);
-        }
-
-        // 7. **关键修复（官方解释对齐 2026-06-10）**：
-        //    鬼道是"替换"机制 — 张角获得"被换下的判定牌"（resultCard）
-        //    与鬼才的"代替"（原判定牌进入弃牌堆）不同
-        // 走统一入口 gainCardsToHandAsync 触发 5 个新时点（cardTransfer_before/cardGain_* / handCardsChanged）
-        await e.gainCardsToHandAsync(self, [resultCard], {
-            reason: 'judge_replacement',
-            source: 'judge',
-            fromPlayer: player
-        });
-        e.log(`${e.getPlayerLogName(self)} 发动【鬼道】，获得被换下的判定牌${Utils.formatCard(resultCard)}`, 'skill', {
-            playerId: self.id,
-            skill: 'guidao',
-            replacedCardId: resultCard.id
-        });
-
-        // 8. 日志 + 事件
-        e.log(`${e.getPlayerLogName(self)} 发动【鬼道】，用${Utils.formatCard(replaceCard)}替换判定牌`, 'skill', {
+        // 5. 日志 + 事件（在弃牌之前输出）
+        //    第 35 批修复（2026-07-10）：日志移到 discardCard/gainCardsToHandAsync 之前，保证 afterCardDiscarded 时点触发的日志在弃牌日志之后
+        e.log(`${e.getPlayerLogName(self)} 发动【鬼道】，用${Utils.formatCard(replaceCard)}替换判定牌，获得被换下的${Utils.formatCard(resultCard)}`, 'skill', {
             playerId: self.id,
             skill: 'guidao',
             originalCardId: resultCard.id,
@@ -184,6 +155,26 @@ export class GuidaoSkill extends ActiveSkill {
             playerId: self.id,
             originalCard: (e.judgeSystem?._toJSON ? e.judgeSystem._toJSON(resultCard) : resultCard),
             newCard: (replaceCard.toJSON ? replaceCard.toJSON() : replaceCard)
+        });
+
+        // 6. 判断是否装备区 + 移除牌（手牌 or 装备区）
+        const isEquipCard = Object.values(self.equipments || {}).includes(replaceCard);
+        if (isEquipCard) {
+            // 装备区牌：调用 engine.discardCard
+            await e.discardCard(self, replaceCard, { from: 'equip', silentLog: true });
+        } else {
+            // 手牌：直接 filter
+            self.handCards = self.handCards.filter(c => c.id !== replaceCard.id);
+        }
+
+        // 7. **关键修复（官方解释对齐 2026-06-10）**：
+        //    鬼道是"替换"机制 — 张角获得"被换下的判定牌"（resultCard）
+        //    与鬼才的"代替"（原判定牌进入弃牌堆）不同
+        // 走统一入口 gainCardsToHandAsync 触发 5 个新时点（cardTransfer_before/cardGain_* / handCardsChanged）
+        await e.gainCardsToHandAsync(self, [resultCard], {
+            reason: 'judge_replacement',
+            source: 'judge',
+            fromPlayer: player
         });
 
         return { card: replaceCard, replaced: true, replacedCard: resultCard };

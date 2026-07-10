@@ -122,8 +122,8 @@ export class CixiongSkill extends EquipmentSkill {
             if (!discardCard) discardCard = targetHandCards[0];
 
             if (discardCard) {
-                await e.discardCard(target, discardCard, { reason: 'cixiong' });
                 e.log(`${e.getPlayerLogName(target)} 弃置了${Utils.formatCard(discardCard)}`, 'card');
+                await e.discardCard(target, discardCard, { reason: 'cixiong', silentLog: true });
             }
         } else {
             // 让攻击者摸一张牌（走 drawCardsAsync 统一入口，触发完整 6 个时点）

@@ -121,8 +121,18 @@ export class AIBrain {
         ]);
         if (triggerOnlySkills.has(skillName)) return null;
 
-        // 默认：依据"是否有手牌 + 50% 概率"决定是否发动
-        // （不是最优 AI，但至少避免 AI 完全忽略技能）
+        // 默认兜底分两条路径：
+        // 1) 技能类实现了 aiShouldActivate 钩子 → 交由钩子精确决策
+        //    （避免条件型主动技如【结姻】被随机选中后又在 onActivateSkill 中被取消，
+        //     既浪费回合又产生"取消发动"噪音日志）
+        // 2) 无 aiShouldActivate 钩子 → 保持原"有手牌 + 50% 概率"随机兜底
+        const registry = this.gameEngine.skillRegistry;
+        const skillInstance = registry?.getPlayerSkill?.(player, skillName);
+        if (skillInstance && typeof skillInstance.aiShouldActivate === 'function') {
+            const activation = skillInstance.aiShouldActivate(player, {}, this.gameEngine.gameState);
+            if (!activation?.activate) return null;
+            return { action: 'useSkill', skillName };
+        }
         if (player.handCards.length === 0) return null;
         if (Math.random() > 0.5) return null;
 
@@ -258,21 +268,10 @@ export class AIBrain {
             }
         }
 
-        const nanmanCards = handCards.filter(c => c.key === 'nanman');
-        if (nanmanCards.length > 0) {
-            const nanmanMultiplier = this.evaluateAOE(player, 'nanman');
-            if (nanmanMultiplier >= 0.8) {
-                return { action: 'useCard', cardId: nanmanCards[0].id, targetIds: [] };
-            }
-        }
-
-        const wanjianCards = handCards.filter(c => c.key === 'wanjian');
-        if (wanjianCards.length > 0) {
-            const wanjianMultiplier = this.evaluateAOE(player, 'wanjian');
-            if (wanjianMultiplier >= 0.8) {
-                return { action: 'useCard', cardId: wanjianCards[0].id, targetIds: [] };
-            }
-        }
+        // AOE 卡牌（南蛮入侵/万箭齐发/五谷丰登/桃园结义）已由智能决策引擎
+        // ActionDecisionEngine._collectCardCandidates 统一处理（通过 _evaluateCardNetValue
+        // 累加所有目标的 source 视角净收益，正收益才加入候选）。
+        // 原 evaluateAOE/evaluateWugu/evaluateTaoyuan 硬编码评估函数已删除（硬约束：AI 决策禁止硬编码）。
 
         const guoheCards = handCards.filter(c => c.key === 'guohe');
         if (guoheCards.length > 0) {
@@ -306,24 +305,14 @@ export class AIBrain {
             }
         }
 
-        const wuguCards = handCards.filter(c => c.key === 'wugu');
-        if (wuguCards.length > 0) {
-            const wuguMultiplier = this.evaluateWugu(player);
-            if (wuguMultiplier >= 0.7) {
-                return { action: 'useCard', cardId: wuguCards[0].id, targetIds: [] };
-            }
-        }
-
-        const taoyuanCards = handCards.filter(c => c.key === 'taoyuan');
-        if (taoyuanCards.length > 0) {
-            const taoyuanMultiplier = this.evaluateTaoyuan(player);
-            if (taoyuanMultiplier >= 1.0) {
-                return { action: 'useCard', cardId: taoyuanCards[0].id, targetIds: [] };
-            }
-        }
+        // 五谷丰登/桃园结义已由智能决策引擎统一处理（见上方 AOE 注释）
 
         const jiuCards = handCards.filter(c => c.key === 'jiu');
-        if (jiuCards.length > 0 && shaCards.length > 0 && validTargets.length > 0) {
+        // 修复（2026-07-09）：添加 canUseSha 检查
+        //   原实现仅检查 shaCards.length > 0 && validTargets.length > 0，
+        //   未检查 shaCount < shaLimit，导致 AI 在杀次数用尽时仍使用酒，酒 buff 被浪费。
+        //   酒的唯一作用是 buff 下一张杀，必须确保本回合还能出杀才使用酒。
+        if (jiuCards.length > 0 && shaCards.length > 0 && validTargets.length > 0 && canUseSha) {
             return { action: 'useCard', cardId: jiuCards[0].id, targetIds: [player.id] };
         }
 
@@ -485,73 +474,9 @@ export class AIBrain {
         return null;
     }
 
-    evaluateAOE(player, cardKey) {
-        let multiplier = 1.0;
-        const enemies = this.getEnemies(player);
-        const allies = this.getAllies(player);
-
-        if (enemies.length > allies.length) {
-            multiplier *= 1.3;
-        } else if (enemies.length < allies.length) {
-            multiplier *= 0.7;
-        }
-
-        const lowHpEnemies = enemies.filter(e => e.hp <= 2);
-        if (lowHpEnemies.length >= 1) {
-            multiplier *= 1.2;
-        }
-
-        const lowHpAllies = allies.filter(e => e.hp <= 2);
-        if (lowHpAllies.length >= 1) {
-            multiplier *= 0.6;
-        }
-
-        if (cardKey === 'nanman' && player.hp <= 2) {
-            const hasTao = player.handCards.some(c => c.key === 'tao');
-            if (!hasTao) multiplier *= 0.5;
-        }
-
-        if (cardKey === 'wanjian' && player.hp <= 2) {
-            const hasShan = player.handCards.some(c => c.key === 'shan');
-            if (!hasShan) multiplier *= 0.5;
-        }
-
-        return multiplier;
-    }
-
-    evaluateTaoyuan(player) {
-        let multiplier = 1.0;
-        const allies = this.getAllies(player).concat([player]);
-        const enemies = this.getEnemies(player);
-
-        const allyHeal = allies.reduce((sum, p) => sum + Math.min(1, p.maxHp - p.hp), 0);
-        const enemyHeal = enemies.reduce((sum, p) => sum + Math.min(1, p.maxHp - p.hp), 0);
-
-        if (allyHeal > enemyHeal) {
-            multiplier *= 1.5;
-        } else if (allyHeal < enemyHeal) {
-            multiplier *= 0.4;
-        }
-
-        return multiplier;
-    }
-
-    evaluateWugu(player) {
-        let multiplier = 1.2;
-        const enemies = this.getEnemies(player);
-        const allies = this.getAllies(player);
-
-        if (enemies.length > allies.length) {
-            multiplier *= 1.2;
-        }
-
-        const lowHpEnemies = enemies.filter(e => e.hp <= 2);
-        if (lowHpEnemies.length >= 2) {
-            multiplier *= 1.3;
-        }
-
-        return multiplier;
-    }
+    // evaluateAOE/evaluateWugu/evaluateTaoyuan 已删除（硬约束：AI 决策禁止硬编码）
+    // AOE 卡牌使用完全由智能决策引擎 ActionDecisionEngine._collectCardCandidates 处理
+    // （通过 _evaluateCardNetValue 累加所有目标的 source 视角净收益，正收益才加入候选）
 
     evaluateTiesuo(player) {
         const enemies = this.getEnemies(player);
@@ -824,7 +749,8 @@ export class AIBrain {
             return role2 === 'lord' || role2 === 'loyalist';
         }
         if (role1 === 'traitor') {
-            return true;
+            // 内奸与所有其他角色均为敌对关系，但不是自己的敌人
+            return player1.id !== player2.id;
         }
         return player1.id !== player2.id;
     }
@@ -1104,6 +1030,9 @@ export class AIGameRunner {
                             const stillCurrent = this.gameEngine.getCurrentPlayer();
                             if (!stillCurrent || stillCurrent.id !== player.id) break;
                             if (this.gameEngine.phase !== 'play') break;
+                            // 游戏结束时立即退出出牌循环（如击杀主公导致游戏结束）
+                            // 否则 AI 会继续激活技能（如苦肉），产生无限循环
+                            if (this.gameEngine.gameState !== 'playing') break;
 
                             // v5: 统一决策入口（卡牌+技能在同一个 EVU 池中竞争，消除"先技能后卡牌"硬顺序）
                             const bestAction = await aiBrain.actionDecisionEngine.selectBestAction(player, {});
@@ -1223,12 +1152,12 @@ export class AIGameRunner {
                 : 1.0; // 兜底默认 1 EVU
             let multiplier = 0.8;
 
-            if (card.key === 'nanman' || card.key === 'wanjian') {
-                multiplier = aiBrain.evaluateAOE(player, card.key);
-            } else if (card.key === 'taoyuan') {
-                multiplier = aiBrain.evaluateTaoyuan(player);
-            } else if (card.key === 'wugu') {
-                multiplier = aiBrain.evaluateWugu(player);
+            // AOE 卡牌（南蛮入侵/万箭齐发/五谷丰登/桃园结义）的使用由智能决策引擎
+            // ActionDecisionEngine._collectCardCandidates 在 decideUseCard 阶段统一处理，
+            // 此处（弃牌防浪费阶段）不再重复评估，直接跳过。
+            // 原 evaluateAOE/evaluateWugu/evaluateTaoyuan 硬编码评估函数已删除（硬约束：AI 决策禁止硬编码）。
+            if (card.key === 'nanman' || card.key === 'wanjian' || card.key === 'taoyuan' || card.key === 'wugu') {
+                continue;
             } else if (card.key === 'tiesuo') {
                 const tiesuoDecision = aiBrain.evaluateTiesuo(player);
                 if (tiesuoDecision) {
@@ -1281,6 +1210,12 @@ export class AIGameRunner {
                     } else if (card.key === 'bingliang') {
                         const target = aiBrain.findBestBingliangTarget(player, card);
                         if (target) targetIds = [target.id];
+                    }
+
+                    // 修复（2026-07-09）：需要目标的卡牌若无合法目标，跳过此牌
+                    // 原实现：targetIds 为空时仍调用 useCard，导致卡牌被消耗后失败回滚（日志"使用了...失败：需要目标"）
+                    if (targetIds.length === 0 && (card.key === 'guohe' || card.key === 'shunshou' || card.key === 'lebusishu' || card.key === 'bingliang')) {
+                        continue;
                     }
 
                     const result = await this.gameEngine.useCard(player.id, card.id, targetIds);

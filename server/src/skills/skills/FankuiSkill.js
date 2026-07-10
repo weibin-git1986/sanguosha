@@ -33,6 +33,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { Utils } from '../../utils/Utils.js';
 
 export const FANKUI_META = {
     id: 'fankui',
@@ -137,7 +138,7 @@ export class FankuiSkill extends ActiveSkill {
         const { card, cardType, equipSlot } = pickResult;
 
         // 5. 日志 + 技能事件
-        e.log(`${e.getPlayerLogName(self)} 发动【反馈】，获得${e.getPlayerLogName(source)}的${card.name || card.key || '牌'}`, 'skill', {
+        e.log(`${e.getPlayerLogName(self)} 发动【反馈】，获得${e.getPlayerLogName(source)}的${Utils.formatCard(card)}`, 'skill', {
             playerId: self.id,
             skill: 'fankui',
             sourceId: source.id,

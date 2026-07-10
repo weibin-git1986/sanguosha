@@ -18,6 +18,7 @@
 import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
 import { ACTION_TYPES } from './GameEngine.js';
 import { SHA_KEYS } from '../skills/BaseSkill.js';
+import { Utils } from '../utils/Utils.js';
 
 export class ShanResponseSystem {
     constructor(engine) {
@@ -131,7 +132,9 @@ export class ShanResponseSystem {
             };
             await e.triggerTiming('producingShan', produceCtx);
             if (produceCtx.responded) {
-                e.log(`${e.getPlayerLogName(player)} 通过【${produceCtx.viaSkill || '技能'}】出闪成功`, 'skill', { playerId: player.id, skill: produceCtx.viaSkill });
+                // 修复（2026-07-09）：viaSkill 是英文 ID（如 'bagua'），需通过 _getSkillName 转中文名
+                const skillDisplayName = e._getSkillName?.(produceCtx.viaSkill) || produceCtx.viaSkill || '技能';
+                e.log(`${e.getPlayerLogName(player)} 通过【${skillDisplayName}】出闪成功`, 'skill', { playerId: player.id, skill: produceCtx.viaSkill });
                 shanCards.push(produceCtx.virtualShan);
                 e.emit('player_response', {
                     playerId: player.id,
@@ -198,7 +201,7 @@ export class ShanResponseSystem {
                         const skillName = e._getSkillName(aiResp.convertedBy);
                         e.log(`${e.getPlayerLogName(player)} 发动【${skillName}】将【${shanCard.name}】当【闪】打出`, 'skill');
                     } else {
-                        e.log(`${e.getPlayerLogName(player)} 打出【闪】响应【${card?.name || '此牌'}】`, 'card', { playerId: player.id, cardKey: 'shan', responseTo: isAoe || 'sha' });
+                        e.log(`${e.getPlayerLogName(player)} 打出${Utils.formatCard(shanCard)}响应【${card?.effectiveName || card?.name || '此牌'}】`, 'card', { playerId: player.id, cardKey: 'shan', responseTo: isAoe || 'sha' });
                     }
                     await e.playCardFromHand(player, shanCard, { reason: 'play' });
                     e.emit('player_response', {
@@ -244,7 +247,7 @@ export class ShanResponseSystem {
                     const skillName = e._getSkillName(resp.convertedBy);
                     e.log(`${e.getPlayerLogName(player)} 发动【${skillName}】将【${shanCard.name}】当【闪】打出`, 'skill');
                 } else {
-                    e.log(`${e.getPlayerLogName(player)} 打出【闪】响应【${card?.name || '此牌'}】`, 'card', { playerId: player.id, cardKey: 'shan', responseTo: isAoe || 'sha' });
+                    e.log(`${e.getPlayerLogName(player)} 打出${Utils.formatCard(shanCard)}响应【${card?.effectiveName || card?.name || '此牌'}】`, 'card', { playerId: player.id, cardKey: 'shan', responseTo: isAoe || 'sha' });
                 }
                 await e.playCardFromHand(player, shanCard, { reason: 'play' });
                 e.emit('player_response', {

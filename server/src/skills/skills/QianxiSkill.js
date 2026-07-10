@@ -118,7 +118,8 @@ export class QianxiSkill extends ActiveSkill {
             if (ctx) ctx.skipDamage = true;
         } else {
             // 8b. 红桃：效果未触发
-            e.log('【潜袭】判定结果为红桃，效果未触发', 'system');
+            // 修复（2026-07-09）：避免与 JudgeSystem 判定结果日志重复
+            // JudgeSystem 已输出"【潜袭】判定结果：未通过"，此处不再重复输出判定结果
         }
     }
 

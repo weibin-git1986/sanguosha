@@ -86,11 +86,13 @@ export class BaguaSkill extends EquipmentSkill {
         e.emit('equip_effect', { playerId: player.id, equip: '八卦阵', message: '八卦阵：进行判定' });
 
         if (!isRed) {
-            e.log(`${e.getPlayerLogName(player)} 八卦阵判定失败，需要打出【闪】`, 'system');
+            // 修复（2026-07-09）：JudgeSystem.performJudge 已输出"【八卦阵】判定结果：未通过"
+            // 此处不再重复判定结果，且"需要打出【闪】"是默认行为无需额外说明
             return;
         }
 
-        e.log(`${e.getPlayerLogName(player)} 八卦阵判定成功，视为打出【闪】`, 'system');
+        // 修复（2026-07-09）：JudgeSystem 已输出"判定结果：通过"，此处只输出效果
+        e.log(`${e.getPlayerLogName(player)} 【八卦阵】视为打出【闪】`, 'system');
         await e.sleep(800);
 
         // 构造虚拟闪：归属 player（被响应者）
@@ -129,6 +131,20 @@ export class BaguaSkill extends EquipmentSkill {
             return { activate: false, reason: 'preserve_hand' };
         }
         return { activate: true, reason: 'free_50_percent' };
+    }
+
+    /**
+     * 判定生效判定钩子（第 25 批 2026-07-09）
+     *
+     * 八卦阵规则：判定结果为红色（红桃/方块）→ 生效（视为出闪）
+     *
+     * @param {object} judgeCard - 判定牌对象（含 key/name）
+     * @param {object} resultCard - 判定结果牌
+     * @returns {boolean|null} true=红色生效 / false=黑色未生效 / null=非八卦阵判定
+     */
+    checkJudgeEffectiveness(judgeCard, resultCard) {
+        if (judgeCard?.key !== 'bagua') return null;
+        return resultCard?.suit === 'heart' || resultCard?.suit === 'diamond';
     }
 }
 

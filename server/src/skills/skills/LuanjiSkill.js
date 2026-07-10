@@ -218,18 +218,21 @@ export class LuanjiSkill extends ActiveSkill {
             return;
         }
 
-        // 5. 弃 2 张手牌（统一入口）
+        // 5. 先输出技能声明日志（在弃置之前）
+        //    第 35 批修复（2026-07-10）：日志移到 loseCardsFromHandAsync 之前，保证 afterCardDiscarded 时点触发的日志在弃牌日志之后
         const handBefore = player.handCards.length;
-        await e.loseCardsFromHandAsync(player, selectedCards, {
-            reason: 'luanji',
-            destination: 'discard'
-        });
-
-        e.log(`${e.getPlayerLogName(player)} 发动【乱击】，将两张${Utils.formatCard(selectedCards[0])}(花色${this._getSuitName(selectedCards[0])}) 当【万箭齐发】使用${e.getFormatStateChange ? e.getFormatStateChange(player, { handBefore }) : ''}`, 'skill', {
+        e.log(`${e.getPlayerLogName(player)} 发动【乱击】，将${Utils.formatCard(selectedCards[0])}+${Utils.formatCard(selectedCards[1])}当【万箭齐发】使用${e.getFormatStateChange ? e.getFormatStateChange(player, { handBefore }) : ''}`, 'skill', {
             playerId: player.id,
             skill: 'luanji',
             sourceCards: selectedCards.map(c => ({ id: c.id, name: c.name, suit: c.suit, rank: c.rank })),
             convertedTo: 'wanjian'
+        });
+
+        // 弃 2 张手牌（统一入口）
+        await e.loseCardsFromHandAsync(player, selectedCards, {
+            reason: 'luanji',
+            destination: 'discard',
+            silentLog: true
         });
 
         // 6. 构造虚拟万箭齐发
@@ -311,7 +314,7 @@ export class LuanjiSkill extends ActiveSkill {
         e.emit('response_required', {
             playerId: player.id,
             responseType: 'luanji_selectSecondCard',
-            reason: `【乱击】请选择与${Utils.formatCard(firstCard)}(花色${firstSuit}) 配对的第二张手牌`,
+            reason: `【乱击】请选择与${Utils.formatCard(firstCard)}(花色${Utils.formatSuit(firstSuit)}) 配对的第二张手牌`,
             availableCards: candidates.map(c => ({ id: c.id, name: c.name, suit: c.suit, rank: c.rank })),
             timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
         });

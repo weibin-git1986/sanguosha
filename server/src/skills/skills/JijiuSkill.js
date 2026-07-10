@@ -174,13 +174,23 @@ export class JijiuSkill extends ActiveSkill {
 
         // 6. 弃源牌（手牌 → loseCardsFromHandAsync，装备 → discardEquip）
         // 参考国色技能 GuoseSkill 的模式
+        // 第 35 批修复（2026-07-10）：日志移到弃置之前，保证 afterCardDiscarded 时点触发的日志在弃牌日志之后
         const fromEquip = !(player.handCards || []).includes(selectedCard);
+
+        // 先输出技能声明日志（在弃置之前）
+        e.log(`${e.getPlayerLogName(player)} 发动【急救】，将${Utils.formatCard(selectedCard)}当作【桃】使用`, 'skill', {
+            playerId: player.id,
+            skill: 'jijiu',
+            targetId: dyingTarget.id
+        });
+
         if (fromEquip) {
             await e.discardEquip(player, selectedCard, 'jijiu');
         } else {
             await e.loseCardsFromHandAsync(player, [selectedCard], {
                 reason: 'jijiu',
-                destination: 'discard'
+                destination: 'discard',
+                silentLog: true
             });
         }
 
@@ -190,12 +200,6 @@ export class JijiuSkill extends ActiveSkill {
             fromSkill: 'jijiu',
             originalCard: selectedCard.toJSON ? selectedCard.toJSON() : selectedCard,
             convertedTo: 'tao'
-        });
-
-        e.log(`${e.getPlayerLogName(player)} 发动【急救】，将${Utils.formatCard(selectedCard)}当作【桃】使用`, 'skill', {
-            playerId: player.id,
-            skill: 'jijiu',
-            targetId: dyingTarget.id
         });
 
         e.emit('skill_activated', {

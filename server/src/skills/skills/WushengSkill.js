@@ -248,6 +248,19 @@ export class WushengSkill extends ActiveSkill {
         if (!shaCheck.canUse) {
             return { activate: false, reason: shaCheck.reason };
         }
+        // P50 修复：_canUseShaNow 只检查"有目标"（含队友），但 aiChoice 只选敌人。
+        // 当攻击范围内只有队友时，激活后 aiChoice 返回 null → 取消发动。
+        // 补充检查：攻击范围内必须有敌人才能对敌人出杀。
+        const e = this.engine;
+        if (e) {
+            const hasEnemyInRange = (e.players || []).some(p =>
+                p.id !== player.id && !p.isDead && e.isInAttackRange?.(player, p) &&
+                this.isEnemy(player, p)
+            );
+            if (!hasEnemyInRange) {
+                return { activate: false, reason: 'no_enemy_in_range' };
+            }
+        }
         return { activate: true, reason: 'have_red_cards' };
     }
 

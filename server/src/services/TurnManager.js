@@ -460,7 +460,7 @@ export class TurnManager {
                 const afterExcess = player.handCards.length - handLimit;
                 if (afterExcess > 0) {
                     const autoDiscard = this.aiSelectDiscard(player, afterExcess);
-                    e.log(`${e.getPlayerLogName(player)} 超时自动弃置了 ${autoDiscard.length} 张牌`, 'system');
+                    // 日志由 loseCardsFromHandAsync 统一输出（包含卡牌名称，reason='phase_timeout' 体现在 data 中）
                     await e.cardFlowSystem.executeDiscard(player, autoDiscard, { reason: 'phase_timeout' });
                 }
             }
@@ -484,6 +484,20 @@ export class TurnManager {
         player.tianyiActive = false;
         if (player.markers && player.markers.rende) {
             player.markers.rende.cardsGivenThisTurn = 0;
+        }
+        // 第 25 批修复（2026-07-09）：裸衣 per-turn 状态清理
+        // 官方规则："本回合你使用【杀】或【决斗】造成的伤害+1"——仅本回合生效
+        // 原实现：LuoyiSkill.setMarker(player, 'active', true) 设置后回合结束未清除
+        //   导致后续回合裸衣伤害+1 仍然生效（跨回合泄漏 bug）
+        // 修复：回合结束时清除 luoyi.active marker
+        if (player.markers && player.markers.luoyi) {
+            player.markers.luoyi.active = false;
+        }
+        // P50 修复：定品 per-turn 状态清理（usedOnTargets/usedCategories 应每回合重置）
+        // 官方规则："你本回合不能再对其发动定品" + "与你本回合使用或弃置的牌类别均不同"
+        if (player.markers && player.markers.dingpin) {
+            player.markers.dingpin.usedCategories = new Set();
+            player.markers.dingpin.usedOnTargets = new Set();
         }
         player.lostCardsThisTurn = 0;
         player.resetTurnState();

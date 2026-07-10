@@ -91,7 +91,7 @@ export class MiejiSkill extends ActiveSkill {
             useMieji = await e.askSkillUse(player, {
                 responseType: 'mieji',
                 skillName: '灭计',
-                reason: `是否发动【灭计】？将一张黑色锦囊置于牌堆顶,并选择一名有牌的其他角色。其弃置一张牌,你获得其中一张`
+                reason: `是否发动【灭计】？将一张黑色锦囊置于牌堆顶，并选择一名有牌的其他角色。其弃置一张牌，你获得其中一张`
             });
         }
         if (!useMieji) {
@@ -126,7 +126,7 @@ export class MiejiSkill extends ActiveSkill {
             destination: 'deck_top'  // 走牌堆顶（需要 verify CardFlowSystem 是否支持 'deck_top'，见 MIGRATION 批 14 备注）
         });
 
-        e.log(`${e.getPlayerLogName(player)} 发动【灭计】,将${Utils.formatCard(trickCard)}(黑色锦囊)置于牌堆顶,并对 ${e.getPlayerLogName(target)} 使用`, 'skill', {
+        e.log(`${e.getPlayerLogName(player)} 发动【灭计】，将${Utils.formatCard(trickCard)}置于牌堆顶，并对 ${e.getPlayerLogName(target)} 使用`, 'skill', {
             playerId: player.id,
             skill: 'mieji',
             targetId: target.id,
@@ -147,10 +147,9 @@ export class MiejiSkill extends ActiveSkill {
             return;
         }
 
-        const discardedCard = await this._letTargetDiscard(target, targetCards);
+        const discardedCard = await this._letTargetSelectCard(target, targetCards);
         if (!discardedCard) {
             e.log(`${e.getPlayerLogName(target)} 弃牌失败或选择不弃`, 'card');
-            // P45 修复：不再直接 emit skill_activated，改由 GameEngine.activateSkill 统一 emit
             ctx.result = {
                 success: true,
                 topCard: { id: trickCard.id, name: trickCard.name },
@@ -159,14 +158,17 @@ export class MiejiSkill extends ActiveSkill {
             return;
         }
 
+        // 先输出日志，再实际弃置 — 保证 afterCardDiscarded 时点触发的日志在弃牌日志之后
+        // 第 35 批修复（2026-07-10）：将 _letTargetDiscard 拆为 _letTargetSelectCard（仅选择）+ 此处弃置
+        e.log(`${e.getPlayerLogName(target)} 弃置了${Utils.formatCard(discardedCard)}，${e.getPlayerLogName(player)} 获得了该牌`, 'card');
+        await e.discardCard(target, discardedCard, { reason: 'mieji', silentLog: true });
+
         // 10. 玩家获得该弃置的牌
         // 走统一入口 gainCardsToHandAsync（接收方走完整获得流程）
         await e.gainCardsToHandAsync(player, [discardedCard], {
             reason: 'mieji',
             source: 'discard'  // 从弃牌堆获得
         });
-
-        e.log(`${e.getPlayerLogName(target)} 弃置了${Utils.formatCard(discardedCard)},${e.getPlayerLogName(player)} 获得了该牌`, 'card');
 
         // 11. emit
         //     P45 修复：不再直接 emit skill_activated，改由 GameEngine.activateSkill 统一 emit
@@ -267,29 +269,27 @@ export class MiejiSkill extends ActiveSkill {
     }
 
     /**
-     * **target 自己**弃 1 张牌（修复 v2:94 bug）
+     * **target 自己**选 1 张牌弃置（修复 v2:94 bug）
      * - 让 target 选哪张弃,而不是 player 选
+     * - 第 35 批修复（2026-07-10）：拆分为仅选择（不弃置），弃置由调用方负责，以便在弃置前输出日志
      */
-    async _letTargetDiscard(target, targetCards) {
+    async _letTargetSelectCard(target, targetCards) {
         const e = this.engine;
         if (targetCards.length === 0) return null;
         if (targetCards.length === 1) {
-            const only = targetCards[0];
-            await e.discardCard(target, only, { reason: 'mieji' });
-            return only;
+            return targetCards[0];
         }
         // 多个 → emit 让 target 选
         e.emit('response_required', {
             playerId: target.id,
             responseType: 'mieji_target_discard',
-            reason: `你被【灭计】指定,需弃置一张牌`,
+            reason: `你被【灭计】指定，需弃置一张牌`,
             targetPlayerId: target.id,
             availableCards: targetCards.map(c => ({ id: c.id, name: c.name, suit: c.suit, rank: c.rank })),
             timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
         });
         const resp = await e.waitForResponse(target.id, 'mieji_target_discard', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
         const chosen = targetCards.find(c => c.id === resp.cardId) || targetCards[0];
-        await e.discardCard(target, chosen, { reason: 'mieji' });
         return chosen;
     }
 
