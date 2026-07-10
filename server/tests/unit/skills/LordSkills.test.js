@@ -52,10 +52,21 @@ function makePlayer(id, opts = {}) {
         skills: opts.skills || [],
         markers: opts.markers || {},
         skillInstances: opts.skillInstances || new Map(),
-        hasSkill(skillName) {
-            return this.skills?.includes(skillName);
+        hasSkill(skillId) {
+            return this.skills?.some(s => {
+                if (typeof s === 'string') return s === skillId;
+                return s.id === skillId || s.name === skillId;
+            });
         }
     };
+}
+
+// 第 38 批：设置父子关系辅助（子技能记录父技能拥有者）
+function setParentChild(registry, playerId, skillId, parentOwnerId) {
+    const instanceMap = registry._playerSkills.get(playerId);
+    const instance = instanceMap?.get(skillId);
+    if (instance) instance.parentOwnerId = parentOwnerId;
+    return instance;
 }
 
 function makeEngine(opts = {}) {
@@ -123,10 +134,11 @@ describe('主公技 - 构造与元数据', () => {
 describe('黄天 (huangtian) - 发动守卫', () => {
     let e, zhangjiao, qunPlayer;
     beforeEach(() => {
-        zhangjiao = makePlayer('lord', { name: '张角', role: 'lord', faction: 'qun', heroKey: 'zhangjiao', skills: [] });
+        zhangjiao = makePlayer('lord', { name: '张角', role: 'lord', faction: 'qun', heroKey: 'zhangjiao', skills: ['huangtian'] });
         qunPlayer = makePlayer('p2', { name: '群势力', role: 'rebel', faction: 'qun', heroKey: 'lvbu', handCards: [makeCard({ key: 'shan' })], skills: ['黄天'] });
         e = makeEngine({ players: [zhangjiao, qunPlayer] });
         e.skillRegistry.attachToPlayer(qunPlayer, ['huangtian']);
+        setParentChild(e.skillRegistry, qunPlayer.id, 'huangtian', zhangjiao.id);
     });
 
     it('玩家不存在 → false', () => {
@@ -138,20 +150,22 @@ describe('黄天 (huangtian) - 发动守卫', () => {
     it('玩家已死亡 → false (dead)', () => {
         qunPlayer.isDead = true;
         const s = new HuangtianSkill(HUANGTIAN_META, e);
+        s.parentOwnerId = zhangjiao.id;
         expect(s._canActivate(qunPlayer)).toBe(false);
         expect(s._lastReason).toBe('dead');
     });
 
-    it('玩家是主公自己 → false (is_lord_self)', () => {
-        qunPlayer.role = 'lord';
+    it('父技能拥有者自己 → false (is_owner_self)', () => {
+        // 第 38 批：parentOwnerId 为 null = 父技能实例，不能自己发动
         const s = new HuangtianSkill(HUANGTIAN_META, e);
         expect(s._canActivate(qunPlayer)).toBe(false);
-        expect(s._lastReason).toBe('is_lord_self');
+        expect(s._lastReason).toBe('is_owner_self');
     });
 
     it('玩家非群势力 → false (not_qun)', () => {
         qunPlayer.faction = 'shu';
         const s = new HuangtianSkill(HUANGTIAN_META, e);
+        s.parentOwnerId = zhangjiao.id;
         expect(s._canActivate(qunPlayer)).toBe(false);
         expect(s._lastReason).toBe('not_qun');
     });
@@ -159,61 +173,76 @@ describe('黄天 (huangtian) - 发动守卫', () => {
     it('本阶段已用 → false (used_this_phase)', () => {
         qunPlayer.markers.huangtian = { used: true };
         const s = new HuangtianSkill(HUANGTIAN_META, e);
+        s.parentOwnerId = zhangjiao.id;
         expect(s._canActivate(qunPlayer)).toBe(false);
         expect(s._lastReason).toBe('used_this_phase');
     });
 
-    it('无张角主公 → false (no_zhangjiao)', () => {
+    it('无父技能拥有者 → false (no_owner)', () => {
         e.players = [qunPlayer];  // 移除张角
         const s = new HuangtianSkill(HUANGTIAN_META, e);
+        s.parentOwnerId = zhangjiao.id;
         expect(s._canActivate(qunPlayer)).toBe(false);
-        expect(s._lastReason).toBe('no_zhangjiao');
+        expect(s._lastReason).toBe('no_owner');
     });
 
-    it('张角已死亡 → false (no_zhangjiao，因为 _findZhangjiao 内部已过滤死亡)', () => {
+    it('父技能拥有者已死亡 → false (owner_dead)', () => {
         zhangjiao.isDead = true;
         const s = new HuangtianSkill(HUANGTIAN_META, e);
+        s.parentOwnerId = zhangjiao.id;
         expect(s._canActivate(qunPlayer)).toBe(false);
-        expect(s._lastReason).toBe('no_zhangjiao');
+        expect(s._lastReason).toBe('owner_dead');
+    });
+
+    it('父技能拥有者失去技能 → false (owner_lost_skill)', () => {
+        zhangjiao.skills = [];
+        const s = new HuangtianSkill(HUANGTIAN_META, e);
+        s.parentOwnerId = zhangjiao.id;
+        expect(s._canActivate(qunPlayer)).toBe(false);
+        expect(s._lastReason).toBe('owner_lost_skill');
     });
 
     it('手牌无【闪】/【闪电】 → false (no_gift_card)', () => {
         qunPlayer.handCards = [makeCard({ key: 'sha' })];
         const s = new HuangtianSkill(HUANGTIAN_META, e);
+        s.parentOwnerId = zhangjiao.id;
         expect(s._canActivate(qunPlayer)).toBe(false);
         expect(s._lastReason).toBe('no_gift_card');
     });
 
     it('所有条件满足 → true', () => {
         const s = new HuangtianSkill(HUANGTIAN_META, e);
+        s.parentOwnerId = zhangjiao.id;
         expect(s._canActivate(qunPlayer)).toBe(true);
         expect(s._lastReason).toBeFalsy();
     });
 });
 
-// ==================== 3. 黄天 - _findZhangjiao 辅助 ====================
-describe('黄天 (huangtian) - _findZhangjiao 辅助', () => {
-    it('找到张角主公（活着的、role=lord、heroKey=zhangjiao）', () => {
+// ==================== 3. 黄天 - _findSkillOwner 辅助（第 38 批：父子关系） ====================
+describe('黄天 (huangtian) - _findSkillOwner 辅助', () => {
+    it('通过 parentOwnerId 找到父技能拥有者', () => {
         const zhangjiao = makePlayer('lord', { name: '张角', role: 'lord', faction: 'qun', heroKey: 'zhangjiao' });
-        const fake = makePlayer('p2', { name: '假张角', role: 'lord', faction: 'qun', heroKey: 'zhangjiao' });
-        fake.isDead = true;  // 死亡
-        const e = makeEngine({ players: [zhangjiao, fake] });
+        const other = makePlayer('p2', { name: '其他玩家', faction: 'qun' });
+        const e = makeEngine({ players: [zhangjiao, other] });
         const s = new HuangtianSkill(HUANGTIAN_META, e);
-        expect(s._findZhangjiao()).toBe(zhangjiao);
+        s.parentOwnerId = zhangjiao.id;
+        expect(s._findSkillOwner()).toBe(zhangjiao);
     });
 
-    it('张角死亡 → 返回 null', () => {
-        const zhangjiao = makePlayer('lord', { name: '张角', role: 'lord', faction: 'qun', heroKey: 'zhangjiao', isDead: true });
+    it('父技能拥有者不在场上 → 返回 null', () => {
+        const zhangjiao = makePlayer('lord', { name: '张角', role: 'lord', faction: 'qun', heroKey: 'zhangjiao' });
         const e = makeEngine({ players: [zhangjiao] });
         const s = new HuangtianSkill(HUANGTIAN_META, e);
-        expect(s._findZhangjiao()).toBe(null);
+        s.parentOwnerId = 'non_existent';
+        expect(s._findSkillOwner()).toBe(null);
     });
 
-    it('场上无 zhangjiao 主公 → 返回 null', () => {
-        const other = makePlayer('lord', { name: '其他主公', role: 'lord', faction: 'shu', heroKey: 'liubei' });
-        const e = makeEngine({ players: [other] });
+    it('parentOwnerId 为 null（父技能实例）→ 返回 null', () => {
+        const zhangjiao = makePlayer('lord', { name: '张角', role: 'lord', faction: 'qun', heroKey: 'zhangjiao' });
+        const e = makeEngine({ players: [zhangjiao] });
         const s = new HuangtianSkill(HUANGTIAN_META, e);
-        expect(s._findZhangjiao()).toBe(null);
+        // parentOwnerId 默认为 null
+        expect(s._findSkillOwner()).toBe(null);
     });
 });
 
@@ -221,16 +250,18 @@ describe('黄天 (huangtian) - _findZhangjiao 辅助', () => {
 describe('黄天 (huangtian) - 发动流程', () => {
     let e, zhangjiao, qunPlayer, giveCardFromHand;
     beforeEach(() => {
-        zhangjiao = makePlayer('lord', { name: '张角', role: 'lord', faction: 'qun', heroKey: 'zhangjiao' });
+        zhangjiao = makePlayer('lord', { name: '张角', role: 'lord', faction: 'qun', heroKey: 'zhangjiao', skills: ['huangtian'] });
         const shan = makeCard({ key: 'shan', name: '闪' });
         qunPlayer = makePlayer('p2', { name: '群势力', role: 'rebel', faction: 'qun', heroKey: 'lvbu', handCards: [shan], skills: ['黄天'] });
         giveCardFromHand = vi.fn().mockResolvedValue({ success: true });
         e = makeEngine({ players: [zhangjiao, qunPlayer], giveCardFromHand });
         e.skillRegistry.attachToPlayer(qunPlayer, ['huangtian']);
+        setParentChild(e.skillRegistry, qunPlayer.id, 'huangtian', zhangjiao.id);
     });
 
     it('成功发动：手牌有 1 张闪 → 给张角 + 标记 used', async () => {
         const s = new HuangtianSkill(HUANGTIAN_META, e);
+        s.parentOwnerId = zhangjiao.id;
         const ctx = { player: qunPlayer };
         const result = await s.onActivateSkill(ctx, qunPlayer);
         expect(result.activate).toBe(true);
@@ -246,6 +277,7 @@ describe('黄天 (huangtian) - 发动流程', () => {
         qunPlayer.handCards = [makeCard({ key: 'shan' }), makeCard({ key: 'shan' }), makeCard({ key: 'sha' })];
         e.requestPlayerChoice = vi.fn().mockResolvedValue({ card: qunPlayer.handCards[0] });
         const s = new HuangtianSkill(HUANGTIAN_META, e);
+        s.parentOwnerId = zhangjiao.id;
         const result = await s.onActivateSkill({ player: qunPlayer }, qunPlayer);
         expect(result.activate).toBe(true);
         expect(e.requestPlayerChoice).toHaveBeenCalledWith(qunPlayer, 'huangtian_discard', expect.objectContaining({ emitData: expect.objectContaining({ availableCards: expect.arrayContaining([expect.objectContaining({ key: 'shan' })]) }) }));
@@ -254,6 +286,7 @@ describe('黄天 (huangtian) - 发动流程', () => {
     it('玩家取消 askSkillUse → activate: false (cancelled)', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(false);
         const s = new HuangtianSkill(HUANGTIAN_META, e);
+        s.parentOwnerId = zhangjiao.id;
         const result = await s.onActivateSkill({ player: qunPlayer }, qunPlayer);
         expect(result.activate).toBe(false);
         expect(result.reason).toBe('cancelled');
@@ -263,6 +296,7 @@ describe('黄天 (huangtian) - 发动流程', () => {
     it('不满足 _canActivate → 立即返回 false', async () => {
         qunPlayer.handCards = [];  // 没牌
         const s = new HuangtianSkill(HUANGTIAN_META, e);
+        s.parentOwnerId = zhangjiao.id;
         const result = await s.onActivateSkill({ player: qunPlayer }, qunPlayer);
         expect(result.activate).toBe(false);
         expect(result.reason).toBe('no_gift_card');
@@ -272,16 +306,18 @@ describe('黄天 (huangtian) - 发动流程', () => {
 
 // ==================== 5. 黄天 - 状态管理 ====================
 describe('黄天 (huangtian) - 状态管理 (markers.huangtian.used)', () => {
-    let e, qunPlayer;
+    let e, qunPlayer, zhangjiao;
     beforeEach(() => {
-        const zhangjiao = makePlayer('lord', { role: 'lord', faction: 'qun', heroKey: 'zhangjiao' });
+        zhangjiao = makePlayer('lord', { role: 'lord', faction: 'qun', heroKey: 'zhangjiao', skills: ['huangtian'] });
         qunPlayer = makePlayer('p2', { faction: 'qun', role: 'rebel', heroKey: 'lvbu', skills: ['黄天'], handCards: [makeCard({ key: 'shan' })] });
         e = makeEngine({ players: [zhangjiao, qunPlayer] });
         e.skillRegistry.attachToPlayer(qunPlayer, ['huangtian']);
+        setParentChild(e.skillRegistry, qunPlayer.id, 'huangtian', zhangjiao.id);
     });
 
     it('第一次发动 → used=true', async () => {
         const s = new HuangtianSkill(HUANGTIAN_META, e);
+        s.parentOwnerId = zhangjiao.id;
         await s.onActivateSkill({ player: qunPlayer }, qunPlayer);
         expect(qunPlayer.markers.huangtian.used).toBe(true);
     });
@@ -289,6 +325,7 @@ describe('黄天 (huangtian) - 状态管理 (markers.huangtian.used)', () => {
     it('第二次发动（未清理） → used_this_phase', () => {
         qunPlayer.markers.huangtian = { used: true };
         const s = new HuangtianSkill(HUANGTIAN_META, e);
+        s.parentOwnerId = zhangjiao.id;
         expect(s._canActivate(qunPlayer)).toBe(false);
         expect(s._lastReason).toBe('used_this_phase');
     });
@@ -310,16 +347,18 @@ describe('黄天 (huangtian) - 状态管理 (markers.huangtian.used)', () => {
 describe('黄天 (huangtian) - 官方规则对齐：支持【闪】+【闪电】', () => {
     let e, zhangjiao, qunPlayer, giveCardFromHand;
     beforeEach(() => {
-        zhangjiao = makePlayer('lord', { role: 'lord', faction: 'qun', heroKey: 'zhangjiao' });
+        zhangjiao = makePlayer('lord', { role: 'lord', faction: 'qun', heroKey: 'zhangjiao', skills: ['huangtian'] });
         qunPlayer = makePlayer('p2', { faction: 'qun', role: 'rebel', heroKey: 'lvbu', skills: ['黄天'] });
         giveCardFromHand = vi.fn().mockResolvedValue({ success: true });
         e = makeEngine({ players: [zhangjiao, qunPlayer], giveCardFromHand });
         e.skillRegistry.attachToPlayer(qunPlayer, ['huangtian']);
+        setParentChild(e.skillRegistry, qunPlayer.id, 'huangtian', zhangjiao.id);
     });
 
     it('手牌只有【闪】 → 可发动', async () => {
         qunPlayer.handCards = [makeCard({ key: 'shan' })];
         const s = new HuangtianSkill(HUANGTIAN_META, e);
+        s.parentOwnerId = zhangjiao.id;
         const result = await s.onActivateSkill({ player: qunPlayer }, qunPlayer);
         expect(result.activate).toBe(true);
     });
@@ -327,6 +366,7 @@ describe('黄天 (huangtian) - 官方规则对齐：支持【闪】+【闪电】
     it('手牌只有【闪电】 → 可发动（v2 官方规则对齐修复）', async () => {
         qunPlayer.handCards = [makeCard({ key: 'shandian', name: '闪电' })];
         const s = new HuangtianSkill(HUANGTIAN_META, e);
+        s.parentOwnerId = zhangjiao.id;
         const result = await s.onActivateSkill({ player: qunPlayer }, qunPlayer);
         expect(result.activate).toBe(true);
         expect(giveCardFromHand).toHaveBeenCalledWith(qunPlayer, qunPlayer.handCards[0], zhangjiao, { reason: 'huangtian' });
@@ -338,6 +378,7 @@ describe('黄天 (huangtian) - 官方规则对齐：支持【闪】+【闪电】
         qunPlayer.handCards = [shan, shandian];
         e.requestPlayerChoice = vi.fn().mockResolvedValue({ card: shandian });
         const s = new HuangtianSkill(HUANGTIAN_META, e);
+        s.parentOwnerId = zhangjiao.id;
         const result = await s.onActivateSkill({ player: qunPlayer }, qunPlayer);
         expect(result.activate).toBe(true);
         expect(e.requestPlayerChoice).toHaveBeenCalled();
@@ -347,6 +388,7 @@ describe('黄天 (huangtian) - 官方规则对齐：支持【闪】+【闪电】
     it('手牌无【闪】/【闪电】（只有其他牌）→ 不可发动', async () => {
         qunPlayer.handCards = [makeCard({ key: 'sha' }), makeCard({ key: 'tao' })];
         const s = new HuangtianSkill(HUANGTIAN_META, e);
+        s.parentOwnerId = zhangjiao.id;
         const result = await s.onActivateSkill({ player: qunPlayer }, qunPlayer);
         expect(result.activate).toBe(false);
         expect(result.reason).toBe('no_gift_card');
@@ -617,10 +659,12 @@ describe('主公技 - SkillRegistry 集成', () => {
 
     it('SkillRegistry.dispatchTiming("onActivateSkill", ctx, qun) → 路由到 HuangtianSkill', async () => {
         const e = makeEngine();
-        const zhangjiao = makePlayer('lord', { role: 'lord', faction: 'qun', heroKey: 'zhangjiao' });
+        const zhangjiao = makePlayer('lord', { role: 'lord', faction: 'qun', heroKey: 'zhangjiao', skills: ['huangtian'] });
         const qun = makePlayer('p2', { role: 'rebel', faction: 'qun', heroKey: 'lvbu', skills: ['黄天'], handCards: [makeCard({ key: 'shan' })] });
         e.players.push(zhangjiao, qun);
         e.skillRegistry.attachToPlayer(qun, ['huangtian']);
+        // 第 38 批：设置父子关系（子技能记录父技能拥有者）
+        setParentChild(e.skillRegistry, qun.id, 'huangtian', zhangjiao.id);
         const ctx = { player: qun, skillId: 'huangtian' };
         await e.skillRegistry.dispatchTiming('onActivateSkill', ctx, qun);
         // AI 默认 true → 成功发动

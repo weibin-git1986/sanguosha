@@ -523,6 +523,13 @@ export class GameEngine extends EventEmitter {
 
         this.dealInitialCards();
 
+        // 第 37 批新增：技能共享挂载
+        // 将声明了 shareScope 的技能挂载到符合条件的其他玩家
+        // 例如：黄天（张角主公技）共享给其他群势力角色，使其可主动发动
+        if (this.skillRegistry && typeof this.skillRegistry.shareSkillsToPlayers === 'function') {
+            this.skillRegistry.shareSkillsToPlayers();
+        }
+
         if (this.gameMode === GAME_MODES.IDENTITY) {
             const lordIndex = this.players.findIndex(p => p.role === 'lord');
             if (lordIndex !== -1) {
@@ -3626,7 +3633,12 @@ export class GameEngine extends EventEmitter {
                 return { success: false, error: '你没有装备丈八蛇矛' };
             }
         } else if (!skill) {
-            return { success: false, error: '你没有该技能' };
+            // 第 37 批修复：检查是否通过共享挂载获得了该技能
+            // 例如：黄天（主公技）通过 shareScope 共享给同势力角色
+            const hasSharedSkill = this.skillRegistry?.hasPlayerSkill(player, skillId);
+            if (!hasSharedSkill) {
+                return { success: false, error: '你没有该技能' };
+            }
         }
 
         const limitCheck = this.checkSkillLimit(skillId, playerId);

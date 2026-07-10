@@ -89,6 +89,13 @@ export class FangzhuSkill extends ActiveSkill {
                 sourcePlayerId: ctx.source?.id
             },
             aiChoice: () => {
+                // 第 37 批修复（2026-07-10）：复用 aiSelectTarget 统一目标选择逻辑
+                // 原内联 aiChoice 只按血量排序选敌人，不检查 flipped 状态，
+                // 会导致对已翻面敌人再次放逐（toggle 翻回正面，反而帮助敌人）
+                // aiSelectTarget 正确实现"正面敌人翻背面 / 背面队友翻正面"策略
+                const target = this.aiSelectTarget(self, validTargets, { source: ctx.source }, e.getGameState?.() || {});
+                if (target) return { targetId: target.id };
+                // 兜底：aiSelectTarget 返回 null 时（如 isEnemy 不可用）走原逻辑
                 const enemies = validTargets.filter(p => !e.isTeammate(self.id, p.id));
                 if (enemies.length > 0) {
                     enemies.sort((a, b) => a.hp - b.hp);
@@ -129,12 +136,21 @@ export class FangzhuSkill extends ActiveSkill {
             timestamp: Date.now()
         });
 
-        // 4. 翻面
-        target.flipped = !target.flipped;
-        e.emit('player_flip', { playerId: target.id, flipped: target.flipped });
-
-        // 触发 afterFlipOrChain 时点
-        await e.triggerTiming('afterFlipOrChain', { affectedPlayerId: target.id });
+        // 4. 翻面（走 FlipStateSystem 统一入口，与 DingpinSkill 一致）
+        // 第 37 批修复（2026-07-10）：原直接操作 target.flipped 字段绕过统一入口，
+        // 违反"让入口尽量统一"硬约束；改为调 toggleFlipAsync 触发完整时点流程
+        if (e.flipStateSystem) {
+            await e.flipStateSystem.toggleFlipAsync(target, {
+                reason: 'fangzhu',
+                source: self,
+                skill: 'fangzhu'
+            });
+        } else {
+            // 兜底：旧 toggle 语义（与 DingpinSkill 保持一致）
+            target.flipped = !target.flipped;
+            e.emit('player_flip', { playerId: target.id, flipped: target.flipped });
+            await e.triggerTiming('afterFlipOrChain', { affectedPlayerId: target.id });
+        }
 
         // 5. 摸 lostHp 张牌（走 P5 统一入口 drawCardsAsync）
         if (lostHp > 0) {

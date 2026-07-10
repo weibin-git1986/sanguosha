@@ -58,7 +58,7 @@ export class JiuyuanSkill extends BaseSkill {
         ctx.healAmount += 1;
         this.engine.revealHiddenSkillIfNeeded?.(player, '救援');
 
-        this.engine.log(`${player.name} 的主公技【救援】触发！`, 'skill', { playerId: player.id, skill: 'jiuyuan' });
+        this.engine.log(`${this.engine.getPlayerLogName(player)} 发动【救援】，额外回复1点体力`, 'skill', { playerId: player.id, skill: 'jiuyuan' });
         this.engine.emit?.('skill_activated', {
             playerId: player.id,
             skillId: 'jiuyuan',

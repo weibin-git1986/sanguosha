@@ -70,12 +70,12 @@ export class LuoyingSkill extends ActiveSkill {
         const { cards, reason, player: sourcePlayer } = ctx || {};
         if (!Array.isArray(cards) || cards.length === 0) return;
 
-        // 2. 排除非"弃置"原因（用过/判定结果的牌不应触发 — 官方规则 + 项目规则）
-        //    修复（2026-07-09）：新增 'judge' 过滤
-        //    官方规则：落英仅触发于"其他角色弃置的牌"
-        //    判定结果牌由系统放入弃牌堆，非角色"弃置"，不应触发落英
-        //    原实现遗漏 'judge' 过滤，导致判定结果为梅花时落英误触发
-        if (reason === 'use' || reason === 'play' || reason === 'judge') return;
+        // 2. 排除非"弃置"原因（用过的牌不应触发）
+        //    第 38 批修复（用户决策 2026-07-10）：移除 'judge' 过滤
+        //    官方规则：落英可获得"其他角色弃置的牌中的梅花牌"
+        //    判定牌进入弃牌堆属于角色弃置行为，判定牌为梅花时应触发落英
+        //    （之前 2026-07-09 新增的 'judge' 过滤是错误的，现回退）
+        if (reason === 'use' || reason === 'play') return;
 
         const e = this.engine;
 

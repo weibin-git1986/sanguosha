@@ -108,7 +108,7 @@ export class SongweiSkill extends ActiveSkill {
 
         // 第 31 批修复（2026-07-10）：技能声明日志在效果之前输出（与 JizhiSkill 第 27 批修复一致）
         // 摸牌细节由 drawCardsAsync 内部统一输出
-        e.log(`${e.getPlayerLogName(self)} 发动主公技【颂威】`, 'skill', {
+        e.log(`${e.getPlayerLogName(self)} 发动【颂威】，因${e.getPlayerLogName(player)}的黑色判定摸一张牌`, 'skill', {
             playerId: self.id,
             skill: 'songwei',
             targetId: player.id

@@ -29,7 +29,8 @@
  * - 元数据已统一为 LORD 类型
  */
 
-import { BaseSkill, SKILL_SOURCES, SKILL_TYPES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { BaseSkill, SKILL_SOURCES, SKILL_TYPES, SKILL_BEHAVIORS, SHARE_SCOPES } from '../BaseSkill.js';
+import { Utils } from '../../utils/Utils.js';
 
 export class HuangtianSkill extends BaseSkill {
     constructor(meta, engine) {
@@ -45,7 +46,7 @@ export class HuangtianSkill extends BaseSkill {
     /**
      * 主动发动时点
      * @param {object} ctx - onActivateSkill 上下文
-     * @param {Player} player - 当前发动玩家（非张角本人，群势力）
+     * @param {Player} player - 当前发动玩家（非拥有者，群势力）
      */
     async onActivateSkill(ctx, player) {
         if (!this._canActivate(player)) {
@@ -66,8 +67,8 @@ export class HuangtianSkill extends BaseSkill {
             return { activate: false, reason: 'cancelled' };
         }
 
-        // 找张角主公
-        const lord = this._findZhangjiao();
+        // 第 38 批修复：通过父子关系找到父技能拥有者，不再硬编码检查张角
+        const lord = this._findSkillOwner();
         if (!lord) {
             ctx.cancelled = true;
             ctx.cancelReason = 'no_lord';
@@ -96,7 +97,7 @@ export class HuangtianSkill extends BaseSkill {
                 // 原 candidates 为顶层字段非有效选项；AI 玩家无 aiChoice 时返回 null
                 const choice = await this.engine.requestPlayerChoice(player, 'huangtian_discard', {
                     emitData: {
-                        reason: '请选择一张【闪】或【无懈可击】交给主公',
+                        reason: '请选择一张【闪】或【闪电】交给主公',
                         availableCards: giftCards.map(c => c.toJSON ? c.toJSON() : c)
                     },
                     aiChoice: () => {
@@ -120,7 +121,7 @@ export class HuangtianSkill extends BaseSkill {
             }
         }
 
-        // 给张角交牌
+        // 给父技能拥有者交牌
         await this.engine.giveCardFromHand(player, selectedCard, lord, { reason: 'huangtian' });
 
         // 标记本阶段已用
@@ -129,7 +130,7 @@ export class HuangtianSkill extends BaseSkill {
         }
         player.markers.huangtian.used = true;
 
-        this.engine.log(`${player.name} 发动【黄天】，将【闪】交给${lord.name}`, 'skill', { playerId: player.id, skill: 'huangtian' });
+        this.engine.log(`${player.name} 发动【黄天】，将${Utils.formatCard(selectedCard)}交给${lord.name}`, 'skill', { playerId: player.id, skill: 'huangtian' });
         ctx.result = {
             success: true,
             triggered: true,
@@ -156,33 +157,40 @@ export class HuangtianSkill extends BaseSkill {
     _canActivate(player) {
         if (!player) return false;
         if (player.isDead) { this._lastReason = 'dead'; return false; }
-        if (player.role === 'lord') { this._lastReason = 'is_lord_self'; return false; }
+        // 第 38 批修复：父技能拥有者自己不能发动黄天（主公不能给自己交牌）
+        if (!this.isSharedChild) { this._lastReason = 'is_owner_self'; return false; }
         if (player.faction !== 'qun') { this._lastReason = 'not_qun'; return false; }
         if (player.markers.huangtian?.used) { this._lastReason = 'used_this_phase'; return false; }
-        const lord = this._findZhangjiao();
-        if (!lord) { this._lastReason = 'no_zhangjiao'; return false; }
-        if (lord.isDead) { this._lastReason = 'lord_dead'; return false; }
+        // 第 38 批修复：通过父子关系检查父技能拥有者状态，不再硬编码检查张角
+        const lord = this._findSkillOwner();
+        if (!lord) { this._lastReason = 'no_owner'; return false; }
+        if (lord.isDead) { this._lastReason = 'owner_dead'; return false; }
+        // 检查父技能拥有者是否仍有该技能（可能被断肠等移除）
+        if (!lord.hasSkill('huangtian') && !lord.hasSkill('黄天')) { this._lastReason = 'owner_lost_skill'; return false; }
         const giftCards = player.handCards.filter(c => c.key === 'shan' || c.key === 'shandian');
         if (giftCards.length === 0) { this._lastReason = 'no_gift_card'; return false; }
         return true;
     }
 
     /**
-     * 找张角主公
+     * 第 38 批修复：通过父子关系找到父技能拥有者
+     * 不再硬编码检查张角，而是通过 parentOwnerId 找到技能拥有者
+     * 子技能是镜像，通过此方法找到父技能拥有者（即接收牌的角色）
      */
-    _findZhangjiao() {
+    _findSkillOwner() {
+        if (!this.parentOwnerId) return null;
         const players = this.engine?.players || [];
-        return players.find(p => !p.isDead && p.role === 'lord' && p.heroKey === 'zhangjiao') || null;
+        return players.find(p => p.id === this.parentOwnerId) || null;
     }
 
     /**
      * AI 是否应该发动黄天（v4 新增）
      *
-     * 用户硬约束：其他群势力触发黄天，需判断主公是不是跟自己同一派
+     * 第 38 批修复：不再硬编码检查张角，改用父子关系判断
      * 判断逻辑：
-     *   1. player 不能是主公（主公张角自己不能发动黄天）
+     *   1. 必须是子技能（isSharedChild），父技能拥有者自己不能发动
      *   2. player 必须是群势力（与其他群势力同派）
-     *   3. 场上必须有张角主公（群势力主公）存活 — 即"主公是否群势力"判断
+     *   3. 父技能拥有者必须存活且仍有该技能
      *   4. 本阶段未用过
      *   5. 必须有闪/闪电可交
      *
@@ -193,18 +201,21 @@ export class HuangtianSkill extends BaseSkill {
         if (!player || player.isDead) {
             return { activate: false, reason: 'dead' };
         }
-        // 1. 主公不能发动黄天
-        if (player.role === 'lord') {
-            return { activate: false, reason: 'is_lord_self' };
+        // 1. 父技能拥有者自己不能发动黄天
+        if (!this.isSharedChild) {
+            return { activate: false, reason: 'is_owner_self' };
         }
         // 2. 必须是群势力
         if (player.faction !== 'qun') {
             return { activate: false, reason: 'not_qun' };
         }
-        // 3. 场上必须有张角主公（群势力主公）存活 — "主公是否群势力"判断
-        const lord = this._findZhangjiao();
+        // 3. 父技能拥有者必须存活且仍有该技能
+        const lord = this._findSkillOwner();
         if (!lord || lord.isDead) {
-            return { activate: false, reason: 'no_qun_lord' };
+            return { activate: false, reason: 'owner_dead' };
+        }
+        if (!lord.hasSkill('huangtian') && !lord.hasSkill('黄天')) {
+            return { activate: false, reason: 'owner_lost_skill' };
         }
         // 4. 本阶段未用过
         if (player.markers.huangtian?.used) {
@@ -215,7 +226,7 @@ export class HuangtianSkill extends BaseSkill {
         if (giftCards.length === 0) {
             return { activate: false, reason: 'no_gift_card' };
         }
-        return { activate: true, reason: 'qun_lord_present' };
+        return { activate: true, reason: 'owner_present' };
     }
 }
 
@@ -232,5 +243,7 @@ export const HUANGTIAN_META = {
     triggers: ['onActivateSkill'],
     revealBehavior: 'prompt',  // 主动发动
     description: '主公技，其他群势力角色出牌阶段限一次，可以将一张【闪】或【闪电】交给你。',
-    heroId: 'zhangjiao'
+    heroId: 'zhangjiao',
+    // 第 37 批新增：共享给同势力（群）的其他角色，使其可主动发动黄天
+    shareScope: SHARE_SCOPES.SAME_FACTION
 };

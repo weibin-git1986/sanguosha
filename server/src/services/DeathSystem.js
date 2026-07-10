@@ -125,8 +125,12 @@ export class DeathSystem {
             const currentPlayer = e.getCurrentPlayer();
             const isNotPlayerTurn = currentPlayer && currentPlayer.id !== player.id;
             const hasRedCard = player.handCards.some(c => c.color === 'red' || (c.suit === 'heart' || c.suit === 'diamond'));
-            const niepanSkill = isSelf ? player.skills?.find(s => (s.name === '涅槃' || s.id === 'niepan')) : null;
-            const hasNiepan = isSelf && niepanSkill && (niepanSkill.used || 0) < (niepanSkill.limit || 1);
+            // 修复：player.skills 存储 { name: 'niepan' }（英文ID），原检查 s.name === '涅槃' 永不匹配
+            // 改用 player.hasSkill() 统一接口 + SkillRegistry 的 LimitedSkill.canUse() 检查限定技次数
+            const niepanInstance = isSelf && typeof e.skillRegistry?.getPlayerSkill === 'function'
+                ? e.skillRegistry.getPlayerSkill(player, 'niepan') : null;
+            const hasNiepan = isSelf && player.hasSkill('niepan') &&
+                (!niepanInstance || (typeof niepanInstance.canUse === 'function' && niepanInstance.canUse(player)));
 
             const canSave = hasPeach || hasJiu || hasJiushi || (hasJijiu && isNotPlayerTurn && hasRedCard) || hasNiepan;
 
@@ -182,8 +186,11 @@ export class DeathSystem {
                 const stillHasJiu = isSelf && player.handCards.some(c => c.key === 'jiu');
                 const stillHasJiushi = isSelf && player.hasSkill('酒诗') && !player.flipped;
                 const stillHasRedCard = player.handCards.some(c => c.color === 'red' || (c.suit === 'heart' || c.suit === 'diamond'));
-                const currentNiepanSkill = isSelf ? player.skills?.find(s => (s.name === '涅槃' || s.id === 'niepan')) : null;
-                const stillHasNiepan = isSelf && currentNiepanSkill && (currentNiepanSkill.used || 0) < (currentNiepanSkill.limit || 1);
+                // 修复：同上，改用 player.hasSkill() + SkillRegistry 的 LimitedSkill.canUse()
+                const currentNiepanInstance = isSelf && typeof e.skillRegistry?.getPlayerSkill === 'function'
+                    ? e.skillRegistry.getPlayerSkill(player, 'niepan') : null;
+                const stillHasNiepan = isSelf && player.hasSkill('niepan') &&
+                    (!currentNiepanInstance || (typeof currentNiepanInstance.canUse === 'function' && currentNiepanInstance.canUse(player)));
                 const canSaveAgain = stillHasPeach || stillHasJiu || stillHasJiushi || (hasJijiu && isNotPlayerTurn && stillHasRedCard) || stillHasNiepan;
 
                 if (!canSaveAgain) break;
@@ -470,6 +477,21 @@ export class DeathSystem {
 
         // === 步骤 6：onDeath 时点（官方第2步：行殇/断肠）===
         await e.triggerTiming('onDeath', { player, killer, allCardsToDiscard });
+
+        // === 步骤 6.5：清理死亡角色派生的共享子技能（第 38 批新增）===
+        // 用户硬约束：父技能拥有者死亡后，派生的子技能应全部失去
+        // 子技能是镜像，不是真正拥有的技能；父技能拥有者死亡后子技能应从其他玩家身上移除
+        // 注意：只移除派生子技能，不清理死亡角色自己的技能实例和 player.skills 数组
+        //       （死亡角色的技能列表在 UI 上仍需显示，isDead 检查会阻止时点触发）
+        if (e.skillRegistry) {
+            const deathSkillEntries = [...(player.skills || [])];
+            for (const s of deathSkillEntries) {
+                const skillId = typeof s === 'string' ? s : (s.id || s.name);
+                if (!skillId) continue;
+                // 移除派生的共享子技能（如黄天子技能）
+                e.skillRegistry.removeSharedSkillsFromOwner(player.id, skillId);
+            }
+        }
 
         // === 步骤 7：弃牌（官方第3步：落英在此触发 afterCardDiscarded）===
         // 第 33 批修复（2026-07-10）：装备牌也加入统一弃置

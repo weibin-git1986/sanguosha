@@ -296,6 +296,109 @@ export class SkillRegistry {
     }
 
     /**
+     * 技能共享挂载（第 37 批新增）
+     *
+     * 通用机制：将声明了 shareScope 的技能挂载到符合条件的其他玩家
+     * 在所有玩家武将选好、技能挂载完成后调用（completeHeroSelection 中）
+     *
+     * 设计原则（用户硬约束）：
+     * - 不局限于主公技，任何技能都可以通过声明 shareScope 实现共享
+     * - 保持统一的架构设计，技能加载时自动处理共享
+     * - 复用 addSkillToPlayer 已有基础设施
+     *
+     * 典型场景：
+     * - 黄天（张角主公技）：shareScope=SAME_FACTION，其他群势力角色可发动
+     * - 未来扩展：普通技也可声明 shareScope 让其他玩家触发
+     */
+    shareSkillsToPlayers() {
+        // 收集所有需要共享的技能
+        const sharedSkills = [];
+        for (const [ownerId, instanceMap] of this._playerSkills.entries()) {
+            for (const [skillId, instance] of instanceMap.entries()) {
+                if (instance.shareScope) {
+                    sharedSkills.push({ ownerId, skillId, shareScope: instance.shareScope });
+                }
+            }
+        }
+        // 将共享技能挂载到目标玩家
+        for (const { ownerId, skillId, shareScope } of sharedSkills) {
+            const owner = this.engine?.players?.find(p => p.id === ownerId);
+            if (!owner) continue;
+            const targets = this._getShareTargets(owner, shareScope);
+            for (const target of targets) {
+                // 跳过已拥有该技能的玩家（避免覆盖拥有者自己的实例）
+                const targetMap = this._playerSkills.get(target.id);
+                if (targetMap?.has(skillId)) continue;
+                // 复用 addSkillToPlayer 挂载技能实例
+                const instance = this.addSkillToPlayer(target, skillId);
+                // 第 38 批新增：设置父子关系（子技能记录父技能拥有者）
+                // 子技能是镜像，不是真正拥有的技能；父技能失效时子技能也失效
+                if (instance) {
+                    instance.parentOwnerId = ownerId;
+                    instance.parentSkillId = skillId;
+                }
+            }
+        }
+    }
+
+    /**
+     * 根据 shareScope 获取共享目标玩家
+     * @param {Player} owner - 技能拥有者
+     * @param {string} shareScope - 共享范围（SHARE_SCOPES 值）
+     * @returns {Player[]} 目标玩家列表（不含拥有者自己）
+     */
+    _getShareTargets(owner, shareScope) {
+        const players = this.engine?.players || [];
+        const filterAlive = p => !p.isDead && p.id !== owner.id;
+        switch (shareScope) {
+            case 'same_faction':
+                return players.filter(p => filterAlive(p) && p.faction === owner.faction);
+            case 'same_team':
+                return players.filter(p => filterAlive(p) && typeof this.engine.isTeammate === 'function' && this.engine.isTeammate(owner.id, p.id));
+            case 'all':
+                return players.filter(filterAlive);
+            default:
+                return [];
+        }
+    }
+
+    /**
+     * 移除某拥有者派生的所有共享子技能（第 38 批新增）
+     *
+     * 当父技能拥有者失去技能（断肠/死亡等）时调用
+     * 子技能是镜像，父技能失效时子技能也应全部移除
+     *
+     * @param {string} ownerId - 父技能拥有者 ID
+     * @param {string} skillId - 技能 ID
+     */
+    removeSharedSkillsFromOwner(ownerId, skillId) {
+        for (const [playerId, instanceMap] of this._playerSkills.entries()) {
+            if (playerId === ownerId) continue;
+            const instance = instanceMap.get(skillId);
+            if (instance && instance.parentOwnerId === ownerId) {
+                const target = this.engine?.players?.find(p => p.id === playerId);
+                if (target) {
+                    this.removeSkillFromPlayer(target, skillId);
+                }
+            }
+        }
+    }
+
+    /**
+     * 获取技能的父技能拥有者（第 38 批新增）
+     *
+     * 对于子技能（isSharedChild），返回 parentOwnerId 对应的玩家
+     * 对于父技能（非子技能），返回 null
+     *
+     * @param {BaseSkill} instance - 技能实例
+     * @returns {Player|null} 父技能拥有者
+     */
+    getSkillOwner(instance) {
+        if (!instance || !instance.parentOwnerId) return null;
+        return this.engine?.players?.find(p => p.id === instance.parentOwnerId) || null;
+    }
+
+    /**
      * 给玩家添加单个技能（动态获得技能时使用，如观星获得牌等）
      */
     addSkillToPlayer(player, skillId) {
@@ -1805,8 +1908,10 @@ export class SkillRegistry {
         if (!instanceMap) return [];
         const result = [];
         for (const [skillId, instance] of instanceMap.entries()) {
+            // 第 37 批修复：包含 LORD 类型（共享挂载的主公技可被同势力角色主动发动）
             const isActivatableType = instance.type === SKILL_TYPES.NORMAL
-                || instance.type === SKILL_TYPES.LIMITED;
+                || instance.type === SKILL_TYPES.LIMITED
+                || instance.type === SKILL_TYPES.LORD;
             if (isActivatableType && instance.behavior === SKILL_BEHAVIORS.ACTIVE) {
                 // 只返回注册了 onActivateSkill 时点的技能（可在出牌阶段主动发动）
                 // trigger-only 技能（如闭月/集智/反馈等）只在特定时点触发，不应在出牌阶段主动发动

@@ -94,6 +94,20 @@ export const SKILL_BEHAVIORS = Object.freeze({
 });
 
 /**
+ * 技能共享范围（第 37 批新增）
+ * 声明技能是否可以挂载到非拥有者的其他玩家身上
+ * 例如：黄天（张角主公技）需要其他群势力角色可主动发动
+ *
+ * 通用机制：技能在元数据中声明 shareScope，加载时自动共享挂载到目标玩家
+ */
+export const SHARE_SCOPES = Object.freeze({
+    NONE: null,                    // 不共享（默认，仅技能拥有者可用）
+    SAME_FACTION: 'same_faction',  // 与技能拥有者同势力的其他角色
+    SAME_TEAM: 'same_team',        // 与技能拥有者同阵营的其他角色
+    ALL: 'all'                     // 所有其他存活角色
+});
+
+/**
  * BaseSkill - 所有技能的根基类
  *
  * 构造参数 meta（来自 SKILL_DATABASE）必须包含：
@@ -137,12 +151,21 @@ export class BaseSkill {
             priority: meta.priority ?? 3,
             identityMultipliers: meta.identityMultipliers || {
                 lord: 1.0, loyalist: 1.0, rebel: 1.0, traitor: 1.0
-            }
+            },
+            // 第 37 批新增：技能共享范围（参见 SHARE_SCOPES）
+            shareScope: meta.shareScope || null
         });
         this.engine = engine;
         // 复杂 per-target 数据存这里（不在 markers 中）
         // 子类可重写此结构
         this._internalData = new Map();
+        // 第 38 批新增：父子技能关联（共享挂载机制）
+        // parentOwnerId: 父技能拥有者 ID（子技能通过此字段找到父技能拥有者）
+        // parentSkillId: 父技能 ID（通常等于 this.id，但保留扩展性）
+        // 当 parentOwnerId 为 null 时，说明这是父技能（拥有者本人的实例）
+        // 当 parentOwnerId 不为 null 时，说明这是子技能（共享挂载的镜像实例）
+        this.parentOwnerId = meta.parentOwnerId || null;
+        this.parentSkillId = meta.parentSkillId || null;
     }
 
     get id() { return this.meta.id; }
@@ -155,6 +178,8 @@ export class BaseSkill {
     get description() { return this.meta.description; }
     get limit() { return this.meta.limit; }
     get targetType() { return this.meta.targetType; }
+    get shareScope() { return this.meta.shareScope; }
+    get isSharedChild() { return this.parentOwnerId !== null; }  // 第 38 批：是否为共享子技能
     // ===== AI 权重字段 getter（v4 新增）=====
     get effectCategory() { return this.meta.effectCategory; }
     get baseValue() { return this.meta.baseValue; }
