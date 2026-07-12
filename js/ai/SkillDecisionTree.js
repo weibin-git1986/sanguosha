@@ -196,24 +196,9 @@ class SkillDecisionTree {
     }
 
     isEnemy(otherPlayer, context) {
-        const myRole = this.player.role;
-        const otherRole = otherPlayer.role;
-        
-        if (myRole === 'lord' || myRole === 'loyalist') {
-            return otherRole === 'rebel' || otherRole === 'traitor';
-        } else if (myRole === 'rebel') {
-            return otherRole === 'lord' || otherRole === 'loyalist';
-        } else if (myRole === 'traitor') {
-            // 内奸需要先消灭反贼和忠臣，再与主公单挑
-            const aliveCount = this.game.players.filter(p => !p.isDead).length;
-            if (aliveCount <= 2) {
-                // 进入单挑阶段，主公是敌人
-                return otherRole === 'lord';
-            }
-            // 游戏前期：除主公外皆为敌人
-            return otherRole !== 'lord';
-        }
-        return false;
+        const alive = this.game.players.filter(p => !p.isDead);
+        const traitorAllyMode = IDENTITY_UTILS.getTraitorAllyMode(alive);
+        return IDENTITY_UTILS.isIdentityEnemy(this.player.role, otherPlayer.role, traitorAllyMode);
     }
 
     evaluateSkillValue(skill, target, context) {

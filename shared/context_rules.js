@@ -189,6 +189,112 @@
                 return owner.hp === 2;
             },
             modifier: () => ({ keepBonus: 0.8, reason: 'shan_low_hp_keep' })
+        },
+
+        // ===== 桃身份感知规则 =====
+
+        // P1: 忠臣自身HP < 主公HP → 先保自己
+        {
+            id: 'tao_loyalist_self_lower_than_lord',
+            cardKey: 'tao',
+            condition: (gameState, owner, context) => {
+                if (!owner || owner.role !== 'loyalist') return false;
+                const lord = context?.lordPlayer;
+                return lord && !lord.isDead && owner.hp < lord.hp;
+            },
+            modifier: () => ({ playBonus: 1.2, keepBonus: -0.3, reason: 'tao_self_lower_than_lord' })
+        },
+
+        // P2: 忠臣 + 主公HP=1 → 留桃救主
+        {
+            id: 'tao_loyalist_lord_hp1',
+            cardKey: 'tao',
+            condition: (gameState, owner, context) => {
+                if (!owner || owner.role !== 'loyalist') return false;
+                const lord = context?.lordPlayer;
+                return lord && !lord.isDead && lord.hp === 1;
+            },
+            modifier: () => ({ playBonus: -0.5, keepBonus: 1.5, reason: 'tao_lord_hp1' })
+        },
+
+        // P3: 忠臣 + 主公HP=2 → 适度留桃
+        {
+            id: 'tao_loyalist_lord_hp2',
+            cardKey: 'tao',
+            condition: (gameState, owner, context) => {
+                if (!owner || owner.role !== 'loyalist') return false;
+                const lord = context?.lordPlayer;
+                return lord && !lord.isDead && lord.hp === 2;
+            },
+            modifier: () => ({ playBonus: -0.3, keepBonus: 0.7, reason: 'tao_lord_hp2' })
+        },
+
+        // P4: 队友HP≤1 + 自身HP≥2 + 非内奸 → 留桃救队友
+        {
+            id: 'tao_ally_critical_hp_keep',
+            cardKey: 'tao',
+            condition: (gameState, owner, context) => {
+                if (!owner) return false;
+                if (owner.role === 'traitor') return false;
+                if (owner.hp < 2) return false;
+                const allies = context?.allies;
+                if (!allies || !Array.isArray(allies)) return false;
+                return allies.some(a => !a.isDead && a.hp <= 1);
+            },
+            modifier: () => ({ playBonus: -0.4, keepBonus: 1.0, reason: 'tao_ally_critical_hp' })
+        },
+
+        // P5: 内奸 + 主公HP=1 → 留桃
+        // 仅在存在第三方势力 + 主忠方手牌紧缺时生效
+        // 手牌紧缺判定：主公手牌数 + 所有存活的忠臣手牌数 ≤ 主忠总人数
+        // 此条件自然覆盖 1v1 场景（仅主公存活时 = 主公手牌数 ≤ 1）
+        {
+            id: 'tao_traitor_lord_critical',
+            cardKey: 'tao',
+            condition: (gameState, owner, context) => {
+                if (!owner || owner.role !== 'traitor') return false;
+                const lord = context?.lordPlayer;
+                if (!lord || lord.isDead || lord.hp !== 1) return false;
+                const players = gameState?.players;
+                if (!Array.isArray(players)) return false;
+                const alive = players.filter(p => !p.isDead);
+                const loyalistPlayers = alive.filter(p => p.role === 'loyalist');
+                const totalHand = lord.handCards?.length || 0
+                    + loyalistPlayers.reduce((s, p) => s + (p.handCards?.length || 0), 0);
+                const totalCount = 1 + loyalistPlayers.length;
+                return totalHand <= totalCount;
+            },
+            modifier: () => ({ playBonus: -0.5, keepBonus: 1.0, reason: 'tao_traitor_lord_critical' })
+        },
+
+        // ===== AOE 内奸规则 =====
+
+        // P6: 内奸 + 主公安全(hp>1) → AOE 意愿提高
+        {
+            id: 'aoe_traitor_lord_safe',
+            cardKey: '*',
+            condition: (gameState, owner, context) => {
+                if (!owner || owner.role !== 'traitor') return false;
+                const card = context?.card;
+                if (!card || (card.key !== 'nanman' && card.key !== 'wanjian')) return false;
+                const lord = context?.lordPlayer;
+                return !lord || lord.isDead || lord.hp > 1;
+            },
+            modifier: () => ({ playBonus: 0.6, reason: 'aoe_traitor_safe' })
+        },
+
+        // P7: 内奸 + 主公危险(hp≤1) → AOE 完全压制
+        {
+            id: 'aoe_traitor_lord_unsafe',
+            cardKey: '*',
+            condition: (gameState, owner, context) => {
+                if (!owner || owner.role !== 'traitor') return false;
+                const card = context?.card;
+                if (!card || (card.key !== 'nanman' && card.key !== 'wanjian')) return false;
+                const lord = context?.lordPlayer;
+                return lord && !lord.isDead && lord.hp <= 1;
+            },
+            modifier: () => ({ clampMax: CLAMP_PRESETS.AVOID, reason: 'aoe_traitor_unsafe' })
         }
     ];
 

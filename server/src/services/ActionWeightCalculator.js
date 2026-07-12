@@ -81,7 +81,9 @@ export class ActionWeightCalculator {
     calculateEffectValue(effectType, amount, target, isEnemy, isSelf, context = {}) {
         const cfg = ACTION_WEIGHT_CONFIG;
         let value = 0;
+        const isNeutral = context.isNeutral === true;
         const sideBonus = isSelf ? cfg.SELF_EFFECT_BONUS
+                        : isNeutral ? 0
                         : (isEnemy ? cfg.ENEMY_DEBUFF_BONUS : cfg.ALLY_BUFF_BONUS);
 
         switch (effectType) {
@@ -168,7 +170,7 @@ export class ActionWeightCalculator {
                 return candidates.filter(t => t.id === player.id);
             case 'ally':
                 return candidates.filter(t =>
-                    t.id === player.id || !this.engine.aiBrain.isEnemy(player, t)
+                    t.id === player.id || this.engine.aiBrain.isAlly(player, t)
                 );
             case 'enemy':
                 return candidates.filter(t => this.engine.aiBrain.isEnemy(player, t));
@@ -187,9 +189,11 @@ export class ActionWeightCalculator {
         for (const eff of effects) {
             const isSelf = eff.target?.id === player.id;
             const isEnemy = !isSelf && eff.target && this.engine.aiBrain.isEnemy(player, eff.target);
+            const isAlly = !isSelf && eff.target && this.engine.aiBrain.isAlly(player, eff.target);
+            const isNeutral = !isSelf && !isEnemy && !isAlly;
             total += this.calculateEffectValue(
                 eff.type, eff.amount || 0, eff.target, isEnemy, isSelf,
-                { controlSubtype: eff.controlSubtype }
+                { controlSubtype: eff.controlSubtype, isNeutral }
             );
         }
         return total;

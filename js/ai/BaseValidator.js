@@ -31,17 +31,9 @@ class BaseValidator {
     }
 
     isIdentityAlly(player1, player2) {
-        const role1 = player1.role;
-        const role2 = player2.role;
-
-        if (role1 === 'lord' || role1 === 'loyalist') {
-            return role2 === 'lord' || role2 === 'loyalist';
-        } else if (role1 === 'rebel') {
-            return role2 === 'rebel';
-        } else if (role1 === 'traitor') {
-            return false;
-        }
-        return false;
+        const alive = this.game.players.filter(p => !p.isDead);
+        const traitorAllyMode = IDENTITY_UTILS.getTraitorAllyMode(alive);
+        return IDENTITY_UTILS.isIdentityAlly(player1.role, player2.role, traitorAllyMode);
     }
 
     checkDelayCard(target, cardKey) {

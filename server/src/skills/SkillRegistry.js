@@ -1327,9 +1327,23 @@ export class SkillRegistry {
             adjustedKeepFit = base.keepFit * factor;
         }
 
+        // playDiminishing：多张同 key 牌时 playFit 递增（USE 场景，仅影响 playFit）
+        // - 第 1 张系数 1.0，第 N 张系数 = playDiminishing[N-1]；超出数组取最后一项
+        // - 未配置 playDiminishing 的卡牌不递增
+        // - 与 keepDiminishing 互斥：USE 走 playDiminishing，KEEP 走 keepDiminishing
+        let adjustedPlayFit = base.playFit;
+        if (!isKeepScenario && !isSelfPlay && Array.isArray(base.playDiminishing) && base.playDiminishing.length > 0) {
+            const orderIndex = this._getCardOrderInHand(player, card);
+            const factors = base.playDiminishing;
+            const factor = orderIndex < factors.length
+                ? factors[orderIndex]
+                : factors[factors.length - 1];
+            adjustedPlayFit = base.playFit * factor;
+        }
+
         const baseFit = isSelfPlay
             ? adjustedKeepFit + base.playFit
-            : (isKeepScenario ? adjustedKeepFit : base.playFit);
+            : (isKeepScenario ? adjustedKeepFit : adjustedPlayFit);
 
         // 收集所有修饰器来源（统一格式，统一合并）
         const cardMods = this.collectCardValueModifiers(player, card, ctx);

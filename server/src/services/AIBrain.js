@@ -1,6 +1,7 @@
 import { Player } from '../models/Player.js';
 import { Card } from '../models/Deck.js';
 import { ActionDecisionEngine } from './ActionDecisionEngine.js';
+import IDENTITY_UTILS from '../../../shared/identity_utils.js';
 
 export class AIBrain {
     constructor(gameEngine) {
@@ -716,16 +717,14 @@ export class AIBrain {
 
     shouldRespondToSha(player, source) {
         if (!source) return Math.random() < this.riskTolerance;
-        const isEnemy = this.isEnemy(player, source);
-        if (!isEnemy) return false;
+        if (this.isAlly(player, source)) return false;
         return Math.random() < (1 - this.riskTolerance);
     }
 
     shouldRespondToJuedou(player, source) {
         const hasSha = player.handCards.some(c => c.key === 'sha');
         if (!hasSha) return false;
-        const isEnemy = this.isEnemy(player, source);
-        if (!isEnemy) return false;
+        if (this.isAlly(player, source)) return false;
         return Math.random() < this.aggressionLevel;
     }
 
@@ -737,31 +736,39 @@ export class AIBrain {
         if (this.gameEngine.gameMode !== 'identity') {
             return player1.id !== player2.id;
         }
-        const role1 = player1.role;
-        const role2 = player2.role;
-        if (role1 === 'lord') {
-            return role2 === 'rebel' || role2 === 'traitor';
+        const alive = this.gameEngine.players.filter(p => !p.isDead);
+        const traitorAllyMode = IDENTITY_UTILS.getTraitorAllyMode(alive);
+        return IDENTITY_UTILS.isIdentityEnemy(player1.role, player2.role, traitorAllyMode);
+    }
+
+    _getTraitorAllyMode() {
+        const alive = this.gameEngine.players.filter(p => !p.isDead);
+        return IDENTITY_UTILS.getTraitorAllyMode(alive);
+    }
+
+    isAlly(player1, player2) {
+        if (player1.id === player2.id) return true;
+        if (this.gameEngine.gameMode !== 'identity') {
+            return !this.isEnemy(player1, player2);
         }
-        if (role1 === 'loyalist') {
-            return role2 === 'rebel' || role2 === 'traitor';
-        }
-        if (role1 === 'rebel') {
-            return role2 === 'lord' || role2 === 'loyalist';
-        }
-        if (role1 === 'traitor') {
-            // 内奸与所有其他角色均为敌对关系，但不是自己的敌人
-            return player1.id !== player2.id;
-        }
-        return player1.id !== player2.id;
+        const alive = this.gameEngine.players.filter(p => !p.isDead);
+        const traitorAllyMode = IDENTITY_UTILS.getTraitorAllyMode(alive);
+        return IDENTITY_UTILS.isIdentityAlly(player1.role, player2.role, traitorAllyMode);
+    }
+
+    isNeutral(player1, player2) {
+        if (player1.id === player2.id) return false;
+        return !this.isEnemy(player1, player2) && !this.isAlly(player1, player2);
     }
 
     isTeammate(player1, player2) {
-        return !this.isEnemy(player1, player2);
+        if (player1.id === player2.id) return true;
+        return this.isAlly(player1, player2);
     }
 
     getAllies(player) {
         return this.gameEngine.players.filter(p =>
-            !p.isDead && p.id !== player.id && !this.isEnemy(player, p)
+            !p.isDead && p.id !== player.id && this.isAlly(player, p)
         );
     }
 
@@ -849,7 +856,7 @@ export class AIBrain {
                 source: origSource
             });
             // 我方希望原锦囊生效 → 阻止敌方无懈
-            const origIsAlly = !this.isEnemy(player, origTarget);
+            const origIsAlly = this.isAlly(player, origTarget);
             const wantOrigActive = (origIsAlly && origValue > 0) || (!origIsAlly && origValue < 0);
             if (!wantOrigActive) return { shouldBlock: false, value: 0 };
             return { shouldBlock: true, value: Math.abs(origValue) };
@@ -862,8 +869,8 @@ export class AIBrain {
             source
         });
 
-        const isAlly = !this.isEnemy(player, target);
-        const shouldBlock = (isAlly && targetView < 0) || (!isAlly && targetView > 0);
+        const isTargetAlly = this.isAlly(player, target);
+        const shouldBlock = (isTargetAlly && targetView < 0) || (!isTargetAlly && targetView > 0);
         if (!shouldBlock) return { shouldBlock: false, value: 0 };
         return { shouldBlock: true, value: Math.abs(targetView) };
     }
@@ -940,8 +947,8 @@ export class AIBrain {
                     source
                 });
                 // 阻止条件：友方受损（value<0）或 敌方受益（value>0）
-                const isAlly = !this.isEnemy(player, futureTarget);
-                const shouldBlock = (isAlly && value < 0) || (!isAlly && value > 0);
+                const isTargetAlly = this.isAlly(player, futureTarget);
+                const shouldBlock = (isTargetAlly && value < 0) || (!isTargetAlly && value > 0);
                 if (shouldBlock) {
                     blockOpportunities.push(Math.abs(value));
                 }
@@ -967,7 +974,7 @@ export class AIBrain {
     _shouldUseWuxieFallback(player, context) {
         const { source, target } = context || {};
         if (!target) return false;
-        const isTargetAlly = !this.isEnemy(player, target);
+        const isTargetAlly = this.isAlly(player, target);
         const isSourceEnemy = this.isEnemy(player, source);
         if (isTargetAlly && isSourceEnemy) return true;
         if (!isTargetAlly && !isSourceEnemy) return true;

@@ -93,6 +93,7 @@
         tao:      {
             effectValue: 2, playFit: 1.3, keepFit: 1.8,
             keepDiminishing: [1, 0.6, 0.3, 0.2],   // 桃递减：第1张急救关键，多张时逐渐冗余
+            playDiminishing: [1, 1.3, 2],           // 桃递增：多张时使用意愿递增(防弃牌溢出)
             requiresHpLtMax: true,                  // 官方规则：出牌阶段桃仅在 HP < maxHp 时可使用
             effectType: 'buff'                      // 桃是回血增益效果
         },

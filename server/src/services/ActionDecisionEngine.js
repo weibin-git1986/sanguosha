@@ -22,7 +22,10 @@
  */
 
 import { ActionWeightCalculator, ACTION_WEIGHT_CONFIG } from './ActionWeightCalculator.js';
-import { CARD_TABLE } from '../../../shared/card_values.js';
+import { CARD_TABLE, CLAMP_PRESETS } from '../../../shared/card_values.js';
+
+// 卡牌使用阈值：weight/effectValue ≥ 1.0 才进入候选（低于1.0的卡牌如闪电/闪/被身份规则压制的桃将自然过滤）
+const MIN_CARD_PLAY_FIT = 1.0;
 
 export class ActionDecisionEngine {
     /**
@@ -163,10 +166,14 @@ export class ActionDecisionEngine {
         const candidates = [];
         if (!player.handCards || player.handCards.length === 0) return [];
 
+        const aiBrain = this.engine.aiBrain;
         const ctx = {
             ...context,
             evaluator: player,
-            gameState: context.gameState || this.engine.getGameState?.()
+            gameState: context.gameState || this.engine.getGameState?.(),
+            enemies: aiBrain?.getEnemies?.(player) || [],
+            allies: aiBrain?.getAllies?.(player) || [],
+            lordPlayer: this.engine.players.find(p => p.role === 'lord') || null
         };
 
         for (const card of player.handCards) {
@@ -192,11 +199,10 @@ export class ActionDecisionEngine {
             if (isAoe) {
                 // AOE：累加所有合法目标的 source 视角净收益
                 // 危险血量感知：队友 hp ≤ 2 时损失放大 ×1.5（防止误杀低血队友）
-                const aiBrain = this.engine.aiBrain;
                 weight = 0;
                 for (const t of validTargets) {
                     let v = this._evaluateCardNetValue(card, player, t, ctx);
-                    if (aiBrain && v < 0 && t.hp <= 2 && !aiBrain.isEnemy(player, t)) {
+                    if (aiBrain && v < 0 && t.hp <= 2 && aiBrain.isAlly(player, t)) {
                         v *= 1.5;
                     }
                     weight += v;
@@ -249,8 +255,10 @@ export class ActionDecisionEngine {
                 }
             }
 
-            // source 视角净收益 <= 0 → 不用（替代 _filterCardTargets 阵营过滤）
-            if (weight <= 0) continue;
+            // 统一阈值：weight / effectValue ≥ MIN_CARD_PLAY_FIT(1.0) 才进候选
+            // AOE 和单目标统一口径：effectiveFit = 净有效使用适配度
+            const effectiveFit = weight / (entry?.effectValue || 1.0);
+            if (effectiveFit < MIN_CARD_PLAY_FIT) continue;
 
             const decision = {
                 action: 'useCard',
@@ -389,7 +397,7 @@ export class ActionDecisionEngine {
         if (verticalEnemies.length > 0) return verticalEnemies[0];
         // 2. 次选横置的队友/自己（解除传导）
         const chainedAllies = candidates.filter(t =>
-            (!aiBrain.isEnemy(player, t) || t.id === player.id) && t.chained
+            (aiBrain.isAlly(player, t) || t.id === player.id) && t.chained
         );
         if (chainedAllies.length > 0) return chainedAllies[0];
         return null;
@@ -399,11 +407,14 @@ export class ActionDecisionEngine {
      * 计算 source 视角净收益（统一价值口径）
      *
      * 基于 evaluateCardImpactForTarget 的 target 视角带符号值，做阵营反转：
-     *   sourceView = isEnemy ? -targetView : targetView
+     *   敌人：sourceView = -targetView（敌人受损=收益, 敌人受益=损失）
+     *   队友：sourceView = targetView（队友受益=收益, 队友受损=损失）
+     *   中立：sourceView = 0（不关心）
      *
      * 语义：
      * - 正值：对 source 是收益（敌人受损/队友受益/自己受益）
      * - 负值：对 source 是损失（队友受损/敌人受益）
+     * - 零：中立目标，不影响决策
      *
      * 统一覆盖：
      * - 杀→敌人：+2.9（收益）  杀→队友：-1.4（损失，自然不选）
@@ -426,10 +437,12 @@ export class ActionDecisionEngine {
             };
             // target 视角带符号值：正值=受益，负值=受损
             const targetView = registry.evaluateCardImpactForTarget(card, target, ctx);
-            // source 视角：敌人受损=收益(+), 队友受损=损失(-), 敌人受益=损失(-), 队友受益=收益(+)
             const aiBrain = this.engine.aiBrain;
             const isEnemy = aiBrain && aiBrain.isEnemy(source, target);
-            return isEnemy ? -targetView : targetView;
+            const isAlly = aiBrain && aiBrain.isAlly(source, target);
+            if (isEnemy) return -targetView;
+            if (isAlly) return targetView;
+            return 0;
         } catch (e) {
             console.warn(`[ActionDecisionEngine] _evaluateCardNetValue failed for ${card?.key} → ${target?.id}:`, e?.message || e);
             return 0;

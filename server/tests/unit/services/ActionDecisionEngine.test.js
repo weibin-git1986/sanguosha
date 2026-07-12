@@ -13,6 +13,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ActionDecisionEngine } from '../../../src/services/ActionDecisionEngine.js';
+import { CARD_TABLE } from '../../../../shared/card_values.js';
 
 // ==================== 测试辅助 ====================
 function makePlayer(id, opts = {}) {
@@ -73,6 +74,8 @@ function makeEngine(opts = {}) {
         phase: 'play',
         aiBrain: {
             isEnemy: (p1, p2) => p1.faction !== p2.faction,
+            isAlly: (p1, p2) => p1.id === p2.id || p1.faction === p2.faction,
+            isNeutral: () => false,
             getAllies: (p) => e.players.filter(x => !x.isDead && x.faction === p.faction),
             getEnemies: (p) => e.players.filter(x => !x.isDead && x.faction !== p.faction)
         },
@@ -126,8 +129,14 @@ function makeEngine(opts = {}) {
             },
             getPlayerSkill: (player, skillId) => opts.skillInstances?.[skillId] || null,
             canUseSkill: () => opts.canUseSkill !== false,
-            // 合法性验证基础设施：mock 版本（不模拟技能过滤，全部放行）
-            canBeTargetedByCard: () => true
+            canBeTargetedByCard: () => true,
+            // mock card impact evaluation for threshold testing
+            evaluateCardImpactForTarget: (card, target, ctx) => {
+                const entry = CARD_TABLE[card.key || card];
+                if (!entry) return 0;
+                const baseValue = entry.effectValue * (entry.playFit || 1.0);
+                return entry.effectType === 'debuff' ? -baseValue : baseValue;
+            }
         }
     };
     // 注册 meta

@@ -1,5 +1,6 @@
 import { GAME_PHASES } from './GameEngine.js';
 import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
+import { Utils } from '../utils/Utils.js';
 
 export class TurnManager {
     constructor(engine) {
@@ -123,7 +124,12 @@ export class TurnManager {
         this.resetTurnLimits(currentPlayer);
 
         e.phase = GAME_PHASES.JUDGE;
-        e.log(`${e.getPlayerLogName(currentPlayer)} 的回合开始`, 'system');
+        const turnStartState = Utils.getPlayerStateSummary(currentPlayer);
+        e.log(`${e.getPlayerLogName(currentPlayer)} 的回合开始`, 'system', {
+            playerId: currentPlayer.id,
+            phase: GAME_PHASES.JUDGE,
+            state: turnStartState
+        });
 
         e.emit('turn_start', {
             playerId: currentPlayer.id,
@@ -260,7 +266,12 @@ export class TurnManager {
         }
 
         e.phase = GAME_PHASES.END;
-        e.log(`${e.getPlayerLogName(player)} 的回合结束`, 'system', { playerId: player.id, phase: GAME_PHASES.END });
+        const turnEndState = Utils.getPlayerStateSummary(player);
+        e.log(`${e.getPlayerLogName(player)} 的回合结束`, 'system', {
+            playerId: player.id,
+            phase: GAME_PHASES.END,
+            state: turnEndState
+        });
 
         e.emit('phase_change', { playerId: player.id, phase: GAME_PHASES.END, gameState: e.getGameState() });
 
@@ -315,6 +326,8 @@ export class TurnManager {
 
         const judgeCard = judgeList[0];
         e.phase = GAME_PHASES.JUDGE;
+
+        e.log(`${e.getPlayerLogName(player)} 的判定阶段开始`, 'system', { playerId: player.id, phase: 'judge' });
 
         await e.triggerTiming('judgeBefore', { player, judgeCard });
 
@@ -399,6 +412,8 @@ export class TurnManager {
 
         e.phase = GAME_PHASES.PLAY;
 
+        e.log(`${e.getPlayerLogName(player)} 的出牌阶段开始`, 'system', { playerId: player.id, phase: 'play' });
+
         await e.triggerTiming('playPhaseBegin', { player });
         await e.triggerTiming('playBefore', { player });
 
@@ -436,6 +451,8 @@ export class TurnManager {
         }
 
         e.phase = GAME_PHASES.DISCARD;
+
+        e.log(`${e.getPlayerLogName(player)} 的弃牌阶段开始`, 'system', { playerId: player.id, phase: 'discard' });
 
         e.emit('phase_change', { playerId: player.id, phase: GAME_PHASES.DISCARD, gameState: e.getGameState() });
 

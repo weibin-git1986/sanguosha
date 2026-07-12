@@ -8797,14 +8797,9 @@ class Game {
         if (player1 === player2) return true;
         
         if (this.gameMode === 'identity') {
-            if ((player1.role === 'lord' || player1.role === 'loyalist') && 
-                (player2.role === 'lord' || player2.role === 'loyalist')) {
-                return true;
-            }
-            if (player1.role === 'rebel' && player2.role === 'rebel') {
-                return true;
-            }
-            return false;
+            const alive = this.players.filter(p => !p.isDead);
+            const traitorAllyMode = IDENTITY_UTILS.getTraitorAllyMode(alive);
+            return IDENTITY_UTILS.isIdentityAlly(player1.role, player2.role, traitorAllyMode);
         }
         
         if (this.gameMode === '2v2') {

@@ -81,6 +81,8 @@ function makeEngineWithRegistry(players, skillClasses = []) {
     // aiBrain（阵营判定）
     e.aiBrain = {
         isEnemy: (p1, p2) => p1.faction !== p2.faction,
+        isAlly: (p1, p2) => p1.id === p2.id || p1.faction === p2.faction,
+        isNeutral: () => false,
         getAllies: (p) => e.players.filter(x => !x.isDead && x.faction === p.faction),
         getEnemies: (p) => e.players.filter(x => !x.isDead && x.faction !== p.faction)
     };

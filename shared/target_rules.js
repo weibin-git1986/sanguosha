@@ -53,21 +53,33 @@
         return entry?.isDelayTrick === true;
     }
 
-    // ===== 内部辅助：阵营判定（基于身份角色，简化版） =====
+    // ===== 内部辅助：阵营判定（基于身份角色 + 动态同盟） =====
     // 三国杀身份场：lord/loyalist 同阵营，rebel 反阵营，traitor 独立
     // 此处不依赖 AIBrain（shared 文件无法访问服务端实例）
-    function isEnemy(owner, target) {
+    // 动态同盟规则 → shared/identity_utils.js
+    // 本文件通过薄的身份+自检包装调用统一接口
+
+    const IDENTITY_UTILS = (typeof module !== 'undefined' && module.exports)
+        ? require('./identity_utils.js')
+        : (typeof window !== 'undefined' && window.IDENTITY_UTILS) || {};
+
+    function isEnemy(owner, target, players) {
         if (!owner || !target || owner.id === target.id) return false;
-        if (owner.role === 'rebel') return target.role !== 'rebel';
-        if (owner.role === 'traitor') return true;  // 内奸视所有人为潜在敌人
-        return target.role === 'rebel';  // 主公/忠臣
+        const traitorAllyMode = IDENTITY_UTILS.getTraitorAllyMode
+            ? IDENTITY_UTILS.getTraitorAllyMode(players) : 'none';
+        return IDENTITY_UTILS.isIdentityEnemy
+            ? IDENTITY_UTILS.isIdentityEnemy(owner.role, target.role, traitorAllyMode)
+            : (owner.role === 'traitor' ? true : target.role === 'rebel');
     }
 
-    function isAlly(owner, target) {
-        if (!owner || !target || owner.id === target.id) return false;
-        if (owner.role === 'rebel') return target.role === 'rebel';
-        if (owner.role === 'traitor') return false;
-        return target.role === 'lord' || target.role === 'loyalist';
+    function isAlly(owner, target, players) {
+        if (!owner || !target) return false;
+        if (owner.id === target.id) return true;
+        const traitorAllyMode = IDENTITY_UTILS.getTraitorAllyMode
+            ? IDENTITY_UTILS.getTraitorAllyMode(players) : 'none';
+        return IDENTITY_UTILS.isIdentityAlly
+            ? IDENTITY_UTILS.isIdentityAlly(owner.role, target.role, traitorAllyMode)
+            : target.role === owner.role;
     }
 
     // 判断目标是否装备指定防具
@@ -75,12 +87,17 @@
         return target?.equipments?.armor?.key === armorKey;
     }
 
-    // 判断使用者是否装备青钢剑（青钢剑无视防具）
-    function ownerHasQinggang(context) {
+    // 判断使用者是否装备了无视防具的武器（青钢剑等）
+    // 复用通用"无视防具"标志：ctx.ignoreArmor 已在 ShaUseSystem/QinggangSkill 中设置
+    // 同时兼容硬装备检查作为兜底
+    const IGNORE_ARMOR_WEAPON_KEYS = ['qinggang'];
+    function ownerIgnoresArmor(context) {
         const owner = context?.owner;
         if (!owner) return false;
-        if (typeof owner.hasEquipment === 'function') return owner.hasEquipment('qinggang');
-        return owner.equipments?.weapon?.key === 'qinggang';
+        if (context?.ignoreArmor === true) return true;
+        const weaponKey = owner.equipments?.weapon?.key;
+        if (weaponKey && IGNORE_ARMOR_WEAPON_KEYS.includes(weaponKey)) return true;
+        return false;
     }
 
     // 判断卡牌是否为黑色（spade/club）
@@ -171,11 +188,11 @@
 
         // 火攻对藤甲目标提权（火攻造成火焰伤害，藤甲+1）
         {
-            id: 'huogao_target_tengjia',
-            cardKey: 'huogao',
+            id: 'huogong_target_tengjia',
+            cardKey: 'huogong',
             priority: 8,
             condition: (target) => hasArmor(target, 'tengjia'),
-            modifier: () => ({ playBonus: 1.5, reason: 'huogao_target_tengjia' })
+            modifier: () => ({ playBonus: 1.5, reason: 'huogong_target_tengjia' })
         },
 
         // ============================================
@@ -201,7 +218,7 @@
             cardKey: 'shunshou',
             priority: 6,
             condition: (target, gameState, context) => {
-                if (!isEnemy(context?.owner, target)) return false;
+                if (!isEnemy(context?.owner, target, gameState?.players)) return false;
                 return countEquipments(target) >= 1;
             },
             modifier: () => ({ playBonus: 0.8, reason: 'shunshou_target_enemy_equip' })
@@ -212,7 +229,7 @@
             cardKey: 'shunshou',
             priority: 7,
             condition: (target, gameState, context) => {
-                if (!isEnemy(context?.owner, target)) return false;
+                if (!isEnemy(context?.owner, target, gameState?.players)) return false;
                 return target?.handCards?.length === 1;
             },
             modifier: () => ({ playBonus: 1.0, reason: 'shunshou_target_enemy_1_hand' })
@@ -223,7 +240,7 @@
             cardKey: 'shunshou',
             priority: 5,
             condition: (target, gameState, context) => {
-                if (!isEnemy(context?.owner, target)) return false;
+                if (!isEnemy(context?.owner, target, gameState?.players)) return false;
                 return target?.handCards?.length === 2;
             },
             modifier: () => ({ playBonus: 0.5, reason: 'shunshou_target_enemy_2_hand' })
@@ -234,7 +251,7 @@
             cardKey: 'shunshou',
             priority: 8,
             condition: (target, gameState, context) => {
-                if (!isAlly(context?.owner, target)) return false;
+                if (!isAlly(context?.owner, target, gameState?.players)) return false;
                 return hasDelayJudge(target);
             },
             modifier: () => ({ playBonus: 1.5, reason: 'shunshou_target_ally_judge' })
@@ -260,7 +277,7 @@
             cardKey: 'guohe',
             priority: 6,
             condition: (target, gameState, context) => {
-                if (!isEnemy(context?.owner, target)) return false;
+                if (!isEnemy(context?.owner, target, gameState?.players)) return false;
                 return countEquipments(target) >= 1;
             },
             modifier: () => ({ playBonus: 0.8, reason: 'guohe_target_enemy_equip' })
@@ -271,7 +288,7 @@
             cardKey: 'guohe',
             priority: 7,
             condition: (target, gameState, context) => {
-                if (!isEnemy(context?.owner, target)) return false;
+                if (!isEnemy(context?.owner, target, gameState?.players)) return false;
                 return target?.handCards?.length === 1;
             },
             modifier: () => ({ playBonus: 1.0, reason: 'guohe_target_enemy_1_hand' })
@@ -282,7 +299,7 @@
             cardKey: 'guohe',
             priority: 5,
             condition: (target, gameState, context) => {
-                if (!isEnemy(context?.owner, target)) return false;
+                if (!isEnemy(context?.owner, target, gameState?.players)) return false;
                 return target?.handCards?.length === 2;
             },
             modifier: () => ({ playBonus: 0.5, reason: 'guohe_target_enemy_2_hand' })
@@ -293,7 +310,7 @@
             cardKey: 'guohe',
             priority: 8,
             condition: (target, gameState, context) => {
-                if (!isAlly(context?.owner, target)) return false;
+                if (!isAlly(context?.owner, target, gameState?.players)) return false;
                 return hasDelayJudge(target);
             },
             modifier: () => ({ playBonus: 1.5, reason: 'guohe_target_ally_judge' })
@@ -332,7 +349,7 @@
             cardKey: 'lebusishu',
             priority: 6,
             condition: (target, gameState, context) => {
-                if (!isEnemy(context?.owner, target)) return false;
+                if (!isEnemy(context?.owner, target, gameState?.players)) return false;
                 if (!target || target.hp <= 0) return false;
                 const handCount = target.handCards?.length || 0;
                 return handCount >= target.hp - 1;
@@ -352,7 +369,7 @@
             cardKey: 'tiesuo',
             priority: 6,
             condition: (target, gameState, context) => {
-                if (!isEnemy(context?.owner, target)) return false;
+                if (!isEnemy(context?.owner, target, gameState?.players)) return false;
                 return target && target.chained === false;
             },
             modifier: () => ({ playBonus: 1.0, reason: 'tiesuo_target_vertical_enemy' })
@@ -365,7 +382,7 @@
             cardKey: 'tiesuo',
             priority: 7,
             condition: (target, gameState, context) => {
-                if (!isAlly(context?.owner, target)) return false;
+                if (!isAlly(context?.owner, target, gameState?.players)) return false;
                 return target && target.chained === true;
             },
             modifier: () => ({ playBonus: 1.2, invertForTarget: true, reason: 'tiesuo_target_chained_ally' })
@@ -377,7 +394,7 @@
             cardKey: 'tiesuo',
             priority: 5,
             condition: (target, gameState, context) => {
-                if (!isEnemy(context?.owner, target)) return false;
+                if (!isEnemy(context?.owner, target, gameState?.players)) return false;
                 return hasArmor(target, 'tengjia');
             },
             modifier: () => ({ playBonus: 0.5, reason: 'tiesuo_target_tengjia_enemy' })
@@ -386,8 +403,8 @@
         // ============================================
         // ===== 防具降权规则（通配，对杀类卡牌生效） =====
         // ============================================
-        // 青钢剑无视防具：condition 中判断使用者(context.owner)是否装备青钢剑
-        // 有青钢剑 → 不降权；无青钢剑 → 执行降权
+        // 无视防具武器：condition 中判断使用者是否装备了无视防具的武器（青钢剑等）
+        // 有无视防具 → 不降权；无 → 执行降权
 
         // 仁王盾免疫黑色杀（普通杀/火杀/雷杀中的黑色牌面）
         // 通配规则，condition 中精确判断卡牌是否为杀类 + 是否为黑色
@@ -397,7 +414,7 @@
             priority: 10,
             condition: (target, gameState, context) => {
                 if (!hasArmor(target, 'renwang')) return false;
-                if (ownerHasQinggang(context)) return false;  // 青钢剑无视防具
+                if (ownerIgnoresArmor(context)) return false;  // 无视防具
                 const card = context?.card;
                 if (!isShaCard(card)) return false;
                 return isBlackCard(card);
@@ -412,7 +429,7 @@
             priority: 10,
             condition: (target, gameState, context) => {
                 if (!hasArmor(target, 'tengjia')) return false;
-                if (ownerHasQinggang(context)) return false;  // 青钢剑无视防具
+                if (ownerIgnoresArmor(context)) return false;  // 无视防具
                 return true;  // 仅普通杀 sha 触发
             },
             modifier: () => ({ clampMax: CLAMP_PRESETS.BAN, reason: 'tengjia_normal_sha' })
@@ -424,7 +441,7 @@
             priority: 8,
             condition: (target, gameState, context) => {
                 if (!hasArmor(target, 'bagua')) return false;
-                if (ownerHasQinggang(context)) return false;  // 青钢剑无视防具
+                if (ownerIgnoresArmor(context)) return false;  // 无视防具
                 return isShaCard(context?.card);
             },
             modifier: () => ({ playBonus: -0.5, reason: 'bagua_sha' })
@@ -445,7 +462,7 @@
             cardKey: 'nanman',
             priority: 9,
             condition: (target, gameState, context) => {
-                if (!isAlly(context?.owner, target)) return false;
+                if (!isAlly(context?.owner, target, gameState?.players)) return false;
                 return target && target.hp <= 2;
             },
             modifier: () => ({ playBonus: -1.5, reason: 'nanman_target_low_hp_ally' })
@@ -456,7 +473,7 @@
             cardKey: 'wanjian',
             priority: 9,
             condition: (target, gameState, context) => {
-                if (!isAlly(context?.owner, target)) return false;
+                if (!isAlly(context?.owner, target, gameState?.players)) return false;
                 return target && target.hp <= 2;
             },
             modifier: () => ({ playBonus: -1.5, reason: 'wanjian_target_low_hp_ally' })
@@ -467,7 +484,7 @@
             cardKey: 'nanman',
             priority: 7,
             condition: (target, gameState, context) => {
-                if (!isEnemy(context?.owner, target)) return false;
+                if (!isEnemy(context?.owner, target, gameState?.players)) return false;
                 return target && target.hp <= 2;
             },
             modifier: () => ({ playBonus: 1.0, reason: 'nanman_target_low_hp_enemy' })
@@ -478,7 +495,7 @@
             cardKey: 'wanjian',
             priority: 7,
             condition: (target, gameState, context) => {
-                if (!isEnemy(context?.owner, target)) return false;
+                if (!isEnemy(context?.owner, target, gameState?.players)) return false;
                 return target && target.hp <= 2;
             },
             modifier: () => ({ playBonus: 1.0, reason: 'wanjian_target_low_hp_enemy' })
@@ -505,10 +522,59 @@
             cardKey: 'taoyuan',
             priority: 7,
             condition: (target, gameState, context) => {
-                if (!isAlly(context?.owner, target)) return false;
+                if (!isAlly(context?.owner, target, gameState?.players)) return false;
                 return target && target.hp < target.maxHp;
             },
             modifier: () => ({ playBonus: 1.0, reason: 'taoyuan_target_wounded_ally' })
+        },
+        // 桃园结义对血量=1目标提权（非满血时生效）
+        {
+            id: 'taoyuan_target_hp1',
+            cardKey: 'taoyuan',
+            priority: 5,
+            condition: (target) => target && target.hp <= 1 && target.hp < target.maxHp,
+            modifier: () => ({ playBonus: 0.7, reason: 'taoyuan_target_hp1' })
+        },
+        // 桃园结义对血量=2目标提权（非满血时生效）
+        {
+            id: 'taoyuan_target_hp2',
+            cardKey: 'taoyuan',
+            priority: 4,
+            condition: (target) => target && target.hp === 2 && target.hp < target.maxHp,
+            modifier: () => ({ playBonus: 0.3, reason: 'taoyuan_target_hp2' })
+        },
+        // 桃园结义对主公血量=1额外提权（非满血时生效）
+        {
+            id: 'taoyuan_target_lord_hp1',
+            cardKey: 'taoyuan',
+            priority: 8,
+            condition: (target, gameState, context) => {
+                return target && target.role === 'lord' && target.hp <= 1 && target.hp < target.maxHp;
+            },
+            modifier: () => ({ playBonus: 2.0, reason: 'taoyuan_target_lord_hp1' })
+        },
+        // 桃园结义对主公血量=2额外提权（非满血时生效）
+        {
+            id: 'taoyuan_target_lord_hp2',
+            cardKey: 'taoyuan',
+            priority: 7,
+            condition: (target, gameState, context) => {
+                return target && target.role === 'lord' && target.hp === 2 && target.hp < target.maxHp;
+            },
+            modifier: () => ({ playBonus: 0.5, reason: 'taoyuan_target_lord_hp2' })
+        },
+        // 桃园结义：内奸自身hp=1时强制使用（高额提权确保self sourceView压倒敌人负值）
+        {
+            id: 'taoyuan_traitor_self_critical',
+            cardKey: 'taoyuan',
+            priority: 10,
+            condition: (target, gameState, context) => {
+                const owner = context?.owner;
+                if (!owner || owner.role !== 'traitor') return false;
+                if (owner.id !== target.id) return false;
+                return owner.hp <= 1;
+            },
+            modifier: () => ({ playBonus: 15.0, reason: 'taoyuan_traitor_self_critical' })
         }
     ];
 

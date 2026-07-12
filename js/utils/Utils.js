@@ -173,17 +173,9 @@ const Utils = {
         const otherRole = otherPlayer.role;
 
         if (game.gameMode === 'identity') {
-            if (myRole === 'lord' || myRole === 'loyalist') {
-                return otherRole === 'lord' || otherRole === 'loyalist';
-            }
-            if (myRole === 'rebel') {
-                return otherRole === 'rebel';
-            }
-            if (myRole === 'traitor') {
-                const aliveCount = game.players.filter(p => !p.isDead).length;
-                return aliveCount > 2 && otherRole === 'lord';
-            }
-            return false;
+            const alive = game.players.filter(p => !p.isDead);
+            const traitorAllyMode = IDENTITY_UTILS.getTraitorAllyMode(alive);
+            return IDENTITY_UTILS.isIdentityAlly(myRole, otherRole, traitorAllyMode);
         }
 
         if (game.gameMode === '2v2') {

@@ -142,6 +142,71 @@ export const Utils = {
             handCount: player.handCards ? player.handCards.length : 0,
             hp: player.hp
         };
+    },
+
+    PHASE_NAME_TO_CN: {
+        'judge': '判定阶段',
+        'draw': '摸牌阶段',
+        'play': '出牌阶段',
+        'discard': '弃牌阶段',
+        'end': '回合结束阶段'
+    },
+
+    getPhaseCN(phase) {
+        return Utils.PHASE_NAME_TO_CN[phase] || phase;
+    },
+
+    getPlayerStateSummary(player) {
+        if (!player) return {};
+
+        const handCards = player.handCards || [];
+        const handCount = handCards.length;
+        const handSummary = handCount > 0
+            ? handCards.map(c => Utils.formatCardSimple(c)).join('、')
+            : '无';
+
+        const equipParts = [];
+        if (player.equipments) {
+            if (player.equipments.weapon) equipParts.push(Utils.formatCardSimple(player.equipments.weapon));
+            if (player.equipments.armor) equipParts.push(Utils.formatCardSimple(player.equipments.armor));
+            if (player.equipments.horsePlus) equipParts.push('+' + Utils.formatCardSimple(player.equipments.horsePlus));
+            if (player.equipments.horseMinus) equipParts.push('-' + Utils.formatCardSimple(player.equipments.horseMinus));
+        }
+        const equipSummary = equipParts.length > 0 ? equipParts.join('、') : '无';
+
+        const judgeCards = player.judgeCards || [];
+        const judgeSummary = judgeCards.length > 0
+            ? judgeCards.map(c => Utils.formatCardSimple(c)).join('、')
+            : '无';
+
+        const statusTags = [];
+        if (player.flipped) statusTags.push('翻面');
+        if (player.chained) statusTags.push('横置');
+        if (player.jiuUsed) statusTags.push('已用酒');
+
+        if (player.markers) {
+            for (const [skillId, markers] of Object.entries(player.markers)) {
+                if (!markers || typeof markers !== 'object') continue;
+                for (const [key, value] of Object.entries(markers)) {
+                    if (value === true || value === 1) {
+                        statusTags.push(`${skillId}`);
+                    }
+                }
+            }
+        }
+
+        const statusSummary = statusTags.length > 0 ? statusTags.join('、') : '无';
+
+        return {
+            hp: `${player.hp}/${player.maxHp}`,
+            handCount,
+            handSummary,
+            equipSummary,
+            judgeSummary,
+            statusSummary,
+            format: () =>
+                `[体力${player.hp}/${player.maxHp}] [手牌${handCount}张: ${handSummary}] [装备: ${equipSummary}] [判定区: ${judgeSummary}] [状态: ${statusSummary}]`
+        };
     }
 };
 
