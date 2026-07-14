@@ -20,6 +20,11 @@ export class CardQueryService {
      * 列出目标玩家可被"过河拆桥/顺手牵羊"选中的全部卡牌
      * 覆盖：手牌 + 装备区 + 判定区
      *
+     * 官方规则对齐（2026-07-14 用户纠正）：
+     *   - 过河拆桥：可弃置手牌/装备/判定区牌
+     *   - 顺手牵羊：可获得手牌/装备/判定区牌（与过河拆桥一致，均可作用于判定区）
+     *   注：原以为顺手牵羊不可获得判定区牌是错误的，官方规则两者均可作用于判定区。
+     *
      * @param {Object} target - 目标玩家
      * @returns {Array<{card, cardId, zone, slot?}>}
      */
@@ -35,6 +40,7 @@ export class CardQueryService {
             if (equip) cards.push({ card: equip, cardId: equip.id, zone: 'equip', slot });
         }
 
+        // 过河拆桥/顺手牵羊均可作用于判定区（如乐不思蜀/闪电/兵粮寸断）
         const judgeList = e.judgeCards.get(target.id) || [];
         for (const jc of judgeList) {
             cards.push({ card: jc, cardId: jc.id || jc.key, zone: 'judge' });

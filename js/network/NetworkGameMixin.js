@@ -410,9 +410,8 @@ class NetworkGameMixin {
         this.game.turnCount = turnCount;
 
         for (const p of this.game.players) {
-            p.tianyiActive = false;
-            p.tianyiWon = false;
-            p.shaDisabled = false;
+            // 修复（2026-07-14）：天义状态迁移到 markers.tianyi，清理改为 delete 命名空间
+            if (p.markers) delete p.markers.tianyi;
             p.shaCount = 0;
             if (p.skills) {
                 for (const skill of p.skills) {

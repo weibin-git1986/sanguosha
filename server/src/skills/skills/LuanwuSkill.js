@@ -118,7 +118,8 @@ export class LuanwuSkill extends LimitedSkill {
                 // silentLog=true 避免 loseHpAsync 系统日志与上下文日志重复
                 const loseResult = await e.loseHpAsync(p, 1, { silentLog: true });
                 // 修复（2026-07-09）：loseHpAsync 因 isDead 提前返回时不应输出误导日志
-                if (!loseResult.success) {
+                // 修复（2026-07-14）：loseHpAsync 在失去体力过程中可能导致目标死亡，需检查 died 字段
+                if (!loseResult.success || loseResult.died) {
                     continue;
                 }
                 e.log(`${e.getPlayerLogName(p)} 没有可作用的目标,失去1点体力，剩余体力${loseResult.remainingHp}`, 'damage');
@@ -141,10 +142,16 @@ export class LuanwuSkill extends LimitedSkill {
                     },
                     aiChoice: () => {
                         // 官方规则对齐：距离最近是硬性前提（closestTargets 已是最近目标）
-                        // 仅在平局（多个最近目标）时，AI 用细化策略选 hp 最低者（最大化收益）
-                        const minHp = Math.min(...closestTargets.map(t => t.hp));
-                        const picked = closestTargets.find(t => t.hp === minHp);
-                        return { target: picked || closestTargets[0] };
+                        // 仅在平局（多个最近目标）时，AI 用细化策略选择：
+                        //   1. 优先敌人（符合攻击收益最大化，避免误伤盟友）
+                        //   2. 在候选中选 hp 最低者（最大化收益）
+                        // 修复（2026-07-13）：原只按 hp 最低选，未区分敌友，导致反贼对反贼出杀
+                        let candidates = closestTargets;
+                        const enemies = closestTargets.filter(t => this.isEnemy(p, t));
+                        if (enemies.length > 0) candidates = enemies;
+                        const minHp = Math.min(...candidates.map(t => t.hp));
+                        const picked = candidates.find(t => t.hp === minHp);
+                        return { target: picked || candidates[0] };
                     },
                     parseResponse: (resp) => {
                         if (resp.targetId) {
@@ -166,7 +173,8 @@ export class LuanwuSkill extends LimitedSkill {
                 // 修复（2026-07-09）：loseHpAsync 因 isDead 提前返回时不应输出"失去1点体力"误导日志
                 // 原实现：无论 loseResult.success 是否为 true 都输出"失去1点体力，剩余体力X"
                 //   导致死亡玩家仍显示"失去1点体力"（实际未扣血，loseResult.remainingHp 为 undefined）
-                if (!loseResult.success) {
+                // 修复（2026-07-14）：loseHpAsync 在失去体力过程中可能导致目标死亡，需检查 died 字段
+                if (!loseResult.success || loseResult.died) {
                     continue;
                 }
                 e.log(`${e.getPlayerLogName(p)} 无法对 ${e.getPlayerLogName(target)} 使用【杀】,失去1点体力，剩余体力${loseResult.remainingHp}`, 'damage');
@@ -307,43 +315,26 @@ export class LuanwuSkill extends LimitedSkill {
 
         for (const p of others) {
             const isEnemy = aiBrain.isEnemy(player, p);
-            const hasSha = this._playerHasSha(p, SHA_KEYS);
 
-            // 计算该角色的损失值（EVU，正数）
-            let lossValue;
-            if (hasSha) {
-                // 出杀消耗1张杀牌
-                lossValue = CARD_VALUE;
-            } else {
-                // 无杀失去1点体力（考虑低血加成）
-                lossValue = HP_VALUE * (p.hp <= LOW_HP_THRESHOLD ? LOW_HP_MULT : 1.0);
-            }
+            // 修复（2026-07-14）：遵循"AI 手牌不可见"原则，不直接读取对手手牌内容，
+            // 改为基于公开信息（手牌数量 + 已亮出技能）估算能够出杀的概率。
+            // 原代码 _playerHasSha 检查 player.handCards.some(c => shaKeys.includes(c.key))，
+            // 等于给了 AI 完美信息（精确知道对手是否有杀），违反原则。
+            const probHasSha = this.estimateResponseProbability(p, {
+                baseRate: 0.22,                                    // 杀在牌堆中约占 22%
+                conversionSkillIds: ['longdan', 'wusheng'],        // 龙胆：闪当杀；武圣：红牌当杀
+                conversionBonus: 0.2
+            });
+            const lowHpMult = p.hp <= LOW_HP_THRESHOLD ? LOW_HP_MULT : 1.0;
+            // 期望损失 = P(有杀)×消耗1杀 + P(无杀)×失去1点体力（含低血加成）
+            const lossValue = probHasSha * CARD_VALUE
+                + (1 - probHasSha) * HP_VALUE * lowHpMult;
 
             // 敌人损失为正收益，友军损失为负收益
             netValue += isEnemy ? lossValue : -lossValue;
         }
 
         return netValue > 0 ? netValue : 0;
-    }
-
-    /**
-     * 检查玩家是否有杀可用（含简单转换：龙胆闪当杀、武圣红牌当杀）
-     * 简化判断，不考虑丈八蛇矛合杀（需2张牌合杀，UI 单独处理）
-     * @param {Player} player
-     * @param {string[]} shaKeys - 杀的 key 列表
-     * @returns {boolean}
-     */
-    _playerHasSha(player, shaKeys) {
-        if (!player.handCards) return false;
-        // 直接有杀
-        if (player.handCards.some(c => shaKeys.includes(c.key))) return true;
-        // 龙胆：闪当杀
-        if (player.skillInstances?.has('longdan') &&
-            player.handCards.some(c => c.key === 'shan')) return true;
-        // 武圣：红色牌当杀
-        if (player.skillInstances?.has('wusheng') &&
-            player.handCards.some(c => c.suit === 'heart' || c.suit === 'diamond')) return true;
-        return false;
     }
 }
 

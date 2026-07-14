@@ -108,6 +108,11 @@ export class FanjianSkill extends ActiveSkill {
         }
 
         // 4. 选目标（其他角色）
+        // 统一走 selectSkillTarget 入口（包装 requestPlayerChoice）：
+        //   - AI 玩家：调用 aiSelectTarget（已过滤敌对角色，按 hp 升序+手牌升序）
+        //   - 人类玩家：emit + waitForResponse + parseResponse
+        //   之前用 emit + waitForResponse 绕过统一入口，AI 不响应导致 fallback validTargets[0]
+        //   可能选到盟友（周瑜反间盟友）
         let target = ctx.targets?.[0];
         if (!target) {
             const validTargets = e.players.filter(p => !p.isDead && p.id !== player.id);
@@ -117,15 +122,10 @@ export class FanjianSkill extends ActiveSkill {
                 ctx.cancelReason = 'no_target';
                 return;
             }
-            e.emit('response_required', {
-                playerId: player.id,
-                responseType: 'fanjian_selectTarget',
+            target = await this.selectSkillTarget(player, ctx, 'fanjian_selectTarget', validTargets, {
                 reason: '请选择【反间】的目标',
-                availableTargets: validTargets.map(p => ({ id: p.id, name: p.name, hp: p.hp })),
-                timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
+                extraFields: (p) => ({ hp: p.hp })
             });
-            const targetResp = await e.waitForResponse(player.id, 'fanjian_selectTarget', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
-            target = validTargets.find(p => p.id === targetResp.targetId) || validTargets[0];
         }
         if (!target) {
             ctx.cancelled = true;
@@ -223,7 +223,7 @@ export class FanjianSkill extends ActiveSkill {
             await e.dealDamageAsync(target, player, 1, 'normal');
             damaged = true;
         } else {
-            e.log(`${Utils.formatCard(cardToGive)}的花色${Utils.formatSuit(cardSuit)}与所选${Utils.formatSuit(suit)}相同，无事发生`, 'system');
+            e.log(`${Utils.formatCard(cardToGive)}的花色${Utils.formatSuit(cardSuit)}与所选${Utils.formatSuit(suit)}相同，无事发生`, 'skill');
         }
 
         // 10. ctx.result（限一次的 recordSkillUsed 由 GameEngine.activateSkill 末尾统一兜底）
@@ -257,9 +257,11 @@ export class FanjianSkill extends ActiveSkill {
         if (player.handCards.length < 2) {
             return { activate: false, reason: 'hand_cards_too_few' };
         }
+        // 修复（2026-07-13）：原用硬编码 faction/team 检查，身份局中误判敌我
+        //   改用 this.isEnemy() 走 AIBrain 统一敌我判断（基于 role/identity）
         const enemies = (e.players || []).filter(p =>
             !p.isDead && p.id !== player.id &&
-            (p.faction !== player.faction || p.team !== player.team)
+            this.isEnemy(player, p)
         );
         if (enemies.length === 0) {
             return { activate: false, reason: 'no_enemy' };
@@ -279,9 +281,11 @@ export class FanjianSkill extends ActiveSkill {
      */
     aiSelectTarget(player, candidates, context, gameState) {
         const e = this.engine;
+        // 修复（2026-07-13）：原用硬编码 faction/team 检查，身份局中误判敌我
+        //   改用 this.isEnemy() 走 AIBrain 统一敌我判断（基于 role/identity）
         const enemies = (candidates?.length > 0 ? candidates : e.players).filter(p =>
             !p.isDead && p.id !== player.id &&
-            (p.faction !== player.faction || p.team !== player.team)
+            this.isEnemy(player, p)
         );
         if (enemies.length === 0) return null;
         const sorted = [...enemies].sort((a, b) => {

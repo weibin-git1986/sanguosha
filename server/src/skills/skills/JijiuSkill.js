@@ -237,7 +237,9 @@ export class JijiuSkill extends ActiveSkill {
     aiShouldActivate(player, context, gameState) {
         const e = this.engine;
         const currentPlayer = e.getCurrentPlayer();
-        const dyingTarget = context?.dyingTarget;
+        // 修复（2026-07-13）：askSkillUse 构建 context 时用 source 字段（= sourcePlayerId 对应的 Player），
+        //   未设置 dyingTarget 字段。急救场景中 source 就是濒死目标，这里兼容读取。
+        const dyingTarget = context?.dyingTarget || context?.source;
 
         // 1. 红色手牌检查
         const convertibleCards = this.getConvertibleCards(player);

@@ -49,7 +49,9 @@ export class ShaUseSystem {
 
         const shaCard = card || additionalData.card || null;
 
-        if (attacker.shaDisabled) {
+        // 修复（2026-07-14）：player.shaDisabled 迁移到 markers.tianyi.shaDisabled
+        //   改走 SkillRegistry.isShaDisabled 聚合查询（与 GameEngine.canUseCard 风格统一）
+        if (e.skillRegistry?.isShaDisabled?.(attacker)) {
             return { success: false, error: '本回合不能使用杀（天义拼点失败）' };
         }
 
@@ -88,9 +90,11 @@ export class ShaUseSystem {
             }
 
             // P25 批次 3：雌雄双股剑效果（CixiongSkill.onAfterTargeted，attacker 视角 dispatch）
-            if (e.skillRegistry?.hasPlayerSkill(attacker, 'cixiong')) {
-                await e.skillRegistry.dispatchTiming('afterTargeted', afterTargetCtx, attacker);
-            }
+            // 修复（2026-07-13）：移除硬编码技能名守卫，改为无条件 dispatch。
+            //   原代码 if (hasPlayerSkill(attacker, 'cixiong')) 硬编码技能名，
+            //   违反规则 #1（不硬编码），且阻断未来其他订阅 afterTargeted 的技能。
+            //   dispatchTiming 内部会自动跳过无订阅者，守卫是多余的。
+            await e.skillRegistry.dispatchTiming('afterTargeted', afterTargetCtx, attacker);
         }
 
         // 触发时点：杀结算前

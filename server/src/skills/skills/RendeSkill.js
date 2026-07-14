@@ -46,7 +46,10 @@ export class RendeSkill extends ActiveSkill {
             ...meta,
             source: SKILL_SOURCES.HERO,
             behavior: SKILL_BEHAVIORS.ACTIVE,
-            triggers: ['onActivateSkill']  // 玩家主动发动技能时
+            // 修复（2026-07-14）：原用 turnEndAfter（回合结束）清理，但仁德效果描述是"出牌阶段"，
+            //   标志生存期应与效果描述一致：出牌阶段开始时初始化 + 出牌阶段结束时重置
+            //   改用 playPhaseBegin（出牌阶段开始）+ playAfter（出牌阶段结束）时点
+            triggers: ['onActivateSkill', 'playPhaseBegin', 'playAfter']
         }, engine);
     }
 
@@ -88,6 +91,11 @@ export class RendeSkill extends ActiveSkill {
         }
 
         // 3. 选目标（其他角色）
+        // 统一走 selectSkillTarget 入口（包装 requestPlayerChoice）：
+        //   - AI 玩家：调用 aiSelectTarget（已过滤友军，按 hp 缺口+手牌数排序）
+        //   - 人类玩家：emit + waitForResponse + parseResponse
+        //   之前用 emit + waitForResponse 绕过统一入口，AI 不响应导致 fallback validTargets[0]
+        //   可能选到敌方角色（仁德给敌人送牌）
         let target = ctx.targets?.[0];
         if (!target) {
             const validTargets = e.players.filter(p => !p.isDead && p.id !== player.id);
@@ -97,15 +105,9 @@ export class RendeSkill extends ActiveSkill {
                 ctx.cancelReason = 'no_target';
                 return;
             }
-            e.emit('response_required', {
-                playerId: player.id,
-                responseType: 'rende_selectTarget',
-                reason: '请选择要给牌的目标',
-                availableTargets: validTargets.map(p => ({ id: p.id, name: p.name })),
-                timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
+            target = await this.selectSkillTarget(player, ctx, 'rende_selectTarget', validTargets, {
+                reason: '请选择要给牌的目标'
             });
-            const targetResp = await e.waitForResponse(player.id, 'rende_selectTarget', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
-            target = validTargets.find(p => p.id === targetResp.targetId) || validTargets[0];
         }
         if (!target) {
             ctx.cancelled = true;
@@ -206,9 +208,11 @@ export class RendeSkill extends ActiveSkill {
         if (player.handCards.length < 2) {
             return { activate: false, reason: 'hand_cards_less_than_2' };
         }
+        // 修复（2026-07-13）：原用硬编码 faction/team 检查，身份局中误判敌我
+        //   改用 this.isAlly() 走 AIBrain 统一敌我判断（基于 role/identity）
         const allies = e.players.filter(p =>
             !p.isDead && p.id !== player.id &&
-            (p.faction === player.faction || p.team === player.team)
+            this.isAlly(player, p)
         );
         if (allies.length === 0) {
             return { activate: false, reason: 'no_ally' };
@@ -228,9 +232,11 @@ export class RendeSkill extends ActiveSkill {
      */
     aiSelectTarget(player, candidates, context, gameState) {
         const e = this.engine;
+        // 修复（2026-07-13）：原用硬编码 faction/team 检查，身份局中误判敌我
+        //   改用 this.isAlly() 走 AIBrain 统一敌我判断（基于 role/identity）
         const allies = candidates?.length > 0 ? candidates : e.players.filter(p =>
             !p.isDead && p.id !== player.id &&
-            (p.faction === player.faction || p.team === player.team)
+            this.isAlly(player, p)
         );
         if (allies.length === 0) return null;
         const sorted = [...allies].sort((a, b) => {
@@ -240,6 +246,33 @@ export class RendeSkill extends ActiveSkill {
             return (a.handCards?.length || 0) - (b.handCards?.length || 0);
         });
         return sorted[0];
+    }
+
+    /**
+     * 出牌阶段开始时：主动初始化状态
+     * 修复（2026-07-14）：按用户要求，标志生存期与效果描述一致
+     *   原延迟初始化（onActivateSkill 内部递增时才初始化）改为出牌阶段开始时主动初始化
+     * @param {object} ctx - playPhaseBegin 上下文
+     * @param {Player} player - 当前回合玩家
+     */
+    onPlayPhaseBegin(ctx, player) {
+        if (!player) return;
+        if (!player.markers) player.markers = {};
+        player.markers.rende = { cardsGivenThisTurn: 0 };
+    }
+
+    /**
+     * 出牌阶段结束后清理（避免跨出牌阶段状态泄露）
+     * 修复（2026-07-14）：原用 turnEndAfter（回合结束），但仁德效果描述是"出牌阶段"，
+     *   改用 playAfter（出牌阶段结束）时点，标志生存期与效果描述一致
+     *   clearMarkers 清空整个 rende 命名空间（含 cardsGivenThisTurn）
+     *   下次出牌阶段开始时 onPlayPhaseBegin 会重新初始化为 0，无读取风险
+     * @param {object} ctx - playAfter 上下文
+     * @param {Player} player - 当前回合玩家
+     */
+    onPlayAfter(ctx, player) {
+        if (!player) return;
+        this.clearMarkers(player);
     }
 }
 
@@ -254,7 +287,10 @@ export const RENDE_META = {
     type: 'active',
     behavior: SKILL_BEHAVIORS.ACTIVE,
     targetType: 'OTHER',
-    triggers: ['onActivateSkill'],  // 玩家主动发动技能时
+    // 修复（2026-07-14）：原用 turnEndAfter（回合结束）清理，但仁德效果描述是"出牌阶段"，
+    //   标志生存期应与效果描述一致：出牌阶段开始时初始化 + 出牌阶段结束时重置
+    //   改用 playPhaseBegin（出牌阶段开始）+ playAfter（出牌阶段结束）时点
+    triggers: ['onActivateSkill', 'playPhaseBegin', 'playAfter'],  // 玩家主动发动技能时 + 出牌阶段开始初始化 + 出牌阶段结束清理
     revealBehavior: 'prompt',
     description: '出牌阶段，你可以将任意张手牌交给一名其他角色。若你给出的牌数累计达到两张或更多，你回复1点体力。'
 };

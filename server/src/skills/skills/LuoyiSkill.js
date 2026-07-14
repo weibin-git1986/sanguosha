@@ -42,7 +42,7 @@ export class LuoyiSkill extends ActiveSkill {
             ...meta,
             source: SKILL_SOURCES.HERO,
             behavior: SKILL_BEHAVIORS.ACTIVE,
-            triggers: ['beforeDrawPhase']
+            triggers: ['beforeDrawPhase', 'turnEndBefore']
         }, engine);
     }
 
@@ -121,6 +121,19 @@ export class LuoyiSkill extends ActiveSkill {
     }
 
     /**
+     * 回合结束前清除裸衣状态（避免跨回合状态泄露）
+     * 官方规则：裸衣效果仅持续当前回合，回合结束后应失效
+     * 修复（2026-07-14）：原实现缺失 onTurnEnd 钩子，导致裸衣状态跨回合持续
+     *
+     * @param {object} ctx - 回合结束上下文
+     * @param {Player} player - 当前回合玩家
+     */
+    onTurnEndBefore(ctx, player) {
+        if (!player) return;
+        this.clearMarkers(player);
+    }
+
+    /**
      * AI 决策
      * 完美复刻 AIBrain.decideLuoyi 的所有判断逻辑：
      *   - 条件：手牌数 >= 2 且有【杀】/【决斗】/【南蛮入侵】
@@ -171,7 +184,7 @@ export const LUOYI_META = {
     type: 'active',
     behavior: SKILL_BEHAVIORS.ACTIVE,
     targetType: 'SELF',
-    triggers: ['beforeDrawPhase'],
+    triggers: ['beforeDrawPhase', 'turnEndBefore'],
     revealBehavior: 'auto',  // 暗双将模式自动亮将（不需玩家选择）
     description: '摸牌阶段摸牌时，可以少摸一张牌，然后本回合你造成的伤害+1。'
 };

@@ -111,35 +111,38 @@ class SkillAIAdapter {
         if (typeof skillStateManager !== 'undefined') {
             return skillStateManager.isShaDisabled(this.player.id);
         }
-        return this.player.shaDisabled || false;
+        // 修复（2026-07-14）：兜底改为读 markers.tianyi（与服务端对齐）
+        return this.player.isShaDisabled ? this.player.isShaDisabled() : Boolean(this.player.markers?.tianyi?.shaDisabled);
     }
-    
+
     isLuoyiActive() {
         if (typeof skillStateManager !== 'undefined') {
             return skillStateManager.isLuoyiActive(this.player.id);
         }
         return this.player.luoyiActive || false;
     }
-    
+
     isJiuActive() {
         if (typeof skillStateManager !== 'undefined') {
             return skillStateManager.isJiuActive(this.player.id);
         }
         return this.player.jiuActive || false;
     }
-    
+
     isTianyiActive() {
         if (typeof skillStateManager !== 'undefined') {
             return skillStateManager.isTianyiActive(this.player.id);
         }
-        return this.player.tianyiActive || false;
+        // 修复（2026-07-14）：兜底改为读 markers.tianyi（与服务端对齐）
+        return this.player.isTianyiActive ? this.player.isTianyiActive() : Boolean(this.player.markers?.tianyi?.won);
     }
-    
+
     isTianyiWon() {
         if (typeof skillStateManager !== 'undefined') {
             return skillStateManager.isTianyiWon(this.player.id);
         }
-        return this.player.tianyiWon || false;
+        // 修复（2026-07-14）：兜底改为读 markers.tianyi（与服务端对齐）
+        return this.player.isTianyiWon ? this.player.isTianyiWon() : Boolean(this.player.markers?.tianyi?.won);
     }
     
     evaluateSkillValue(skillId, context = {}) {

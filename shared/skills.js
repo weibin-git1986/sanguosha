@@ -23,6 +23,9 @@ const SKILL_TARGET_TYPES = {
     ENEMY: 'enemy',
     ALL: 'all',
     ANY: 'any',
+    AOE: 'aoe',
+    ALL_OTHERS: 'all_others',
+    ALL_EXCEPT_SELF: 'all_except_self',
     CONDITIONAL: 'conditional'
 };
 
@@ -999,7 +1002,7 @@ const SKILL_DATABASE = {
         type: SKILL_TYPES.ACTIVE,
         effectCategory: SKILL_EFFECT_CATEGORIES.BUFF_CARD,
         targetType: SKILL_TARGET_TYPES.SELF,
-        trigger: 'endPhase',
+        trigger: 'playAfter',  // 修复（2026-07-13）：与服务端 JingceSkill triggers:['playAfter'] 对齐
         needTarget: false,
         maxUses: null,
         limit: null,
@@ -1037,7 +1040,9 @@ const SKILL_DATABASE = {
         type: SKILL_TYPES.ACTIVE,
         effectCategory: SKILL_EFFECT_CATEGORIES.BUFF_CARD,
         targetType: SKILL_TARGET_TYPES.ANY,
-        trigger: 'flipOrChain',
+        // 修复（2026-07-14，Bug 7）：与服务端 FAEN_META 对齐，原 'flipOrChain' 已废弃为兼容时点
+        // 法恩分别监听 afterFlip（翻面后）+ afterChain（横置后）两个独立时点
+        triggers: ['afterFlip', 'afterChain'],
         needTarget: false,
         maxUses: null,
         limit: null,

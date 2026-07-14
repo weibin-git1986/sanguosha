@@ -69,6 +69,11 @@ function makeEngine(opts = {}) {
     const _executeJuedouMock = opts.executeJuedou || vi.fn(async (t1, t2, card) => ({ success: true, initiator: t1.id, target: t2.id, card }));
     const e = {
         players: opts.players || [],
+        // AI 决策 mock：复用 faction/team 逻辑供 isEnemy/isAlly 调用
+        aiBrain: {
+            isEnemy: (p1, p2) => p1.faction !== p2.faction || p1.team !== p2.team,
+            isTeammate: (p1, p2) => p1.id === p2.id || p1.faction === p2.faction || p1.team === p2.team
+        },
         skillMigration: opts.skillMigration || { lijian: false },
         deck: opts.deck || { draw: vi.fn() },
         askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
@@ -162,11 +167,18 @@ describe('LijianSkill - onActivateSkill 时点逻辑', () => {
             name: '张飞', hp: 4, handCards: [], faction: 'shu', team: 'shu', gender: 'male'
         });
         e = makeEngine({ players: [player, target1, target2] });
-        // 默认 mock：requestCard 返回第一张手牌（c1）
-        e.requestPlayerChoice = vi.fn().mockResolvedValue({ card: c1 });
+        // 默认 mock：requestPlayerChoice 按 responseType 分流返回
+        // - 'lijian_selectTargets' → 返回目标 ID 数组（目标选择）
+        // - 其他 → 返回 { card: c1 }（兼容旧测试的卡牌选择路径）
+        e.requestPlayerChoice = vi.fn().mockImplementation((p, responseType, options) => {
+            if (responseType === 'lijian_selectTargets') {
+                return Promise.resolve({ targetIds: [target1.id, target2.id] });
+            }
+            return Promise.resolve({ card: c1 });
+        });
         // 默认 mock：askAndPick 返回第一张手牌（c1）—— 与 onActivateSkill 实际调用路径对齐
         e.askAndPick = vi.fn().mockResolvedValue({ used: true, cardIds: [c1.id] });
-        // 默认 mock：waitForResponse 返回 [target1, target2]
+        // 默认 mock：waitForResponse 返回 [target1, target2]（保留向下兼容，部分测试仍用）
         e.waitForResponse = vi.fn().mockResolvedValue({ targetIds: [target1.id, target2.id] });
         ctx = {
             player,
@@ -286,25 +298,30 @@ describe('LijianSkill - onActivateSkill 时点逻辑', () => {
         expect(juedouCard.id).toMatch(/^lijian_juedou_/);
     });
 
-    it('**AI 选目标**：waitForResponse 返回 [target1, target2] → 选这两人', async () => {
+    it('**AI 选目标**：requestPlayerChoice 返回 [target1, target2] → 选这两人', async () => {
         ctx.additionalData = { cardId: 'c1' };
         ctx.targets = null;
         await new LijianSkill(LIJIAN_META, e).onActivateSkill(ctx, player);
-        expect(e.waitForResponse).toHaveBeenCalledWith(
-            player.id, 'lijian_selectTargets', expect.any(Number)
+        expect(e.requestPlayerChoice).toHaveBeenCalledWith(
+            player, 'lijian_selectTargets', expect.objectContaining({
+                emitData: expect.any(Object)
+            })
         );
         expect(e.trickSystem.executeJuedou).toHaveBeenCalledWith(target1, target2, expect.objectContaining({ key: 'juedou' }));
         expect(e.discardCard).toHaveBeenCalledWith(player, c1, { reason: 'lijian', silentLog: true });
     });
 
-    it('**AI 选目标兜底**：waitForResponse 返回空 → 取前 2 个男性', async () => {
+    it('**AI 选目标兜底**：requestPlayerChoice 返回空 → 取消发动（不选盟友，修复旧 bug）', async () => {
         const otherMale = makePlayer('p4', { name: '马超', gender: 'male' });
         e.players = [player, target1, target2, otherMale];
-        e.waitForResponse = vi.fn().mockResolvedValue({});
+        // 模拟 requestPlayerChoice 返回空 targetIds（如 AI 无有效敌对目标）
+        e.requestPlayerChoice = vi.fn().mockResolvedValue({ targetIds: [] });
         ctx.additionalData = { cardId: 'c1' };
         ctx.targets = null;
         await new LijianSkill(LIJIAN_META, e).onActivateSkill(ctx, player);
-        expect(e.trickSystem.executeJuedou).toHaveBeenCalled();
+        // 修复后：不再 fallback 到前 2 个男性（可能选到盟友），而是取消发动
+        expect(e.trickSystem.executeJuedou).not.toHaveBeenCalled();
+        expect(ctx.cancelled).toBe(true);
     });
 
     it('P47：发动时不再调用 checkAndRevealForSkill（已由 activateSkill 入口统一处理）', async () => {

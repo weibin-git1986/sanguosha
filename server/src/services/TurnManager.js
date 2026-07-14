@@ -89,10 +89,21 @@ export class TurnManager {
         }
 
         if (currentPlayer.flipped) {
-            currentPlayer.flipped = false;
+            // 官方规则对齐（2026-07-14 用户确认）：
+            //   翻面检查时机：回合开始之前
+            //   翻面状态处理：翻回正面，直接跳过整个回合，不会再触发关于回合的任何时点
+            //   （turnStartBefore/turnStartOn/turnStartAfter/turnEndBefore/turnEndOn/turnEndAfter 均不触发）
+            //   afterFlipOrChain 是状态变更时点（法恩等技能），不是回合时点，应保留
             e.log(`${e.getPlayerLogName(currentPlayer)} 翻面跳过本回合`, 'system');
             e.emit('player_flip', { playerId: currentPlayer.id, flipped: false, skipped: true });
+
+            // 翻面重置（翻回正面）
+            currentPlayer.flipped = false;
+
+            // 状态变更时点（法恩等"翻面或横置时"触发的技能）
             await e.triggerTiming('afterFlipOrChain', { affectedPlayerId: currentPlayer.id });
+
+            if (e.gameState === 'ended') return;
             e.nextPlayer();
             if (e.gameState === 'ended') return;
             return await this.startTurn();
@@ -102,9 +113,8 @@ export class TurnManager {
             e.shaCount.set(p.id, 0);
             e.shanCount.set(p.id, 0);
             e.ignoreArmorInDamage.delete(p.id);
-            p.tianyiActive = false;
-            p.tianyiWon = false;
-            p.shaDisabled = false;
+            // 修复（2026-07-14）：天义字段迁移到 markers.tianyi，由 TianyiSkill.onTurnEndAfter 自管清理
+            //   原 tianyiActive/tianyiWon/shaDisabled 裸字段清理已删除
         }
         // 清理上一轮残留的 pendingResponses，防止过期响应导致本轮 waitForResponse 立即返回
         if (e.pendingResponses && e.pendingResponses.length > 0) {
@@ -125,11 +135,17 @@ export class TurnManager {
 
         e.phase = GAME_PHASES.JUDGE;
         const turnStartState = Utils.getPlayerStateSummary(currentPlayer);
-        e.log(`${e.getPlayerLogName(currentPlayer)} 的回合开始`, 'system', {
-            playerId: currentPlayer.id,
-            phase: GAME_PHASES.JUDGE,
-            state: turnStartState
-        });
+        // testMode：回合开始日志附加玩家状态摘要，便于快速审查
+        const turnStartMsg = `${e.getPlayerLogName(currentPlayer)} 的回合开始`;
+        e.log(
+            e.testMode ? `${turnStartMsg} ${turnStartState.format()}` : turnStartMsg,
+            'system',
+            {
+                playerId: currentPlayer.id,
+                phase: GAME_PHASES.JUDGE,
+                state: turnStartState
+            }
+        );
 
         e.emit('turn_start', {
             playerId: currentPlayer.id,
@@ -224,6 +240,10 @@ export class TurnManager {
         try {
             await e.triggerTiming('playAfter', { player: currentPlayer });
 
+            // 修复（2026-07-13）：补全"出牌阶段结束"日志标记
+            //   符合 project_memory 中"draw/play/discard 阶段需输出明确的开始/结束标记日志"的规范
+            e.log(`${e.getPlayerLogName(currentPlayer)} 的出牌阶段结束`, 'system', { playerId: currentPlayer.id, phase: 'play_end' });
+
             const handLimit = this.getHandLimit(currentPlayer);
             const excess = currentPlayer.handCards.length - handLimit;
             const pendingDiscard = excess > 0 && !currentPlayer.isAI;
@@ -255,23 +275,25 @@ export class TurnManager {
         e.shanCount.set(player.id, 0);
         e.jiuUsedPlayers.delete(player.id);
         e.ignoreArmorInDamage.clear();
-        player.tianyiActive = false;
-        player.tianyiWon = false;
-        player.shaDisabled = false;
+        // 修复（2026-07-14）：天义字段迁移到 markers.tianyi，由 TianyiSkill.onTurnEndAfter 自管清理
+        //   原 tianyiActive/tianyiWon/shaDisabled 裸字段清理已删除
 
-        for (const p of e.players) {
-            p.tianyiActive = false;
-            p.tianyiWon = false;
-            p.shaDisabled = false;
-        }
+        // 修复（2026-07-14）：原遍历所有玩家清理天义字段也属于硬编码，已删除
+        //   TianyiSkill.onTurnEndAfter 仅清理当前回合玩家（天义状态只在当前回合玩家的出牌阶段内生效）
 
         e.phase = GAME_PHASES.END;
         const turnEndState = Utils.getPlayerStateSummary(player);
-        e.log(`${e.getPlayerLogName(player)} 的回合结束`, 'system', {
-            playerId: player.id,
-            phase: GAME_PHASES.END,
-            state: turnEndState
-        });
+        // testMode：回合结束日志附加玩家状态摘要，便于快速审查
+        const turnEndMsg = `${e.getPlayerLogName(player)} 的回合结束`;
+        e.log(
+            e.testMode ? `${turnEndMsg} ${turnEndState.format()}` : turnEndMsg,
+            'system',
+            {
+                playerId: player.id,
+                phase: GAME_PHASES.END,
+                state: turnEndState
+            }
+        );
 
         e.emit('phase_change', { playerId: player.id, phase: GAME_PHASES.END, gameState: e.getGameState() });
 
@@ -308,13 +330,22 @@ export class TurnManager {
 
     // ========== 阶段方法 ==========
 
-    async executeJudgePhase(player) {
+    async executeJudgePhase(player, _isFirstCall = true) {
         const e = this.engine;
         if (e.gameState === 'ended') return;
 
         if (this._checkPhaseSkip(player, 'judge')) {
             e.log(`${e.getPlayerLogName(player)} 跳过判定阶段`, 'system', { playerId: player.id, skipped: 'judge' });
             await this.executeDrawPhase(player);
+            return;
+        }
+
+        // 官方规则对齐（2026-07-14 用户确认）：
+        //   翻面检查在 startTurn 回合开始之前处理，executeJudgePhase 不再检查 isFlipped
+        //   （翻面跳过整个回合，不会进入 executeJudgePhase）
+        //   isDead 检查保留：玩家可能在递归调用中死亡（如闪电判定致死）
+        if (player.isDead) {
+            this._nextTurn(player);
             return;
         }
 
@@ -327,7 +358,11 @@ export class TurnManager {
         const judgeCard = judgeList[0];
         e.phase = GAME_PHASES.JUDGE;
 
-        e.log(`${e.getPlayerLogName(player)} 的判定阶段开始`, 'system', { playerId: player.id, phase: 'judge' });
+        // 修复（2026-07-13）：多判定牌时"判定阶段开始"只在首次调用时输出一次
+        // 原实现：每处理一张判定牌都递归调用 executeJudgePhase，导致重复输出
+        if (_isFirstCall) {
+            e.log(`${e.getPlayerLogName(player)} 的判定阶段开始`, 'system', { playerId: player.id, phase: 'judge' });
+        }
 
         await e.triggerTiming('judgeBefore', { player, judgeCard });
 
@@ -359,7 +394,7 @@ export class TurnManager {
 
         const remainingJudge = e.judgeCards.get(player.id) || [];
         if (remainingJudge.length > 0) {
-            await this.executeJudgePhase(player);
+            await this.executeJudgePhase(player, false);
         } else {
             await this.executeDrawPhase(player);
         }
@@ -484,6 +519,11 @@ export class TurnManager {
         }
 
         if (e.gameState === 'ended') return;
+
+        // 修复（2026-07-13）：补全"弃牌阶段结束"日志标记
+        //   符合 project_memory 中"draw/play/discard 阶段需输出明确的开始/结束标记日志"的规范
+        e.log(`${e.getPlayerLogName(player)} 的弃牌阶段结束`, 'system', { playerId: player.id, phase: 'discard_end' });
+
         await this.executeEndPhase(player);
     }
 
@@ -494,28 +534,15 @@ export class TurnManager {
         e.shanCount.set(player.id, 0);
         e.shaCount.set(player.id, 0);
         e.jiuUsedPlayers.delete(player.id);
-        e.luoyiPlayers.delete(player.id);
+        // 修复（2026-07-14）：裸衣已迁移到 player.markers.luoyi，由 LuoyiSkill.onTurnEndBefore 自管清理
+        //   e.luoyiPlayers 是旧的全局 Set，已无任何写入点（LuoyiSkill 改用 setMarker），属死代码
         e.ignoreArmorInDamage.delete(player.id);
-        player.shaDisabled = false;
-        player.tianyiWon = false;
-        player.tianyiActive = false;
-        if (player.markers && player.markers.rende) {
-            player.markers.rende.cardsGivenThisTurn = 0;
-        }
-        // 第 25 批修复（2026-07-09）：裸衣 per-turn 状态清理
-        // 官方规则："本回合你使用【杀】或【决斗】造成的伤害+1"——仅本回合生效
-        // 原实现：LuoyiSkill.setMarker(player, 'active', true) 设置后回合结束未清除
-        //   导致后续回合裸衣伤害+1 仍然生效（跨回合泄漏 bug）
-        // 修复：回合结束时清除 luoyi.active marker
-        if (player.markers && player.markers.luoyi) {
-            player.markers.luoyi.active = false;
-        }
-        // P50 修复：定品 per-turn 状态清理（usedOnTargets/usedCategories 应每回合重置）
-        // 官方规则："你本回合不能再对其发动定品" + "与你本回合使用或弃置的牌类别均不同"
-        if (player.markers && player.markers.dingpin) {
-            player.markers.dingpin.usedCategories = new Set();
-            player.markers.dingpin.usedOnTargets = new Set();
-        }
+        // 修复（2026-07-14）：天义字段迁移到 markers.tianyi，由 TianyiSkill.onTurnEndAfter 自管清理
+        //   原 player.shaDisabled/tianyiWon/tianyiActive 裸字段清理已删除
+        // 修复（2026-07-14）：仁德 markers.rende 由 RendeSkill.onTurnEndAfter 通过
+        //   this.clearMarkers(player) 自管清理（符合技能类化设计原则），此处硬编码为冗余重复，已删除
+        // 修复（2026-07-14）：定品 markers.dingpin 由 DingpinSkill.onTurnEndAfter 通过
+        //   this.resetTurnState(player) 自管清理（符合技能类化设计原则），此处硬编码为冗余重复，已删除
         player.lostCardsThisTurn = 0;
         player.resetTurnState();
         player.cardsUsedThisTurn = 0;
@@ -615,12 +642,29 @@ export class TurnManager {
             return fallback.slice(0, count);
         }
 
+        // 修复（2026-07-13）：原 context 仅传 { phase: 'discard' }，
+        //   导致 shared/context_rules.js 中 4 条身份感知桃留存规则失效：
+        //   - tao_loyalist_lord_hp1（忠臣+主公HP=1→留桃救主，keepBonus +1.5）
+        //   - tao_loyalist_lord_hp2（忠臣+主公HP=2→适度留桃，keepBonus +0.7）
+        //   - tao_ally_critical_hp_keep（队友HP≤1→留桃救队友，keepBonus +1.0）
+        //   - tao_traitor_lord_critical（内奸+主公HP=1→留桃，keepBonus +1.0）
+        //   这些规则的 condition 依赖 context.lordPlayer / context.allies / gameState.players，
+        //   缺失时返回 false，keepBonus 不生效，导致忠臣在主公濒死时仍弃桃。
+        //   修复：补全 context 字段（参考 ZhihengSkill.aiSelectCard 的正确写法）。
+        const aiBrain = this.engine?.aiBrain;
+        const lordPlayer = (this.engine?.players || []).find(p => p.role === 'lord' && !p.isDead) || null;
         return registry.pickBestCardsForAction(player.handCards, {
             target: player,
             scenario: 'self_discard',
             count,
             pick: 'low',
-            context: { phase: 'discard' }
+            context: {
+                phase: 'discard',
+                gameState: this.engine?.getGameState?.(),
+                allies: aiBrain?.getAllies?.(player) || [],
+                enemies: aiBrain?.getEnemies?.(player) || [],
+                lordPlayer
+            }
         });
     }
 

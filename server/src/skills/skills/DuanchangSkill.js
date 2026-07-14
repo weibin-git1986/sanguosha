@@ -78,21 +78,15 @@ export class DuanchangSkill extends LockedSkill {
         });
 
         // 失去所有武将技能
-        // 第 38 批修复：同步移除 SkillRegistry 中的技能实例 + 派生的共享子技能
-        // 之前只清空了 killer.skills 数组，但 SkillRegistry 中的技能实例仍然存在
-        // 导致时点路由仍会找到这些技能实例并调用钩子
-        const killerSkillEntries = [...(killer.skills || [])];
+        // 修复（2026-07-14）：原代码遍历 killer.skills（中文名如 '无双'），
+        // 但 SkillRegistry._playerSkills 用技能 ID（拼音如 'wushuang'）作 key，
+        // 导致 removeSkillFromPlayer 找不到技能实例，移除失败。
+        // 改用 SkillRegistry.removeAllSkillsFromPlayer 公共方法，从 _playerSkills
+        // 直接获取正确的技能 ID，确保正确移除 + 清理派生的共享子技能。
         killer.skills = [];
         killer.lostAllSkills = true;
         if (e.skillRegistry) {
-            for (const s of killerSkillEntries) {
-                const skillId = typeof s === 'string' ? s : (s.id || s.name);
-                if (!skillId) continue;
-                // 移除派生的共享子技能（如黄天子技能）
-                e.skillRegistry.removeSharedSkillsFromOwner(killer.id, skillId);
-                // 移除 killer 自己的技能实例
-                e.skillRegistry.removeSkillFromPlayer(killer, skillId);
-            }
+            e.skillRegistry.removeAllSkillsFromPlayer(killer);
         }
     }
 }

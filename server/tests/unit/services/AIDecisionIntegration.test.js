@@ -98,9 +98,10 @@ function makeEngineWithRegistry(players, skillClasses = []) {
 
 // ==================== 1. 乱武 customEvaluate 集成 ====================
 describe('AI 决策集成 - 乱武 customEvaluate + 风险阈值', () => {
-    it('3 敌人(1有杀/2无杀) → 净收益 5.0 > 阈值 5.0 → 入选', async () => {
+    it('3 敌人(1人1牌/2人空手) → 净收益 5.78 > 0 → 入选', async () => {
         const player = makePlayer('p1', { faction: 'wei', skills: ['乱武'] });
-        // 3 敌人：1 有杀，2 无杀
+        // 3 敌人：1 人有 1 张手牌（可能是杀），2 人空手
+        // 遵循"AI 手牌不可见"原则：AI 只知道手牌数量，不知道具体是什么牌
         const enemy1 = makePlayer('e1', { faction: 'shu', hp: 4, handCards: [makeCard({ key: 'sha' })] });
         const enemy2 = makePlayer('e2', { faction: 'shu', hp: 4, handCards: [] });
         const enemy3 = makePlayer('e3', { faction: 'shu', hp: 4, handCards: [] });
@@ -115,13 +116,16 @@ describe('AI 决策集成 - 乱武 customEvaluate + 风险阈值', () => {
         expect(result).not.toBeNull();
         expect(result.action).toBe('useSkill');
         expect(result.skillId).toBe('luanwu');
-        // 净收益：有杀者消耗1牌(1.0) + 无杀者2人失1血(2*2.0=4.0) = 5.0（敌人均为正收益）
-        expect(result.weight).toBe(5.0);
+        // 概率估算：enemy1(1牌) P=0.22 → loss=0.22*1.0+0.78*2.0=1.78
+        //          enemy2(0牌) P=0    → loss=2.0
+        //          enemy3(0牌) P=0    → loss=2.0
+        // 净收益 = 1.78 + 2.0 + 2.0 = 5.78
+        expect(result.weight).toBeCloseTo(5.78, 5);
     });
 
-    it('3 友军(1有杀/2无杀) → 净收益 -5.0 → 被过滤', async () => {
+    it('3 友军(1人1牌/2人空手) → 净收益为负 → 被过滤', async () => {
         const player = makePlayer('p1', { faction: 'wei', skills: ['乱武'] });
-        // 3 友军（同阵营）：1 有杀，2 无杀
+        // 3 友军（同阵营）：1 人 1 牌，2 人空手
         const ally1 = makePlayer('a1', { faction: 'wei', hp: 4, handCards: [makeCard({ key: 'sha' })] });
         const ally2 = makePlayer('a2', { faction: 'wei', hp: 4, handCards: [] });
         const ally3 = makePlayer('a3', { faction: 'wei', hp: 4, handCards: [] });
@@ -133,11 +137,11 @@ describe('AI 决策集成 - 乱武 customEvaluate + 风险阈值', () => {
         const decider = new ActionDecisionEngine(engine);
         const result = await decider.selectBestSkill(player, {});
 
-        // 净收益：友军损失为负 → -5.0 → customEvaluate 返回 0（≤0）→ 不入选
+        // 净收益：友军损失为负 → customEvaluate 返回 0（≤0）→ 不入选
         expect(result).toBeNull();
     });
 
-    it('2 敌人无杀 + 1 友军有杀 → 净收益 2*2.0 - 1.0 = 3.0 > 阈值 1.5 → 入选', async () => {
+    it('2 敌人空手 + 1 友军1牌 → 净收益 2.22 > 0 → 入选', async () => {
         const player = makePlayer('p1', { faction: 'wei', skills: ['乱武'] });
         const enemy1 = makePlayer('e1', { faction: 'shu', hp: 4, handCards: [] });
         const enemy2 = makePlayer('e2', { faction: 'shu', hp: 4, handCards: [] });
@@ -150,16 +154,17 @@ describe('AI 决策集成 - 乱武 customEvaluate + 风险阈值', () => {
         const decider = new ActionDecisionEngine(engine);
         const result = await decider.selectBestSkill(player, {});
 
-        // 净收益：2 敌人无杀(2*2.0=4.0) - 1 友军有杀(1.0) = 3.0 > 1.5 阈值 → 入选
+        // 概率估算：enemy1(0牌) loss=2.0, enemy2(0牌) loss=2.0, ally1(1牌) loss=1.78
+        // 净收益 = 2.0 + 2.0 - 1.78 = 2.22
         expect(result).not.toBeNull();
         expect(result.skillId).toBe('luanwu');
-        expect(result.weight).toBe(3.0);
+        expect(result.weight).toBeCloseTo(2.22, 5);
     });
 });
 
 // ==================== 2. 乱击 customEvaluate 集成 ====================
 describe('AI 决策集成 - 乱击 customEvaluate（低风险无阈值）', () => {
-    it('3 敌人(1有闪/2无闪) + 2同花色牌 → 净收益 > 0 → 入选', async () => {
+    it('3 敌人(1人1牌/2人空手) + 2同花色牌 → 净收益 3.85 > 0 → 入选', async () => {
         const player = makePlayer('p1', {
             faction: 'wei',
             skills: ['乱击'],
@@ -168,6 +173,8 @@ describe('AI 决策集成 - 乱击 customEvaluate（低风险无阈值）', () =
                 makeCard({ key: 'sha', suit: 'heart', id: 'c2' })
             ]
         });
+        // 3 敌人：1 人有 1 张手牌（可能是闪），2 人空手
+        // 遵循"AI 手牌不可见"原则：AI 只知道手牌数量，不知道具体是什么牌
         const enemy1 = makePlayer('e1', { faction: 'shu', hp: 4, handCards: [makeCard({ key: 'shan' })] });
         const enemy2 = makePlayer('e2', { faction: 'shu', hp: 4, handCards: [] });
         const enemy3 = makePlayer('e3', { faction: 'shu', hp: 4, handCards: [] });
@@ -181,11 +188,14 @@ describe('AI 决策集成 - 乱击 customEvaluate（低风险无阈值）', () =
 
         expect(result).not.toBeNull();
         expect(result.skillId).toBe('luanji');
-        // 净收益：-2.0(自身消耗2牌) + 1.0(有闪者消耗) + 2*2.0(无闪者失血) = 3.0
-        expect(result.weight).toBe(3.0);
+        // 概率估算：enemy1(1牌) P=0.15 → loss=0.15*1.0+0.85*2.0=1.85
+        //          enemy2(0牌) P=0    → loss=2.0
+        //          enemy3(0牌) P=0    → loss=2.0
+        // 净收益 = -2.0(自身消耗) + 1.85 + 2.0 + 2.0 = 3.85
+        expect(result.weight).toBeCloseTo(3.85, 5);
     });
 
-    it('2 敌人有闪 + 1 友军无闪 → 净收益 -2.0 + 2*1.0 - 2.0 = -2.0 → 被过滤', async () => {
+    it('2 敌人1牌 + 1 友军空手 → 净收益为负 → 被过滤', async () => {
         const player = makePlayer('p1', {
             faction: 'wei',
             skills: ['乱击'],
@@ -205,7 +215,7 @@ describe('AI 决策集成 - 乱击 customEvaluate（低风险无阈值）', () =
         const decider = new ActionDecisionEngine(engine);
         const result = await decider.selectBestSkill(player, {});
 
-        // 净收益：-2.0(自身消耗) + 2*1.0(敌人有闪) - 2.0(友军无闪失血) = -2.0 → customEvaluate 返回 0
+        // 概率估算：-2.0(自身消耗) + 2*1.85(敌人1牌估算) - 2.0(友军空手失血) = -0.3 → customEvaluate 返回 0
         expect(result).toBeNull();
     });
 });
@@ -360,9 +370,10 @@ describe('AI 决策集成 - 增益/减益阵营过滤（端到端）', () => {
 
 // ==================== 6. customEvaluate 返回值与风险阈值协调 ====================
 describe('AI 决策集成 - customEvaluate 与风险阈值协调', () => {
-    it('乱武 riskLevel=4：净收益=5.0 刚好等于阈值 → 入选', async () => {
+    it('乱武 customEvaluate：2 敌人空手 + 1 敌人1牌 → 净收益 5.78 → 入选', async () => {
         const player = makePlayer('p1', { faction: 'wei', skills: ['乱武'] });
-        // 2 敌人无杀 + 1 敌人有杀：净收益 = 2*2.0 + 1.0 = 5.0
+        // 概率估算：2 敌人空手(loss=2.0 each) + 1 敌人 1 牌(P=0.22, loss=1.78)
+        // 净收益 = 2.0 + 2.0 + 1.78 = 5.78
         const enemy1 = makePlayer('e1', { faction: 'shu', hp: 4, handCards: [] });
         const enemy2 = makePlayer('e2', { faction: 'shu', hp: 4, handCards: [] });
         const enemy3 = makePlayer('e3', { faction: 'shu', hp: 4, handCards: [makeCard({ key: 'sha' })] });
@@ -374,14 +385,14 @@ describe('AI 决策集成 - customEvaluate 与风险阈值协调', () => {
         const decider = new ActionDecisionEngine(engine);
         const result = await decider.selectBestSkill(player, {});
 
-        // 净收益 5.0 >= 阈值 5.0 → 入选
+        // customEvaluate 返回 >0 即入选（风险阈值对 customEvaluate 不生效）
         expect(result).not.toBeNull();
-        expect(result.weight).toBe(5.0);
+        expect(result.weight).toBeCloseTo(5.78, 5);
     });
 
-    it('乱武 riskLevel=4：净收益=4.0 > 阈值 1.5 → 入选（新阈值设计）', async () => {
+    it('乱武 customEvaluate：2 敌人空手 → 净收益 4.0 → 入选', async () => {
         const player = makePlayer('p1', { faction: 'wei', skills: ['乱武'] });
-        // 2 敌人无杀：净收益 = 2*2.0 = 4.0 > 1.5 阈值 → 入选
+        // 2 敌人空手：loss 各 2.0，净收益 = 4.0
         const enemy1 = makePlayer('e1', { faction: 'shu', hp: 4, handCards: [] });
         const enemy2 = makePlayer('e2', { faction: 'shu', hp: 4, handCards: [] });
         const engine = makeEngineWithRegistry([player, enemy1, enemy2], [
@@ -392,7 +403,7 @@ describe('AI 决策集成 - customEvaluate 与风险阈值协调', () => {
         const decider = new ActionDecisionEngine(engine);
         const result = await decider.selectBestSkill(player, {});
 
-        // 净收益 4.0 > 阈值 1.5 → 入选
+        // customEvaluate 返回 4.0 > 0 → 入选
         expect(result).not.toBeNull();
         expect(result.weight).toBe(4.0);
     });

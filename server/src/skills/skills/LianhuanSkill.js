@@ -295,10 +295,14 @@ export class LianhuanSkill extends ActiveSkill {
         }
 
         // 2. 构造虚拟卡（key='tiesuo'，不修改 selectedCard）
+        //    修复（2026-07-14）：虚拟牌应继承原牌的 suit/rank，避免丢失花色点数元数据。
+        //    原代码未设置 suit/rank 字段，影响后续依赖花色的判定。
         const virtualCard = {
             key: 'tiesuo',
             name: '铁索连环',
             type: 'trick',
+            suit: selectedCard.suit,        // 继承原牌花色
+            rank: selectedCard.rank,        // 继承原牌点数
             isConvertedCard: true,
             convertedBy: 'lianhuan',
             originalCard: {

@@ -57,6 +57,11 @@ function makePlayer(id, opts = {}) {
 function makeEngine(opts = {}) {
     const e = {
         players: opts.players || [],
+        // AI 决策 mock：复用 faction/team 逻辑供 isEnemy/isAlly 调用
+        aiBrain: {
+            isEnemy: (p1, p2) => p1.faction !== p2.faction || p1.team !== p2.team,
+            isTeammate: (p1, p2) => p1.id === p2.id || p1.faction === p2.faction || p1.team === p2.team
+        },
         skillMigration: opts.skillMigration || { qingnang: false },
         deck: opts.deck || { draw: vi.fn() },
         askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),

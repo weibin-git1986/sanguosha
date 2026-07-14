@@ -26,11 +26,11 @@ function makeCard({ key = 'sha', name = '杀', id = 'card_' + Math.random().toSt
 
 function makePlayer({
     id, name, isAI = true, role = '', faction = '', hp = 4, maxHp = 4,
-    handCards = [], equipments = {}, skills = [], shaDisabled = false, isDead = false
+    handCards = [], equipments = {}, skills = [], markers = {}, isDead = false
 } = {}) {
     return {
         id, name, isAI, role, faction, hp, maxHp, handCards, equipments, skills,
-        shaDisabled, isDead,
+        markers, isDead,
         hasSkill(s) { return this.skills.includes(s); }
     };
 }
@@ -357,7 +357,11 @@ function makeEngine({
                 if (skillId === 'horsePlus' && player.equipments.horsePlus) return true;
                 if (skillId === 'horseMinus' && player.equipments.horseMinus) return true;
                 return false;
-            }
+            },
+            // 修复（2026-07-14）：天义 shaDisabled 迁移到 markers.tianyi，由 SkillRegistry.isShaDisabled 聚合查询
+            //   真实逻辑：聚合所有技能实例的 isShaDisabled 钩子，任一返回 true 即禁出杀
+            //   本测试 mock 直接读 player.markers.tianyi.shaDisabled
+            isShaDisabled: (player) => Boolean(player?.markers?.tianyi?.shaDisabled)
         },
 
         waitForResponse: async (playerId, responseType) => {
@@ -482,8 +486,8 @@ describe('ShaUseSystem', () => {
             expect(result.error).toContain('死亡');
         });
 
-        it('attacker.shaDisabled（天义拼点失败） → 返回 error', async () => {
-            const attacker = makePlayer({ id: 'a1', name: 'A', shaDisabled: true });
+        it('attacker.markers.tianyi.shaDisabled（天义拼点失败） → 返回 error', async () => {
+            const attacker = makePlayer({ id: 'a1', name: 'A', markers: { tianyi: { shaDisabled: true } } });
             const target = makePlayer({ id: 't1', name: 'T' });
             const { gameEngine } = makeEngine({ players: [attacker, target] });
             const shaUseSystem = new ShaUseSystem(gameEngine);

@@ -126,6 +126,11 @@ export class GuoseSkill extends ActiveSkill {
         }
 
         // 3. 选目标（其他角色）
+        // 统一走 selectSkillTarget 入口（包装 requestPlayerChoice）：
+        //   - AI 玩家：调用 aiSelectTarget（已含 isEnemy 过滤 + 无乐不思蜀优先）
+        //   - 人类玩家：emit + waitForResponse + parseResponse
+        //   之前用 emit + waitForResponse 绕过统一入口，AI 不响应导致 fallback candidates[0]
+        //   可能选到盟友（如大乔对盟友使用乐不思蜀）
         let target = ctx.targets?.[0];
         if (!target) {
             const validTargets = e.players.filter(p => !p.isDead && p.id !== player.id);
@@ -135,20 +140,14 @@ export class GuoseSkill extends ActiveSkill {
                 ctx.cancelReason = 'no_target';
                 return;
             }
-            // 过滤：没有乐不思蜀的目标优先
+            // 过滤：没有乐不思蜀的目标优先（候选列表中前置）
             const noDebuff = validTargets.filter(p =>
                 !(p.judgeCards && p.judgeCards.some(j => j.key === 'lebusishu'))
             );
             const candidates = noDebuff.length > 0 ? noDebuff : validTargets;
-            e.emit('response_required', {
-                playerId: player.id,
-                responseType: 'guose_selectTarget',
-                reason: '请选择【国色】（乐不思蜀）的目标',
-                availableTargets: candidates.map(p => ({ id: p.id, name: p.name })),
-                timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
+            target = await this.selectSkillTarget(player, ctx, 'guose_selectTarget', candidates, {
+                reason: '请选择【国色】（乐不思蜀）的目标'
             });
-            const targetResp = await e.waitForResponse(player.id, 'guose_selectTarget', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
-            target = candidates.find(p => p.id === targetResp.targetId) || candidates[0];
         }
         if (!target) {
             ctx.cancelled = true;

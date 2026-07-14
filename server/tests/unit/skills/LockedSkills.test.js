@@ -247,7 +247,9 @@ describe('咆哮 (paoxiao) - 杀使用次数', () => {
 
     it('onTurnEndAfter 清理 active', () => {
         new PaoxiaoSkill(PAOXIAO_META, e).onTurnEndAfter({ player }, player);
-        expect(player.markers.paoxiao.active).toBe(false);
+        // 修复（2026-07-14）：clearMarkers 清空 markers.paoxiao 为空对象 {}
+        //   与裸衣/完杀等技能统一清理风格，避免跨回合状态残留
+        expect(player.markers.paoxiao).toEqual({});
     });
 });
 

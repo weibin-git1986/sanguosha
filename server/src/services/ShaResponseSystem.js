@@ -173,24 +173,30 @@ export class ShaResponseSystem {
     // ===== 私有方法 =====
 
     /**
-     * 询问手牌出杀（支持龙胆、武圣等转换）
+     * 询问手牌出杀（支持龙胆、武圣等单卡转换 + 丈八蛇矛合牌转换）
+     *
+     * 修复（2026-07-13）：新增丈八蛇矛合牌分支
+     *   原问题：只处理 response.cardId（单卡），不处理 response.cardIds（合牌），
+     *   导致受决斗/南蛮时丈八蛇矛合牌当杀打出后手牌未弃置、伤害仍受到。
+     *   参考实现：ImmediateTrickSystem._promptAndPlayJiedaoSha 第 584-647 行合牌分支。
+     *
      * @returns {Object} { success, card?, convertedBy?, reason? }
      */
     async _askHandSha(player, sourcePlayer, card, index, isAoe, extraReason) {
         const e = this.engine;
         const shaKeys = SHA_KEYS;
+        const respondTo = isAoe === 'nanman' ? '南蛮入侵' : (card?.name || '决斗');
 
         if (player.isAI) {
             // AI 模式：复用 ShanResponseSystem 类似的查找逻辑
             const aiResp = e.getAIResponse(player, 'sha');
+            // 单卡模式（真杀 / 武圣龙胆单卡转换）
             if (aiResp && aiResp.cardId && aiResp.response !== 'pass') {
                 const responseCard = player.handCards.find(c => c.id === aiResp.cardId);
                 if (responseCard) {
                     const isConverted = aiResp.convertedBy && !shaKeys.includes(responseCard.key);
                     if (isConverted) {
                         const skillName = e._getSkillName(aiResp.convertedBy);
-                        // 第 25 批修复（2026-07-09）：统一转化技日志格式，与主动使用一致（逗号分隔）
-                        const respondTo = isAoe === 'nanman' ? '南蛮入侵' : (card?.name || '决斗');
                         e.log(`${e.getPlayerLogName(player)} 发动【${skillName}】，将${Utils.formatCard(responseCard)}当【杀】打出，响应【${respondTo}】`, 'skill');
                     } else {
                         e.log(`${e.getPlayerLogName(player)} 打出${Utils.formatCard(responseCard)}响应【${isAoe === 'nanman' ? '南蛮入侵' : (card?.effectiveName || card?.name || '决斗')}】${index > 0 ? `（${index + 1}）` : ''}`, 'card', { playerId: player.id, cardKey: 'sha', responseTo: isAoe || 'juedou' });
@@ -209,6 +215,15 @@ export class ShaResponseSystem {
                     return { success: true, card: responseCard, convertedBy: aiResp.convertedBy };
                 }
             }
+            // 合牌模式（丈八蛇矛：两张手牌当杀打出）
+            if (aiResp && aiResp.cardIds && aiResp.cardIds.length >= 2 && aiResp.response !== 'pass') {
+                const combineCards = aiResp.cardIds
+                    .map(id => player.handCards.find(c => c.id === id))
+                    .filter(Boolean);
+                if (combineCards.length >= 2) {
+                    return await this._playCombineSha(player, combineCards, aiResp.convertedBy, respondTo, isAoe, index);
+                }
+            }
             return { success: false, reason: 'ai_no_sha' };
         }
 
@@ -224,14 +239,13 @@ export class ShaResponseSystem {
         });
 
         const response = await e.waitForResponse(player.id, 'sha', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
+        // 单卡模式
         if ((response.response === 'play' || response.response === 'sha') && response.cardId) {
             const shaCard = player.handCards.find(c => c.id === response.cardId);
             if (shaCard) {
                 const isConverted = response.convertedBy && !shaKeys.includes(shaCard.key);
                 if (isConverted) {
                     const skillName = e._getSkillName(response.convertedBy);
-                    // 第 25 批修复（2026-07-09）：统一转化技日志格式，与主动使用一致（逗号分隔）
-                    const respondTo = isAoe === 'nanman' ? '南蛮入侵' : (card?.name || '决斗');
                     e.log(`${e.getPlayerLogName(player)} 发动【${skillName}】，将${Utils.formatCard(shaCard)}当【杀】打出，响应【${respondTo}】`, 'skill');
                 } else {
                     e.log(`${e.getPlayerLogName(player)} 打出${Utils.formatCard(shaCard)}响应【${isAoe === 'nanman' ? '南蛮入侵' : (card?.effectiveName || card?.name || '决斗')}】${index > 0 ? `（${index + 1}）` : ''}`, 'card', { playerId: player.id, cardKey: 'sha', responseTo: isAoe || 'juedou' });
@@ -250,7 +264,86 @@ export class ShaResponseSystem {
                 return { success: true, card: shaCard, convertedBy: response.convertedBy };
             }
         }
+        // 合牌模式（丈八蛇矛：两张手牌当杀打出）
+        if ((response.response === 'play' || response.response === 'sha') && response.cardIds && response.cardIds.length >= 2) {
+            const combineCards = response.cardIds
+                .map(id => player.handCards.find(c => c.id === id))
+                .filter(Boolean);
+            if (combineCards.length >= 2) {
+                return await this._playCombineSha(player, combineCards, response.convertedBy, respondTo, isAoe, index);
+            }
+        }
         return { success: false, reason: 'pass' };
+    }
+
+    /**
+     * 合牌出杀公共逻辑（丈八蛇矛：两张手牌当杀打出）
+     *
+     * 提取为公共辅助函数（硬性规则第 5 条：重复 2 次以上的代码块必须提取）
+     * AI 路径和人类路径共用此逻辑，避免重复实现。
+     *
+     * 参考实现：ImmediateTrickSystem._promptAndPlayJiedaoSha 第 594-646 行
+     *
+     * @param {Player} player - 出杀玩家
+     * @param {Card[]} combineCards - 两张源手牌
+     * @param {string} convertedBy - 转换技能 key（如 'zhangba'）
+     * @param {string} respondTo - 响应目标名称（如 '决斗'/'南蛮入侵'）
+     * @param {string} isAoe - AOE 标识
+     * @param {number} index - 第几张杀
+     * @returns {Object} { success: true, card: virtualSha, convertedBy }
+     */
+    async _playCombineSha(player, combineCards, convertedBy, respondTo, isAoe, index) {
+        const e = this.engine;
+
+        // 构造虚拟杀
+        const virtualSha = {
+            key: 'sha',
+            name: '杀',
+            type: 'basic',
+            suit: 'special',
+            rank: 0,
+            id: 'zhangba_combine_sha_' + Date.now(),
+            isConvertedCard: true,
+            convertedBy,
+            convertedCards: combineCards.map(c => ({
+                id: c.id, key: c.key, name: c.name, suit: c.suit, rank: c.rank
+            })),
+            toJSON() {
+                return {
+                    key: 'sha', name: '杀', type: 'basic',
+                    id: this.id, isConvertedCard: true, convertedBy: this.convertedBy,
+                    convertedCards: this.convertedCards
+                };
+            }
+        };
+
+        // 从手牌移除 2 张源牌并进弃牌堆（走统一入口 loseCardsFromHandAsync）
+        await e.loseCardsFromHandAsync(player, combineCards, {
+            reason: 'use',
+            destination: 'discard',
+            silent: true
+        });
+
+        // 日志
+        const skillName = convertedBy ? (e.skillRegistry?.getPlayerSkill?.(player, convertedBy)?.name || convertedBy) : null;
+        if (skillName) {
+            e.log(`${e.getPlayerLogName(player)} 发动【${skillName}】，将${combineCards.map(c => Utils.formatCard(c)).join('+')}当【杀】打出，响应【${respondTo}】${index > 0 ? `（${index + 1}）` : ''}`, 'skill', {
+                playerId: player.id, skillId: convertedBy, useAs: 'sha'
+            });
+        }
+
+        e.emit('player_response', {
+            playerId: player.id,
+            responseType: 'sha',
+            card: virtualSha.toJSON(),
+            useAs: 'sha',
+            convertedBy: convertedBy || undefined,
+            effectiveCardName: '杀',
+            actionType: ACTION_TYPES.PLAY,
+            gameState: e.getGameState()
+        });
+
+        return { success: true, card: virtualSha, convertedBy };
     }
 
     _buildReason(player, sourcePlayer, card, index, isAoe, extraReason) {

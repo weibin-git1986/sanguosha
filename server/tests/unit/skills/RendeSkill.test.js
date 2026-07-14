@@ -60,6 +60,11 @@ function makePlayer(id, opts = {}) {
 function makeEngine(opts = {}) {
     const e = {
         players: opts.players || [],
+        // AI 决策 mock：复用 faction/team 逻辑供 isEnemy/isAlly 调用
+        aiBrain: {
+            isEnemy: (p1, p2) => p1.faction !== p2.faction || p1.team !== p2.team,
+            isTeammate: (p1, p2) => p1.id === p2.id || p1.faction === p2.faction || p1.team === p2.team
+        },
         skillMigration: opts.skillMigration || { rende: false },
         deck: opts.deck || { draw: vi.fn() },
         askSkillUse: opts.askSkillUse || opts.skillExecutor?.askSkillUse || vi.fn().mockResolvedValue(true),
@@ -113,20 +118,20 @@ function makeEngine(opts = {}) {
 
 // ==================== 1. 构造与元数据 ====================
 describe('RendeSkill - 构造与元数据', () => {
-    it('元数据应正确（onActivateSkill + target=OTHER + 无 maxUses）', () => {
+    it('元数据应正确（onActivateSkill + playPhaseBegin + playAfter + target=OTHER + 无 maxUses）', () => {
         expect(RENDE_META.id).toBe('rende');
         expect(RENDE_META.name).toBe('仁德');
         expect(RENDE_META.source).toBe(SKILL_SOURCES.HERO);
         expect(RENDE_META.type).toBe('active');
-        expect(RENDE_META.triggers).toEqual(['onActivateSkill']);
+        expect(RENDE_META.triggers).toEqual(['onActivateSkill', 'playPhaseBegin', 'playAfter']);
         expect(RENDE_META.revealBehavior).toBe('prompt');
     });
 
-    it('应继承 ActiveSkill，triggers 包含 onActivateSkill', () => {
+    it('应继承 ActiveSkill，triggers 包含 onActivateSkill + playPhaseBegin + playAfter', () => {
         const e = makeEngine();
         const skill = new RendeSkill(RENDE_META, e);
         expect(skill.id).toBe('rende');
-        expect(skill.triggers).toEqual(['onActivateSkill']);
+        expect(skill.triggers).toEqual(['onActivateSkill', 'playPhaseBegin', 'playAfter']);
     });
 
     it('应注册到 onActivateSkill 时点', () => {

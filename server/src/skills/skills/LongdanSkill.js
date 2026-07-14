@@ -175,9 +175,9 @@ export class LongdanSkill extends ActiveSkill {
         // 5. 选目标（杀的目标：攻击范围内的其他角色）
         let target = ctx.targets?.[0];
         if (!target) {
-            const validTargets = e.players.filter(p =>
-                !p.isDead && p.id !== player.id && e.isInAttackRange(player, p)
-            );
+            // 修复（2026-07-13）：复用 getValidShaTargets 公共辅助方法
+            //   （含 canBeTargetedByCard 过滤，避免对空城诸葛亮发动后被取消）
+            const validTargets = this.getValidShaTargets(player);
             if (validTargets.length === 0) {
                 e.log(`${e.getPlayerLogName(player)} 攻击范围内没有可使用【杀】的目标`, 'skill', {
                     playerId: player.id, skill: 'longdan', cancelled: true

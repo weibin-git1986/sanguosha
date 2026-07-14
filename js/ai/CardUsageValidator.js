@@ -193,7 +193,9 @@ class CardUsageValidator extends BaseValidator {
 
     validateEnemyInRange(player, target) {
         let inRange = Utils.isInAttackRange(this.game, player, target);
-        if (player.tianyiActive && player.tianyiWon) {
+        // 修复（2026-07-14）：天义状态读取改为通过 player.isTianyiActive/isTianyiWon 方法
+        //   原 player.tianyiActive && player.tianyiWon 裸字段已迁移到 markers.tianyi.won
+        if (typeof player.isTianyiActive === 'function' && player.isTianyiActive() && player.isTianyiWon()) {
             inRange = true;
         }
         if (target === player || !inRange) {

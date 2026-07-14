@@ -134,6 +134,31 @@
                 return count >= 2;
             },
             modifier: () => ({ playBonus: 0.5, reason: 'control_combo_shunshou_guohe' })
+        },
+
+        // ===== 火攻花色覆盖条件 =====
+        // 火攻需要弃一张与目标展示花色相同的手牌，使用者手牌花色数 < 2 时成功率低
+        // 通过负 playBonus 软性降低火攻的适用度（出牌场景生效，弃牌/留存场景不受影响）
+        // 火攻 playFit 基础 1.2，花色不足时降至 0.72（×0.6），playBonus = -0.48
+        {
+            id: 'huogong_suit_coverage_low',
+            cardKey: 'huogong',
+            synergyWith: [],  // 无关联牌要求，纯条件驱动
+            priority: 5,
+            condition: (owner, context) => {
+                if (!owner?.handCards || !context?.card) return false;
+                // 仅出牌场景生效（弃牌/留存场景不调整）
+                if (context?.scenario === 'self_discard' || context?.scenario === 'self_keep') return false;
+                // 计算手牌花色数（排除火攻牌本身）
+                const handSuits = new Set();
+                for (const c of owner.handCards) {
+                    if (context.card.id && c.id === context.card.id) continue;
+                    const suit = typeof c.suit === 'object' ? c.suit?.name : c.suit;
+                    if (suit) handSuits.add(suit);
+                }
+                return handSuits.size < 2;
+            },
+            modifier: () => ({ playBonus: -0.5, reason: 'huogong_suit_coverage_low' })
         }
     ];
 

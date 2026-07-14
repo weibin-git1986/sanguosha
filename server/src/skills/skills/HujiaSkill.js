@@ -63,7 +63,7 @@ export class HujiaSkill extends BaseSkill {
         // 暗双将模式：主公确认发动护驾后亮将
         this.engine.checkAndRevealForSkill(player, '护驾');
 
-        this.engine.log(`${player.name} 发动【护驾】，请求魏国角色出闪`, 'skill', { playerId: player.id, skill: 'hujia' });
+        this.engine.log(`${this.engine.getPlayerLogName(player)} 发动【护驾】，请求魏国角色出闪`, 'skill', { playerId: player.id, skill: 'hujia' });
         this.engine.emit('skill_activated', {
             playerId: player.id,
             skillId: 'hujia',
@@ -180,12 +180,27 @@ export class HujiaSkill extends BaseSkill {
 
     /**
      * 询问 helper 是否出闪响应护驾
+     *
+     * 官方规则：护驾令"其他魏势力角色选择是否打出闪"，所有魏势力角色都会被询问。
+     * 但 AI 应基于身份智能决策：反贼/内奸 vs 主公 = 敌对时，应拒绝帮忙。
+     *
      * @returns {Promise<{playShan: boolean, shanCard: Card|null, convertedBy: string|null}>}
      */
     async _askHelperForShan(helper, lord, ctx) {
         const hasLongdan = helper.hasSkill?.('龙胆') || helper.skills?.includes('龙胆');
 
         if (helper.isAI) {
+            // 修复（2026-07-14，Bug 10）：AI helper 必须先判断与主公的阵营关系
+            // 官方规则：所有魏势力角色都会被询问，但 AI 应基于身份智能决策
+            // 反贼 vs 主公 = 敌对 → 拒绝帮忙
+            // 内奸 vs 主公 = 敌对（内奸独自为战）→ 拒绝帮忙
+            // 忠臣 vs 主公 = 友方 → 愿意帮忙
+            const aiBrain = this.engine?.aiBrain;
+            if (aiBrain && typeof aiBrain.isEnemy === 'function') {
+                if (aiBrain.isEnemy(helper, lord)) {
+                    return { playShan: false, shanCard: null, convertedBy: null };
+                }
+            }
             // AI 决策：手牌 > 1 或 hp > 1 时才帮忙出
             const shanCard = helper.handCards.find(c => c.key === 'shan');
             let possibleCard = shanCard;

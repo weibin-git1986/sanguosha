@@ -140,36 +140,68 @@ describe('LuoyingSkill - suit 兼容（P1 bug 修复）', () => {
 });
 
 // ==================== 3. 排除延时锦囊 ====================
-describe('LuoyingSkill - 延时锦囊排除', () => {
-    it('lebusishu 乐不思蜀 → 不触发', async () => {
+describe('LuoyingSkill - 延时锦囊排除与判定牌触发（官方规则对齐 2026-07-14）', () => {
+    // 官方规则对齐（2026-07-14 用户纠正）：
+    //   落英可获得"其他角色弃置的牌中的梅花牌"，包括判定动作产生的梅花判定牌。
+    //   但延时锦囊本身（乐不思蜀/兵粮寸断/闪电）使用完毕进入弃牌堆，
+    //   不属于"弃置的梅花"，落英不应获得。
+    it('lebusishu 乐不思蜀（梅花）→ 不触发（延时锦囊本身）', async () => {
         const luoyingPlayer = makePlayer('p1', { skills: ['落英'] });
         const sourcePlayer = makePlayer('p2');
         const e = makeEngine({ players: [luoyingPlayer, sourcePlayer] });
         const card = makeCard({ key: 'lebusishu', suit: 'club', id: 'c1' });
         e.deck.discardPile = [card];
         await new LuoyingSkill(LUOYING_META, e).onAfterCardDiscarded({
-            player: sourcePlayer, cards: [card], reason: 'phase'
+            player: sourcePlayer, cards: [card], reason: 'discard'
         }, luoyingPlayer);
         expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
-    it('bingliang 兵粮寸断 → 不触发', async () => {
+    it('bingliang 兵粮寸断（梅花）→ 不触发（延时锦囊本身）', async () => {
         const luoyingPlayer = makePlayer('p1', { skills: ['落英'] });
         const sourcePlayer = makePlayer('p2');
         const e = makeEngine({ players: [luoyingPlayer, sourcePlayer] });
         const card = makeCard({ key: 'bingliang', suit: 'club', id: 'c1' });
         e.deck.discardPile = [card];
         await new LuoyingSkill(LUOYING_META, e).onAfterCardDiscarded({
-            player: sourcePlayer, cards: [card], reason: 'phase'
+            player: sourcePlayer, cards: [card], reason: 'discard'
         }, luoyingPlayer);
         expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
-    it('shandian 闪电 → 不触发', async () => {
+    it('shandian 闪电（梅花）→ 不触发（延时锦囊本身）', async () => {
         const luoyingPlayer = makePlayer('p1', { skills: ['落英'] });
         const sourcePlayer = makePlayer('p2');
         const e = makeEngine({ players: [luoyingPlayer, sourcePlayer] });
         const card = makeCard({ key: 'shandian', suit: 'club', id: 'c1' });
+        e.deck.discardPile = [card];
+        await new LuoyingSkill(LUOYING_META, e).onAfterCardDiscarded({
+            player: sourcePlayer, cards: [card], reason: 'discard'
+        }, luoyingPlayer);
+        expect(e.askSkillUse).not.toHaveBeenCalled();
+    });
+
+    it('判定动作产生的梅花判定牌（reason=judge）→ 触发落英', async () => {
+        // 官方规则对齐（2026-07-14 用户纠正）：
+        //   判定动作翻出的判定牌为梅花时，落英可以获得
+        const luoyingPlayer = makePlayer('p1', { skills: ['落英'] });
+        const sourcePlayer = makePlayer('p2');
+        const e = makeEngine({ players: [luoyingPlayer, sourcePlayer] });
+        // 判定牌是普通基本牌（如梅花杀），不是延时锦囊
+        const card = makeCard({ key: 'sha', suit: 'club', id: 'c1' });
+        e.deck.discardPile = [card];
+        await new LuoyingSkill(LUOYING_META, e).onAfterCardDiscarded({
+            player: sourcePlayer, cards: [card], reason: 'judge'
+        }, luoyingPlayer);
+        expect(e.askSkillUse).toHaveBeenCalled();
+    });
+
+    it('延时锦囊非梅花（如黑桃）→ 不触发', async () => {
+        const luoyingPlayer = makePlayer('p1', { skills: ['落英'] });
+        const sourcePlayer = makePlayer('p2');
+        const e = makeEngine({ players: [luoyingPlayer, sourcePlayer] });
+        // 闪电♠A（黑桃）不是梅花，不应触发
+        const card = makeCard({ key: 'shandian', suit: 'spade', id: 'c1' });
         e.deck.discardPile = [card];
         await new LuoyingSkill(LUOYING_META, e).onAfterCardDiscarded({
             player: sourcePlayer, cards: [card], reason: 'phase'
@@ -251,7 +283,9 @@ describe('LuoyingSkill - AI 决策', () => {
         expect(result.activate).toBe(false);
     });
 
-    it('AI: 弃牌堆只有延时锦囊 → 不发动', () => {
+    it('AI: 弃牌堆只有梅花延时锦囊 → 不发动（延时锦囊本身不触发）', () => {
+        // 官方规则对齐（2026-07-14 用户纠正）：
+        //   延时锦囊本身不属于"弃置的梅花"，不触发
         const e = makeEngine({ discardPile: [makeCard({ key: 'lebusishu', suit: 'club' })] });
         const skill = new LuoyingSkill(LUOYING_META, e);
         const result = skill.aiShouldActivate(makePlayer('p1'), {}, {});

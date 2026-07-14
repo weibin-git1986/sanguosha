@@ -131,18 +131,17 @@ export class QixiSkill extends ActiveSkill {
         }
 
         // 4. 选目标（ctx.targets[0] 已选 或 玩家再选）
+        // 统一走 selectSkillTarget 入口（包装 requestPlayerChoice）：
+        //   - AI 玩家：调用 aiSelectTarget（已含 isEnemy 过滤）
+        //   - 人类玩家：emit + waitForResponse + parseResponse
+        //   之前用 emit + waitForResponse 绕过统一入口，AI 不响应导致 fallback validTargets[0]
+        //   可能选到盟友（如甘宁对盟友张角使用过河拆桥）
         let target = ctx.targets?.[0];
         if (!target) {
             const validTargets = e.players.filter(p => !p.isDead && p.id !== player.id);
-            e.emit('response_required', {
-                playerId: player.id,
-                responseType: 'qixi_selectTarget',
-                reason: '请选择【过河拆桥】的目标',
-                availableTargets: validTargets.map(p => ({ id: p.id, name: p.name })),
-                timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
+            target = await this.selectSkillTarget(player, ctx, 'qixi_selectTarget', validTargets, {
+                reason: '请选择【过河拆桥】的目标'
             });
-            const targetResp = await e.waitForResponse(player.id, 'qixi_selectTarget', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
-            target = validTargets.find(p => p.id === targetResp.targetId) || validTargets[0];
         }
 
         if (!target) {

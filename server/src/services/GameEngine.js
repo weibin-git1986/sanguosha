@@ -49,6 +49,7 @@ const EQUIPMENT_SKILL_KEYS = new Set([
     'qinggang',  // 青釭剑（武器，P25 批次 1）
     'guanshi',   // 贯石斧（武器，P25 批次 2）
     'qinglong',  // 青龙偃月刀（武器，P25 批次 3）
+    'cixiong',   // 雌雄双股剑（武器，P25 批次 3，修复 2026-07-13：原遗漏导致技能从未挂载）
     'hanbing',   // 寒冰剑（武器，P25 批次 2）
     'qilin',     // 麒麟弓（武器，P25 批次 2）
     'gudingdao', // 古锭刀（武器，P25 批次 1）
@@ -137,8 +138,23 @@ export class GameEngine extends EventEmitter {
         this.skillUsedInGame = new Map();
         // fastMode：批量模拟/测试时禁用 aiWait 延时（不影响 AIGameRunner 自身的 delay）
         this.fastMode = false;
+        // testMode：测试标志，开启后自动启用 fastMode，并在日志中输出更详细的信息
+        // （武将身份、目标距离、游戏模式/身份人数等），便于审查技能/卡牌/AI 效果
+        this._testMode = false;
         // 游戏胜者（未结束前为 null，自然结束时为 'lord'/'rebel'/'traitor' 等，全死局为 'none'）
         this.gameWinner = null;
+    }
+
+    get testMode() {
+        return this._testMode;
+    }
+
+    set testMode(value) {
+        this._testMode = !!value;
+        // 开启测试标志时自动启用快速模式
+        if (this._testMode) {
+            this.fastMode = true;
+        }
     }
 
     aiThinkTime(base = 800, variance = 400, min = 400) {
@@ -522,6 +538,9 @@ export class GameEngine extends EventEmitter {
         this.log('所有玩家已完成选将', 'system');
 
         this.dealInitialCards();
+
+        // testMode：游戏开始时输出游戏模式与各身份/队伍人数信息
+        this._logGameModeInfo('游戏开始');
 
         // 第 37 批新增：技能共享挂载
         // 将声明了 shareScope 的技能挂载到符合条件的其他玩家
@@ -1142,7 +1161,9 @@ export class GameEngine extends EventEmitter {
             // 第 30 批修复（2026-07-09）：天义拼点失败后禁止出杀
             //   原 canUseCard 不检查 shaDisabled，导致 AI 可以尝试出杀到 executeSha 才被拒
             //   应在 canUseCard 阶段拦截，避免"使用了杀→使用失败"的无意义流程
-            if (player.shaDisabled) {
+            // 修复（2026-07-14）：player.shaDisabled 迁移到 markers.tianyi.shaDisabled
+            //   改走 SkillRegistry.isShaDisabled 聚合查询（与 getShaUsageLimit 风格统一）
+            if (this.skillRegistry?.isShaDisabled?.(player)) {
                 return { ok: false, reason: '天义拼点失败，本回合不能使用杀' };
             }
             const available = this.getAvailableShaCount(player);
@@ -1160,6 +1181,32 @@ export class GameEngine extends EventEmitter {
         // 仅对"出牌阶段主动使用"生效；濒死时使用酒回血不受此限制（走 dying 路径，不经 canUseCard）
         if (effectiveKey === 'jiu' && this.jiuUsedPlayers?.has(player.id)) {
             return { ok: false, reason: '酒每回合限用一次' };
+        }
+
+        // ===== 6. 使用者自身锁定技限制（目标为自己的卡牌）=====
+        // 修复（2026-07-13）：原 canUseCard 不检查使用者自身的锁定技（如帷幕），
+        //   导致 executeAntiWasteStrategy 弃牌防浪费路径绕过帷幕检查，
+        //   贾诩会使用黑色闪电（目标为自己），但帷幕应阻止其成为黑色锦囊的目标。
+        //   官方规则：帷幕"不能成为黑色锦囊牌的目标"，闪电使用时目标为自己，故被帷幕阻止。
+        //   复用 SkillRegistry.canBeTargetedByCard 统一查询接口（不重复造轮子）。
+        //   主路径 _collectCardCandidates 已通过 _getValidCardTargets 检查此条件，
+        //   此修复使 executeAntiWasteStrategy 路径也走同一检查（统一入口）。
+        //   AOE 卡牌目标为所有玩家，不在此检查范围内（使用者自身被过滤不影响其他目标）。
+        if (!isVirtualCard) {
+            const isSelfTargeted = (card.needTarget === false || card.type === 'equip');
+            const isAoeCard = entry?.isAoe === true;
+            if (isSelfTargeted && !isAoeCard) {
+                const registry = this.skillRegistry;
+                if (registry && typeof registry.canBeTargetedByCard === 'function') {
+                    try {
+                        if (!registry.canBeTargetedByCard(player, effectiveKey, card, { source: player })) {
+                            return { ok: false, reason: '被自身锁定技阻止' };
+                        }
+                    } catch (_e) {
+                        // 钩子异常保守放行（不因技能查询异常误拦合法卡牌）
+                    }
+                }
+            }
         }
 
         return { ok: true };
@@ -1305,6 +1352,8 @@ export class GameEngine extends EventEmitter {
                 playerName: this.players[this.currentPlayerIndex]?.name,
                 gameState: this.getGameState()
             });
+            // testMode：每轮开始时输出游戏模式与各身份/队伍存活人数信息
+            this._logGameModeInfo(`第${this.turnCount}轮`);
         }
     }
 
@@ -1338,15 +1387,9 @@ export class GameEngine extends EventEmitter {
 
         const modifiers = [];
 
-        if (player.tianyiActive && player.tianyiWon) {
-            modifiers.push({
-                id: 'tianyi',
-                effectName: '天义',
-                extraTargets: 1,
-                ignoreDistance: true,
-                ignoreArmor: true
-            });
-        }
+        // 修复（2026-07-14）：天义 modifier 迁移到 TianyiSkill.onSelectTargets_Filter
+        //   通过 selectTargets_filter 时点让技能自管 push modifier（与方天画戟风格一致）
+        //   原硬编码读 player.tianyiActive && player.tianyiWon 已删除
 
         // P1 完成版（2026-06-13）：方天画戟改为 dispatchTiming
         // FangtianSkill.onSelectTargets_Filter 处理 handCards.length === 1 判定
@@ -1427,6 +1470,17 @@ export class GameEngine extends EventEmitter {
                 if (!noDistanceLimit && distance !== 1) isValid = false;
             } else if (cardKey === 'bingliang') {
                 if (!noDistanceLimit && distance !== 1) isValid = false;
+            }
+
+            // 数据驱动目标前置条件（CARD_TABLE 声明）
+            // 修复（2026-07-14，Bug 9）：火攻目标必须有手牌（官方规则：目标需展示一张手牌）
+            //   客户端 targetFilter:'anyWithHandCards' 已强制此规则，服务端在此对齐
+            //   复用 requiresHpLtMax 同款数据驱动模式（不硬编码卡牌名）
+            if (isValid) {
+                const cardEntry = CARD_TABLE[cardKey];
+                if (cardEntry?.requiresTargetHandCards && (target.handCards || []).length === 0) {
+                    isValid = false;
+                }
             }
 
             if (isValid) {
@@ -1574,7 +1628,7 @@ export class GameEngine extends EventEmitter {
             //   而非转化后牌名（如"杀"），导致"响应【闪】"而非"响应【杀】"
             card.effectiveName = effectiveCardName;
             // 修复（2026-07-09）：转化技日志补充目标信息，替代被跳过的"使用了"日志
-            const convertedTargetNames = targets.map(t => this.getPlayerLogName(t)).join('、');
+            const convertedTargetNames = this._formatTargetsWithDistance(player, targets);
             this.log(`${this.getPlayerLogName(player)} 发动【${skillName}】，将${Utils.formatCard(card)}当【${effectiveCardName}】使用${convertedTargetNames ? '，目标：' + convertedTargetNames : ''}`, 'skill', {
                 playerId,
                 skillId: convertedBy,
@@ -1628,6 +1682,11 @@ export class GameEngine extends EventEmitter {
             });
             
             const finalResult = { success: true, result };
+            // 修复（2026-07-13）：装备牌使用也计入 cardsUsedThisTurn
+            //   原问题：装备路径提前 return，跳过 line 1687 的累加，导致精策（郭淮）条件
+            //   cardsUsedThisTurn >= hp 统计偏低，精策"有时候触发有时候不触发"。
+            //   官方规则："使用的牌"包括装备牌在内的所有出牌阶段使用的牌。
+            player.cardsUsedThisTurn = (player.cardsUsedThisTurn || 0) + 1;
             await this.triggerTiming('afterUseCard', { player, card, targets, useAs, result: finalResult });
             return finalResult;
         }
@@ -1640,7 +1699,7 @@ export class GameEngine extends EventEmitter {
         player.lastUsedCard = card;
         player.cardsUsedThisTurn = (player.cardsUsedThisTurn || 0) + 1;
 
-        const targetNames = targets.map(t => this.getPlayerLogName(t)).join('、');
+        const targetNames = this._formatTargetsWithDistance(player, targets);
         // 修复（2026-07-09）：转化技场景跳过"使用了"日志
         // 原因：转化技在第 1546 行已输出"发动【X】，将（源牌花色点数）当【目标牌】使用"完整日志
         //   此处再输出"使用了【杀】"既重复又缺少花色点数，与统一格式不一致
@@ -2447,10 +2506,86 @@ export class GameEngine extends EventEmitter {
 
     getPlayerLogName(player) {
         if (!player) return '???';
+        let name;
         if (player.isDualHeroMode && player.dualHeroSubMode === 'an') {
-            return player.nickname || `玩家${player.id.substring(0, 6)}`;
+            name = player.nickname || `玩家${player.id.substring(0, 6)}`;
+        } else {
+            name = player.name;
         }
-        return player.name;
+        // testMode 下在武将名后附加身份后缀，便于日志审查
+        if (this.testMode) {
+            const suffix = this._getRoleSuffix(player);
+            if (suffix) return `${name}${suffix}`;
+        }
+        return name;
+    }
+
+    /**
+     * 获取玩家身份后缀（如 "(主公)"、"(反贼)"、"(蓝队)"）
+     * testMode 下用于 getPlayerLogName 附加身份信息
+     */
+    _getRoleSuffix(player) {
+        if (!player || !player.role) return '';
+        const roleNames = { lord: '主公', loyalist: '忠臣', rebel: '反贼', traitor: '内奸' };
+        if (this.gameMode === GAME_MODES.IDENTITY) {
+            const name = roleNames[player.role];
+            return name ? `(${name})` : '';
+        }
+        if (this.gameMode === GAME_MODES.MODE_2V2) {
+            if (player.team) {
+                return `(${player.team === 'blue' ? '蓝队' : '红队'})`;
+            }
+        }
+        return '';
+    }
+
+    /**
+     * 格式化目标列表，testMode 下附加距离信息
+     * 示例："刘备(反贼)(距离2)、孙权(忠臣)(距离1)"
+     */
+    _formatTargetsWithDistance(player, targets) {
+        if (!targets || targets.length === 0) return '';
+        return targets.map(t => {
+            const name = this.getPlayerLogName(t);
+            if (this.testMode && player && t && player.id !== t.id) {
+                // 死亡玩家距离无意义，显示已死亡标记
+                if (t.isDead) return `${name}(已死亡)`;
+                const dist = this.calculateDistance(player, t);
+                return `${name}(距离${dist})`;
+            }
+            return name;
+        }).join('、');
+    }
+
+    /**
+     * 输出游戏模式与各身份/队伍存活人数信息（仅 testMode 下生效）
+     * @param {string} context - 触发场景标记（如 "游戏开始"、"第3轮"、"玩家死亡"）
+     */
+    _logGameModeInfo(context = '') {
+        if (!this.testMode) return;
+        const modeNames = { identity: '身份局', '2v2': '2v2对抗', free: '自由模式' };
+        const modeName = modeNames[this.gameMode] || this.gameMode;
+        const alivePlayers = this.players.filter(p => !p.isDead);
+
+        let identityInfo;
+        if (this.gameMode === GAME_MODES.IDENTITY) {
+            const counts = { 主公: 0, 忠臣: 0, 反贼: 0, 内奸: 0 };
+            const roleMap = { lord: '主公', loyalist: '忠臣', rebel: '反贼', traitor: '内奸' };
+            for (const p of alivePlayers) {
+                const cn = roleMap[p.role];
+                if (cn) counts[cn]++;
+            }
+            identityInfo = Object.entries(counts).map(([k, v]) => `${k}${v}`).join(' ');
+        } else if (this.gameMode === GAME_MODES.MODE_2V2) {
+            const blue = alivePlayers.filter(p => p.team === 'blue').length;
+            const red = alivePlayers.filter(p => p.team === 'red').length;
+            identityInfo = `蓝队${blue} 红队${red}`;
+        } else {
+            identityInfo = `存活${alivePlayers.length}人`;
+        }
+
+        const prefix = context ? `[${context}] ` : '';
+        this.log(`${prefix}游戏模式：${modeName} | 玩家${this.players.length}人(存活${alivePlayers.length}人) | ${identityInfo}`, 'system');
     }
 
     async checkAndRevealHiddenSkill(player, skill) {
@@ -2960,21 +3095,26 @@ export class GameEngine extends EventEmitter {
         }
 
         if (responseType === 'tao') {
-            // 濒死目标非队友 → 不出
-            if (this._dyingPlayerId && !this.isTeammate(player.id, this._dyingPlayerId)) {
+            // 修复（2026-07-13）：自救场景（player === 濒死目标）直接放行，不走 isTeammate 检查。
+            //   原问题：isTeammate(self, self) 对内奸/混战模式返回 false，导致 AI 自救时直接 pass。
+            //   isTeammate 的语义是"两个不同玩家是否是队友"，自己救自己不应走此判断。
+            const isSelfRescue = this._dyingPlayerId === player.id;
+            if (!isSelfRescue && this._dyingPlayerId && !this.isTeammate(player.id, this._dyingPlayerId)) {
                 return { playerId: player.id, response: 'pass', cardId: null };
             }
             const registry = this.skillRegistry;
             const isSelf = this._dyingPlayerId === player.id;
             const candidates = [];
-            // 真桃 + 转换桃（急救等，仅自己回合外可用）
+            // 通用 tao 弹窗只处理真桃/酒（急救走 onDyingAskCard 时点，由 JijiuSkill 处理）
             if (registry) {
                 const currentPlayer = this.getCurrentPlayer();
                 const isNotPlayerTurn = currentPlayer && currentPlayer.id !== player.id;
                 if (isNotPlayerTurn) {
+                    // 回合外：收集真桃（急救等转换牌走 onDyingAskCard 时点，不在此收集）
                     const availableTaos = registry.getAvailableTaoCards(player, { dyingPlayerId: this._dyingPlayerId });
                     for (const it of availableTaos) {
-                        if (it.card) candidates.push(it);
+                        // 修复（2026-07-13）：过滤转换牌，避免 DeathSystem tao 响应处理拒绝非桃/酒卡牌
+                        if (it.card && !it.convertedBy) candidates.push(it);
                     }
                 } else {
                     // 自己回合内：仅真桃（急救不可用）
@@ -3660,6 +3800,15 @@ export class GameEngine extends EventEmitter {
         // P47 修复：亮将提前到 activateSkill 入口（技能类执行前）
         // 新流程下客户端先收集参数再广播，亮将应在服务端收到广播时立即执行，而非技能类内部
         this.checkAndRevealForSkill(player, skillId);
+
+        // testMode：技能执行前输出预选目标（修复 Bug 5：原日志在 await 之后输出，导致伤害/死亡日志混入）
+        if (this.testMode && targets.length > 0) {
+            const targetDistInfo = this._formatTargetsWithDistance(player, targets);
+            this.log(`[测试] ${this.getPlayerLogName(player)} 发动【${this._getSkillDisplayName(skillId)}】预选目标：${targetDistInfo}`, 'skill', {
+                playerId, skillId, targetIds: targets.map(t => t.id)
+            });
+        }
+
         await this.triggerTiming('onActivateSkill', activateCtx);
         // handleTimingOnActivateSkill 内部已路由到 skillRegistry.dispatchTiming
         // P45 修复：技能可通过设置 activateCtx.cancelled = true 取消发动
@@ -3694,6 +3843,18 @@ export class GameEngine extends EventEmitter {
             targets: targetIds,
             result
         });
+
+        // testMode：技能结算后输出实际目标（修复 Bug 6：技能内部可能重选目标，预选目标与实际不一致）
+        // 仅当技能通过 ctx.result.targetId 回传了实际目标，且与预选不同时输出
+        if (this.testMode && result?.targetId) {
+            const actualTarget = this.getPlayer(result.targetId);
+            if (actualTarget && !targets.find(t => t.id === actualTarget.id)) {
+                const actualDistInfo = this._formatTargetsWithDistance(player, [actualTarget]);
+                this.log(`[测试] ${this.getPlayerLogName(player)} 发动【${this._getSkillDisplayName(skillId)}】实际目标：${actualDistInfo}`, 'skill', {
+                    playerId, skillId, targetIds: [actualTarget.id]
+                });
+            }
+        }
 
         return result;
     }
@@ -4330,11 +4491,20 @@ export class GameEngine extends EventEmitter {
     async handleTimingTurnEndOn(context) {
         const { player } = context;
         if (!player || player.isDead) return;
+        // 修复（2026-07-14）：补全 dispatchTiming 调用，让 turnEndOn 时点能路由到技能类
+        // 原实现为空函数，导致 onTurnEndOn 钩子无法触达任何技能实例
+        if (!this.skillRegistry) return;
+        await this.skillRegistry.dispatchTiming('turnEndOn', context, player);
     }
 
     async handleTimingTurnEndAfter(context) {
         const { player } = context;
         if (!player || player.isDead) return;
+        // 修复（2026-07-14）：补全 dispatchTiming 调用，让 turnEndAfter 时点能路由到技能类
+        // 原实现为空函数，导致 onTurnEndAfter 钩子无法触达任何技能实例
+        // 受影响技能：咆哮/完杀/黄天/灭计 等依赖 onTurnEndAfter 清除状态的技能
+        if (!this.skillRegistry) return;
+        await this.skillRegistry.dispatchTiming('turnEndAfter', context, player);
     }
 
     // 第 23 批（2026-06-12）：观星守卫 + 旧实现已完全迁移到 GuanxingSkill

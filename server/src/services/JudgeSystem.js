@@ -59,6 +59,7 @@ export class JudgeSystem {
                 return result.suit !== 'heart';
             case 'bingliang':
                 // 兵粮寸断：非梅花=判定生效（跳过摸牌阶段）；梅花=判定失效（不跳过）
+                // 官方规则：判定结果为梅花时不生效（正常摸牌），非梅花则生效（跳过摸牌阶段）
                 return result.suit !== 'club';
             case 'shandian': {
                 // 闪电：黑桃2-9 → 生效（受3点雷电伤害）
@@ -140,6 +141,8 @@ export class JudgeSystem {
             }
             await engine.discardCards([judgeCard], player);
         } else if (judgeCard.key === 'bingliang') {
+            // 兵粮寸断：非梅花=判定生效（跳过摸牌阶段）；梅花=判定失效（不跳过）
+            // 官方规则：判定结果为梅花时不生效（正常摸牌），非梅花则生效（跳过摸牌阶段）
             if (result.suit !== 'club') {
                 engine.skipDrawPhasePlayers.add(player.id);
             }
@@ -208,8 +211,13 @@ export class JudgeSystem {
             }
         }
 
-        engine.deck.discard(finalResultCard);
-
+        // 官方规则对齐（2026-07-14 修复天妒/落英触发时序）：
+        //   天妒"判定牌生效后"时点优先于判定牌进入弃牌堆（落英"置入弃牌堆时"）。
+        //   正确时序：判定牌生效 → afterJudgeResolved（天妒询问）→ 若天妒获得则直接到手牌 →
+        //   若天妒不获得才走 discardCards 进入弃牌堆触发落英（若为梅花）。
+        //   原实现先 discardCards 后 afterJudgeResolved，导致落英先拿走梅花判定牌，
+        //   天妒从弃牌堆找不到判定牌，违反天妒优先级。
+        //   修复：先触发 afterJudgeResolved（天妒），再根据 takenByTiandu 决定是否 discardCards。
         const isEffective = this.checkJudgeEffectiveness(judgeCard, finalResultCard);
         const finalSuitIcon = Utils.SUIT_TO_SYMBOL[finalResultCard.suit] || finalResultCard.suit;
         const wasReplaced = finalResultCard.id !== resultCard.id;
@@ -222,10 +230,6 @@ export class JudgeSystem {
             judgeType: judgeEffectName
         });
         // 修复（2026-07-09）：避免判定日志重复输出判定牌
-        // 原实现：第 167 行"判定牌为X"和第 218 行"判定结果：X"都输出完整判定牌，重复
-        // 修复：无改判时只输出结果（通过/未通过）；有改判时输出改判后的判定牌（因为与原始不同）
-        // 修复（2026-07-09）：isEffective === null 时（如悲歌判定）不输出"通过/未通过"
-        //   悲歌等技能所有花色都有效果，无通过/未通过概念，技能类自行输出判定结果日志
         if (isEffective !== null) {
             if (wasReplaced) {
                 engine.log(`${engine.getPlayerLogName(player)} 【${judgeEffectName}】判定结果：${Utils.formatCard(finalResultCard)}，${isEffective ? '生效' : '失效'}`, 'system');
@@ -233,21 +237,26 @@ export class JudgeSystem {
                 engine.log(`${engine.getPlayerLogName(player)} 【${judgeEffectName}】判定结果：${isEffective ? '生效' : '失效'}`, 'system');
             }
         } else if (wasReplaced) {
-            // 无通过/未通过概念但有改判 → 输出改判后的判定牌（玩家需知道改判结果）
             engine.log(`${engine.getPlayerLogName(player)} 【${judgeEffectName}】判定结果：${Utils.formatCard(finalResultCard)}`, 'system');
         }
 
         // 等待客户端判定结果动画完成（与客户端 JUDGE_CLEANUP_DELAY 对齐）
-        // 确保动画完成后才触发 afterJudgeResolved（天妒/颂威询问）→ response_required + 超时计时器，
-        // 这样客户端弹窗出现时与服务端超时计时器同步启动，玩家拥有完整的超时时间操作。
         await engine.sleep(JUDGE_ANIMATION_DELAY);
 
-        await engine.triggerTiming('afterJudgeResolved', {
+        // 先触发 afterJudgeResolved（天妒"判定牌生效后"）
+        // 天妒获得判定牌时 ctx.takenByTiandu=true，判定牌直接到手牌，不进入弃牌堆
+        const judgeCtx = {
             judgeCard,
             resultCard: finalResultCard,
             player,
             takenByTiandu: false
-        });
+        };
+        await engine.triggerTiming('afterJudgeResolved', judgeCtx);
+
+        // 若天妒未获得判定牌，才走 discardCards 进入弃牌堆，触发落英等"弃置梅花获得"类技能
+        if (!judgeCtx.takenByTiandu) {
+            await engine.discardCards([finalResultCard], player, 'judge');
+        }
 
         return finalResultCard;
     }

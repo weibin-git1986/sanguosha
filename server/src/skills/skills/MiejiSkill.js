@@ -247,25 +247,16 @@ export class MiejiSkill extends ActiveSkill {
 
     /**
      * 选 1 名"有牌的其他角色"
+     * 统一走 selectSkillTarget 入口（包装 requestPlayerChoice）：
+     *   - AI 玩家：调用 aiSelectTarget（已含 isEnemy 过滤 + 按手牌数降序）
+     *   - 人类玩家：emit + waitForResponse + parseResponse
+     *   之前用 emit + waitForResponse 绕过统一入口，AI 不响应导致 fallback candidates[0]
+     *   可能选到盟友（如李儒让盟友弃牌）
      */
     async _selectTarget(player, ctx, candidates) {
-        const e = this.engine;
-        // 路径 1：ctx 已有 target
-        if (ctx.targets?.[0]) {
-            const t = candidates.find(c => c.id === ctx.targets[0].id);
-            if (t) return t;
-        }
-        if (candidates.length === 1) return candidates[0];
-        // 路径 2：emit 选
-        e.emit('response_required', {
-            playerId: player.id,
-            responseType: 'mieji_selectTarget',
-            reason: '【灭计】请选择一名"有牌的其他角色"',
-            availableTargets: candidates.map(p => ({ id: p.id, name: p.name })),
-            timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
+        return await this.selectSkillTarget(player, ctx, 'mieji_selectTarget', candidates, {
+            reason: '【灭计】请选择一名"有牌的其他角色"'
         });
-        const resp = await e.waitForResponse(player.id, 'mieji_selectTarget', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
-        return candidates.find(p => p.id === resp.targetId) || candidates[0];
     }
 
     /**
@@ -326,6 +317,26 @@ export class MiejiSkill extends ActiveSkill {
             return { activate: false, reason: 'no_target' };
         }
         return { activate: true, reason: 'have_black_trick_and_target' };
+    }
+
+    /**
+     * AI 选择目标（手牌+装备最多的敌对角色，最大化获取牌的期望）
+     * 2026-07-13 新增：与 aiShouldActivate 保持敌我过滤一致，
+     *   支持统一入口 selectSkillTarget 调用
+     */
+    aiSelectTarget(player, candidates, context, gameState) {
+        if (!candidates || candidates.length === 0) return null;
+        const enemies = candidates.filter(p => this.isEnemy(player, p));
+        if (enemies.length === 0) return null;
+        // 按手牌+装备总数降序（最大化获取牌的期望）
+        const sorted = [...enemies].sort((a, b) => {
+            const countA = (a.handCards?.length || 0) +
+                Object.values(a.equipments || {}).filter(c => c).length;
+            const countB = (b.handCards?.length || 0) +
+                Object.values(b.equipments || {}).filter(c => c).length;
+            return countB - countA;
+        });
+        return sorted[0];
     }
 }
 

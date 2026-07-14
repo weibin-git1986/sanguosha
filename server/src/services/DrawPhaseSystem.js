@@ -80,6 +80,10 @@ export class DrawPhaseSystem {
             gameState: e.getGameState()
         });
 
+        // 修复（2026-07-13）：补全"摸牌阶段开始/结束"日志标记
+        //   符合 project_memory 中"draw/play/discard 阶段需输出明确的开始/结束标记日志"的规范
+        e.log(`${e.getPlayerLogName(player)} 的摸牌阶段开始`, 'system', { playerId: player.id, phase: 'draw' });
+
         // 阶段上下文：阶段绑定技能可读/写
         const phaseCtx = {
             player,
@@ -108,6 +112,9 @@ export class DrawPhaseSystem {
 
         // 5. 摸牌阶段结束时
         await e.triggerTiming('drawPhaseEnd', { player, phaseCtx });
+
+        // 修复（2026-07-13）：补全"摸牌阶段结束"日志标记
+        e.log(`${e.getPlayerLogName(player)} 的摸牌阶段结束`, 'system', { playerId: player.id, phase: 'draw_end' });
 
         if (e.gameState === 'ended') return;
         await e.executePlayPhase(player);

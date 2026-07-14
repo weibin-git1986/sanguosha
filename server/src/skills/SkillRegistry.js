@@ -136,6 +136,10 @@ const TARGET_RULES_INDEX = (() => {
  * 合并 AI 权重字段：从 shared/skills.js 补充 effectCategory/riskLevel/priority/identityMultipliers，
  * 从 shared/action_weights.js 取 baseValue（新尺度 0~10 EVU）。
  * 技能类自带 META 的字段优先级更高（可覆盖）。
+ *
+ * targetType 归一化：技能类 META 使用大写常量（如 'SELF'），shared/skills.js 使用小写常量（如 'self'）。
+ * 此处统一转为小写，避免 ActionDecisionEngine._skillNeedsTarget 等比较逻辑因大小写不匹配而误判
+ * SELF 类技能为"需要目标"（导致苦肉等自身技能被错误地选中目标）。
  */
 function mergeAiWeightFields(meta) {
     const sharedMeta = SHARED_SKILL_DATABASE[meta.id] || {};
@@ -143,6 +147,8 @@ function mergeAiWeightFields(meta) {
 
     return {
         ...meta,
+        // targetType 归一化为小写（与 shared/skills.js 的 SKILL_TARGET_TYPES 常量对齐）
+        targetType: meta.targetType ? meta.targetType.toLowerCase() : null,
         // AI 权重字段：shared 元数据优先，技能类 META 可覆盖
         effectCategory: meta.effectCategory || sharedMeta.effectCategory || null,
         baseValue: baseValueFromTable ?? meta.baseValue ?? sharedMeta.baseValue ?? 0,
@@ -324,6 +330,11 @@ export class SkillRegistry {
         for (const { ownerId, skillId, shareScope } of sharedSkills) {
             const owner = this.engine?.players?.find(p => p.id === ownerId);
             if (!owner) continue;
+
+            // 主公技身份过滤：LORD 类型技能仅在拥有者为主公时才共享（初始化阶段统一校验）
+            const meta = this._metaCache.get(skillId);
+            if (meta?.type === SKILL_TYPES.LORD && owner.role !== 'lord') continue;
+
             const targets = this._getShareTargets(owner, shareScope);
             for (const target of targets) {
                 // 跳过已拥有该技能的玩家（避免覆盖拥有者自己的实例）
@@ -440,6 +451,30 @@ export class SkillRegistry {
         }
         if (player.skillInstances) {
             player.skillInstances.delete(skillId);
+        }
+    }
+
+    /**
+     * 移除玩家身上的所有技能（包括派生的共享子技能）
+     *
+     * 修复（2026-07-14）：断肠失去所有武将技能时，原代码遍历 killer.skills（中文名），
+     * 但 _playerSkills 用技能 ID（拼音）作 key，导致移除失败。
+     * 此方法从 _playerSkills 直接获取正确的技能 ID，确保正确移除。
+     *
+     * 调用方：断肠（DuanchangSkill）、死亡流程等需要清空技能的场景
+     *
+     * @param {Player} player - 需要移除所有技能的玩家
+     */
+    removeAllSkillsFromPlayer(player) {
+        const instanceMap = this._playerSkills.get(player.id);
+        if (!instanceMap) return;
+        // 复制 key 列表（避免遍历时修改 Map）
+        const skillIds = Array.from(instanceMap.keys());
+        for (const skillId of skillIds) {
+            // 先移除派生的共享子技能（如黄天子技能）
+            this.removeSharedSkillsFromOwner(player.id, skillId);
+            // 再移除玩家自己的技能实例
+            this.removeSkillFromPlayer(player, skillId);
         }
     }
 
@@ -798,6 +833,28 @@ export class SkillRegistry {
             }
         }
         return true;
+    }
+
+    /**
+     * 检查玩家是否被禁出杀（本回合不能使用杀的惩罚效果）
+     * 修复（2026-07-14）：为天义拼点失败新增的聚合入口，未来其他禁出杀技能可复用
+     * 任一技能返回 true 即禁出杀
+     * @param {Player} player
+     * @returns {boolean}
+     */
+    isShaDisabled(player) {
+        if (!player) return false;
+        const instanceMap = this._playerSkills.get(player.id);
+        if (!instanceMap) return false;
+        for (const instance of instanceMap.values()) {
+            if (instance.source === SKILL_SOURCES.EQUIPMENT) {
+                if (typeof instance.isEquipped === 'function' && !instance.isEquipped(player)) continue;
+            }
+            if (typeof instance.isShaDisabled === 'function' && instance.isShaDisabled(player)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

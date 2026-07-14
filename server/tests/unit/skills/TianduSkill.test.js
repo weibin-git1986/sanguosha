@@ -100,12 +100,12 @@ describe('TianduSkill - onJudgeAfter 时点逻辑', () => {
         e.askSkillUse = vi.fn().mockResolvedValue(false);
         await new TianduSkill(TIANDU_META, e).onJudgeAfter(ctx, guoJia);
         expect(guoJia.handCards.length).toBe(0);
-        expect(e.deck.discardPile).toContain(resultCard); // 牌仍在弃牌堆
+        expect(ctx.takenByTiandu).toBe(false); // 未获得，JudgeSystem 后续会走 discardCards
     });
 
-    it('**判定牌从弃牌堆移除 + 加入手牌**', async () => {
+    it('**判定牌直接到手牌**（不依赖弃牌堆，JudgeSystem 先触发天妒再 discardCards）', async () => {
+        e.deck.discardPile = []; // 判定牌尚未进入弃牌堆
         await new TianduSkill(TIANDU_META, e).onJudgeAfter(ctx, guoJia);
-        expect(e.deck.discardPile).not.toContain(resultCard);
         expect(guoJia.handCards).toContain(resultCard);
     });
 
@@ -137,10 +137,10 @@ describe('TianduSkill - onJudgeAfter 时点逻辑', () => {
         expect(ctx.takenByTiandu).toBe(true);
     });
 
-    it('**判定牌不在弃牌堆**：不发动（找不到 foundCard）', async () => {
-        e.deck.discardPile = []; // 清空
+    it('**判定牌不在弃牌堆也能发动**（新逻辑：天妒不依赖弃牌堆，直接从 ctx.resultCard 获得）', async () => {
+        e.deck.discardPile = []; // 清空弃牌堆
         await new TianduSkill(TIANDU_META, e).onJudgeAfter(ctx, guoJia);
-        expect(guoJia.handCards.length).toBe(0);
+        expect(guoJia.handCards).toContain(resultCard);
     });
 
     it('玩家死亡 → return 不发动', async () => {

@@ -13,10 +13,13 @@
  *
  * 设计说明（方案 E：技能类化迁移）：
  * - 完美复刻 SkillExecutor.js:2246-2322 的 executeTianyi 实现
- * - **官方规则修复**：[v2:82](file:///e:/WB/CODE/kimi_sanguosha/.trae/documents/三国杀技能规则对齐审核报告_v2.md#L82) 旧 doExecute 摸 2 错 — 实际效果是设 tianyiActive/shaDisabled 状态，不应该摸牌
- * - **状态设计**：胜者 `player.tianyiActive = true` + `tianyiWon = true`，败者 `player.shaDisabled = true`
- *   - 胜者效果在 useCard/useSha 路径中读取 tianyiActive 字段触发（多目标/无视距离/无视防具）
- *   - 败者效果在 useSha 路径中读 shaDisabled 字段阻止出杀
+ * - **官方规则修复**：[v2:82](file:///e:/WB/CODE/kimi_sanguosha/.trae/documents/三国杀技能规则对齐审核报告_v2.md#L82) 旧 doExecute 摸 2 错 — 实际效果是设状态，不应该摸牌
+ * - **状态设计**（修复 2026-07-14：状态归一到 player.markers.tianyi 命名空间）：
+ *   - 胜者：`player.markers.tianyi.won = true`（合并原 tianyiActive + tianyiWon 冗余字段）
+ *   - 败者：`player.markers.tianyi.shaDisabled = true`（替代 player.shaDisabled 裸字段）
+ *   - 限次：`player.markers.tianyi.usedThisPhase = true`（原已有，bug：从未清理 → 已通过 onTurnEndAfter 修复）
+ *   - 胜者效果通过 onSelectTargets_Filter 时点 push modifier（与方天画戟风格一致）
+ *   - 败者效果通过 isShaDisabled 钩子 + SkillRegistry 聚合查询（替代 GameEngine/ShaUseSystem 硬编码读取）
  * - **回合失效保护**：拼点结束后检查 `currentPlayer/turnCount/phase` 是否变更（防异步）— 旧实现保留
  * - **限次**：出牌阶段限 1 次 → 用 `player.markers.tianyi.usedThisPhase` 标记
  * - **执行依赖**：调用 GameEngine.executePindian（拼点基础设施已存在 GameEngine.js:6890）
@@ -48,7 +51,10 @@ export class TianyiSkill extends ActiveSkill {
             ...meta,
             source: SKILL_SOURCES.HERO,
             behavior: SKILL_BEHAVIORS.ACTIVE,
-            triggers: ['onActivateSkill']  // 主动发动（出牌阶段内玩家点技能按钮触发）
+            // 修复（2026-07-14）：
+            // - 增加 turnEndAfter：清理 markers（替代 TurnManager 5 处硬编码清理）
+            // - 增加 selectTargets_filter：杀目标修饰符迁移（与方天画戟风格一致）
+            triggers: ['onActivateSkill', 'selectTargets_filter', 'turnEndAfter']
         }, engine);
     }
 
@@ -197,11 +203,11 @@ export class TianyiSkill extends ActiveSkill {
             return ctx.result;
         }
 
-        // 13. 设置胜/败状态
+        // 13. 设置胜/败状态（修复 2026-07-14：状态归一到 player.markers.tianyi 命名空间）
         if (pindianResult.winner === player) {
             e.log(`${player.name} 天义拼点胜利！本回合使用【杀】可额外选择一个目标、无视距离、无视防具`, 'skill');
-            player.tianyiActive = true;
-            player.tianyiWon = true;
+            // won 同时表示"激活"和"胜利"两个语义（原 tianyiActive + tianyiWon 冗余）
+            player.markers.tianyi.won = true;
             e.emit('tianyi_win', {
                 playerId: player.id,
                 targetId: tianyiTarget.id,
@@ -209,7 +215,7 @@ export class TianyiSkill extends ActiveSkill {
             });
         } else {
             e.log(`${player.name} 天义拼点失败！本回合不能使用【杀】`, 'skill');
-            player.shaDisabled = true;
+            player.markers.tianyi.shaDisabled = true;
             e.emit('tianyi_lose', {
                 playerId: player.id,
                 targetId: tianyiTarget.id,
@@ -284,6 +290,50 @@ export class TianyiSkill extends ActiveSkill {
         // 无敌人时选手牌最少的其他玩家
         return validTargets.sort((a, b) => a.handCards.length - b.handCards.length)[0];
     }
+
+    /**
+     * selectTargets_filter 时点：天义胜利时为杀添加 modifier
+     * 修复（2026-07-14）：与方天画戟风格统一，从 GameEngine.getShaTargetModifiers 硬编码分支迁移
+     * 官方规则：天义胜利后，本回合使用【杀】可额外选择一个目标 + 无视距离 + 无视防具
+     * @param {object} ctx - { player, handCards, modifiers }
+     */
+    onSelectTargets_Filter(ctx, player) {
+        if (!ctx || !player) return;
+        if (!Array.isArray(ctx.modifiers)) return;
+        if (!player.markers?.tianyi?.won) return;
+
+        ctx.modifiers.push({
+            id: 'tianyi',
+            effectName: '天义',
+            extraTargets: 1,
+            ignoreDistance: true,
+            ignoreArmor: true
+        });
+    }
+
+    /**
+     * 跨系统效果接口：是否禁出杀（拼点失败的惩罚）
+     * 修复（2026-07-14）：替代 GameEngine.canUseCard / ShaUseSystem.executeSha 中
+     *   直接读 player.shaDisabled 的硬编码方式，由 SkillRegistry.isShaDisabled 聚合查询
+     * @param {Player} player
+     * @returns {boolean}
+     */
+    isShaDisabled(player) {
+        return Boolean(player?.markers?.tianyi?.shaDisabled);
+    }
+
+    /**
+     * 回合结束后清理（避免跨回合状态泄露）
+     * 修复（2026-07-14）：
+     *   - 替代 TurnManager 中 5 处天义硬编码清理（startTurn / executeEndPhase 当前玩家 + 所有玩家 / resetTurnLimits）
+     *   - 顺带修复 usedThisPhase 从未被清理的 bug（clearMarkers 清空整个命名空间）
+     * @param {object} ctx - turnEndAfter 上下文
+     * @param {Player} player - 当前回合玩家
+     */
+    onTurnEndAfter(ctx, player) {
+        if (!player) return;
+        this.clearMarkers(player);
+    }
 }
 
 /**
@@ -297,7 +347,7 @@ export const TIANYI_META = {
     type: 'active',
     behavior: SKILL_BEHAVIORS.ACTIVE,
     targetType: null,
-    triggers: ['onActivateSkill'],
+    triggers: ['onActivateSkill', 'selectTargets_filter', 'turnEndAfter'],
     revealBehavior: 'prompt',
     maxUses: 1,
     description: '出牌阶段限一次，你可以与一名其他角色进行拼点。若你赢，你获得以下技能直到回合结束：你使用【杀】可额外选择一个目标，你使用【杀】无视距离，你使用【杀】无视防具。若你没赢，本回合你不能使用【杀】。'

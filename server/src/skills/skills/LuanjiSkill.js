@@ -31,7 +31,7 @@
  * - 客户端需补【同花色对子】过滤（v2:211 旧实现缺此过滤）
  */
 
-import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS, SHA_KEYS } from '../BaseSkill.js';
+import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
 import { Utils } from '../../utils/Utils.js';
 import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
@@ -236,12 +236,16 @@ export class LuanjiSkill extends ActiveSkill {
         });
 
         // 6. 构造虚拟万箭齐发
+        //    修复（2026-07-14）：转化后的虚拟牌应继承被消耗牌的花色（官方规则：两张同花色手牌转化）。
+        //    原代码 suit='special', rank=0 丢失了花色点数元数据，影响后续依赖花色的判定（如火攻展示、仁王盾等）。
+        //    花色取自第一张被消耗牌（两张同花色），rank 取 0 表示"由技能转化生成"（无固定点数）。
+        const convertedSuit = this._getSuitName(selectedCards[0]);
         const virtualCard = {
             key: 'wanjian',
             name: '万箭齐发',
             type: 'trick',
-            suit: 'special',
-            rank: 0,
+            suit: convertedSuit,           // 继承被消耗牌的花色
+            rank: 0,                       // 技能转化生成，无固定点数
             id: 'luanji_wanjian_' + Date.now(),
             isConvertedCard: true,
             convertedBy: 'luanji',
@@ -285,6 +289,57 @@ export class LuanjiSkill extends ActiveSkill {
             }
             // ctx 数据不合法(数量不足或花色不同)→ 取消发动,不退回 emit 选牌
             e.log(`${e.getPlayerLogName(player)} 【乱击】ctx 数据不合法(${cards.length}/2 张合格,花色检查失败),取消发动`, 'skill');
+            return null;
+        }
+
+        // 路径 1.5：AI 智能选牌 — 复用 pickBestCardsForAction 选价值最低的同花色对子
+        // 修复（2026-07-14）：原 AI 走 emit → waitForResponse → getAIResponse 默认返回 pass，
+        // 回退到 convertibleCards[0]（首张），可能转化高价值牌（杀/闪/桃）。
+        // 改为：按花色分组，每组用 pickBestCardsForAction 选 2 张最低价值牌，取总价值最低的对子。
+        if (player.isAI) {
+            const registry = e.skillRegistry;
+            if (registry && typeof registry.pickBestCardsForAction === 'function') {
+                // 按花色分组
+                const suitGroups = new Map();
+                for (const c of convertibleCards) {
+                    const suit = this._getSuitName(c);
+                    if (!suitGroups.has(suit)) suitGroups.set(suit, []);
+                    suitGroups.get(suit).push(c);
+                }
+                // 对每个花色组（>=2 张）选 2 张最低价值牌
+                let bestPair = null;
+                let bestScore = Infinity;
+                for (const [, group] of suitGroups.entries()) {
+                    if (group.length < 2) continue;
+                    const wrapped = group.map(c => ({ card: c, cardId: c.id, zone: 'hand' }));
+                    const picked = registry.pickBestCardsForAction(wrapped, {
+                        scenario: 'self_play',
+                        target: player,
+                        count: 2,
+                        context: { evaluator: player, gameState: e.getGameState() }
+                    });
+                    if (picked && picked.length >= 2) {
+                        // 取前 2 张（pickBestCardsForAction 已排序，前 2 张为最低价值）
+                        const pair = [picked[0].card, picked[1].card];
+                        // 简单用 rank 作为价值估算（A=1, J=11, Q=12, K=13）
+                        const score = pair.reduce((s, c) => s + (c.rank || 0), 0);
+                        if (score < bestScore) {
+                            bestScore = score;
+                            bestPair = pair;
+                        }
+                    }
+                }
+                if (bestPair) return bestPair;
+            }
+            // 兜底：取第一组同花色前 2 张
+            for (const [, group] of convertibleCards.reduce((m, c) => {
+                const s = this._getSuitName(c);
+                if (!m.has(s)) m.set(s, []);
+                m.get(s).push(c);
+                return m;
+            }, new Map()).entries()) {
+                if (group.length >= 2) return [group[0], group[1]];
+            }
             return null;
         }
 
@@ -390,40 +445,26 @@ export class LuanjiSkill extends ActiveSkill {
 
         for (const p of others) {
             const isEnemy = aiBrain.isEnemy(player, p);
-            const hasShan = this._playerHasShan(p);
 
-            // 计算该角色的损失值（EVU，正数）
-            let lossValue;
-            if (hasShan) {
-                // 出闪消耗1张闪
-                lossValue = CARD_VALUE;
-            } else {
-                // 无闪受1点伤害（考虑低血加成）
-                lossValue = HP_VALUE * (p.hp <= LOW_HP_THRESHOLD ? LOW_HP_MULT : 1.0);
-            }
+            // 修复（2026-07-14）：遵循"AI 手牌不可见"原则，不直接读取对手手牌内容，
+            // 改为基于公开信息（手牌数量 + 已亮出技能）估算能够出闪的概率。
+            // 原代码 _playerHasShan 检查 player.handCards.some(c => c.key === 'shan')，
+            // 等于给了 AI 完美信息（精确知道对手是否有闪），违反原则。
+            const probHasShan = this.estimateResponseProbability(p, {
+                baseRate: 0.15,                    // 闪在牌堆中约占 15%
+                conversionSkillIds: ['longdan'],   // 龙胆：杀可当闪
+                conversionBonus: 0.2
+            });
+            const lowHpMult = p.hp <= LOW_HP_THRESHOLD ? LOW_HP_MULT : 1.0;
+            // 期望损失 = P(有闪)×消耗1闪 + P(无闪)×受1点伤害（含低血加成）
+            const lossValue = probHasShan * CARD_VALUE
+                + (1 - probHasShan) * HP_VALUE * lowHpMult;
 
             // 敌人损失为正收益，友军损失为负收益
             netValue += isEnemy ? lossValue : -lossValue;
         }
 
         return netValue > 0 ? netValue : 0;
-    }
-
-    /**
-     * 检查玩家是否有闪可用（含简单转换：龙胆杀当闪）
-     * 简化判断，不考虑八卦阵（装备技）
-     * @param {Player} player
-     * @returns {boolean}
-     */
-    _playerHasShan(player) {
-        if (!player.handCards) return false;
-        // 直接有闪
-        if (player.handCards.some(c => c.key === 'shan')) return true;
-        // 龙胆：杀当闪
-        if (player.skillInstances?.has('longdan')) {
-            if (player.handCards.some(c => SHA_KEYS.includes(c.key))) return true;
-        }
-        return false;
     }
 
     /**

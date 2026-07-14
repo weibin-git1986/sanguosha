@@ -295,6 +295,41 @@
                 return lord && !lord.isDead && lord.hp <= 1;
             },
             modifier: () => ({ clampMax: CLAMP_PRESETS.AVOID, reason: 'aoe_traitor_unsafe' })
+        },
+
+        // ===== 决斗（juedou）规则 =====
+        // 官方规则对齐（2026-07-14 用户纠正）：
+        //   AI 在自己无杀时也可以发动决斗，规则上允许。
+        //   只不过无杀时拼杀必败，应通过降低意愿来体现，而不是直接禁止。
+        //   对方手牌多时也降低意愿（拼杀不利）。
+        //   注：硬性禁止（clampMax=BAN）违反规则 —— 决斗允许无杀者发动。
+        //   注：决斗与杀的组合关系已由 card_synergy.js 的 juedou_synergy_sha 规则处理
+        //   （手牌有杀时决斗价值提升 playBonus: 0.3），此处不再重复定义。
+
+        // ===== 诸葛连弩装备决策（Bug 8 真正根因修复，2026-07-14）=====
+        // 根因调研结论：连弩的 getShaLimit 能正确返回 999（日志曹丕连出 4 杀反证），
+        //   "装连弩不出杀"的真正原因是 AI 装备决策不合理：
+        //   - 场景 1：手牌无杀时仍装连弩（装了也用不了，白占装备栏）
+        //   - 场景 2：攻击距离 1 内全是队友时仍装连弩（降低攻击距离反而失去原武器优势）
+        // 修复策略：在装备评估时通过 context_rules 降低连弩在不能发挥作用时的价值
+        //   - 手牌无杀 → 大幅降权（playBonus: -2.0，从 2.5 降到 0.5，AVOID 级别）
+        //   - 本规则只针对连弩装备牌（cardKey: 'zhuge'），不影响其他卡牌
+        //   - 仅出牌场景生效（self_play），留存/弃牌场景不受影响
+        {
+            id: 'zhuge_no_sha_in_hand',
+            cardKey: 'zhuge',
+            priority: 8,
+            condition: (gameState, owner, context) => {
+                if (!owner?.handCards) return false;
+                // 仅出牌场景生效
+                if (context?.scenario === 'self_discard' || context?.scenario === 'self_keep') return false;
+                // 检查手牌是否有杀类卡牌（sha/huosha/leisha）
+                const hasSha = owner.handCards.some(c =>
+                    c.key === 'sha' || c.key === 'huosha' || c.key === 'leisha'
+                );
+                return !hasSha;
+            },
+            modifier: () => ({ playBonus: -2.0, reason: 'zhuge_no_sha_in_hand' })
         }
     ];
 

@@ -119,6 +119,11 @@ export class QingnangSkill extends ActiveSkill {
         }
 
         // 4. 选目标
+        // 统一走 selectSkillTarget 入口（包装 requestPlayerChoice）：
+        //   - AI 玩家：调用 aiSelectTarget（已过滤受伤队友含自己，按 hp 升序）
+        //   - 人类玩家：emit + waitForResponse + parseResponse
+        //   之前用 emit + waitForResponse 绕过统一入口，AI 不响应导致 fallback validTargets[0]
+        //   可能选到敌方受伤角色（青囊治疗敌人）
         let target = ctx.targets?.[0];
         if (!target) {
             const validTargets = e.players.filter(p => !p.isDead && p.hp < (p.maxHp || p.hp));
@@ -128,15 +133,10 @@ export class QingnangSkill extends ActiveSkill {
                 ctx.cancelReason = 'no_target';
                 return;
             }
-            e.emit('response_required', {
-                playerId: player.id,
-                responseType: 'qingnang_selectTarget',
+            target = await this.selectSkillTarget(player, ctx, 'qingnang_selectTarget', validTargets, {
                 reason: '请选择回复体力的目标',
-                availableTargets: validTargets.map(p => ({ id: p.id, name: p.name, hp: p.hp, maxHp: p.maxHp })),
-                timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
+                extraFields: (p) => ({ hp: p.hp, maxHp: p.maxHp })
             });
-            const targetResp = await e.waitForResponse(player.id, 'qingnang_selectTarget', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
-            target = validTargets.find(p => p.id === targetResp.targetId) || validTargets[0];
         }
 
         if (!target) {
@@ -196,10 +196,12 @@ export class QingnangSkill extends ActiveSkill {
         if (player.handCards.length === 0) {
             return { activate: false, reason: 'no_hand_card' };
         }
+        // 修复（2026-07-13）：原用硬编码 faction/team 检查，身份局中误判敌我
+        //   改用 this.isAlly() 走 AIBrain 统一敌我判断（基于 role/identity）
         const teammates = e.players.filter(p =>
             !p.isDead &&
             p.hp < (p.maxHp || p.hp) &&
-            (p.faction === player.faction || p.team === player.team || p.id === player.id)
+            (this.isAlly(player, p) || p.id === player.id)
         );
         if (teammates.length === 0) {
             return { activate: false, reason: 'no_injured_teammate' };
@@ -219,10 +221,12 @@ export class QingnangSkill extends ActiveSkill {
      */
     aiSelectTarget(player, candidates, context, gameState) {
         const e = this.engine;
+        // 修复（2026-07-13）：原用硬编码 faction/team 检查，身份局中误判敌我
+        //   改用 this.isAlly() 走 AIBrain 统一敌我判断（基于 role/identity）
         const teammates = e.players.filter(p =>
             !p.isDead &&
             p.hp < (p.maxHp || p.hp) &&
-            (p.faction === player.faction || p.team === player.team || p.id === player.id)
+            (this.isAlly(player, p) || p.id === player.id)
         );
         if (teammates.length === 0) return null;
         // 选 hp 最低的

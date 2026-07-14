@@ -111,6 +111,9 @@ export class LijianSkill extends ActiveSkill {
         }
 
         // 4. 选两名男性角色（ctx.targets 已有 → 验证 + 跳过）
+        // 统一走 requestPlayerChoice 入口（AI 走 aiChoice 回调，人类走 waitForResponse）：
+        //   之前用 emit + waitForResponse 绕过统一入口，AI 不响应导致 fallback maleTargets.slice(0, 2)
+        //   可能选到盟友（如貂蝉让两名盟友男性决斗）
         let target1, target2;
         const ctxTargets = ctx.targets?.length >= 2 ? ctx.targets : null;
         if (ctxTargets) {
@@ -135,24 +138,49 @@ export class LijianSkill extends ActiveSkill {
                 ctx.cancelReason = 'not_enough_males';
                 return;
             }
-            e.emit('response_required', {
-                playerId: player.id,
-                responseType: 'lijian_selectTargets',
-                reason: '请选择两名男性角色进行【离间】',
-                availableTargets: maleTargets.map(p => ({ id: p.id, name: p.name, gender: p.gender })),
-                timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
+            // P50 修复（2026-07-13）：改用 requestPlayerChoice 统一入口
+            //   - AI 玩家：aiChoice 回调调 aiSelectTarget（返回 [敌人1, 敌人2]）
+            //   - 人类玩家：emit + waitForResponse + parseResponse
+            //   之前直接 emit + waitForResponse 绕过统一入口，AI 不响应导致 fallback maleTargets.slice(0, 2)
+            //   可能选到盟友
+            const targetResp = await e.requestPlayerChoice(player, 'lijian_selectTargets', {
+                emitData: {
+                    reason: '请选择两名男性角色进行【离间】',
+                    availableTargets: maleTargets.map(p => ({ id: p.id, name: p.name, gender: p.gender })),
+                    min: 2,
+                    max: 2
+                },
+                aiChoice: () => {
+                    // AI 策略：调用 aiSelectTarget（返回 [敌人1, 敌人2] 数组）
+                    // aiSelectTarget 已过滤敌对男性角色，按手牌数降序选前 2
+                    const targets = this.aiSelectTarget(
+                        player, maleTargets, ctx,
+                        e.getGameState?.(player.id) || {}
+                    );
+                    if (!targets || (Array.isArray(targets) ? targets.length < 2 : !targets)) {
+                        return { targetIds: [] };
+                    }
+                    const arr = Array.isArray(targets) ? targets : [targets];
+                    return { targetIds: arr.map(t => t.id) };
+                },
+                parseResponse: (resp) => {
+                    const selectedIds = Array.isArray(resp.targetIds) ? resp.targetIds :
+                        (resp.targetId ? [resp.targetId] : []);
+                    if (selectedIds.length < 2) return { fallback: true };
+                    return { targetIds: selectedIds };
+                }
             });
-            const targetResp = await e.waitForResponse(player.id, 'lijian_selectTargets', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
-            const selectedIds = Array.isArray(targetResp.targetIds) ? targetResp.targetIds : (targetResp.targetId ? [targetResp.targetId] : []);
+            const selectedIds = targetResp?.targetIds || [];
             const selected = selectedIds
                 .map(id => maleTargets.find(p => p.id === id))
                 .filter(p => p);
             if (selected.length < 2) {
-                // 兜底：选前 2 个
-                [target1, target2] = maleTargets.slice(0, 2);
-            } else {
-                [target1, target2] = [selected[0], selected[1]];
+                // AI 无有效敌对男性目标 → 取消发动（避免选到盟友）
+                ctx.cancelled = true;
+                ctx.cancelReason = 'no_valid_enemy_target';
+                return;
             }
+            [target1, target2] = [selected[0], selected[1]];
         }
         if (!target1 || !target2) {
             ctx.cancelled = true;
@@ -248,9 +276,11 @@ export class LijianSkill extends ActiveSkill {
         if (player.handCards.length === 0) {
             return { activate: false, reason: 'no_hand_cards' };
         }
+        // 修复（2026-07-13）：原用硬编码 faction/team 检查，身份局中反贼对反贼误判为敌人
+        //   改用 this.isEnemy() 走 AIBrain 统一敌我判断（基于 role/identity）
         const maleEnemies = (e.players || []).filter(p =>
             !p.isDead && p.gender === 'male' && p.id !== player.id &&
-            (p.faction !== player.faction || p.team !== player.team)
+            this.isEnemy(player, p)
         );
         if (maleEnemies.length < 2) {
             return { activate: false, reason: 'not_enough_male_enemies' };
@@ -267,15 +297,29 @@ export class LijianSkill extends ActiveSkill {
 
     /**
      * AI 选择目标（选手牌最多的两名男性敌对角色）
+     *
+     * 修复（2026-07-13）：被决斗方（target2）必须能成为决斗目标，
+     *   否则空城诸葛亮等锁定技会取消决斗，浪费弃牌。
+     *   过滤候选：除"男性 + 敌对"外，还需通过 canBeTargetedByCard(juedou) 检查。
+     *   注：target1（发起者）不需要成为决斗目标，但为了简化逻辑且空城手牌=0
+     *   本就不会被选为"手牌最多者"，统一过滤不影响选择质量。
      */
     aiSelectTarget(player, candidates, context, gameState) {
         const e = this.engine;
+        // 修复（2026-07-13）：原用硬编码 faction/team 检查，身份局中反贼对反贼误判为敌人
+        //   改用 this.isEnemy() 走 AIBrain 统一敌我判断（基于 role/identity）
         const maleEnemies = (candidates?.length > 0 ? candidates : e.players).filter(p =>
             !p.isDead && p.gender === 'male' && p.id !== player.id &&
-            (p.faction !== player.faction || p.team !== player.team)
+            this.isEnemy(player, p)
         );
         if (maleEnemies.length < 2) return null;
-        const sorted = [...maleEnemies].sort((a, b) => b.handCards.length - a.handCards.length);
+        // 过滤能成为决斗目标的候选（排除空城等锁定技）
+        const registry = e.skillRegistry;
+        const juedouValid = (typeof registry?.canBeTargetedByCard === 'function')
+            ? maleEnemies.filter(p => registry.canBeTargetedByCard(p, 'juedou', null, { source: player, useCardType: 'trick' }))
+            : maleEnemies;
+        if (juedouValid.length < 2) return null;
+        const sorted = [...juedouValid].sort((a, b) => b.handCards.length - a.handCards.length);
         return [sorted[0], sorted[1]];
     }
 }

@@ -194,9 +194,9 @@ export class ZhangbaSkill extends EquipmentSkill {
         if (!target) {
             // P50 修复：AI / 无预选目标时内部选目标（与 WushengSkill 模式一致）
             // 之前直接 cancel 'no_target'，导致 AI 激活后必取消
-            const validTargets = e.players.filter(p =>
-                !p.isDead && p.id !== player.id && e.isInAttackRange(player, p)
-            );
+            // 修复（2026-07-13）：复用 getValidShaTargets 公共辅助方法
+            //   （含 canBeTargetedByCard 过滤，避免对空城诸葛亮发动后浪费手牌）
+            const validTargets = this.getValidShaTargets(player);
             if (validTargets.length === 0) {
                 ctx.cancelled = true;
                 ctx.cancelReason = 'no_valid_target';

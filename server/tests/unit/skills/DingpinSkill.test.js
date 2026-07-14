@@ -114,24 +114,24 @@ return Promise.resolve({});
 
 // ==================== 1. 构造与元数据 ====================
 describe('DingpinSkill - 构造与元数据', () => {
-    it('元数据应正确（onActivateSkill 时点）', () => {
+    it('元数据应正确（onActivateSkill + playPhaseBegin + playAfter 时点）', () => {
         expect(DINGPIN_META.id).toBe('dingpin');
         expect(DINGPIN_META.name).toBe('定品');
         expect(DINGPIN_META.source).toBe(SKILL_SOURCES.HERO);
         expect(DINGPIN_META.type).toBe('active');
         expect(DINGPIN_META.behavior).toBe(SKILL_BEHAVIORS.ACTIVE);
-        expect(DINGPIN_META.triggers).toEqual(['onActivateSkill']);
+        expect(DINGPIN_META.triggers).toEqual(['onActivateSkill', 'playPhaseBegin', 'playAfter']);
         expect(DINGPIN_META.revealBehavior).toBe('prompt');
         expect(DINGPIN_META.needTarget).toBe(true);
         expect(DINGPIN_META.heroId).toBe('chenqun');
     });
 
-    it('应继承 ActiveSkill，triggers 包含 onActivateSkill', () => {
+    it('应继承 ActiveSkill，triggers 包含 onActivateSkill + playPhaseBegin + playAfter', () => {
         const e = makeEngine();
         const skill = new DingpinSkill(DINGPIN_META, e);
         expect(skill.id).toBe('dingpin');
         expect(skill.name).toBe('定品');
-        expect(skill.triggers).toEqual(['onActivateSkill']);
+        expect(skill.triggers).toEqual(['onActivateSkill', 'playPhaseBegin', 'playAfter']);
     });
 
     it('应注册到 onActivateSkill 时点', () => {

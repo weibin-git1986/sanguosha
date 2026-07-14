@@ -123,8 +123,9 @@ export class HangshangSkill extends ActiveSkill {
      */
     aiShouldActivate(player, context, gameState) {
         if (player.isDead) return { activate: false, reason: 'dead' };
-        // context 为 onDeath 上下文
-        const deadPlayer = context?.player;
+        // 修复（2026-07-14）：askSkillUse 构建 context 时用 source 字段（= sourcePlayerId 对应的 Player），
+        //   未设置 player 字段。行殇场景中 source 就是死亡角色，这里兼容读取。
+        const deadPlayer = context?.player || context?.source;
         if (!deadPlayer || deadPlayer.id === player.id) return { activate: false, reason: 'self_death' };
         // 至少 2 张牌才发动（避免无意义）
         const cardsCount = (deadPlayer.handCards?.length || 0)

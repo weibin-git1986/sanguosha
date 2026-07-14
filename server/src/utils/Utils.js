@@ -185,12 +185,22 @@ export const Utils = {
         if (player.jiuUsed) statusTags.push('已用酒');
 
         if (player.markers) {
+            // 修复（2026-07-13）：原遍历 markers 所有字段，只要有值为 true/1 就显示，
+            //   导致限定技 usedInGame=true、完杀 owner=1 等元数据字段被误显示为"激活状态"。
+            //   改为白名单机制：只检查 'active' 字段为 true 时才显示（表示技能当前激活）。
+            //   元数据字段（owner/usedInGame/used/usedCategories 等）不显示。
+            const ACTIVE_FIELDS = ['active'];
             for (const [skillId, markers] of Object.entries(player.markers)) {
                 if (!markers || typeof markers !== 'object') continue;
-                for (const [key, value] of Object.entries(markers)) {
-                    if (value === true || value === 1) {
-                        statusTags.push(`${skillId}`);
-                    }
+                let isActive = false;
+                for (const field of ACTIVE_FIELDS) {
+                    if (markers[field] === true) { isActive = true; break; }
+                }
+                if (isActive) {
+                    const skill = player.skills?.find(s =>
+                        s && (s.id === skillId || s.name === skillId)
+                    );
+                    statusTags.push(skill?.name || skillId);
                 }
             }
         }

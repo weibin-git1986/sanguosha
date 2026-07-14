@@ -304,6 +304,17 @@ export class BaseSkill {
     }
 
     /**
+     * 是否禁出杀（本回合不能使用杀的惩罚效果）
+     * 修复（2026-07-14）：为天义拼点失败新增的钩子，未来其他禁出杀技能可复用
+     * 默认 false（允许出杀）；SkillRegistry.isShaDisabled 会聚合所有技能实例查询
+     * @param {Player} player
+     * @returns {boolean}
+     */
+    isShaDisabled(player) {
+        return false;
+    }
+
+    /**
      * 是否可以使用【闪】响应【杀】
      * @returns {boolean}
      */
@@ -469,8 +480,14 @@ export class BaseSkill {
      *     const enemies = calculator.engine.aiBrain.getEnemies(player);
      *     let value = 0;
      *     for (const e of enemies) {
-     *         const hasSha = e.handCards.some(c => c.key === 'sha');
-     *         value += hasSha ? 1.0 : 2.4;  // 出杀消耗牌 or 失1血
+     *         // 遵循"AI 手牌不可见"原则：不读取对手手牌内容，
+     *         // 改为基于公开信息（手牌数量 + 已亮出技能）估算响应概率
+     *         const probHasSha = this.estimateResponseProbability(e, {
+     *             baseRate: 0.22,
+     *             conversionSkillIds: ['longdan', 'wusheng'],
+     *             conversionBonus: 0.2
+     *         });
+     *         value += probHasSha * 1.0 + (1 - probHasSha) * 2.4;
      *     }
      *     return value > 4.0 ? value + 5.0 : 0;
      * }
@@ -521,6 +538,40 @@ export class BaseSkill {
     // ============================================
 
     /**
+     * 获取当前玩家可对其使用【杀】的有效目标列表（公共辅助方法）
+     *
+     * 过滤规则：
+     *   1. 存活的其他玩家
+     *   2. 在当前玩家的攻击范围内
+     *   3. 通过 SkillRegistry.canBeTargetedByCard 过滤空城/帷幕等锁定技
+     *
+     * 修复（2026-07-13）：
+     *   - 原丈八蛇矛/武圣/龙胆等转换技在 onActivateSkill 内部选目标时
+     *     只用"存活 + 距离"过滤，不调用 canBeTargetedByCard，
+     *     导致对空城诸葛亮发动丈八蛇矛，消耗 2 张手牌后被空城取消。
+     *   - 提取为公共辅助方法，规则 5（提取公共函数）+ 规则 6b（辅助函数级修复）。
+     *
+     * @param {Player} player - 当前玩家（杀的使用者）
+     * @returns {Player[]} 合法杀目标列表（已过滤空城/帷幕等锁定技）
+     */
+    getValidShaTargets(player) {
+        const engine = this.engine;
+        if (!engine || !player) return [];
+        const registry = engine.skillRegistry;
+        const candidates = (engine.players || []).filter(p =>
+            !p.isDead && p.id !== player.id && engine.isInAttackRange(player, p)
+        );
+        if (candidates.length === 0) return [];
+        // 通过锁定技聚合接口过滤（空城/帷幕等）
+        if (!registry || typeof registry.canBeTargetedByCard !== 'function') {
+            return candidates;
+        }
+        return candidates.filter(p =>
+            registry.canBeTargetedByCard(p, 'sha', null, { source: player, useCardType: 'basic' })
+        );
+    }
+
+    /**
      * 杀使用前置条件检查（通用，不含"手牌中是否有杀"判断）
      *
      * 适用场景：
@@ -528,7 +579,7 @@ export class BaseSkill {
      *   - 不区分"有杀时直接出"还是"无杀时转换出"
      *
      * 检查内容：
-     *   1. 攻击范围内有有效目标（其他存活玩家）
+     *   1. 攻击范围内有有效目标（其他存活玩家，且可被杀指定 — 空城等锁定技过滤）
      *   2. 当前出牌阶段未达杀次数上限
      *
      * @param {Player} player - 当前玩家
@@ -540,11 +591,12 @@ export class BaseSkill {
         const engine = this.engine;
         if (!engine) return { canUse: false, reason: 'no_engine' };
 
-        // 1. 有有效杀目标（攻击范围内有其他玩家）
-        const hasValidTarget = (engine.players || []).some(p =>
-            p.id !== player.id && !p.isDead && engine.isInAttackRange?.(player, p)
-        );
-        if (!hasValidTarget) return { canUse: false, reason: 'no_valid_sha_target' };
+        // 1. 有有效杀目标（攻击范围内有其他玩家，且可被杀指定）
+        //    修复（2026-07-13）：原代码只检查攻击范围内有存活玩家，未检查空城/帷幕等锁定技，
+        //    导致 AI 对空城诸葛亮发动丈八蛇矛，消耗 2 张手牌后被空城取消，无谓弃牌。
+        //    修复：复用 getValidShaTargets 公共辅助方法（含 canBeTargetedByCard 过滤）。
+        const validTargets = this.getValidShaTargets(player);
+        if (validTargets.length === 0) return { canUse: false, reason: 'no_valid_sha_target' };
 
         // 2. 未达杀次数上限
         const shaCount = engine.shaCount?.get(player.id) || 0;
@@ -583,6 +635,57 @@ export class BaseSkill {
         if (hasSha) return { canUse: false, reason: 'already_has_sha' };
 
         return { canUse: true, reason: 'ok' };
+    }
+
+    /**
+     * 估算玩家能够响应某类卡牌的概率（基于公开信息，不读取手牌内容）
+     *
+     * 遵循"AI 手牌不可见"原则（2026-07-14 用户硬约束）：
+     *   AI 决策不能直接读取对手手牌的具体内容（如 c.key === 'shan'），
+     *   只能基于公开信息估算：手牌数量（可见）、已亮出技能（公开）、装备（公开）。
+     *
+     * 适用场景：
+     *   - AOE 卡牌（南蛮入侵/万箭齐发）的期望收益评估
+     *   - 乱武/乱击等"全员响应"型技能的 customEvaluate
+     *   - 任何需要预测对手能否响应的 AI 决策
+     *
+     * 估算模型：
+     *   P(至少一张响应牌) = 1 - (1-rate)^handCount
+     *   - rate = baseRate + 转换技能加成（龙胆/武圣等，技能本身是公开信息）
+     *   - handCount = 手牌数量（公开信息）
+     *
+     * @param {Player} player - 被评估的玩家（非 AI 自身）
+     * @param {object} options
+     * @param {number} options.baseRate - 单张手牌为目标响应牌的先验概率（如闪≈0.15, 杀≈0.22）
+     * @param {string[]} [options.conversionSkillIds=[]] - 可转换响应的技能ID列表（如['longdan']）
+     * @param {number} [options.conversionBonus=0.2] - 拥有转换技能时的概率加成
+     * @returns {number} 0~1 概率值
+     */
+    estimateResponseProbability(player, options) {
+        const {
+            baseRate = 0.15,
+            conversionSkillIds = [],
+            conversionBonus = 0.2
+        } = options || {};
+
+        const handCount = player?.handCards?.length || 0;
+        if (handCount === 0) return 0;  // 空手必无响应（手牌数量是公开信息）
+
+        let rate = baseRate;
+        // 转换技能提升响应概率（技能拥有本身是公开信息，不读取手牌内容）
+        for (const skillId of conversionSkillIds) {
+            const hasSkill = typeof player.hasSkill === 'function'
+                ? player.hasSkill(skillId)
+                : player.skillInstances?.has(skillId);
+            if (hasSkill) {
+                rate += conversionBonus;
+                break;  // 只加一次
+            }
+        }
+        rate = Math.min(rate, 0.8);  // 上限 80%，避免过度乐观
+
+        // P(至少一张响应牌) = 1 - (1-rate)^handCount
+        return 1 - Math.pow(1 - rate, handCount);
     }
 
     // ============================================
@@ -762,6 +865,79 @@ export class BaseSkill {
         return aiBrain.isTeammate(player, target);
     }
 
+    // ============================================
+    // 目标选择统一入口（2026-07-13 新增）
+    // ============================================
+    // 解决问题：原各技能用 emit + waitForResponse 选目标，AI 玩家不响应
+    // *_selectTarget 事件类型（getAIResponse 仅处理 shan/sha/tao/wuxie），
+    // fallback 到 candidates[0] 可能选错阵营（如奇袭对盟友使用过河拆桥）。
+    //
+    // 统一入口行为（包装 requestPlayerChoice）：
+    // - AI 玩家：调用 aiChoice 回调 → 内部走 aiSelectTarget（已含敌我过滤）
+    // - 人类玩家：emit('response_required') + waitForResponse + parseResponse
+    // ============================================
+
+    /**
+     * 选择单个技能目标（统一走 requestPlayerChoice 入口）
+     *
+     * 调用方应保证 candidates 已做合法性过滤（非死亡 / 非自己 / 有牌 / 满足技能特殊条件等），
+     * 敌我阵营过滤由 AI 路径的 aiSelectTarget 负责（与 aiShouldActivate 一致）。
+     *
+     * @param {Player} player - 发动玩家
+     * @param {object} ctx - 激活上下文（读取 ctx.targets[0] 预选）
+     * @param {string} responseType - 事件类型（如 'qixi_selectTarget'）
+     * @param {Player[]} candidates - 候选目标列表（已做合法性过滤）
+     * @param {object} [options] - 额外选项
+     * @param {string} [options.reason] - 提示语（默认 '请选择目标'）
+     * @param {function} [options.extraFields] - 附加 emit 字段，签名 (player) => object
+     * @returns {Promise<Player|null>} 选中的目标，或 null（无选择 / AI 无有效敌我目标）
+     */
+    async selectSkillTarget(player, ctx, responseType, candidates, options = {}) {
+        const e = this.engine;
+        if (!e || typeof e.requestPlayerChoice !== 'function') {
+            // 兜底：无 requestPlayerChoice 设施时退化为 candidates[0]
+            return candidates[0] || null;
+        }
+
+        // 路径 1：ctx.targets 已有目标（客户端预选 / AI 决策引擎预选）
+        if (ctx.targets?.[0]) {
+            const t = candidates.find(c => c.id === ctx.targets[0].id);
+            if (t) return t;
+        }
+
+        // 候选为空 → null（调用方应已检查，此处兜底）
+        if (candidates.length === 0) return null;
+        // 唯一候选 → 直接返回（无需 emit）
+        if (candidates.length === 1) return candidates[0];
+
+        // 路径 2：requestPlayerChoice 统一入口
+        const targetResp = await e.requestPlayerChoice(player, responseType, {
+            emitData: {
+                reason: options.reason || '请选择目标',
+                availableTargets: candidates.map(p => ({
+                    id: p.id, name: p.name,
+                    ...(options.extraFields ? options.extraFields(p) : {})
+                }))
+            },
+            aiChoice: () => {
+                // AI 策略：调用技能类的 aiSelectTarget（已含敌我过滤）
+                // 注意：aiSelectTarget 默认返回 null，技能类必须重写才能选出目标
+                const target = this.aiSelectTarget(
+                    player, candidates, ctx,
+                    e.getGameState?.(player.id) || {}
+                );
+                return target ? { targetId: target.id } : { targetId: null };
+            },
+            parseResponse: (resp) => {
+                const targetId = resp.targetId || resp.extraData?.targetId;
+                if (!targetId) return { fallback: true };
+                return { targetId };
+            }
+        });
+        const targetId = targetResp?.targetId;
+        return candidates.find(p => p.id === targetId) || null;
+    }
+
     /**
      * 评估卡牌基础价值（3 核心维度，从 shared/card_values.js 取值）
      *
@@ -786,7 +962,16 @@ export class BaseSkill {
         const key = card.key || card.name;
         if (!key) return { ...CARD_TABLE._default };
 
-        const entry = CARD_TABLE[key];
+        // 修复（2026-07-13）：马匹等装备牌在 CARD_TABLE 中按 subtype（horsePlus/horseMinus）
+        //   登记，而非按卡牌 key（dawan/dilu/zhuahuang 等）登记。
+        //   原代码直接查找 CARD_TABLE[key] 失败后 fall through 到装备兜底 { effectType: null }，
+        //   被 evaluateCardImpactForTarget 中 `effectType || 'debuff'` 误判为 debuff，
+        //   导致 targetView = -sourceView（负值），AI 认为装备马匹对自己有害而从不装备。
+        //   修复：优先用 subtype 查找 CARD_TABLE，复用已有的 horsePlus/horseMinus 条目。
+        let entry = CARD_TABLE[key];
+        if (!entry && card.type === 'equip' && card.subtype) {
+            entry = CARD_TABLE[card.subtype];
+        }
         if (entry) {
             return {
                 effectValue: entry.effectValue,
@@ -799,8 +984,10 @@ export class BaseSkill {
         }
 
         // 装备牌通用兜底（CARD_TABLE 未定义的装备）
+        // 修复（2026-07-13）：effectType 从 null 改为 'buff'，所有装备牌对自身都是增益，
+        //   避免 evaluateCardImpactForTarget 中 `effectType || 'debuff'` 误判为 debuff。
         if (card.type === 'equip') {
-            return { effectValue: 1.5, playFit: 2.0, keepFit: 0.3, keepDiminishing: null, isDelayTrick: false, effectType: null };
+            return { effectValue: 1.5, playFit: 2.0, keepFit: 0.3, keepDiminishing: null, isDelayTrick: false, effectType: 'buff' };
         }
 
         // 默认兜底

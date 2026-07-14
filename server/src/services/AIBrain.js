@@ -2,6 +2,7 @@ import { Player } from '../models/Player.js';
 import { Card } from '../models/Deck.js';
 import { ActionDecisionEngine } from './ActionDecisionEngine.js';
 import IDENTITY_UTILS from '../../../shared/identity_utils.js';
+import { isShaCard } from '../skills/BaseSkill.js';
 
 export class AIBrain {
     constructor(gameEngine) {
@@ -290,13 +291,7 @@ export class AIBrain {
             }
         }
 
-        const tiesuoCards = handCards.filter(c => c.key === 'tiesuo');
-        if (tiesuoCards.length > 0) {
-            const tiesuoDecision = this.evaluateTiesuo(player);
-            if (tiesuoDecision) {
-                return { action: 'useCard', cardId: tiesuoCards[0].id, targetIds: tiesuoDecision.targetIds };
-            }
-        }
+        // 铁索连环已由智能决策引擎 selectBestCard 统一评估，此处不再重复（硬约束：禁硬编码）
 
         const jiedaoCards = handCards.filter(c => c.key === 'jiedao');
         if (jiedaoCards.length > 0) {
@@ -425,8 +420,15 @@ export class AIBrain {
         );
         if (enemies.length === 0) return null;
 
+        // 官方规则对齐（2026-07-14 用户纠正）：
+        //   AI 在自己无杀时也可以发动决斗，规则上允许。
+        //   只不过无杀时拼杀必败，应通过降低意愿（multiplier）来体现，而不是直接禁止。
+        //   决斗与杀的组合关系已由 card_synergy.js 的 juedou_synergy_sha 规则处理
+        //   （手牌有杀时决斗价值提升 playBonus: 0.3），此处不再重复定义。
         let multiplier = 1.0;
-        const hasSha = player.handCards.some(c => c.key === 'sha');
+        // 修复（2026-07-14）：原 c.key === 'sha' 遗漏火杀/雷杀/冰杀等杀变种，
+        // 改用 isShaCard 公共设施统一判断所有杀类变体
+        const hasSha = player.handCards.some(c => isShaCard(c.key));
         const hasJiu = player.handCards.some(c => c.key === 'jiu');
         if (hasSha || hasJiu) {
             multiplier *= 1.5;
@@ -452,6 +454,10 @@ export class AIBrain {
         const enemies = this.getEnemies(player);
         if (enemies.length === 0) return null;
 
+        // 官方规则对齐（2026-07-14 用户纠正）：
+        //   AI 在自己手牌花色覆盖不足时也可以发动火攻，规则上允许。
+        //   火攻花色覆盖不足的风险已由 card_synergy.js 的 huogong_suit_coverage_low 规则
+        //   通过 playBonus: -0.5 软性降低适用度处理，此处不再硬性阻断。
         let multiplier = 1.0;
         const handCount = player.handCards.length;
         if (handCount >= 6) multiplier *= 1.6;
@@ -478,37 +484,8 @@ export class AIBrain {
     // evaluateAOE/evaluateWugu/evaluateTaoyuan 已删除（硬约束：AI 决策禁止硬编码）
     // AOE 卡牌使用完全由智能决策引擎 ActionDecisionEngine._collectCardCandidates 处理
     // （通过 _evaluateCardNetValue 累加所有目标的 source 视角净收益，正收益才加入候选）
-
-    evaluateTiesuo(player) {
-        const enemies = this.getEnemies(player);
-        const unchainedEnemies = enemies.filter(p => !p.chained);
-        const chainedAllies = this.getAllies(player).filter(p => p.chained);
-
-        let multiplier = 1.0;
-
-        const hasElementalDamage = player.handCards.some(c => 
-            ['huosha', 'leisha', 'bing_sha'].includes(c.key) || c.key === 'huogong'
-        );
-        if (hasElementalDamage && unchainedEnemies.length > 0) {
-            multiplier *= 1.8;
-        } else if (hasElementalDamage && unchainedEnemies.length === 0) {
-            multiplier *= 0.6;
-        } else if (chainedAllies.length > 0) {
-            multiplier *= 1.3;
-        } else {
-            multiplier *= 0.5;
-        }
-
-        if (unchainedEnemies.length >= 2 && multiplier >= 0.8) {
-            const targets = unchainedEnemies.slice(0, 2);
-            return { targetIds: targets.map(t => t.id) };
-        } else if (unchainedEnemies.length >= 1 && chainedAllies.length >= 1 && multiplier >= 0.8) {
-            return { targetIds: [unchainedEnemies[0].id, chainedAllies[0].id] };
-        } else if (chainedAllies.length >= 1 && multiplier >= 0.8) {
-            return { targetIds: [chainedAllies[0].id] };
-        }
-        return null;
-    }
+    // 铁索连环已由智能决策引擎 ActionDecisionEngine._selectTiesuoTarget + _evaluateCardNetValue 统一处理
+    // 原 evaluateTiesuo 硬编码评估函数已删除（硬约束：AI 决策禁止硬编码）
 
     evaluateJiedao(player, card) {
         // 借刀杀人是锦囊：持武器者作为锦囊目标，需过滤帷幕/空城等技能保护
@@ -1163,16 +1140,7 @@ export class AIGameRunner {
             // ActionDecisionEngine._collectCardCandidates 在 decideUseCard 阶段统一处理，
             // 此处（弃牌防浪费阶段）不再重复评估，直接跳过。
             // 原 evaluateAOE/evaluateWugu/evaluateTaoyuan 硬编码评估函数已删除（硬约束：AI 决策禁止硬编码）。
-            if (card.key === 'nanman' || card.key === 'wanjian' || card.key === 'taoyuan' || card.key === 'wugu') {
-                continue;
-            } else if (card.key === 'tiesuo') {
-                const tiesuoDecision = aiBrain.evaluateTiesuo(player);
-                if (tiesuoDecision) {
-                    const result = await this.gameEngine.useCard(player.id, card.id, tiesuoDecision.targetIds);
-                    if (result?.success) {
-                        await this.delay(this.cardDelay);
-                    }
-                }
+            if (card.key === 'nanman' || card.key === 'wanjian' || card.key === 'taoyuan' || card.key === 'wugu' || card.key === 'tiesuo') {
                 continue;
             } else if (card.key === 'jiedao') {
                 const jiedaoDecision = aiBrain.evaluateJiedao(player, card);

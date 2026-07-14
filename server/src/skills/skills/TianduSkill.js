@@ -44,12 +44,17 @@ export class TianduSkill extends ActiveSkill {
 
     /**
      * 判定完成后时点：天妒发动逻辑
-     * 完美复刻 GameEngine.handleTimingAfterJudgeResolved 中的天妒分支
+     * 官方规则对齐（2026-07-14 修复）：
+     *   天妒"判定牌生效后"时点优先于判定牌进入弃牌堆，判定牌尚未进入弃牌堆。
+     *   天妒直接从 ctx.resultCard 获得判定牌，不从弃牌堆查找。
+     *   若天妒获得，设置 ctx.takenByTiandu=true，JudgeSystem 据此跳过 discardCards，
+     *   判定牌不进入弃牌堆（落英不触发）。
+     *   若天妒不获得，JudgeSystem 才走 discardCards 让判定牌进入弃牌堆触发落英。
      *
-     * @param {object} ctx - judgeAfter 上下文 { player, judgeCard, resultCard, ... }
+     * @param {object} ctx - judgeAfter 上下文 { player, judgeCard, resultCard, takenByTiandu }
      *   - player: 判定者
      *   - judgeCard: 触发判定的延时锦囊
-     *   - resultCard: 最终判定牌
+     *   - resultCard: 最终判定牌（尚未进入弃牌堆）
      * @param {Player} self - 天妒拥有者（郭嘉）
      */
     async onJudgeAfter(ctx, self) {
@@ -66,34 +71,30 @@ export class TianduSkill extends ActiveSkill {
         // 2. 防重复（天妒每场判定只能发动一次）
         if (takenByTiandu) return;
 
-        // 3. 在弃牌堆找判定牌（项目实现细节）
-        const foundCard = e.deck?.discardPile?.find(c => c.id === resultCard.id);
-        if (!foundCard) return;
-
-        // 4. 询问发动
+        // 3. 询问发动（判定牌尚未进入弃牌堆，直接使用 ctx.resultCard）
         const useTiandu = await e.askSkillUse(self, {
             responseType: 'tiandu',
             skillName: '天妒',
-            reason: `判定牌为${foundCard.suit === 'heart' ? '红桃' : foundCard.suit === 'spade' ? '黑桃' : foundCard.suit === 'club' ? '草花' : '方块'}${foundCard.rank}，是否发动【天妒】获得此牌？`
+            reason: `判定牌为${resultCard.suit === 'heart' ? '红桃' : resultCard.suit === 'spade' ? '黑桃' : resultCard.suit === 'club' ? '草花' : '方块'}${resultCard.rank}，是否发动【天妒】获得此牌？`
         });
         if (!useTiandu) return;
 
-        // 5. 暗双将亮将
+        // 4. 暗双将亮将
         e.checkAndRevealForSkill(self, '天妒');
 
-        // 6. 从弃牌堆移除 + 加入手牌（走统一入口 gainCardsToHandAsync，触发 5 个新时点）
-        e.deck.discardPile = e.deck.discardPile.filter(c => c.id !== resultCard.id);
-        await e.gainCardsToHandAsync(self, [foundCard], {
+        // 5. 判定牌直接到手牌（走统一入口 gainCardsToHandAsync，触发 5 个新时点）
+        //    判定牌尚未进入弃牌堆，无需从弃牌堆移除
+        await e.gainCardsToHandAsync(self, [resultCard], {
             reason: 'judge_gain',
-            source: 'discard',
+            source: 'judge',
             fromPlayer: self
         });
 
-        // 7. 日志 + 事件
+        // 6. 日志 + 事件
         e.log(`${e.getPlayerLogName(self)} 发动【天妒】，获得判定牌`, 'skill', {
             playerId: self.id,
             skill: 'tiandu',
-            cardId: foundCard.id
+            cardId: resultCard.id
         });
         e.emit('skill_activated', {
             playerId: self.id,
@@ -103,13 +104,13 @@ export class TianduSkill extends ActiveSkill {
         e.emit('card_transfer', {
             fromId: null,
             toId: self.id,
-            cards: [foundCard.toJSON ? foundCard.toJSON() : foundCard],
+            cards: [resultCard.toJSON ? resultCard.toJSON() : resultCard],
             cardCount: 1,
             reason: 'tiandu',
             timestamp: Date.now()
         });
 
-        // 8. 标记 takenByTiandu（防重复触发）
+        // 7. 标记 takenByTiandu（JudgeSystem 据此跳过 discardCards，判定牌不进入弃牌堆）
         if (ctx) {
             ctx.takenByTiandu = true;
         }

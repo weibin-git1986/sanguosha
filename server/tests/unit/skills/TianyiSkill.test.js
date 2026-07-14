@@ -47,9 +47,8 @@ function makePlayer(id, opts = {}) {
         skills: opts.skills || ['天义'],
         markers: opts.markers || {},
         skillInstances: opts.skillInstances || new Map(),
-        tianyiActive: false,
-        tianyiWon: false,
-        shaDisabled: false,
+        // 修复（2026-07-14）：天义状态迁移到 markers.tianyi 命名空间
+        //   原 tianyiActive/tianyiWon/shaDisabled 裸字段已删除
         hasSkill(skillId) {
             return this.skills?.includes(skillId);
         }
@@ -84,22 +83,22 @@ function makeEngine(opts = {}) {
 
 // ==================== 1. 构造与元数据 ====================
 describe('TianyiSkill - 构造与元数据', () => {
-    it('元数据应正确（onActivateSkill 时点）', () => {
+    it('元数据应正确（onActivateSkill + selectTargets_filter + turnEndAfter 时点）', () => {
         expect(TIANYI_META.id).toBe('tianyi');
         expect(TIANYI_META.name).toBe('天义');
         expect(TIANYI_META.source).toBe(SKILL_SOURCES.HERO);
         expect(TIANYI_META.type).toBe('active');
-        expect(TIANYI_META.triggers).toEqual(['onActivateSkill']);
+        expect(TIANYI_META.triggers).toEqual(['onActivateSkill', 'selectTargets_filter', 'turnEndAfter']);
         expect(TIANYI_META.revealBehavior).toBe('prompt');
         expect(TIANYI_META.maxUses).toBe(1);
     });
 
-    it('应继承 ActiveSkill，triggers 包含 onActivateSkill', () => {
+    it('应继承 ActiveSkill，triggers 包含 onActivateSkill + selectTargets_filter + turnEndAfter', () => {
         const e = makeEngine();
         const skill = new TianyiSkill(TIANYI_META, e);
         expect(skill.id).toBe('tianyi');
         expect(skill.name).toBe('天义');
-        expect(skill.triggers).toEqual(['onActivateSkill']);
+        expect(skill.triggers).toEqual(['onActivateSkill', 'selectTargets_filter', 'turnEndAfter']);
     });
 
     it('应注册到 onActivateSkill 时点', () => {
@@ -197,34 +196,35 @@ describe('TianyiSkill - 拼点结果处理', () => {
         e.requestPlayerChoice = vi.fn().mockResolvedValue({ target });
     });
 
-    it('拼点赢 → 设 tianyiActive=true + tianyiWon=true + emit tianyi_win', async () => {
+    it('拼点赢 → 设 markers.tianyi.won=true + emit tianyi_win', async () => {
         e.executePindian = vi.fn().mockResolvedValue({ success: true, winner: player, isTie: false });
         await new TianyiSkill(TIANYI_META, e).onActivateSkill({ player }, player);
-        expect(player.tianyiActive).toBe(true);
-        expect(player.tianyiWon).toBe(true);
-        expect(player.shaDisabled).toBe(false);
+        // 修复（2026-07-14）：状态迁移到 markers.tianyi.won（合并原 tianyiActive + tianyiWon）
+        expect(player.markers.tianyi.won).toBe(true);
+        expect(player.markers.tianyi.shaDisabled).toBeUndefined();
         expect(e.emit).toHaveBeenCalledWith('tianyi_win', expect.objectContaining({ playerId: player.id }));
     });
 
-    it('拼点输 → 设 shaDisabled=true + emit tianyi_lose', async () => {
+    it('拼点输 → 设 markers.tianyi.shaDisabled=true + emit tianyi_lose', async () => {
         e.executePindian = vi.fn().mockResolvedValue({ success: true, winner: target, isTie: false });
         await new TianyiSkill(TIANYI_META, e).onActivateSkill({ player }, player);
-        expect(player.shaDisabled).toBe(true);
-        expect(player.tianyiActive).toBe(false);
+        // 修复（2026-07-14）：状态迁移到 markers.tianyi.shaDisabled
+        expect(player.markers.tianyi.shaDisabled).toBe(true);
+        expect(player.markers.tianyi.won).toBeUndefined();
         expect(e.emit).toHaveBeenCalledWith('tianyi_lose', expect.objectContaining({ playerId: player.id }));
     });
 
-    it('拼点平局 → 设 shaDisabled=true', async () => {
+    it('拼点平局 → 设 markers.tianyi.shaDisabled=true', async () => {
         e.executePindian = vi.fn().mockResolvedValue({ success: true, winner: null, isTie: true });
         await new TianyiSkill(TIANYI_META, e).onActivateSkill({ player }, player);
-        expect(player.shaDisabled).toBe(true);
+        expect(player.markers.tianyi.shaDisabled).toBe(true);
     });
 
     it('拼点失败 → 不设状态', async () => {
         e.executePindian = vi.fn().mockResolvedValue({ success: false });
         await new TianyiSkill(TIANYI_META, e).onActivateSkill({ player }, player);
-        expect(player.tianyiActive).toBe(false);
-        expect(player.shaDisabled).toBe(false);
+        expect(player.markers?.tianyi?.won).toBeFalsy();
+        expect(player.markers?.tianyi?.shaDisabled).toBeFalsy();
     });
 });
 
@@ -240,8 +240,8 @@ describe('TianyiSkill - 回合失效保护', () => {
         e.getCurrentPlayer = vi.fn(() => makePlayer('p3', { name: '其他' }));  // 拼点后当前玩家变了
         const result = await new TianyiSkill(TIANYI_META, e).onActivateSkill({ player }, player);
         expect(result.expired).toBe(true);
-        expect(player.tianyiActive).toBe(false);
-        expect(player.shaDisabled).toBe(false);
+        expect(player.markers?.tianyi?.won).toBeFalsy();
+        expect(player.markers?.tianyi?.shaDisabled).toBeFalsy();
     });
 });
 

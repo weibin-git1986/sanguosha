@@ -180,7 +180,8 @@ export class ActionDecisionEngine {
             // 跳过无法使用的卡
             if (!this._isCardUsable(player, card, context)) continue;
 
-            const entry = CARD_TABLE[card.key];
+            const entry = CARD_TABLE[card.key]
+                || (card.type === 'equip' && card.subtype ? CARD_TABLE[card.subtype] : undefined);
             const isAoe = entry?.isAoe === true;
 
             // 修复（2026-07-09）：跳过 onlyAsPrePlay 卡牌（如酒）
@@ -188,13 +189,17 @@ export class ActionDecisionEngine {
             //   不应作为独立卡牌被选中（否则可能选中酒后不使用杀，浪费酒 buff）
             if (entry?.onlyAsPrePlay === true) continue;
 
+            // 修复（2026-07-13）：移除 requiresSourceSha 硬性检查
+            //   用户硬约束：决斗规则上允许没杀时使用（博弈问题，非规则问题）
+            //   AI 决策应通过净收益权重自然反映博弈风险（没杀时决斗失败概率高，权重降低）
+
             // 统一复用基础设施获取合法目标列表
             const validTargets = this._getValidCardTargets(player, card);
             if (validTargets.length === 0) continue;  // 无合法目标 → 卡牌不可用
 
             let weight;
             let target = null;
-            let jiedaoExtraTargetB = null;  // 借刀杀人的 targetB（weaponHolder 在 target，targetB 在此）
+            let extraTargetB = null;  // 双目标卡牌的第二个目标（借刀/铁索）
 
             if (isAoe) {
                 // AOE：累加所有合法目标的 source 视角净收益
@@ -213,10 +218,16 @@ export class ActionDecisionEngine {
             } else {
                 // 单目标卡牌：在合法目标中选 sourceView 最大的
                 if (card.key === 'tiesuo') {
-                    // 铁索连环走专用逻辑选目标
-                    target = this._selectTiesuoTarget(player, validTargets);
-                    if (!target) continue;
+                    // 铁索连环：可选1-2个目标
+                    // 优先2个竖置敌人；其次1敌人+1横置队友；仅1个则单目标
+                    const tiesuoResult = this._selectTiesuoTarget(player, validTargets);
+                    if (!tiesuoResult) continue;
+                    target = tiesuoResult.primary;
+                    extraTargetB = tiesuoResult.secondary || null;
                     weight = this._evaluateCardNetValue(card, player, target, ctx);
+                    if (extraTargetB) {
+                        weight += this._evaluateCardNetValue(card, player, extraTargetB, ctx);
+                    }
                 } else if (card.key === 'jiedao') {
                     // 借刀杀人：遍历所有有武器的目标，过滤掉无非队友 targetB 的（避免误伤队友）
                     // 同时选出最佳 targetB（targetA 攻击范围内血量最低的非队友），返回 [targetA, targetB]
@@ -240,7 +251,7 @@ export class ActionDecisionEngine {
                     }
                     if (!target) continue;
                     weight = bestValue;
-                    jiedaoExtraTargetB = jiedaoTargetB;
+                    extraTargetB = jiedaoTargetB;
                 } else {
                     // 通用单目标：遍历合法目标取 sourceView 最大值
                     let bestValue = -Infinity;
@@ -257,13 +268,14 @@ export class ActionDecisionEngine {
 
             // 统一阈值：weight / effectValue ≥ MIN_CARD_PLAY_FIT(1.0) 才进候选
             // AOE 和单目标统一口径：effectiveFit = 净有效使用适配度
+            // 火攻花色覆盖等条件由 CARD_SYNERGY_TABLE 通过 playBonus 软性调整 playFit（弃牌防浪费路径）
             const effectiveFit = weight / (entry?.effectValue || 1.0);
             if (effectiveFit < MIN_CARD_PLAY_FIT) continue;
 
             const decision = {
                 action: 'useCard',
                 cardId: card.id,
-                targetIds: target ? (jiedaoExtraTargetB ? [target.id, jiedaoExtraTargetB.id] : [target.id]) : [],
+                targetIds: target ? (extraTargetB ? [target.id, extraTargetB.id] : [target.id]) : [],
                 weight
             };
             candidates.push({ type: 'card', card, weight, decision });
@@ -338,8 +350,13 @@ export class ActionDecisionEngine {
      */
     _getValidCardTargets(player, card) {
         const registry = this.engine.skillRegistry;
-        const entry = CARD_TABLE[card.key];
+        const entry = CARD_TABLE[card.key]
+            || (card.type === 'equip' && card.subtype ? CARD_TABLE[card.subtype] : undefined);
         const isAoe = entry?.isAoe === true;
+
+        // 修复（2026-07-13）：移除 requiresSourceSuitMatch 硬性阻断检查
+        //   用户硬约束：火攻花色覆盖条件改为通过 CARD_CONDITIONAL_FIT_RULES 软性降低适用度
+        //   不在目标筛选阶段硬性 return []，让净收益权重系统自然反映火攻成功率
 
         // ===== 1. 确定初始候选池 =====
         let candidates;
@@ -385,21 +402,35 @@ export class ActionDecisionEngine {
             });
         }
 
+        // 修复（2026-07-13）：移除 requiresTargetHandCards 硬性过滤
+        //   用户硬约束：其他卡牌未设此标志，火攻目标无手牌时由净收益权重自然反映（无收益则不选）
+        //   执行阶段（ImmediateTrickSystem.executeHuogong）仍会校验目标手牌，失败时回滚
+
         return candidates;
     }
 
     _selectTiesuoTarget(player, candidates) {
         const aiBrain = this.engine.aiBrain;
-        // 1. 优先竖置的敌人
         const verticalEnemies = candidates.filter(t =>
             aiBrain.isEnemy(player, t) && !t.chained
         );
-        if (verticalEnemies.length > 0) return verticalEnemies[0];
-        // 2. 次选横置的队友/自己（解除传导）
         const chainedAllies = candidates.filter(t =>
             (aiBrain.isAlly(player, t) || t.id === player.id) && t.chained
         );
-        if (chainedAllies.length > 0) return chainedAllies[0];
+
+        if (verticalEnemies.length >= 2) {
+            verticalEnemies.sort((a, b) => a.hp - b.hp);
+            return { primary: verticalEnemies[0], secondary: verticalEnemies[1] };
+        }
+        if (verticalEnemies.length >= 1 && chainedAllies.length >= 1) {
+            return { primary: verticalEnemies[0], secondary: chainedAllies[0] };
+        }
+        if (chainedAllies.length >= 1) {
+            return { primary: chainedAllies[0], secondary: null };
+        }
+        if (verticalEnemies.length >= 1) {
+            return { primary: verticalEnemies[0], secondary: null };
+        }
         return null;
     }
 
@@ -499,8 +530,13 @@ export class ActionDecisionEngine {
         const registry = this.engine.skillRegistry;
         const skillInstance = registry?.getPlayerSkill(player, skillId);
         if (skillInstance?.isConvert) return false;
-        // 有 targetType 的技能需要目标
-        return meta?.targetType && meta.targetType !== 'self';
+        // targetType 为 null/self/aoe/all/all_others/all_except_self 的技能不需要 AI 选目标：
+        // - null：未指定（触发技/被动技，目标由游戏上下文决定）
+        // - self：自身（如苦肉/制衡）
+        // - aoe/all/all_others/all_except_self：全员/除自己外全员（如乱武/南蛮入侵），技能内部处理所有受影响者
+        const tt = meta?.targetType?.toLowerCase();
+        const NO_TARGET_TYPES = new Set(['self', 'aoe', 'all', 'all_others', 'all_except_self']);
+        return !!tt && !NO_TARGET_TYPES.has(tt);
     }
 
     _skillRequiresTarget(skillId, meta) {

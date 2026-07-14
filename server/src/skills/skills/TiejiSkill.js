@@ -37,7 +37,7 @@
  * - 元数据已统一为 ACTIVE 类型（之前错标 PASSIVE）
  */
 
-import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS, isShaCard } from '../BaseSkill.js';
 
 export class TiejiSkill extends ActiveSkill {
     constructor(meta, engine) {
@@ -68,6 +68,12 @@ export class TiejiSkill extends ActiveSkill {
         if (!sourcePlayer || sourcePlayer.isDead) return;
         if (!target) return;
         if (context.responded === false) return; // 已被前面的监听器拒绝
+
+        // 修复（2026-07-13）：原未校验 card 是否为杀，导致 AOE（万箭齐发/南蛮入侵）走
+        //   canRespondShan 时点时铁骑也被错误触发。
+        //   官方规则：铁骑仅在"使用【杀】指定目标后"触发；AOE 锦囊不是杀。
+        //   复用 isShaCard 公共辅助函数（shared 层统一杀判定）
+        if (!card || !isShaCard(card)) return;
 
         // #10 统一 dispatchTiming：dispatchTiming 已路由到 sourcePlayer 的技能实例，
         // 不再需要 _isOwnedBy 检查

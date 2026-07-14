@@ -401,12 +401,18 @@ export class DeathSystem {
         }
 
         const roleNames = { lord: '主公', loyalist: '忠臣', rebel: '反贼', traitor: '内奸' };
-        const roleSuffix = e.gameMode === 'identity' && player.role ? `（${roleNames[player.role] || player.role}）` : '';
+        // testMode 下 getPlayerLogName 已附加身份后缀，此处不再重复添加 roleSuffix
+        const roleSuffix = (!e.testMode && e.gameMode === 'identity' && player.role) ? `（${roleNames[player.role] || player.role}）` : '';
         e.log(`${e.getPlayerLogName(player)}${roleSuffix} 死亡${killer ? '，击杀者是' + e.getPlayerLogName(killer) : ''}`, 'system', {
             playerId: player.id,
             killerId: killer?.id,
             role: player.role
         });
+
+        // testMode：玩家死亡后输出当前游戏模式与各身份/队伍存活人数（玩家人数变化）
+        if (e.testMode && typeof e._logGameModeInfo === 'function') {
+            e._logGameModeInfo('玩家死亡');
+        }
 
         // 第 19 批（2026-06-12）：玩家死亡清理横置 — 按用户规则**不**经 ChainStateSystem
         // 官方规则（用户 2026-06-12 提供）：
@@ -437,6 +443,17 @@ export class DeathSystem {
         // 若游戏结束（如主公死亡），不再执行后续行殇/弃牌/奖惩
         const gameEndResult = e.checkGameEnd();
         if (gameEndResult) {
+            // 修复（2026-07-13）：原直接 return 跳过 emit('player_death')，导致审计汇总
+            //   死亡计数少 1（触发游戏结束的最后一次死亡未被计入）。
+            //   官方规则：游戏结束时不再执行行殇/弃牌/奖惩，但死亡事件本身应被通知
+            //   （供 UI 高亮、统计收集器等使用）。在 return 前补发 player_death 事件。
+            e.emit('player_death', {
+                playerId: player.id,
+                killerId: killer?.id,
+                role: player.role,
+                discardedCards: [],
+                gameEnded: true
+            });
             this._emitGameEnd(gameEndResult);
             return true; // game ended
         }
@@ -693,27 +710,36 @@ export class DeathSystem {
      * onDeath 时点（薄分发到 SkillRegistry）
      * - 行殇：所有存活玩家广播（除了死亡者自己）
      * - 断肠：死亡者自己（如果有断肠技能）触发 killer 失去技能效果
+     *
+     * 修复（2026-07-13）：移除硬编码技能名守卫（原 hasSkill('行殇')/hasSkill('断肠')），
+     *   改为无条件 dispatch。dispatchTiming 内部会自动跳过无订阅者。
+     *   行殇的"拿牌后清空 allCardsToDiscard"逻辑保留（通过检查数组是否被清空）。
      */
     async dispatchOnDeath(context) {
         const e = this.engine;
         const { player, allCardsToDiscard } = context;
         if (!player) return;
 
-        // 第 23 批（2026-06-12）：完全走 SkillRegistry（移除 skillMigration 守卫 + 旧实现）
-        // 行殇(HangshangSkill.onDeath) 路由到 dispatchTiming('onDeath', context, p)
+        // 第 23 批（2026-06-13）：完全走 SkillRegistry（移除 skillMigration 守卫 + 旧实现）
+        // 修复（2026-07-13）：移除 hasSkill('行殇') 硬编码守卫，改为无条件 dispatch。
+        //   原代码只对 hasSkill('行殇') 的玩家 dispatch，违反规则 #1（不硬编码技能名），
+        //   且阻断未来其他订阅 onDeath 时点的技能（如挥泪等）。
+        //   dispatchTiming 内部会自动跳过无 onDeath 方法/未订阅的技能实例。
         if (e.skillRegistry) {
             for (const p of e.players) {
-                if (p.isDead || !p.hasSkill('行殇') || p.id === player.id) continue;
+                if (p.isDead || p.id === player.id) continue;
                 await e.skillRegistry.dispatchTiming('onDeath', context, p);
                 // 行殇已拿走所有牌，清空 allCardsToDiscard（避免后续弃牌堆重复处理）
                 if (Array.isArray(allCardsToDiscard) && allCardsToDiscard.length === 0) break;
             }
         }
 
-        // 第 23 批（2026-06-12）：完全走 SkillRegistry（移除 skillMigration 守卫 + 旧实现）
-        // 断肠(DuanchangSkill.onDeath) 路由到 dispatchTiming('onDeath', context, player)
+        // 第 23 批（2026-06-13）：完全走 SkillRegistry（移除 skillMigration 守卫 + 旧实现）
+        // 修复（2026-07-13）：移除 hasSkill('断肠') 硬编码守卫，改为无条件 dispatch。
+        //   断肠(DuanchangSkill.onDeath) 路由到 dispatchTiming('onDeath', context, player)
+        //   dispatchTiming 内部会自动跳过无订阅者。
         const { killer } = context;
-        if (e.skillRegistry && player.hasSkill('断肠') && killer && killer !== player && !killer.isDead) {
+        if (e.skillRegistry && killer && killer !== player && !killer.isDead) {
             await e.skillRegistry.dispatchTiming('onDeath', context, player);
         }
     }

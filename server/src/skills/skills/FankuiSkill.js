@@ -72,6 +72,12 @@ export class FankuiSkill extends ActiveSkill {
         if (!self.hasSkill('反馈')) return;
         if (!source || source.isDead) return;
 
+        // 修复（2026-07-13）：铁索连环传导伤害时，伤害来源沿用原始来源（火杀使用者）。
+        //   当传导链路回到使用者自身时，形成"self 受到来自 self 的伤害"。
+        //   官方规则：反馈只能从"伤害来源"获得牌，自身不能成为自身的伤害来源。
+        //   守卫：source === self 时直接 return，避免反馈自身牌
+        if (source === self) return;
+
         // 1. 守卫：source 是否有牌（手牌或装备）
         const sourceHandCards = source.handCards || [];
         const sourceEquipEntries = Object.entries(source.equipments || {}).filter(([, equip]) => equip);

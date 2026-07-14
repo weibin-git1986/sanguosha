@@ -31,7 +31,7 @@
  * - ShaUseSystem.executeSha 中的雌雄双股剑分支（line 91-139）
  */
 
-import { EquipmentSkill, SKILL_SOURCES, SKILL_TYPES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { EquipmentSkill, SKILL_SOURCES, SKILL_TYPES, SKILL_BEHAVIORS, isShaCard } from '../BaseSkill.js';
 import { Utils } from '../../utils/Utils.js';
 
 export class CixiongSkill extends EquipmentSkill {
@@ -65,7 +65,9 @@ export class CixiongSkill extends EquipmentSkill {
      */
     async onAfterTargeted(ctx, player) {
         if (!ctx || !player || player.isDead) return;
-        if (ctx.cardKey !== 'sha') return;
+        // 修复（2026-07-14）：原硬编码 ctx.cardKey !== 'sha' 只匹配普通杀，
+        // 遗漏火杀(huosha)/雷杀(leisha)/冰杀(bing_sha)。改用 isShaCard 公共设施统一判断。
+        if (!isShaCard(ctx.cardKey)) return;
         if (ctx.redirected) return;  // 已被流离转移的杀不再触发（避免循环）
 
         const { source, target } = ctx;

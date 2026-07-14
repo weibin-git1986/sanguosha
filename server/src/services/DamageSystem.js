@@ -115,6 +115,8 @@ export class DamageSystem {
 
         if (e.gameState === 'ended') return { success: true, remainingHp: target.hp, gameEnded: true };
 
+        // 官方规则：afterCausingDamage + afterDamage 在濒死结算之后触发
+        // 如果目标死亡，不会触发这两个时点（死亡角色不触发"受到伤害后"技能）
         if (source && !source.isDead) {
             await e.triggerTiming('afterCausingDamage', { source, target, amount, type });
         }
@@ -122,9 +124,6 @@ export class DamageSystem {
         if (e.gameState === 'ended') return { success: true, remainingHp: target.hp, gameEnded: true };
 
         if (!target.isDead && target.hp > 0) {
-            // 修复（2026-06-28）：补充 lastDamageCard 字段
-            // BeigeSkill.onAfterDamage 从 ctx 解构 lastDamageCard 判断是否为【杀】伤害
-            // 原仅传 { target, source, amount, type, wasFlippedBeforeDamage }，导致悲歌守卫永远失败
             await e.triggerTiming('afterDamage', { target, source, amount, type, wasFlippedBeforeDamage, lastDamageCard: card });
         }
 
@@ -162,8 +161,16 @@ export class DamageSystem {
         if (orderedChained.length === 0) return;
         e.log('【铁索连环】传导伤害！', 'skill');
 
+        // 官方规则对齐（2026-07-14 用户纠正）：
+        //   铁索连环传导是"传导一个就结算一个"（包括濒死/死亡结算），
+        //   但死亡不会终止传导 —— 即使某个传导目标死亡，仍继续传给下一个横置角色。
+        //   原实现（先全部受伤再统一濒死结算）是错误的，已回滚。
+        //   注：dealDamageAsync 内部会处理濒死/死亡结算，传导循环只需确保
+        //   即使目标死亡也不 break，继续处理下一个横置角色。
         for (const chained of orderedChained) {
+            // 游戏结束才终止传导（官方规则：游戏结束优先于一切）
             if (e.gameState === 'ended') return;
+            // 已死亡的目标不再受伤（但传导不终止，继续下一个）
             if (chained.isDead) continue;
 
             // 第 19 批：解除横置走 ChainStateSystem
@@ -173,12 +180,17 @@ export class DamageSystem {
                 skill: 'tiesuo'
             });
 
-            const result = await this.dealDamageAsync(chained, source, originalAmount, type, true, originTarget.lastDamageCard);
+            // dealDamageAsync 内部完整处理：受伤 → 铁索传导（嵌套）→ 濒死结算 → afterCausingDamage → afterDamage
+            // 传导一个就结算一个，死亡不终止传导（循环继续）
+            const result = await this.dealDamageAsync(
+                chained, source, originalAmount, type, true, originTarget.lastDamageCard
+            );
             if (result && result.cancelled) {
                 // 取消时反弹横置状态 — 直接字段修改（保持原语义）
                 chained.chained = true;
                 e.emit('chain_change', { playerId: chained.id, chained: true, gameState: e.getGameState() });
             }
+            // 不 break：即使目标死亡，仍继续传导给下一个横置角色
         }
     }
 
@@ -242,12 +254,15 @@ export class DamageSystem {
         e.emit('lose_hp', { targetId: target.id, amount, currentHp: target.hp, maxHp: target.maxHp });
         e.triggerTimingSync('afterLoseHp', { target, amount });
 
+        // 追踪目标在失去体力过程中是否死亡（供调用方判断是否继续后续逻辑）
+        let died = false;
         if (target.hp <= 0) {
             await e.triggerTiming('onDying', { player: target, source: null });
             await e.rescueDyingAsync(target, null);
+            died = target.isDead;
         }
 
-        if (e.gameState === 'ended') return { success: true, remainingHp: target.hp, gameEnded: true };
-        return { success: true, remainingHp: target.hp };
+        if (e.gameState === 'ended') return { success: true, remainingHp: target.hp, gameEnded: true, died };
+        return { success: true, remainingHp: target.hp, died };
     }
 }

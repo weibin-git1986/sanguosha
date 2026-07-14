@@ -279,7 +279,9 @@ export class JiushiSkill extends ActiveSkill {
      */
     aiShouldActivate(player, context, gameState) {
         const e = this.engine;
-        const dyingTarget = context?.dyingTarget;
+        // 修复（2026-07-14）：askSkillUse 构建 context 时用 source 字段（= sourcePlayerId 对应的 Player），
+        //   未设置 dyingTarget 字段。酒诗场景中 source 就是濒死目标，这里兼容读取。
+        const dyingTarget = context?.dyingTarget || context?.source;
 
         // 1. 濒死目标检查
         if (!dyingTarget || dyingTarget.isDead || dyingTarget.hp > 0) {

@@ -42,7 +42,10 @@ export const DINGPIN_META = {
     source: SKILL_SOURCES.HERO,
     type: 'active',
     behavior: SKILL_BEHAVIORS.ACTIVE,
-    triggers: ['onActivateSkill'],
+    // 修复（2026-07-14）：原用 turnEndAfter（回合结束）清理，但定品效果描述是"出牌阶段"，
+    //   标志生存期应与效果描述一致：出牌阶段开始时初始化 + 出牌阶段结束时重置
+    //   改用 playPhaseBegin（出牌阶段开始）+ playAfter（出牌阶段结束）时点
+    triggers: ['onActivateSkill', 'playPhaseBegin', 'playAfter'],
     revealBehavior: 'prompt',
     maxUses: 0,  // 出牌阶段不限次
     needTarget: true,
@@ -88,15 +91,41 @@ export class DingpinSkill extends ActiveSkill {
     }
 
     /**
-     * 重置本回合状态（在 onTurnStart 中调用，或出牌阶段开始时重置）
-     * 实际：phaseBegin 时点尚未在项目里通用化，本类不自动重置
-     * 调用方应在回合切换时调 this.resetTurnState(player)
+     * 重置出牌阶段状态（自管入口，由 onPlayAfter 调用）
+     * 修复（2026-07-14）：原方法已定义但从未被调用（迁移半成品），
+     *   现通过 triggers:['playAfter'] + onPlayAfter 钩子自动触发
+     *   清理 usedOnTargets / usedCategories，避免跨出牌阶段状态泄露
      */
     resetTurnState(player) {
         player.markers.dingpin = {
             usedCategories: new Set(),
             usedOnTargets: new Set()
         };
+    }
+
+    /**
+     * 出牌阶段开始时：主动初始化状态
+     * 修复（2026-07-14）：原 _ensureTurnState 是延迟初始化（onActivateSkill 入口时检查），
+     *   按用户要求改为出牌阶段开始时主动初始化，标志生存期与效果描述一致
+     * @param {object} ctx - playPhaseBegin 上下文
+     * @param {Player} player - 当前回合玩家
+     */
+    onPlayPhaseBegin(ctx, player) {
+        if (!player) return;
+        this.resetTurnState(player);
+    }
+
+    /**
+     * 出牌阶段结束后清理（避免跨出牌阶段状态泄露）
+     * 修复（2026-07-14）：原用 turnEndAfter（回合结束），但定品效果描述是"出牌阶段"，
+     *   改用 playAfter（出牌阶段结束）时点，标志生存期与效果描述一致
+     * 复用已有 resetTurnState 方法，符合"不重复造轮子"原则
+     * @param {object} ctx - playAfter 上下文
+     * @param {Player} player - 当前回合玩家
+     */
+    onPlayAfter(ctx, player) {
+        if (!player) return;
+        this.resetTurnState(player);
     }
 
     /**

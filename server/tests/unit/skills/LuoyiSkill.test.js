@@ -81,7 +81,8 @@ describe('LuoyiSkill - 构造与元数据', () => {
         expect(LUOYI_META.name).toBe('裸衣');
         expect(LUOYI_META.source).toBe(SKILL_SOURCES.HERO);
         expect(LUOYI_META.type).toBe('active');
-        expect(LUOYI_META.triggers).toEqual(['beforeDrawPhase']);
+        // 修复（2026-07-14，Bug 4）：增加 turnEndBefore 时点用于回合结束清除裸衣状态
+        expect(LUOYI_META.triggers).toEqual(['beforeDrawPhase', 'turnEndBefore']);
         expect(LUOYI_META.revealBehavior).toBe('auto');
     });
 

@@ -118,8 +118,17 @@
         guohe:    { effectValue: 1.2, playFit: 1.5, keepFit: 1.0, effectType: 'debuff' }, // 过河拆桥：拆对方牌
 
         // ===== 即时锦囊 - 伤害类 =====
-        juedou:   { effectValue: 1.0, playFit: 1.3, keepFit: 1, effectType: 'debuff' }, // 决斗：有反噬风险
-        huogong:  { effectValue: 1.0, playFit: 1.2, keepFit: 1.2, effectType: 'debuff' }, // 火攻：需弃1张
+        // 修复（2026-07-13）：根据用户硬约束移除硬性前置标志，改为软性适用度调整
+        //   - 决斗移除 requiresSourceSha：规则上允许没杀时出决斗（博弈问题，非规则问题）
+        //   - 火攻移除 requiresSourceSuitMatch：花色覆盖条件改为通过 CARD_CONDITIONAL_FIT_RULES 软性降低适用度
+        // 修复（2026-07-14，Bug 9）：恢复 requiresTargetHandCards 硬性标志
+        //   用户硬约束：官方规则"火攻目标必须展示一张手牌"，无手牌玩家不可被选为火攻目标
+        //   客户端 targetFilter:'anyWithHandCards' 已强制此规则，服务端需对齐
+        juedou:   { effectValue: 1.0, playFit: 1.3, keepFit: 1, effectType: 'debuff' }, // 决斗：博弈型卡牌，权重由净收益计算
+        huogong:  {
+            effectValue: 1.0, playFit: 1.2, keepFit: 1.2, effectType: 'debuff',
+            requiresTargetHandCards: true   // 官方规则：火攻目标必须有手牌（目标需展示一张手牌）
+        },
         jiedao:   { effectValue: 1.1, playFit: 1.5, keepFit: 0.7, effectType: 'debuff' }, // 借刀杀人
 
         // ===== 即时锦囊 - AOE 类 =====

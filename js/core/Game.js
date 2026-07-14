@@ -867,9 +867,8 @@ class Game {
         this.stopTurnTimer();
         
         for (const p of this.players) {
-            p.tianyiActive = false;
-            p.tianyiWon = false;
-            p.shaDisabled = false;
+            // 修复（2026-07-14）：天义状态迁移到 markers.tianyi，清理改为 delete 命名空间
+            if (p.markers) delete p.markers.tianyi;
             p.shaCount = 0;
         }
         const currentPlayer = this.players[this.currentPlayerIndex];
@@ -4366,9 +4365,8 @@ class Game {
         
         for (const p of this.players) {
             p.shaCount = 0;
-            p.tianyiActive = false;
-            p.tianyiWon = false;
-            p.shaDisabled = false;
+            // 修复（2026-07-14）：天义状态迁移到 markers.tianyi，清理改为 delete 命名空间
+            if (p.markers) delete p.markers.tianyi;
         }
         player.resetTurnLimits();
         this.log(`=== ${this._getPlayerLogName(player)} 的回合 ===`, 'system');
@@ -6714,11 +6712,13 @@ class Game {
 
         if (result.winner === player) {
             this.log(`${player.name} 拼点胜利！本回合使用【杀】可额外选择一个目标、无视距离、无视防具`, 'skill');
-            player.tianyiActive = true;
-            player.tianyiWon = true;
+            // 修复（2026-07-14）：天义状态迁移到 markers.tianyi 命名空间（与服务端对齐）
+            if (!player.markers) player.markers = {};
+            player.markers.tianyi = { won: true };
         } else {
             this.log(`${player.name} 拼点失败！本回合不能使用【杀】`, 'skill');
-            player.shaDisabled = true;
+            if (!player.markers) player.markers = {};
+            player.markers.tianyi = { shaDisabled: true };
         }
 
         this.clearSkillState();
@@ -9315,11 +9315,10 @@ class Game {
         this.log(`${player.name} 已阵亡，回合结束`, 'system');
 
         for (const p of this.players) {
-            p.tianyiActive = false;
-            p.tianyiWon = false;
-            p.shaDisabled = false;
+            // 修复（2026-07-14）：天义状态迁移到 markers.tianyi，清理改为 delete 命名空间
+            if (p.markers) delete p.markers.tianyi;
         }
-        
+
         await this.triggerTiming('turnEndBefore', { player });
         await this.triggerTiming('turnEndOn', { player });
         await this.triggerTiming('turnEndAfter', { player });
@@ -10354,7 +10353,9 @@ class Game {
 
         const modifiers = [];
 
-        if (player.tianyiActive && player.tianyiWon) {
+        // 修复（2026-07-14）：天义状态读取改为通过 player.isTianyiActive/isTianyiWon 方法
+        //   原 player.tianyiActive && player.tianyiWon 裸字段已迁移到 markers.tianyi.won
+        if (player.isTianyiActive() && player.isTianyiWon()) {
             modifiers.push({
                 id: 'tianyi',
                 effectName: '天义',
@@ -11210,9 +11211,8 @@ class Game {
                 this.broadcastAction({ type: 'endTurn' });
                 player.shaCount = 0;
                 player.jiuUsedInPhase = '';
-                player.tianyiActive = false;
-                player.tianyiWon = false;
-                player.shaDisabled = false;
+                // 修复（2026-07-14）：天义状态迁移到 markers.tianyi，清理改为 delete 命名空间
+                if (player.markers) delete player.markers.tianyi;
                 this.log(`${this._getPlayerLogName(player)} 结束回合`, 'system');
                 // 保持 _isProcessing = true，防止重复点击发送多个 end_turn 导致服务端并发 executeDiscardPhase
                 // _isProcessing 会在 onDiscardRequired（需要弃牌）或 onActionResult（服务端响应）中释放
@@ -11221,13 +11221,12 @@ class Game {
             }
 
             await eventManager.emit(EVENT_TYPES.PLAY_PHASE_END, { player, game: this });
-            
+
             player.shaCount = 0;
             player.jiuUsedInPhase = '';
-            player.tianyiActive = false;
-            player.tianyiWon = false;
-            player.shaDisabled = false;
-            
+            // 修复（2026-07-14）：天义状态迁移到 markers.tianyi，清理改为 delete 命名空间
+            if (player.markers) delete player.markers.tianyi;
+
             // 精策技能处理
             if (this.skillManager) {
                 const jingceResult = await this.skillManager.handleJingce({ player, game: this });
@@ -11319,9 +11318,8 @@ class Game {
         player.jiuUsedInPhase = '';
 
         for (const p of this.players) {
-            p.tianyiActive = false;
-            p.tianyiWon = false;
-            p.shaDisabled = false;
+            // 修复（2026-07-14）：天义状态迁移到 markers.tianyi，清理改为 delete 命名空间
+            if (p.markers) delete p.markers.tianyi;
         }
 
         await this.triggerTiming('turnEndBefore', { player });
@@ -12732,8 +12730,9 @@ class Game {
         if (player.id !== currentPlayer.id || this.phase !== 'play') {
             return;
         }
-        player.tianyiActive = true;
-        player.tianyiWon = true;
+        // 修复（2026-07-14）：天义状态迁移到 markers.tianyi 命名空间（与服务端对齐）
+        if (!player.markers) player.markers = {};
+        player.markers.tianyi = { won: true };
         this.showSkillEffect(player, '天义', { skipAnimation: true });
         this.log(`${player.name} 天义拼点获胜！本回合可以继续出杀`, 'skill');
     }
@@ -12746,7 +12745,8 @@ class Game {
         if (player.id !== currentPlayer.id || this.phase !== 'play') {
             return;
         }
-        player.shaDisabled = true;
+        if (!player.markers) player.markers = {};
+        player.markers.tianyi = { shaDisabled: true };
         this.showSkillEffect(player, '天义', { skipAnimation: true });
         this.log(`${player.name} 天义拼点失败！本回合不能使用杀`, 'skill');
     }

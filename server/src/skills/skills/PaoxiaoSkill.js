@@ -34,7 +34,8 @@ export class PaoxiaoSkill extends LockedSkill {
             ...meta,
             source: SKILL_SOURCES.HERO,
             behavior: SKILL_BEHAVIORS.PASSIVE,
-            triggers: ['turnStartOn']  // 2026-06-11 修正：回合开始时激活
+            // 修复（2026-07-14）：增加 turnEndAfter 时点用于清理 markers（原仅 turnStartOn）
+            triggers: ['turnStartOn', 'turnEndAfter']
         }, engine);
     }
 
@@ -54,12 +55,15 @@ export class PaoxiaoSkill extends LockedSkill {
 
     /**
      * 回合结束后清理（避免跨回合状态泄露）
+     * 修复（2026-07-14）：改为 clearMarkers，与裸衣/完杀等技能统一清理风格
+     *   原 active=false 保留空对象 {active:false} 跨回合，clearMarkers 彻底清空命名空间
+     *   下回合 onTurnStartOn 会重新初始化，无读取风险
      * @param {object} ctx - turnEndAfter 上下文
      * @param {Player} player - 当前回合玩家
      */
     onTurnEndAfter(ctx, player) {
-        if (!player || !player.markers.paoxiao) return;
-        player.markers.paoxiao.active = false;
+        if (!player) return;
+        this.clearMarkers(player);
     }
 
     /**
@@ -91,7 +95,7 @@ export const PAOXIAO_META = {
     type: 'locked',
     behavior: SKILL_BEHAVIORS.PASSIVE,
     targetType: 'SELF',
-    triggers: ['turnStartOn'],  // 2026-06-11 修正：回合开始时激活
+    triggers: ['turnStartOn', 'turnEndAfter'],  // 修复（2026-07-14）：增加 turnEndAfter 用于清理
     revealBehavior: 'auto',  // 锁定技在出牌阶段开始时自动亮将
     description: '锁定技，出牌阶段，你可以使用任意张【杀】。'
 };

@@ -980,8 +980,9 @@ class Player {
 
         // 检查攻击方是否具有"无视防具"效果（青钢剑或天义胜利）
         // 注意：连环传导伤害不享受无视防具效果
+        // 修复（2026-07-14）：天义状态读取改为通过 source.isTianyiActive/isTianyiWon 方法
         const sourceHasQinggang = source && source.equips && source.equips.weapon && source.equips.weapon.key === 'qinggang';
-        const sourceHasTianyiArmor = source && source.tianyiActive && source.tianyiWon;
+        const sourceHasTianyiArmor = source && typeof source.isTianyiActive === 'function' && source.isTianyiActive() && source.isTianyiWon();
         const ignoreArmor = (sourceHasQinggang || sourceHasTianyiArmor) && isShaCard(card) && !isChainDamage;
 
         if (damageType === 'fire' && this.equips.armor && this.equips.armor.key === 'tengjia' && !ignoreArmor) {
@@ -1818,9 +1819,9 @@ class Player {
         this.jiuActive = false;
         this.jiuUsedInPhase = '';
         this.currentPhase = '';
-        this.tianyiActive = false;
-        this.tianyiWon = false;
-        this.shaDisabled = false;
+        // 修复（2026-07-14）：天义字段迁移到 markers.tianyi 命名空间（与服务端对齐）
+        //   原 tianyiActive/tianyiWon/shaDisabled 裸字段已删除
+        //   读取通过 isShaDisabled()/isTianyiActive()/isTianyiWon() 方法
         // **C 修正**（2026-06-11，详见 MIGRATION_CLIENT_TODO.md 记录 3.1）：
         //   仁德累计给出牌数：与服务器对齐，从 `rendeCardsGiven`（顶层）→ `markers.rende.cardsGivenThisTurn`（嵌套对象）
         //   状态按 project_memory 规则存 markers（推荐嵌套对象），方便按技能名空间管理
@@ -1843,9 +1844,23 @@ class Player {
     getAttackRange() {
         return this.equips.weapon ? this.equips.weapon.data.range : 1;
     }
-    
+
+    // 修复（2026-07-14）：天义状态读取方法（替代直接读裸字段）
+    //   与服务端 markers.tianyi 命名空间对齐
+    isShaDisabled() {
+        return Boolean(this.markers?.tianyi?.shaDisabled);
+    }
+
+    isTianyiActive() {
+        return Boolean(this.markers?.tianyi?.won);
+    }
+
+    isTianyiWon() {
+        return Boolean(this.markers?.tianyi?.won);
+    }
+
     canUseSha() {
-        if (this.shaDisabled) return false;
+        if (this.isShaDisabled()) return false;
 
         const isOwnPlayPhase = game && game.phase === 'play' && game.players[game.currentPlayerIndex] === this;
         if (!isOwnPlayPhase) return true;
@@ -1879,7 +1894,7 @@ class Player {
     }
 
     getCannotUseShaReason() {
-        if (this.shaDisabled) return '天义拼点失败，本回合不能使用【杀】';
+        if (this.isShaDisabled()) return '天义拼点失败，本回合不能使用【杀】';
         const isOwnPlayPhase = game && game.phase === 'play' && game.players[game.currentPlayerIndex] === this;
         if (isOwnPlayPhase && this.shaCount >= 1) return '本回合已经使用过【杀】了';
         return null;
@@ -4208,7 +4223,7 @@ class Player {
     async executeTianyi(skill) {
         if (skill.used >= 1) return false;
         if (this.hand.length === 0) return false;
-        if (this.tianyiActive) return false;
+        if (this.isTianyiActive()) return false;
 
         const enemies = this.advancedAI.getEnemies(game, { requireHand: true });
 
@@ -5466,7 +5481,7 @@ class Player {
         }
 
         const hasQinggang = this.equips.weapon && this.equips.weapon.key === 'qinggang';
-        const ignoreArmor = hasQinggang || (this.tianyiActive && this.tianyiWon);
+        const ignoreArmor = hasQinggang || (this.isTianyiActive() && this.isTianyiWon());
 
         if (!ignoreArmor) {
             if (target.equips.armor && target.equips.armor.key === 'renwang' && (typeof shaCard.isBlack === 'function' ? shaCard.isBlack() : shaCard.suit?.color === 'black')) {

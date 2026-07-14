@@ -42,8 +42,14 @@
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
 import { Utils } from '../../utils/Utils.js';
 
-// 延时锦囊不能触发落英
+// 延时锦囊本身（乐不思蜀/兵粮寸断/闪电）在判定完成后进入弃牌堆，
+// 不属于"其他角色弃置的梅花"，落英不应获得。
+// 但判定动作产生的判定牌（翻出的牌）为梅花时，落英可以获得（reason='judge'）。
 const DELAY_CARD_KEYS = ['lebusishu', 'bingliang', 'shandian'];
+
+// 官方规则对齐（2026-07-14 用户纠正）：
+//   落英可获得"其他角色弃置的牌中的梅花牌"，包括判定动作产生的梅花判定牌。
+//   但延时锦囊本身使用完毕进入弃牌堆，不属于"弃置的梅花"，落英不应获得。
 
 export class LuoyingSkill extends ActiveSkill {
     constructor(meta, engine) {
@@ -83,6 +89,9 @@ export class LuoyingSkill extends ActiveSkill {
         if (player.id === sourcePlayer?.id) return;
 
         // 4. **P1 bug 修复**：suit 兼容字符串和对象 {name:'club'}
+        //    官方规则对齐（2026-07-14 用户纠正）：
+        //      - 判定动作产生的判定牌（reason='judge'）为梅花 → 落英可获得
+        //      - 延时锦囊本身（lebusishu/bingliang/shandian）进入弃牌堆 → 不属于"弃置的梅花"，不触发
         const clubCards = cards.filter(card => {
             if (this._normalizeSuit(card.suit) !== 'club') return false;
             if (DELAY_CARD_KEYS.includes(card.key)) return false;
@@ -161,11 +170,15 @@ export class LuoyingSkill extends ActiveSkill {
      */
     aiShouldActivate(player, context, gameState) {
         // 检查弃牌堆中是否有 club 牌
+        // 官方规则对齐（2026-07-14 用户纠正）：
+        //   判定动作产生的梅花判定牌 → 可获得
+        //   延时锦囊本身（lebusishu/bingliang/shandian）→ 不属于"弃置的梅花"，不触发
         const e = this.engine;
         const discardPile = e && e.deck && e.deck.discardPile || [];
         const clubCount = discardPile.filter(card => {
-            const suit = this._normalizeSuit(card.suit);
-            return suit === 'club' && !DELAY_CARD_KEYS.includes(card.key);
+            if (this._normalizeSuit(card.suit) !== 'club') return false;
+            if (DELAY_CARD_KEYS.includes(card.key)) return false;
+            return true;
         }).length;
 
         if (clubCount === 0) {

@@ -69,6 +69,8 @@ export class ImmediateTrickSystem {
             return { success: false, error: beforeTargetCtx.cancelReason || '目标不可被指定' };
         }
 
+        // 官方规则对齐（2026-07-14 用户纠正）：过河拆桥可弃置手牌/装备/判定区牌
+        // （含判定区，如乐不思蜀/闪电/兵粮寸断）。顺手牵羊同理也可作用于判定区。
         const available = e.getTargetCards(target);
         if (available.length === 0) return { success: true };
 
@@ -107,6 +109,8 @@ export class ImmediateTrickSystem {
             return { success: false, error: beforeTargetCtx.cancelReason || '目标不可被指定' };
         }
 
+        // 官方规则对齐（2026-07-14 用户纠正）：顺手牵羊可获得手牌/装备/判定区牌，
+        // 与过河拆桥一致，均可作用于判定区（如乐不思蜀/闪电/兵粮寸断）。
         const available = e.getTargetCards(target);
         if (available.length === 0) return { success: true };
 
@@ -450,8 +454,12 @@ export class ImmediateTrickSystem {
         }
 
         if (revealedCards.length > 0) {
-            await e.discardCards(revealedCards, null);
+            // 修复（2026-07-14，Bug 11）：日志移到 discardCards 之前，遵循"先日志再弃置"惯例
+            // 原实现：先 await discardCards（内部触发 afterCardDiscarded 时点 → 落英等技能可能获得牌）
+            //         后输出日志，导致日志顺序看起来颠倒（落英获得牌的日志出现在"剩余牌进入弃牌堆"之前）
+            // 修复后：先输出日志标记剩余牌进入弃牌堆的动作，再走 discardCards 触发落英
             e.log(`【五谷丰登】剩余 ${revealedCards.length} 张牌进入弃牌堆`, 'system');
+            await e.discardCards(revealedCards, null);
         }
 
         e.emit('wugu_complete', { cardOwners, discardedCount: revealedCards.length, gameState: e.getGameState() });
@@ -539,6 +547,17 @@ export class ImmediateTrickSystem {
         let combineCards = null;      // 合牌模式下的 2 张源牌（丈八蛇矛）
 
         if (targetA.isAI) {
+            // 修复（2026-07-13）：借刀杀人 AI 决策修复
+            //   原问题：AI 在 targetB 是盟友时仍执行出杀，导致忠臣杀主公、反贼杀反贼
+            //   官方规则：被借刀方可选择不出杀（武器归借刀方）
+            //   修复策略：targetB 是盟友时直接放弃出杀（牺牲武器，避免误伤盟友）
+            //   复用 AIBrain.isAlly 统一敌我判断（基于 role/identity）
+            const aiBrain = e.aiBrain;
+            const isTargetBAlly = aiBrain ? aiBrain.isAlly(targetA, targetB) : (targetA.id === targetB.id);
+            if (isTargetBAlly) {
+                // 放弃出杀（武器归借刀方）
+                return { used: false, card: null };
+            }
             // AI：复用 getAIResponse('sha')（P1.3 重构后支持转换技和合牌）
             const aiResp = e.getAIResponse(targetA, 'sha');
             if (aiResp && aiResp.response === 'sha' && !aiResp.pass) {
