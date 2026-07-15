@@ -497,6 +497,54 @@
         },
 
         // ============================================
+        // ===== 火攻铁索连环风险规则（Bug 2/5，2026-07-15）=====
+        // ============================================
+        // 官方规则：火攻造成火焰伤害，对横置目标造成伤害时，伤害沿铁索连环传导给所有横置角色。
+        //   与属性杀规则一致，当友方横置多于敌方时，传导伤害更多落在己方身上。
+        //   复用公共基础设施：chain_damage_evaluator.countChainedBySide
+        // 规则 1（权值反转）：火攻指向横置目标 + 队友横置数 > 敌人横置数 → 权值反转
+        //   - 与 elemental_sha_chain_invert 逻辑一致，避免火攻误伤横置队友
+        {
+            id: 'huogong_chain_invert',
+            cardKey: 'huogong',
+            priority: 9,
+            condition: (target, gameState, context) => {
+                if (!target || target.chained !== true) return false;
+                const owner = context?.owner;
+                if (!owner) return false;
+                const { ally, enemy } = countChainedBySide(owner, context, gameState);
+                return ally > enemy;
+            },
+            modifier: () => ({ invertForTarget: true, reason: 'huogong_chain_invert' })
+        },
+        // 规则 2（低血队友保护）：火攻指向横置目标 + 横置队友有 hp≤1 → 适用度 -1.5
+        //   - 传导伤害可能直接击杀低血队友，风险极高，强降权
+        //   - 横置队友包含使用者自身（自身横置且 hp≤1 时同样触发）
+        {
+            id: 'huogong_chain_ally_critical',
+            cardKey: 'huogong',
+            priority: 10,
+            condition: (target, gameState, context) => {
+                if (!target || target.chained !== true) return false;
+                const owner = context?.owner;
+                if (!owner) return false;
+                const allies = context?.allies;
+                if (allies) {
+                    const selfCritical = owner.chained && owner.hp <= 1;
+                    const allyCritical = allies.some(a => !a.isDead && a.chained && a.hp <= 1);
+                    return selfCritical || allyCritical;
+                }
+                const players = gameState?.players;
+                if (!Array.isArray(players)) return false;
+                return players.some(p =>
+                    !p.isDead && p.chained && p.hp <= 1 &&
+                    (p.id === owner.id || isAlly(owner, p, players))
+                );
+            },
+            modifier: () => ({ playBonus: -1.5, reason: 'huogong_chain_ally_critical' })
+        },
+
+        // ============================================
         // ===== 防具降权规则（通配，对杀类卡牌生效） =====
         // ============================================
         // 无视防具武器：condition 中判断使用者是否装备了无视防具的武器（青钢剑等）

@@ -434,6 +434,16 @@ export class LuanjiSkill extends ActiveSkill {
         const others = this.engine.players.filter(p => !p.isDead && p.id !== player.id);
         if (others.length === 0) return 0;
 
+        // 主公安全检查（用户硬约束 2026-07-15）：
+        // 乱击是 AOE（万箭齐发，1点伤害），只要不会把主公杀死就可以接受。
+        // 主公 hp <= 1 时乱击可能直接击杀主公导致反贼获胜 → 不发动
+        if (player.role === 'loyalist') {
+            const lord = others.find(p => p.role === 'lord');
+            if (lord && lord.hp <= 1) {
+                return 0;
+            }
+        }
+
         const HP_VALUE = 2.0;       // 1 HP = 2.0 EVU（HP_TO_CARD_RATE）
         const CARD_VALUE = 1.0;     // 1 Card = 1.0 EVU
         const LOW_HP_THRESHOLD = 2;

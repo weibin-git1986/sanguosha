@@ -186,6 +186,22 @@ export class LuanwuSkill extends LimitedSkill {
                 continue;
             }
 
+            // 6.3.5 忠臣阵营安全检查（用户硬约束 2026-07-15）
+            // 乱武AI决策中，忠臣被强制对主公出杀时，根据血量关系选择自残或攻击：
+            // - 主公 hp <= 2 时（危险血量）：
+            //   - 忠臣血量 > 主公血量 → 忠臣选择自残（失去体力），避免击杀主公导致反贼获胜
+            //   - 忠臣血量 <= 主公血量 → 攻击主公（主公更能承受伤害）
+            // - 主公 hp > 2 时（健康）：正常出杀，攻击主公没问题
+            if (p.role === 'loyalist' && target.role === 'lord' && target.hp <= 2 && p.hp > target.hp) {
+                const protectResult = await e.loseHpAsync(p, 1, { silentLog: true, source: player });
+                if (!protectResult.success || protectResult.died) {
+                    continue;
+                }
+                e.log(`${e.getPlayerLogName(p)} 忠于主公，选择自残失去1点体力而非攻击主公，剩余体力${protectResult.remainingHp}`, 'skill');
+                affectedPlayers.push({ playerId: p.id, action: 'lose_hp', reason: 'loyalist_protect_lord', targetId: target.id });
+                continue;
+            }
+
             // 6.4 有杀 → 出杀
             // 修复（2026-07-09）：日志格式对齐统一标准，使用 Utils.formatCard 展示花色点数
             // 原实现："X 对 Y 使用了一张【杀】"缺少花色点数，与标准"使用了（花色 点数）【杀】"不一致
