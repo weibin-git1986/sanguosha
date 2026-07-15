@@ -78,15 +78,14 @@ export class DuanchangSkill extends LockedSkill {
         });
 
         // 失去所有武将技能
-        // 修复（2026-07-14）：原代码遍历 killer.skills（中文名如 '无双'），
-        // 但 SkillRegistry._playerSkills 用技能 ID（拼音如 'wushuang'）作 key，
-        // 导致 removeSkillFromPlayer 找不到技能实例，移除失败。
-        // 改用 SkillRegistry.removeAllSkillsFromPlayer 公共方法，从 _playerSkills
-        // 直接获取正确的技能 ID，确保正确移除 + 清理派生的共享子技能。
+        // 修复（2026-07-15，Bug #5）：官方规则"失去所有武将技能"不含装备技能。
+        //   原实现调用 removeAllSkillsFromPlayer 会移除所有技能（含装备技能）。
+        //   改用 removeHeroSkillsFromPlayer，仅移除 source === HERO 的技能，保留装备技能。
+        //   复用 SkillRegistry 公共方法，遵循责权区分原则（技能移除归 SkillRegistry）。
         killer.skills = [];
         killer.lostAllSkills = true;
         if (e.skillRegistry) {
-            e.skillRegistry.removeAllSkillsFromPlayer(killer);
+            e.skillRegistry.removeHeroSkillsFromPlayer(killer);
         }
     }
 }

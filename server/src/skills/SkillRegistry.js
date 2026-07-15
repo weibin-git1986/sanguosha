@@ -76,6 +76,9 @@ const __sharedCardValues = __loadSharedData('../../../shared/card_values.js');
 const __sharedTargetRules = __loadSharedData('../../../shared/target_rules.js', {
     CARD_TABLE: __sharedCardValues.CARD_TABLE
 });
+// 属性伤害铁索连环传导评估器（公共基础设施，供焚城等属性伤害技能的 customEvaluate 调用）
+const __sharedChainEvaluator = __loadSharedData('../../../shared/chain_damage_evaluator.js');
+const CHAIN_DAMAGE_EVALUATOR = __sharedChainEvaluator.CHAIN_DAMAGE_EVALUATOR || {};
 // 递减机制排序配置（全局默认，可通过 _getCardOrderInHand 的 sortOrder 参数覆盖）
 const KEEP_DIMINISHING_SORT = __sharedCardValues.KEEP_DIMINISHING_SORT || { order: 'none' };
 // shared/skills.js 在 window 分支下把数据挂到 window.SharedSkills（嵌套对象），
@@ -471,6 +474,33 @@ export class SkillRegistry {
         // 复制 key 列表（避免遍历时修改 Map）
         const skillIds = Array.from(instanceMap.keys());
         for (const skillId of skillIds) {
+            // 先移除派生的共享子技能（如黄天子技能）
+            this.removeSharedSkillsFromOwner(player.id, skillId);
+            // 再移除玩家自己的技能实例
+            this.removeSkillFromPlayer(player, skillId);
+        }
+    }
+
+    /**
+     * 仅移除玩家身上的武将技能（保留装备技能）
+     *
+     * 新增（2026-07-15，Bug #5）：断肠官方规则为"失去所有武将技能"，不含装备技能。
+     *   removeAllSkillsFromPlayer 会移除所有技能（含装备），此方法按 source === HERO 过滤，
+     *   仅移除武将技能实例，保留装备技能实例。
+     *   复用 removeAllSkillsFromPlayer 的派生子技能清理逻辑。
+     *
+     * @param {Player} player - 需要移除武将技能的玩家
+     */
+    removeHeroSkillsFromPlayer(player) {
+        const instanceMap = this._playerSkills.get(player.id);
+        if (!instanceMap) return;
+        // 复制 key 列表（避免遍历时修改 Map）
+        const skillIds = Array.from(instanceMap.keys());
+        for (const skillId of skillIds) {
+            const instance = instanceMap.get(skillId);
+            if (!instance) continue;
+            // 仅移除武将技能（source === HERO），保留装备/其他技能
+            if (instance.source !== SKILL_SOURCES.HERO) continue;
             // 先移除派生的共享子技能（如黄天子技能）
             this.removeSharedSkillsFromOwner(player.id, skillId);
             // 再移除玩家自己的技能实例
@@ -1092,6 +1122,17 @@ export class SkillRegistry {
         const rules = cardRules ? [...cardRules, ...CONTEXT_RULES_INDEX.wildcard] : CONTEXT_RULES_INDEX.wildcard;
         if (rules.length > 0) {
             const ctxWithCard = { ...ctx, card };
+            // 装备牌评估时注入"装备后攻击距离内是否有敌人"（供 context_rules 判断）
+            // 修复（2026-07-14，Bug I 方案 2）：诸葛连弩 range=1 很短，
+            //   若攻击距离内无敌人则装了也用不了，应降权
+            //   注入通用字段 hasEnemyInEquipRange，不硬编码任何装备名
+            //   仅服务端注入（有 this.engine.calculateDistance 时），客户端不注入则 condition 跳过
+            if (card.type === 'equip' && typeof card.range === 'number' && this.engine?.calculateDistance) {
+                const enemies = ctx.enemies || [];
+                ctxWithCard.hasEnemyInEquipRange = enemies.some(e =>
+                    !e.isDead && this.engine.calculateDistance(player, e) <= card.range
+                );
+            }
             for (const rule of rules) {
                 try {
                     if (rule.condition && !rule.condition(gameState, player, ctxWithCard)) continue;
@@ -1958,6 +1999,50 @@ export class SkillRegistry {
      */
     getSkillsByType(player, type) {
         return this.getPlayerSkills(player).filter(s => s.type === type);
+    }
+
+    // ==================== 属性伤害传导评估（公共基础设施） ====================
+
+    /**
+     * 属性伤害铁索连环传导评估入口
+     *
+     * 新增（2026-07-15）：提取为公共基础设施，供焚城等属性伤害技能的 customEvaluate 调用。
+     * 后续新增属性伤害技能时，直接调用此接口即可完成传导评估，无需重复实现。
+     * 评估逻辑定义在 shared/chain_damage_evaluator.js（双端共享）。
+     *
+     * @param {object} params - 评估参数（详见 chain_damage_evaluator.js 的 evaluateElementalChainImpact）
+     * @returns {object} 评估结果 { shouldAbort, allyChained, enemyChained, chainNetValue }
+     */
+    evaluateElementalChainImpact(params) {
+        return CHAIN_DAMAGE_EVALUATOR.evaluateElementalChainImpact(params);
+    }
+
+    /**
+     * 获取防具修正后的实际属性伤害值
+     */
+    getEffectiveElementalDamage(target, baseDamage, damageType) {
+        return CHAIN_DAMAGE_EVALUATOR.getEffectiveElementalDamage(target, baseDamage, damageType);
+    }
+
+    /**
+     * 统计场上横置角色按阵营分布
+     */
+    countChainedBySide(source, players, isEnemyFn) {
+        return CHAIN_DAMAGE_EVALUATOR.countChainedBySide(source, players, isEnemyFn);
+    }
+
+    /**
+     * 判断是否应因铁索连环传导风险而中止发动
+     */
+    shouldAbortByChainRisk(source, players, isEnemyFn, minEnemyAdvantage) {
+        return CHAIN_DAMAGE_EVALUATOR.shouldAbortByChainRisk(source, players, isEnemyFn, minEnemyAdvantage);
+    }
+
+    /**
+     * 计算属性伤害通过铁索连环传导的净收益
+     */
+    evaluateChainDamageNetValue(params) {
+        return CHAIN_DAMAGE_EVALUATOR.evaluateChainDamageNetValue(params);
     }
 
     /**

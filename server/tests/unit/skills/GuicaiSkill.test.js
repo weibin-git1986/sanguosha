@@ -164,9 +164,9 @@ describe('GuicaiSkill - AI 决策', () => {
         expect(result.activate).toBe(true);
     });
 
-    it('_aiSelectReplaceCard: 乐不思蜀（红桃才生效）→ 选黑桃/草花替换', () => {
+    it('_aiSelectReplaceCard: 敌军判定乐不思蜀当前失效 → 选黑桃/草花使其生效', () => {
         const e = makeEngine();
-        e.judgeSystem.checkJudgeEffectiveness = vi.fn(() => true); // 当前生效
+        e.judgeSystem.checkJudgeEffectiveness = vi.fn(() => false); // 当前失效
         const skill = new GuicaiSkill(GUICAI_META, e);
         const simaYi = makePlayer('sima', {
             handCards: [
@@ -175,9 +175,12 @@ describe('GuicaiSkill - AI 决策', () => {
                 makeCard({ id: 'c1', suit: 'club' })
             ]
         });
+        const enemy = makePlayer('enemy'); // 敌方判定目标（无 aiBrain 时按 id 判定为敌人）
         const judgeCard = { key: 'lebusishu' };
         const resultCard = { suit: 'heart' };
-        const selected = skill._aiSelectReplaceCard(simaYi, judgeCard, resultCard, e);
+        // Bug 4A 修复后签名：(self, judgePlayer, judgeCard, resultCard, e)
+        // 敌军判定 → wantEffective=true；当前失效 → 需改判为非红桃（黑桃/方块/梅花）
+        const selected = skill._aiSelectReplaceCard(simaYi, enemy, judgeCard, resultCard, e);
         // 期望：黑桃或草花（不是红桃）
         expect(['spade', 'club']).toContain(selected.suit);
     });

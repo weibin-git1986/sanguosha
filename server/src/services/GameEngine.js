@@ -1553,6 +1553,17 @@ export class GameEngine extends EventEmitter {
 
         const targets = (targetIds || []).map(tid => this.getPlayer(tid)).filter(p => p);
 
+        // Bug #7 修复（2026-07-15）：AOE 卡牌使用时填充受影响目标到 targetIds
+        // 原问题：AOE 卡牌 needTarget=false，调用方不传 targetIds，导致 card_use 事件 targets 字段为空
+        //   （99.3% AOE 记录的 targetRoles 缺失）
+        // 修复：检测 AOE 卡牌（复用 card.usageType === 'aoe' 数据驱动判断，不硬编码卡牌 key），
+        //       填充所有其他存活玩家作为目标（用于事件记录/日志统计）
+        //       复用 getCounterClockwiseTargets 统一入口（逆时针座次，不含使用者）
+        // 注意：targets 数组不更新（const），AOE 子系统内部自行计算目标，不依赖此变量
+        if (card.usageType === 'aoe' && targetIds.length === 0) {
+            targetIds = this.getCounterClockwiseTargets(player).map(t => t.id);
+        }
+
         if (!isVirtualCardUse) {
             if (card.needTarget && targets.length === 0 && card.usageType === 'target' && additionalData.usageType !== 'recast') {
                 return { success: false, error: '需要选择目标' };
@@ -1730,7 +1741,9 @@ export class GameEngine extends EventEmitter {
 
         // Check for wuxie before executing trick effect
         const isTrickCard = card.type === 'trick' || ['guohe', 'shunshou', 'juedou', 'wuzhong', 'huogong', 'jiedao', 'nanman', 'wanjian', 'lebusishu', 'bingliang', 'shandian', 'tiesuo', 'taoyuan', 'wuxie'].includes(cardKey);
-        const isAOE = card.usageType === 'aoe' || ['nanman', 'wanjian'].includes(cardKey);
+        // Bug #7 修复（2026-07-15）：移除冗余的卡牌 key 硬编码，统一使用 card.usageType 数据驱动判断
+        // nanman/wanjian 的 CARD_TEMPLATES 已设置 usageType:'aoe'，硬编码清单冗余且违反"不硬编码"规则
+        const isAOE = card.usageType === 'aoe';
         const isMultiTarget = cardKey === 'tiesuo';
         const needWuxie = isTrickCard && cardKey !== 'wuxie' && !isAOE && !isDelay && !isMultiTarget;
         const targetPlayer = targets.length > 0 ? targets[0] : null;

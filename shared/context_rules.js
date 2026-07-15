@@ -39,6 +39,37 @@
         BAN: 0.1
     });
 
+    // 复用公共基础设施：shared/chain_damage_evaluator.js
+    // 属性伤害铁索连环传导评估器，提供横置角色按阵营统计的统一接口
+    const CHAIN_DAMAGE_EVALUATOR = (typeof module !== 'undefined' && module.exports)
+        ? require('./chain_damage_evaluator.js')
+        : (typeof window !== 'undefined' && window.CHAIN_DAMAGE_EVALUATOR) || {};
+
+    /**
+     * 统计场上横置角色按阵营分布（复用公共函数）
+     * 友方横置包含使用者自身（自身横置时同样被属性杀传导）。
+     * @param {Player} owner - 卡牌持有者
+     * @param {object} context - 评估上下文（含 context.allies / context.enemies）
+     * @returns {{ ally: number, enemy: number }}
+     */
+    function countChainedBySide(owner, context) {
+        if (!owner) return { ally: 0, enemy: 0 };
+        const allies = context?.allies;
+        const enemies = context?.enemies;
+        if (!allies || !enemies) return { ally: 0, enemy: 0 };
+        if (CHAIN_DAMAGE_EVALUATOR.countChainedBySide) {
+            const players = [...allies, ...enemies];
+            const enemyIds = new Set(enemies.map(e => e.id));
+            const isEnemyFn = (src, tgt) => enemyIds.has(tgt.id);
+            return CHAIN_DAMAGE_EVALUATOR.countChainedBySide(owner, players, isEnemyFn);
+        }
+        // 兜底（公共函数未加载时）：原内联实现
+        return {
+            ally: (owner.chained ? 1 : 0) + allies.filter(a => !a.isDead && a.chained).length,
+            enemy: enemies.filter(e => !e.isDead && e.chained).length
+        };
+    }
+
     /**
      * 场上局势规则表
      *
@@ -330,6 +361,132 @@
                 return !hasSha;
             },
             modifier: () => ({ playBonus: -2.0, reason: 'zhuge_no_sha_in_hand' })
+        },
+
+        // 修复（2026-07-14，Bug I 方案 2）：诸葛连弩攻击距离 1 内无敌人时降权
+        // 根因：诸葛连弩 range=1，若攻击距离内无敌人，装了也用不了杀，白占装备栏
+        //   且可能替换掉原武器（降低攻击距离），属于装备决策不合理
+        // 修复策略：通过 SkillRegistry.collectContextRuleModifiers 注入 hasEnemyInEquipRange
+        //   （通用字段，不硬编码装备名），condition 检查该字段判断是否降权
+        //   - hasEnemyInEquipRange === false → 降权（playBonus: -1.5，从 2.5 降到 1.0）
+        //   - hasEnemyInEquipRange === undefined（客户端或未注入）→ 跳过（向后兼容）
+        //   注：与 zhuge_no_sha_in_hand 叠加，两者独立判断
+        {
+            id: 'zhuge_no_enemy_in_range',
+            cardKey: 'zhuge',
+            priority: 8,
+            condition: (gameState, owner, context) => {
+                if (!owner) return false;
+                // 仅出牌场景生效
+                if (context?.scenario === 'self_discard' || context?.scenario === 'self_keep') return false;
+                // hasEnemyInEquipRange 由 SkillRegistry.collectContextRuleModifiers 注入
+                // undefined 表示未注入（客户端或无 engine），跳过不降权（向后兼容）
+                if (context?.hasEnemyInEquipRange === undefined) return false;
+                return context.hasEnemyInEquipRange === false;
+            },
+            modifier: () => ({ playBonus: -1.5, reason: 'zhuge_no_enemy_in_range' })
+        },
+
+        // ===== 属性杀（火杀/雷杀）铁索连环风险规则（Bug 5，2026-07-15）=====
+        // 官方规则：属性杀对横置（连环）目标造成伤害时，伤害沿铁索连环传导给所有横置角色。
+        //   若友方横置数量 ≥ 敌方横置数量，使用属性杀会导致传导伤害更多落在己方身上，
+        //   整体属于不利局势 → 属性杀出牌适用度降低 0.3。
+        // 说明：
+        // - 属性杀 = 火杀(huosha) + 雷杀(leisha)，冰杀(bing_sha)无属性不传导，普通杀(sha)亦不传导
+        // - "友方横置"包含使用者自身（自身横置时也会被传导）
+        // - 此为 owner 级别整体局势降权，与 target_rules 中的目标级反转/降权规则叠加生效
+        {
+            id: 'elemental_sha_chain_risk',
+            cardKey: '*',
+            priority: 6,
+            condition: (gameState, owner, context) => {
+                if (!owner || !context?.card) return false;
+                const cardKey = context.card.key;
+                // 仅属性杀（火杀/雷杀）触发
+                if (cardKey !== 'huosha' && cardKey !== 'leisha') return false;
+                const allies = context.allies;
+                const enemies = context.enemies;
+                // allies/enemies 由 AIBrain 注入；未注入时（非 AI 场景）跳过，避免误判
+                if (!allies || !enemies) return false;
+                // 复用公共函数：countChainedBySide（含自身横置统计）
+                const { ally: allyChained, enemy: enemyChained } = countChainedBySide(owner, context);
+                return allyChained >= enemyChained;
+            },
+            modifier: () => ({ playBonus: -0.3, reason: 'elemental_sha_chain_risk' })
+        },
+
+        // ===== AOE 主公安全保护规则（Bug #3，2026-07-15）=====
+        // 官方规则对齐：主公死亡直接导致游戏结束（反贼获胜）。
+        //   忠臣使用 AOE 伤害类锦囊（南蛮入侵/万箭齐发）时，必须优先保护主公。
+        //   - 主公 hp ≤ AOE 伤害值（南蛮1/万箭1）时，AOE 可能直接击杀主公 → BAN
+        //   - 主公 hp ≤ AOE 伤害值 + 1 时，AOE 后主公进入危险血量 → 大幅降权
+        // 说明：
+        // - 仅对 lord 角色（主公）生效，其他角色不受此规则影响
+        // - 仅对 AOE 伤害类锦囊（nanman/wanjian）生效，桃园结义（taoyuan）是治疗不降权
+        // - 通过 lordPlayer 字段判断主公（由 AIBrain 注入到 context）
+        // - 此规则与 aoe_traitor_lord_unsafe（内奸主公危险时 AOE 压制）独立，两者可叠加
+        {
+            id: 'aoe_lord_safety_ban',
+            cardKey: '*',
+            priority: 10,
+            condition: (gameState, owner, context) => {
+                if (!owner || !context?.card) return false;
+                const cardKey = context.card.key;
+                // 仅 AOE 伤害类锦囊
+                if (cardKey !== 'nanman' && cardKey !== 'wanjian') return false;
+                // 非主公方（反贼/内奸）不受此规则约束
+                if (owner.role !== 'loyalist' && owner.role !== 'lord') return false;
+                const lord = context?.lordPlayer;
+                if (!lord || lord.isDead) return false;
+                // 主公 hp ≤ 1：AOE 1点伤害可能直接击杀 → BAN
+                return lord.hp <= 1;
+            },
+            modifier: () => ({ clampMax: CLAMP_PRESETS.BAN, reason: 'aoe_lord_safety_ban' })
+        },
+        {
+            id: 'aoe_lord_safety_devalue',
+            cardKey: '*',
+            priority: 9,
+            condition: (gameState, owner, context) => {
+                if (!owner || !context?.card) return false;
+                const cardKey = context.card.key;
+                if (cardKey !== 'nanman' && cardKey !== 'wanjian') return false;
+                if (owner.role !== 'loyalist' && owner.role !== 'lord') return false;
+                const lord = context?.lordPlayer;
+                if (!lord || lord.isDead) return false;
+                // 主公 hp = 2：AOE 后进入 1 血危险区 → 大幅降权
+                return lord.hp === 2;
+            },
+            modifier: () => ({ playBonus: -1.5, reason: 'aoe_lord_safety_devalue' })
+        },
+
+        // ===== AOE 铁索连环传导风险规则（Bug #4，2026-07-15）=====
+        // 官方规则：AOE 伤害类锦囊对横置目标造成伤害时，伤害沿铁索连环传导。
+        //   火属性 AOE（如 future 扩展）会触发属性传导，普通 AOE（南蛮/万箭）不触发属性传导。
+        //   但未来若有火属性 AOE，此处规则会生效。
+        //   当前规则仅针对：友方横置数 ≥ 敌方时，AOE 整体降权（传导风险大于收益）
+        // 说明：
+        // - 此规则与 elemental_sha_chain_risk 类似，但针对 AOE 卡牌而非属性杀
+        // - AOE 伤害对所有目标生效，若友方横置多则传导伤害更多落在己方
+        // - 友方横置包含使用者自身
+        {
+            id: 'aoe_chain_risk',
+            cardKey: '*',
+            priority: 7,
+            condition: (gameState, owner, context) => {
+                if (!owner || !context?.card) return false;
+                const cardKey = context.card.key;
+                // 仅 AOE 伤害类锦囊
+                if (cardKey !== 'nanman' && cardKey !== 'wanjian') return false;
+                const allies = context.allies;
+                const enemies = context.enemies;
+                if (!allies || !enemies) return false;
+                // 复用公共函数：countChainedBySide（含自身横置统计）
+                const { ally: allyChained, enemy: enemyChained } = countChainedBySide(owner, context);
+                // 友方横置 ≥ 敌方横置 → 传导风险大（且至少有1个友方横置）
+                return allyChained >= enemyChained && allyChained > 0;
+            },
+            modifier: () => ({ playBonus: -0.8, reason: 'aoe_chain_risk' })
         }
     ];
 

@@ -195,9 +195,9 @@ describe('GuidaoSkill - AI 决策', () => {
         expect(result.activate).toBe(true);
     });
 
-    it('_aiSelectReplaceCard: 乐不思蜀 → 选黑桃/草花替换', () => {
+    it('_aiSelectReplaceCard: 敌军判定乐不思蜀当前失效 → 选黑桃替换使其生效', () => {
         const e = makeEngine();
-        e.judgeSystem.checkJudgeEffectiveness = vi.fn(() => true);
+        e.judgeSystem.checkJudgeEffectiveness = vi.fn(() => false); // 当前失效
         const skill = new GuidaoSkill(GUIDAO_META, e);
         const zhangJiao = makePlayer('zhangjiao', {
             handCards: [
@@ -205,18 +205,23 @@ describe('GuidaoSkill - AI 决策', () => {
                 makeCard({ id: 's1', suit: 'spade' })
             ]
         });
+        const enemy = makePlayer('enemy'); // 敌方判定目标
         // 先过滤出黑色牌（模拟 _aiSelectReplaceCard 的 blackCards 参数）
         const blackCards = zhangJiao.handCards.filter(c => c.suit === 'spade' || c.suit === 'club');
-        const selected = skill._aiSelectReplaceCard(zhangJiao, blackCards, { key: 'lebusishu' }, { suit: 'heart' }, e);
+        // Bug 4A 修复后签名：(self, judgePlayer, blackCards, judgeCard, resultCard, e)
+        // 敌军判定 → wantEffective=true；当前失效 → 需改判（黑桃/梅花都让乐不思蜀生效）
+        const selected = skill._aiSelectReplaceCard(zhangJiao, enemy, blackCards, { key: 'lebusishu' }, { suit: 'heart' }, e);
         expect(selected.suit).toBe('spade'); // 期望黑桃
     });
 
-    it('_aiSelectReplaceCard: 当前判定失效 → 返回 null（无需改判）', () => {
+    it('_aiSelectReplaceCard: 自身判定当前失效 → 返回 null（无需改判）', () => {
         const e = makeEngine();
         e.judgeSystem.checkJudgeEffectiveness = vi.fn(() => false); // 当前失效
         const skill = new GuidaoSkill(GUIDAO_META, e);
         const zhangJiao = makePlayer('zhangjiao', { handCards: [makeCard({ id: 's1', suit: 'spade' })] });
-        const selected = skill._aiSelectReplaceCard(zhangJiao, zhangJiao.handCards, { key: 'lebusishu' }, { suit: 'heart' }, e);
+        const blackCards = zhangJiao.handCards.filter(c => c.suit === 'spade' || c.suit === 'club');
+        // 自身判定：希望失效（wantEffective=false）；当前已失效 → 无需改判
+        const selected = skill._aiSelectReplaceCard(zhangJiao, zhangJiao, blackCards, { key: 'lebusishu' }, { suit: 'heart' }, e);
         expect(selected).toBeNull();
     });
 });

@@ -321,17 +321,27 @@ class AdvancedAI {
     }
     
     evaluateWuguSituation(enemies, allies) {
+        // 修复（2026-07-15，Bug #6）：原逻辑反转——敌多我少时反而提高权重，
+        //   导致反贼在 5 人局（1 反 vs 3 敌）误用五谷丰登（历史记录 233 次）。
+        //   正确逻辑：五谷丰登对所有角色生效，敌人多则给敌人更多牌 = 负收益 → 降权。
+        //   对齐服务端：服务端已删除 evaluateWugu 硬编码，改由 ActionDecisionEngine
+        //   通过 4 张表规则（context_rules.js 的 aoe_enemy_low_hp 等）统一评估。
+        //   客户端仍用旧体系，此处仅修正逻辑反转，保持最小影响。
         let multiplier = 1.2;
-        
+
+        // 敌人多于友军时降权（给敌人发牌更多 = 负收益）
         if (enemies.length > allies.length) {
-            multiplier *= 1.2;
+            multiplier *= 0.8;  // 降权而非提权
+        } else if (allies.length > enemies.length) {
+            multiplier *= 1.2;  // 友军多时提权
         }
-        
-        const lowHpPlayers = enemies.filter(e => e.hp <= 2);
-        if (lowHpPlayers.length >= 2) {
-            multiplier *= 1.3;
+
+        // 敌方低血角色多时降权（五谷给低血敌人摸牌可能让其翻盘）
+        const lowHpEnemies = enemies.filter(e => e.hp <= 2);
+        if (lowHpEnemies.length >= 2) {
+            multiplier *= 0.7;  // 降权而非提权
         }
-        
+
         return multiplier;
     }
     

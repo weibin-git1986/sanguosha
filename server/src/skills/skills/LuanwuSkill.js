@@ -116,7 +116,9 @@ export class LuanwuSkill extends LimitedSkill {
             if (closestTargets.length === 0) {
                 // 场上只有自己(已死) → 失去1点体力
                 // silentLog=true 避免 loseHpAsync 系统日志与上下文日志重复
-                const loseResult = await e.loseHpAsync(p, 1, { silentLog: true });
+                // 修复（2026-07-14）：传 source: player（贾诩），体力流失致死时击杀者为贾诩
+                //   官方规则：乱武体力流失致死由贾诩负责击杀关系
+                const loseResult = await e.loseHpAsync(p, 1, { silentLog: true, source: player });
                 // 修复（2026-07-09）：loseHpAsync 因 isDead 提前返回时不应输出误导日志
                 // 修复（2026-07-14）：loseHpAsync 在失去体力过程中可能导致目标死亡，需检查 died 字段
                 if (!loseResult.success || loseResult.died) {
@@ -169,7 +171,9 @@ export class LuanwuSkill extends LimitedSkill {
             if (!shaCard) {
                 // **官方规则：无法如此做者失去1点体力（loseHpAsync，无来源）**
                 // silentLog=true 避免 loseHpAsync 系统日志与上下文日志重复
-                const loseResult = await e.loseHpAsync(p, 1, { silentLog: true });
+                // 修复（2026-07-14）：传 source: player（贾诩），体力流失致死时击杀者为贾诩
+                //   官方规则：乱武体力流失致死由贾诩负责击杀关系
+                const loseResult = await e.loseHpAsync(p, 1, { silentLog: true, source: player });
                 // 修复（2026-07-09）：loseHpAsync 因 isDead 提前返回时不应输出"失去1点体力"误导日志
                 // 原实现：无论 loseResult.success 是否为 true 都输出"失去1点体力，剩余体力X"
                 //   导致死亡玩家仍显示"失去1点体力"（实际未扣血，loseResult.remainingHp 为 undefined）

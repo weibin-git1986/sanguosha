@@ -229,7 +229,13 @@ export class FenchengSkill extends ActiveSkill {
      * - 友军损失为负收益（自己净亏）
      * - 自身不参与焚城，无影响
      *
-     * 风险阈值：焚城 riskLevel=4，需 ≥5.0 EVU 才会被 ActionDecisionEngine 通过
+     * 重构（2026-07-15，公共设施复用）：
+     *   铁索连环传导评估逻辑已提取为公共基础设施 shared/chain_damage_evaluator.js，
+     *   通过 SkillRegistry 统一入口调用：
+     *   - shouldAbortByChainRisk：横置队友比敌人少至少N个才允许发动
+     *   - getEffectiveElementalDamage：防具修正后的实际属性伤害
+     *   - evaluateChainDamageNetValue：传导伤害净收益计算
+     *   后续新增属性伤害技能可直接复用同一套接口，无需重复实现。
      *
      * @param {Player} player - 发动者
      * @param {object} context - 决策上下文
@@ -245,10 +251,20 @@ export class FenchengSkill extends ActiveSkill {
         if (others.length === 0) return 0;
 
         const HP_VALUE = 2.0;       // 1 HP = 2.0 EVU（HP_TO_CARD_RATE）
-        const CARD_VALUE = 1.0;     // 1 Card = 1.0 EVU
+        const CARD_VALUE = 1.0;    // 1 Card = 1.0 EVU
         const LOW_HP_THRESHOLD = 2;
         const LOW_HP_MULT = 1.5;
-        const FIRE_DAMAGE = 2;      // 焚城火伤2点
+        const BASE_FIRE_DAMAGE = 2; // 焚城基础火伤2点
+
+        // 复用公共基础设施：shared/chain_damage_evaluator.js（通过 SkillRegistry 统一入口）
+        const skillRegistry = this.engine?.skillRegistry;
+        const isEnemyFn = (src, tgt) => aiBrain.isEnemy(src, tgt);
+
+        // 发动条件（用户硬约束）：横置队友数比横置敌人少至少 2 个时才发动
+        // 焚城造成火焰伤害会沿铁索传导，若己方横置角色多则传导风险大于收益
+        if (skillRegistry?.shouldAbortByChainRisk) {
+            if (skillRegistry.shouldAbortByChainRisk(player, others, isEnemyFn, 2)) return 0;
+        }
 
         let netValue = 0;
         let lastDiscardCount = 0;
@@ -258,28 +274,53 @@ export class FenchengSkill extends ActiveSkill {
             const handCount = p.handCards?.length || 0;
             const canDiscard = handCount >= minDiscard;
 
+            // 复用公共函数：getEffectiveElementalDamage（防具修正——藤甲火伤+1、白银狮子减伤1）
+            const fireDamage = skillRegistry?.getEffectiveElementalDamage
+                ? skillRegistry.getEffectiveElementalDamage(p, BASE_FIRE_DAMAGE, 'fire')
+                : BASE_FIRE_DAMAGE;
+
             // 该角色的损失值（EVU，正数）
             let lossValue;
+            let willTakeFireDamage = false;
             if (!canDiscard) {
-                // 手牌不足 → 必受2火伤
-                lossValue = FIRE_DAMAGE * HP_VALUE * (p.hp <= LOW_HP_THRESHOLD ? LOW_HP_MULT : 1.0);
+                // 手牌不足 → 必受火伤
+                lossValue = fireDamage * HP_VALUE * (p.hp <= LOW_HP_THRESHOLD ? LOW_HP_MULT : 1.0);
                 lastDiscardCount = 0;  // 受伤重置 X
+                willTakeFireDamage = true;
             } else {
-                // 可选择：弃X张 vs 受2火伤，AI 取损失较小者
+                // 可选择：弃X张 vs 受火伤，AI 取损失较小者
                 const discardLoss = minDiscard * CARD_VALUE;
-                const damageLoss = FIRE_DAMAGE * HP_VALUE * (p.hp <= LOW_HP_THRESHOLD ? LOW_HP_MULT : 1.0);
+                const damageLoss = fireDamage * HP_VALUE * (p.hp <= LOW_HP_THRESHOLD ? LOW_HP_MULT : 1.0);
                 if (discardLoss <= damageLoss) {
                     lossValue = discardLoss;
                     lastDiscardCount = minDiscard;
                 } else {
                     lossValue = damageLoss;
                     lastDiscardCount = 0;  // 选择受伤害，重置 X
+                    willTakeFireDamage = true;
                 }
             }
 
             // 敌人损失为正收益，友军损失为负收益
             const isEnemy = aiBrain.isEnemy(player, p);
             netValue += isEnemy ? lossValue : -lossValue;
+
+            // 铁索连环传导——若该角色受火伤且横置，传导到其他横置角色
+            // 复用公共函数：evaluateChainDamageNetValue（含防具修正 + 自身横置自损）
+            // baseDamage 传该目标的已修正火伤值，传导目标防具在公共函数内独立修正（与原实现一致）
+            if (willTakeFireDamage && p.chained && skillRegistry?.evaluateChainDamageNetValue) {
+                netValue += skillRegistry.evaluateChainDamageNetValue({
+                    source: player,
+                    originTarget: p,
+                    players: others,
+                    baseDamage: fireDamage,
+                    damageType: 'fire',
+                    isEnemyFn: isEnemyFn,
+                    hpValue: HP_VALUE,
+                    lowHpThreshold: LOW_HP_THRESHOLD,
+                    lowHpMult: LOW_HP_MULT
+                });
+            }
         }
 
         return netValue > 0 ? netValue : 0;

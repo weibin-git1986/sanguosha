@@ -100,7 +100,7 @@ export class GuicaiSkill extends ActiveSkill {
                 }
             });
             if (!useGuicai) return null;
-            replaceCard = this._aiSelectReplaceCard(self, judgeCard, resultCard, e);
+            replaceCard = this._aiSelectReplaceCard(self, player, judgeCard, resultCard, e);
         } else {
             // 人类玩家：askAndPick 二合一选牌（玩家选一张手牌 = 决定发动 + 选哪张牌）
             const pickResult = await e.askAndPick(self, {
@@ -159,13 +159,29 @@ export class GuicaiSkill extends ActiveSkill {
     }
 
     /**
-     * AI 选牌：选择能改变判定生效/失效的牌
-     * 例如：乐不思蜀判定红桃生效 → 选黑桃/草花替换使其失效
-     *      闪电判定黑桃 2-9 生效 → 选红桃/方块替换使其失效
-     *      兵粮寸断判定草花生效 → 选红桃/方块替换使其失效
+     * AI 选牌：根据阵营关系选择改判策略
+     *
+     * 修复（2026-07-14，Bug 4A）：原实现无阵营意识，永远让判定失效，导致：
+     *   - 反贼司马懿用鬼才让主公的闪电失效（保护敌军主公）
+     *   - 主公张角用鬼道让忠臣的兵粮寸断失效被改为生效（伤害友军忠臣）
+     *   修复策略：根据判定目标（player）与技能拥有者（self）的阵营关系决定改判方向
+     *     - 友军/自己 → 让判定失效（保护）
+     *     - 敌军 → 让判定生效（伤害）
+     *     - 中立（如内奸对主公）→ 不改判（return null）
+     *
+     * 修复（2026-07-14，Bug 4A 附带）：兵粮寸断 desiredSuit 错误
+     *   原代码：bingliang → ['heart', 'diamond']（红桃/方块）
+     *   规则：兵粮寸断"非梅花→生效，梅花→失效"，要让其失效应选梅花
+     *   修复：bingliang → ['club']
+     *
+     * @param {Player} self - 技能拥有者（鬼才的司马懿）
+     * @param {Player} judgePlayer - 判定目标角色
+     * @param {Card} judgeCard - 延时锦囊（lebusishu/bingliang/shandian）
+     * @param {Card} resultCard - 当前判定结果牌
+     * @param {GameEngine} e
+     * @returns {Card|null} 用于替换的牌，null = 不改判
      */
-    _aiSelectReplaceCard(self, judgeCard, resultCard, e) {
-        // 检查当前 resultCard 是否让判定生效
+    _aiSelectReplaceCard(self, judgePlayer, judgeCard, resultCard, e) {
         const checkJudgeEffectiveness = e.judgeSystem?.checkJudgeEffectiveness
             ? (j, r) => e.judgeSystem.checkJudgeEffectiveness(j, r)
             : null;
@@ -176,24 +192,54 @@ export class GuicaiSkill extends ActiveSkill {
 
         const isCurrentlyEffective = checkJudgeEffectiveness(judgeCard, resultCard);
 
-        // 1. 如果当前 resultCard 让判定失效（无需改判），直接返回 null
-        if (!isCurrentlyEffective) {
+        // 阵营判断：判断目标与技能拥有者的关系
+        const isSelf = judgePlayer && judgePlayer.id === self.id;
+        const isAlly = !isSelf && judgePlayer && this.isAlly && this.isAlly(self, judgePlayer);
+        const isEnemy = judgePlayer && this.isEnemy && this.isEnemy(self, judgePlayer);
+        // 中立（内奸对非内奸）→ 不改判
+        if (!isSelf && !isAlly && !isEnemy) {
             return null;
         }
 
-        // 2. 当前 resultCard 让判定生效 → 选一张能让判定失效的牌
-        const desiredSuit = judgeCard.key === 'lebusishu' ? ['spade', 'club']
-            : judgeCard.key === 'bingliang' ? ['heart', 'diamond']
-            : judgeCard.key === 'shandian' ? ['heart', 'diamond'] // 闪电需要避免黑桃 2-9
-            : null;
+        // 改判方向：友军/自己 → 让判定失效（保护）；敌军 → 让判定生效（伤害）
+        const wantEffective = isEnemy;  // 敌军希望判定生效
+
+        // 当前判定状态已符合需求 → 不改判
+        if (isCurrentlyEffective === wantEffective) {
+            return null;
+        }
+
+        // 需要改变判定状态
+        // 各锦囊"生效"所需花色：
+        //   乐不思蜀：非红桃（黑桃/方块/梅花）生效，红桃失效
+        //   兵粮寸断：非梅花（黑桃/红桃/方块）生效，梅花失效
+        //   闪电：黑桃 2-9 生效，其他失效
+        const desiredSuit = judgeCard.key === 'lebusishu'
+            ? (wantEffective ? ['spade', 'diamond', 'club'] : ['heart'])
+            : judgeCard.key === 'bingliang'
+                ? (wantEffective ? ['spade', 'heart', 'diamond'] : ['club'])
+                : judgeCard.key === 'shandian'
+                    ? (wantEffective
+                        ? ['spade']  // 还需检查 rank 2-9
+                        : ['heart', 'diamond', 'club'])
+                    : null;
 
         if (desiredSuit) {
+            // 闪电特殊处理：需要黑桃且 rank 在 2-9
+            if (judgeCard.key === 'shandian' && wantEffective) {
+                const dangerousSpade = self.handCards.find(c =>
+                    c.suit === 'spade' && ['2','3','4','5','6','7','8','9'].includes(String(c.rank))
+                );
+                if (dangerousSpade) return dangerousSpade;
+                // 没有合适的黑桃 2-9 → 无法让闪电生效 → 不改判
+                return null;
+            }
             const suitMatch = self.handCards.find(c => desiredSuit.includes(c.suit));
             if (suitMatch) return suitMatch;
         }
 
-        // 3. 兜底：返回第一张
-        return self.handCards[0];
+        // 3. 兜底：无法找到合适花色 → 不改判
+        return null;
     }
 
     /**

@@ -495,7 +495,8 @@ describe('乱武 (luanwu) - 发动流程', () => {
         // P2 有杀 → 出杀
         expect(executeSha).toHaveBeenCalled();
         // P3 无杀 → loseHpAsync（v2:98 P0 修复：旧实现错误用 dealDamageAsync）
-        expect(loseHpAsync).toHaveBeenCalledWith(others[1], 1, { silentLog: true });
+        // 修复（2026-07-14，Bug C）：传 source: jiaxu（贾诩），体力流失致死时击杀者为贾诩
+        expect(loseHpAsync).toHaveBeenCalledWith(others[1], 1, { silentLog: true, source: jiaxu });
     });
 
     it('v2:98 P0 修复 - 无杀者用 loseHpAsync 而不是 dealDamageAsync', async () => {
@@ -524,10 +525,11 @@ describe('乱武 (luanwu) - 发动流程', () => {
         const ctx = { skillId: 'luanwu' };
         await s.onActivateSkill(ctx, jiaxu);
         // 所有人无杀 → 全部 loseHpAsync，校验调用顺序
+        // 修复（2026-07-14，Bug C）：传 source: jiaxu（贾诩），体力流失致死时击杀者为贾诩
         expect(loseHpAsync).toHaveBeenCalledTimes(3);
-        expect(loseHpAsync).toHaveBeenNthCalledWith(1, p4, 1, { silentLog: true });
-        expect(loseHpAsync).toHaveBeenNthCalledWith(2, p2, 1, { silentLog: true });
-        expect(loseHpAsync).toHaveBeenNthCalledWith(3, p3, 1, { silentLog: true });
+        expect(loseHpAsync).toHaveBeenNthCalledWith(1, p4, 1, { silentLog: true, source: jiaxu });
+        expect(loseHpAsync).toHaveBeenNthCalledWith(2, p2, 1, { silentLog: true, source: jiaxu });
+        expect(loseHpAsync).toHaveBeenNthCalledWith(3, p3, 1, { silentLog: true, source: jiaxu });
     });
 
     it('限定技已用 → 不发动', async () => {

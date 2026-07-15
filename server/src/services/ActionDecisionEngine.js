@@ -23,6 +23,7 @@
 
 import { ActionWeightCalculator, ACTION_WEIGHT_CONFIG } from './ActionWeightCalculator.js';
 import { CARD_TABLE, CLAMP_PRESETS } from '../../../shared/card_values.js';
+import { isShaCard } from '../skills/BaseSkill.js';
 
 // 卡牌使用阈值：weight/effectValue ≥ 1.0 才进入候选（低于1.0的卡牌如闪电/闪/被身份规则压制的桃将自然过滤）
 const MIN_CARD_PLAY_FIT = 1.0;
@@ -200,6 +201,8 @@ export class ActionDecisionEngine {
             let weight;
             let target = null;
             let extraTargetB = null;  // 双目标卡牌的第二个目标（借刀/铁索）
+            // Bug 6 修复：杀类多目标（天义/方天画戟）额外选中的目标，支持 N 目标
+            const extraShaTargets = [];
 
             if (isAoe) {
                 // AOE：累加所有合法目标的 source 视角净收益
@@ -263,6 +266,28 @@ export class ActionDecisionEngine {
                         }
                     }
                     weight = bestValue;
+
+                    // Bug 6 修复（天义/方天画戟多目标增强）：
+                    // 当杀类卡牌可指定多个目标时，选出净收益为正的额外目标加入决策。
+                    // 天义胜利：extraTargets=1（最多 2 目标）；方天画戟：extraTargets=2（最多 3 目标）。
+                    // 仅追加 sourceView > 0 的目标（净收益为正），避免为凑数而误伤队友；
+                    // 追加目标的权重累加到总权重，反映多目标的总收益。
+                    if (isShaCard(card)) {
+                        const multiConfig = this.engine.getMultiTargetConfig?.(player, card);
+                        if (multiConfig && multiConfig.maxTargets > 1) {
+                            const extraCount = multiConfig.maxTargets - 1;
+                            const selectedId = target?.id;
+                            const ranked = validTargets
+                                .filter(t => t.id !== selectedId)
+                                .map(t => ({ t, v: this._evaluateCardNetValue(card, player, t, ctx) }))
+                                .filter(x => x.v > 0)
+                                .sort((a, b) => b.v - a.v);
+                            for (let i = 0; i < extraCount && i < ranked.length; i++) {
+                                extraShaTargets.push(ranked[i].t);
+                                weight += ranked[i].v;
+                            }
+                        }
+                    }
                 }
             }
 
@@ -272,10 +297,17 @@ export class ActionDecisionEngine {
             const effectiveFit = weight / (entry?.effectValue || 1.0);
             if (effectiveFit < MIN_CARD_PLAY_FIT) continue;
 
+            // 构建目标列表：杀类多目标（天义/方天画戟）优先用 extraShaTargets，
+            // 其次借刀/铁索的 extraTargetB
+            const targetIds = [];
+            if (target) targetIds.push(target.id);
+            if (extraTargetB) targetIds.push(extraTargetB.id);
+            for (const t of extraShaTargets) targetIds.push(t.id);
+
             const decision = {
                 action: 'useCard',
                 cardId: card.id,
-                targetIds: target ? (extraTargetB ? [target.id, extraTargetB.id] : [target.id]) : [],
+                targetIds,
                 weight
             };
             candidates.push({ type: 'card', card, weight, decision });

@@ -96,21 +96,25 @@ export class DamageSystem {
 
         e.emit('damage_after', { targetId: target.id, sourceId: source?.id, amount, type, fromChain });
 
-        // 第 33 批修复（2026-07-10）：铁索连环传导伤害必须在死亡结算之前
-        // 官方规则：当横置角色受到属性伤害（火焰/雷电）时，伤害先传导给所有其他横置角色，
-        // 然后再进行死亡结算。原代码将传导放在死亡结算之后，导致：
-        //   1. 死亡玩家先弃牌，然后才传导伤害（时序错误）
-        //   2. 若死亡导致游戏结束，传导不会执行（逻辑错误）
-        if (!fromChain && wasChainedBeforeDeath && (type === 'fire' || type === 'thunder')) {
-            e.ignoreArmorInDamage.delete(source?.id);
-            await this.propagateChainDamage(target, source, amount, type);
+        // 修复（2026-07-14，Bug 3）：调整铁索传导与濒死结算的顺序
+        //   原实现（第 33 批 2026-07-10，基于错误规则理解）：先传导后濒死结算
+        //     → 原始目标 hp=0 后濒死结算被延迟到传导结束后
+        //     → 传导过程中其他角色濒死时，原始目标（hp=0, isDead=false）能参与救援
+        //   官方规则（2026-07-14 用户纠正）：铁索连环传导一个结算一个（含濒死/死亡结算），
+        //     但死亡不终止传导。正确顺序：原始目标先濒死结算 → 然后传导 → 每个传导目标也即时濒死结算
+        //   修复：将原始目标的濒死结算提前到传导之前
+        if (target.hp <= 0) {
+            await e.triggerTiming('onDying', { player: target, source });
+            await e.rescueDyingAsync(target, source);
         }
 
         if (e.gameState === 'ended') return { success: true, remainingHp: target.hp, gameEnded: true };
 
-        if (target.hp <= 0) {
-            await e.triggerTiming('onDying', { player: target, source });
-            await e.rescueDyingAsync(target, source);
+        // 铁索传导：在原始目标濒死结算之后（死亡不终止传导）
+        // 官方规则：即使原始目标死亡，传导仍继续；每个传导目标受伤害后也即时濒死结算
+        if (!fromChain && wasChainedBeforeDeath && (type === 'fire' || type === 'thunder')) {
+            e.ignoreArmorInDamage.delete(source?.id);
+            await this.propagateChainDamage(target, source, amount, type);
         }
 
         if (e.gameState === 'ended') return { success: true, remainingHp: target.hp, gameEnded: true };
@@ -236,10 +240,27 @@ export class DamageSystem {
         return { success: true, remainingHp: target.hp };
     }
 
+    /**
+     * 失去体力（体力流失，非伤害）
+     *
+     * @param {Object} target - 失去体力的角色
+     * @param {number} amount - 失去体力值
+     * @param {Object} options
+     *   - silentLog: 是否抑制系统日志（由上层决定）
+     *   - source: 体力流失的来源（用于濒死/死亡时判定击杀者）
+     *             官方规则：体力流失"无伤害来源"，但需要记录"导致体力流失的角色"
+     *             以便死亡时正确触发击杀关系（如乱武体力流失致死 → 击杀者为贾诩）
+     * @returns {Promise<{success, remainingHp, gameEnded?, died?}>}
+     */
     async loseHpAsync(target, amount, options = {}) {
         const e = this.engine;
         if (target.isDead) return { success: false, error: '目标已死亡' };
         if (e.gameState === 'ended') return { success: false, error: '游戏已结束', gameEnded: true };
+
+        // 修复（2026-07-14）：原硬编码 source: null，导致乱武等体力流失致死时击杀者为 null
+        //   官方规则：体力流失无"伤害来源"，但"导致体力流失的角色"应作为击杀者传入死亡流程
+        //   乱武：贾诩发动乱武 → 其他角色因无法出杀失去体力致死 → 击杀者为贾诩
+        const source = options.source || null;
 
         target.hp -= amount;
 
@@ -252,13 +273,13 @@ export class DamageSystem {
         }
 
         e.emit('lose_hp', { targetId: target.id, amount, currentHp: target.hp, maxHp: target.maxHp });
-        e.triggerTimingSync('afterLoseHp', { target, amount });
+        e.triggerTimingSync('afterLoseHp', { target, amount, source });
 
         // 追踪目标在失去体力过程中是否死亡（供调用方判断是否继续后续逻辑）
         let died = false;
         if (target.hp <= 0) {
-            await e.triggerTiming('onDying', { player: target, source: null });
-            await e.rescueDyingAsync(target, null);
+            await e.triggerTiming('onDying', { player: target, source });
+            await e.rescueDyingAsync(target, source);
             died = target.isDead;
         }
 

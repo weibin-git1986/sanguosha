@@ -396,6 +396,11 @@ export class TurnManager {
         if (remainingJudge.length > 0) {
             await this.executeJudgePhase(player, false);
         } else {
+            // Bug #12 修复（2026-07-15）：补全"判定阶段结束"日志标记
+            //   原问题：有"判定阶段开始"但无"判定阶段结束"，与摸牌/出牌/弃牌阶段的日志格式不对齐
+            //   修复：在所有判定牌处理完毕、进入摸牌阶段前输出结束日志
+            //   复用已有日志格式，phase 字段与"开始"日志的 'judge' 对齐
+            e.log(`${e.getPlayerLogName(player)} 的判定阶段结束`, 'system', { playerId: player.id, phase: 'judge_end' });
             await this.executeDrawPhase(player);
         }
     }

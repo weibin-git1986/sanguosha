@@ -72,10 +72,15 @@ export class TianduSkill extends ActiveSkill {
         if (takenByTiandu) return;
 
         // 3. 询问发动（判定牌尚未进入弃牌堆，直接使用 ctx.resultCard）
+        // 修复（2026-07-15，Bug #1）：补传 extraEmitData.resultCard，让 askSkillUse 构建
+        //   AI 决策 context 时携带 resultCard，使 aiShouldActivate 能正确返回 activate:true。
+        //   对齐 GuidaoSkill.js:104-108 的传参方式。修复前 40 场测试 0 次触发。
+        const resultCardJson = resultCard.toJSON ? resultCard.toJSON() : resultCard;
         const useTiandu = await e.askSkillUse(self, {
             responseType: 'tiandu',
             skillName: '天妒',
-            reason: `判定牌为${resultCard.suit === 'heart' ? '红桃' : resultCard.suit === 'spade' ? '黑桃' : resultCard.suit === 'club' ? '草花' : '方块'}${resultCard.rank}，是否发动【天妒】获得此牌？`
+            reason: `判定牌为${resultCard.suit === 'heart' ? '红桃' : resultCard.suit === 'spade' ? '黑桃' : resultCard.suit === 'club' ? '草花' : '方块'}${resultCard.rank}，是否发动【天妒】获得此牌？`,
+            extraEmitData: { resultCard: resultCardJson }
         });
         if (!useTiandu) return;
 

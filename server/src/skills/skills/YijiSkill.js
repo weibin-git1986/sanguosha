@@ -51,7 +51,7 @@ export class YijiSkill extends ActiveSkill {
      * @param {object} ctx - afterDamage 上下文
      *   - target: 受到伤害的角色
      *   - source: 伤害来源
-     *   - damage: 伤害值（按 2 倍摸牌）
+     *   - amount: 伤害值（按 2 倍摸牌）
      * @param {Player} self - 遗计拥有者（郭嘉）
      */
     async onAfterDamage(ctx, self) {
@@ -60,7 +60,10 @@ export class YijiSkill extends ActiveSkill {
         if (ctx.target?.id !== self.id) return;  // 仅自己受到伤害触发
 
         const e = this.engine;
-        const damage = ctx.damage || 1;
+        // 修复（2026-07-14）：原读 ctx.damage，但 DamageSystem.dealDamageAsync 触发 afterDamage
+        //   时传递的 ctx 字段是 amount（见 DamageSystem.js:127），导致 ctx.damage 永远 undefined
+        //   回退为 1，遗计只能按 1 点伤害摸 2 张，无法按实际伤害点数摸牌
+        const damage = ctx.amount || 1;
         const drawCount = damage * 2;
 
         // 1. 询问（"可以"语义：玩家主动选择是否发动）

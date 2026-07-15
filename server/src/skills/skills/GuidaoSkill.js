@@ -108,7 +108,7 @@ export class GuidaoSkill extends ActiveSkill {
                 }
             });
             if (!useGuidao) return null;
-            replaceCard = this._aiSelectReplaceCard(self, blackCards, judgeCard, resultCard, e);
+            replaceCard = this._aiSelectReplaceCard(self, player, blackCards, judgeCard, resultCard, e);
         } else {
             // 人类玩家：askAndPick 二合一选牌（玩家选一张黑色牌 = 决定发动 + 选哪张牌）
             const pickResult = await e.askAndPick(self, {
@@ -181,12 +181,30 @@ export class GuidaoSkill extends ActiveSkill {
     }
 
     /**
-     * AI 选牌：选择能改变判定生效/失效的黑色牌
-     * 例如：乐不思蜀（红桃才生效）→ 选黑桃/草花替换使其失效
-     *      闪电（黑桃 2-9 才生效）→ 选手牌中非黑桃 2-9 的黑桃
-     *      兵粮寸断（草花才生效）→ 选黑桃替换
+     * AI 选牌：根据阵营关系选择改判策略（鬼道只能用黑桃/梅花）
+     *
+     * 修复（2026-07-14，Bug 4A）：原实现无阵营意识，永远让判定失效，导致：
+     *   - 反贼张角用鬼道让主公的闪电失效（保护敌军主公）
+     *   - 主公张角用鬼道让忠臣的兵粮寸断生效（伤害友军忠臣）
+     *   修复策略：同鬼才，根据阵营关系决定改判方向
+     *     - 友军/自己 → 让判定失效（保护）
+     *     - 敌军 → 让判定生效（伤害）
+     *     - 中立 → 不改判
+     *
+     * 修复（2026-07-14，Bug 4A 附带）：兵粮寸断注释/逻辑错误
+     *   原注释："兵粮寸断：草花才生效 → 黑桃失效"（完全反了）
+     *   规则：兵粮寸断"非梅花→生效，梅花→失效"
+     *   要让其失效需选梅花；要让其生效需选黑桃（非梅花）
+     *
+     * @param {Player} self - 技能拥有者（鬼道的张角）
+     * @param {Player} judgePlayer - 判定目标角色
+     * @param {Card[]} blackCards - 可用的黑色牌（黑桃/梅花）
+     * @param {Card} judgeCard - 延时锦囊
+     * @param {Card} resultCard - 当前判定结果牌
+     * @param {GameEngine} e
+     * @returns {Card|null} 用于替换的牌，null = 不改判
      */
-    _aiSelectReplaceCard(self, blackCards, judgeCard, resultCard, e) {
+    _aiSelectReplaceCard(self, judgePlayer, blackCards, judgeCard, resultCard, e) {
         const checkJudgeEffectiveness = e.judgeSystem?.checkJudgeEffectiveness
             ? (j, r) => e.judgeSystem.checkJudgeEffectiveness(j, r)
             : null;
@@ -197,34 +215,71 @@ export class GuidaoSkill extends ActiveSkill {
 
         const isCurrentlyEffective = checkJudgeEffectiveness(judgeCard, resultCard);
 
-        // 1. 如果当前 resultCard 让判定失效（无需改判），直接返回 null
-        if (!isCurrentlyEffective) {
+        // 阵营判断
+        const isSelf = judgePlayer && judgePlayer.id === self.id;
+        const isAlly = !isSelf && judgePlayer && this.isAlly && this.isAlly(self, judgePlayer);
+        const isEnemy = judgePlayer && this.isEnemy && this.isEnemy(self, judgePlayer);
+        if (!isSelf && !isAlly && !isEnemy) {
+            return null;  // 中立 → 不改判
+        }
+
+        const wantEffective = isEnemy;  // 敌军希望判定生效
+
+        // 当前判定状态已符合需求 → 不改判
+        if (isCurrentlyEffective === wantEffective) {
             return null;
         }
 
-        // 2. 当前 resultCard 让判定生效 → 选一张能让判定失效的黑色牌
-        //    注意：鬼道只能用黑桃/草花
-        let desiredRanks = null;
+        // 鬼道只能用黑桃/梅花（blackCards 已过滤）
+        // 各锦囊"生效"所需花色（鬼道可选范围）：
+        //   乐不思蜀：非红桃生效 → 黑桃/梅花（都生效）
+        //   兵粮寸断：非梅花生效 → 黑桃生效，梅花失效
+        //   闪电：黑桃 2-9 生效，其他失效
         if (judgeCard.key === 'lebusishu') {
-            // 乐不思蜀：红桃才生效 → 黑桃/草花都失效
-            desiredRanks = null; // 任何黑桃/草花都失效
+            // 乐不思蜀：黑桃/梅花都让其生效
+            if (wantEffective) {
+                return blackCards[0];  // 任何黑桃/梅花都生效
+            } else {
+                // 乐不思蜀生效需要非红桃，鬼道只能出黑色牌（都生效），无法让其失效
+                return null;
+            }
         } else if (judgeCard.key === 'bingliang') {
-            // 兵粮寸断：草花才生效 → 黑桃失效
-            desiredRanks = null; // 任何黑桃都失效
+            // 兵粮寸断：黑桃生效，梅花失效
+            if (wantEffective) {
+                // 选黑桃（非梅花）让其生效
+                const spade = blackCards.find(c => c.suit === 'spade');
+                if (spade) return spade;
+                return null;  // 没有黑桃 → 无法让其生效
+            } else {
+                // 选梅花让其失效
+                const club = blackCards.find(c => c.suit === 'club');
+                if (club) return club;
+                return null;  // 没有梅花 → 无法让其失效
+            }
         } else if (judgeCard.key === 'shandian') {
-            // 闪电：黑桃 2-9 才生效 → 选非黑桃 2-9 的黑桃（鬼道只能用黑桃/草花）
-            // 黑桃但 rank 不在 2-9
-            const safeSpade = blackCards.find(c =>
-                c.suit === 'spade' && !['2','3','4','5','6','7','8','9'].includes(String(c.rank))
-            );
-            if (safeSpade) return safeSpade;
-            // 或者任何草花（都安全）
-            const club = blackCards.find(c => c.suit === 'club');
-            if (club) return club;
+            // 闪电：黑桃 2-9 生效，其他失效
+            if (wantEffective) {
+                // 选黑桃 2-9 让其生效
+                const dangerousSpade = blackCards.find(c =>
+                    c.suit === 'spade' && ['2','3','4','5','6','7','8','9'].includes(String(c.rank))
+                );
+                if (dangerousSpade) return dangerousSpade;
+                return null;  // 没有黑桃 2-9 → 无法让其生效
+            } else {
+                // 选非黑桃 2-9 的黑色牌让其失效
+                // 优先梅花（绝对安全），其次黑桃但 rank 不在 2-9
+                const club = blackCards.find(c => c.suit === 'club');
+                if (club) return club;
+                const safeSpade = blackCards.find(c =>
+                    c.suit === 'spade' && !['2','3','4','5','6','7','8','9'].includes(String(c.rank))
+                );
+                if (safeSpade) return safeSpade;
+                return null;
+            }
         }
 
-        // 3. 兜底：返回第一张
-        return blackCards[0];
+        // 未知锦囊 → 不改判
+        return null;
     }
 
     /**

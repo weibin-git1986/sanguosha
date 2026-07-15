@@ -49,7 +49,9 @@ export const DINGPIN_META = {
     revealBehavior: 'prompt',
     maxUses: 0,  // 出牌阶段不限次
     needTarget: true,
-    targetType: 'ALLY',
+    // 修复（2026-07-14，Bug D）：原 ALLY 与技能实际行为不一致
+    //   定品可对任意已受伤角色发动（含敌人），不限于友军
+    targetType: 'ANY',
     heroId: 'chenqun',
     description: '出牌阶段，你可以弃置一张与你本回合使用或弃置的牌类别均不同的手牌，然后令一名已受伤的角色进行一次判定，若结果为黑色，该角色摸X张牌(X为该角色已损失的体力值)，然后你本回合不能再对其发动定品；若结果为红色，你将武将牌翻面'
 };
@@ -237,9 +239,10 @@ export class DingpinSkill extends ActiveSkill {
                     availableTargets: injuredTargets.map(p => ({ id: p.id, name: p.name }))
                 },
                 aiChoice: () => {
-                    // AI 策略：选 hp 最低者（最大化收益）
-                    const minHp = Math.min(...injuredTargets.map(p => p.hp));
-                    const picked = injuredTargets.find(p => p.hp === minHp);
+                    // 修复（2026-07-14，Bug D）：复用 aiSelectTarget，消除"框架预选 vs 技能内选"双轨制
+                    //   原此处按 minHp 独立选，与框架预选（_selectDefaultTarget）逻辑不一致
+                    //   现统一：框架预选 + 技能内 aiChoice 都走 aiSelectTarget，保证一致
+                    const picked = this.aiSelectTarget(player, injuredTargets, {}, {});
                     return { target: picked || injuredTargets[0] };
                 },
                 parseResponse: (resp) => {
@@ -380,6 +383,41 @@ export class DingpinSkill extends ActiveSkill {
             targetId: target.id,
             judgeResult: isBlack ? 'black' : 'red'
         };
+    }
+
+    /**
+     * AI 选择技能目标
+     *
+     * 修复（2026-07-14，Bug D）：原未重写 aiSelectTarget，框架走 _selectDefaultTarget 兜底
+     *   按 targetType: ALLY 选友军，但定品的真实目标是"已受伤角色"（含敌人），导致：
+     *   1. 框架预选目标（传入 ctx.targets[0]）可能与技能内 aiChoice（按 min HP）选的不一致
+     *   2. 若预选目标恰好是受伤角色，技能直接用预选目标，跳过 min HP 策略
+     *
+     * 策略（与 onActivateSkill 内 aiChoice 一致）：选 hp 最低的已受伤角色（最大化摸牌收益）
+     * 候选范围：所有已受伤角色（含敌人），不限于友军（targetType 已修正为 ANY）
+     *
+     * @param {Player} player - 发动者
+     * @param {Player[]} candidates - 框架过滤后的候选（可能基于 targetType=ANY 的全角色）
+     * @param {object} context - 决策上下文
+     * @returns {Player|null} 选中的目标，null = 不选
+     */
+    aiSelectTarget(player, candidates, context, gameState) {
+        if (!player || player.isDead) return null;
+        this._ensureTurnState(player);
+
+        const e = this.engine;
+        // 自行从全场重新过滤（不依赖 candidates，确保过滤条件完整）
+        // 条件：非自己 + 存活 + 已受伤（hp < maxHp）+ 本回合未对其发动过定品
+        const injuredTargets = (e?.players || []).filter(p =>
+            p.id !== player.id && !p.isDead && p.hp < p.maxHp &&
+            !player.markers.dingpin.usedOnTargets.has(p.id)
+        );
+        if (injuredTargets.length === 0) return null;
+
+        // 选 hp 最低者（最大化摸牌收益：已损失体力值越大摸得越多）
+        const minHp = Math.min(...injuredTargets.map(p => p.hp));
+        const picked = injuredTargets.find(p => p.hp === minHp);
+        return picked || injuredTargets[0];
     }
 
     /**

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * YijiSkill.test.js
  *
  * 第 17 批迁移遗计（yiji）的综合测试：
@@ -173,7 +173,7 @@ describe('遗计 (yiji) - 完整发动流程', () => {
             return { cards: drawn };
         });
 
-        await e.skillRegistry.dispatchTiming('afterDamage', { target: guojia, source: ally, damage: 1 }, guojia);
+        await e.skillRegistry.dispatchTiming('afterDamage', { target: guojia, source: ally, amount: 1 }, guojia);
 
         expect(e.drawCardsAsync).toHaveBeenCalledWith(guojia, 2, expect.objectContaining({ reason: 'yiji' }));
         expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({
@@ -190,7 +190,7 @@ describe('遗计 (yiji) - 完整发动流程', () => {
             return { cards: drawn };
         });
 
-        await e.skillRegistry.dispatchTiming('afterDamage', { target: guojia, source: ally, damage: 2 }, guojia);
+        await e.skillRegistry.dispatchTiming('afterDamage', { target: guojia, source: ally, amount: 2 }, guojia);
 
         expect(e.drawCardsAsync).toHaveBeenCalledWith(guojia, 4, expect.any(Object));
     });

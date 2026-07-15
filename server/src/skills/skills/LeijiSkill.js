@@ -99,13 +99,18 @@ export class LeijiSkill extends ActiveSkill {
                 extraEmitData: { availableTargets: leijiTargets.map(p => ({ id: p.id, name: p.name })) },
                 pickFrom: 'target',
                 aiPick: () => {
-                    // 修复 P0：原用 Math.random() 随机选，与注释"敌人优先"不符
-                    // 策略：敌人优先，敌人为空时选 hp 最低的友军（25%概率可能劈到自己，保留自保能力）
-                    const enemies = leijiTargets.filter(p => this.isEnemy(self, p));
-                    const pool = enemies.length > 0 ? enemies : leijiTargets;
-                    // 选 hp 最低者（最大化击杀收益 / 最小化友军误伤）
-                    const sorted = [...pool].sort((a, b) => a.hp - b.hp);
-                    return { used: true, targetId: sorted[0].id };
+                    // 复用公共传导评估函数选择最优目标（避免传导误伤友军）
+                    const aiBrain = e?.aiBrain;
+                    if (!aiBrain) {
+                        // 兜底：无 AI 时用原逻辑（敌人优先 + hp最低）
+                        const enemies = leijiTargets.filter(p => this.isEnemy(self, p));
+                        const pool = enemies.length > 0 ? enemies : leijiTargets;
+                        const sorted = [...pool].sort((a, b) => a.hp - b.hp);
+                        return { used: true, targetId: sorted[0].id };
+                    }
+                    const best = this._selectBestLeijiTarget(self, leijiTargets, aiBrain);
+                    if (!best) return { used: false };
+                    return { used: true, targetId: best.id };
                 }
             });
             if (leijiResp.used && leijiResp.targetId) {
@@ -154,6 +159,12 @@ export class LeijiSkill extends ActiveSkill {
 
     /**
      * 智能 AI 决策
+     *
+     * 重构（2026-07-15）：复用公共传导评估函数预判是否有正收益目标。
+     * - 遍历所有候选目标，用 evaluateChainDamageNetValue 评估传导净收益
+     * - 若所有候选目标的期望净收益 ≤ 0（传导误伤风险大于收益）→ 不发动
+     * - 避免在友军横置多时选横置敌人导致传导误伤
+     *
      * @param {Player} self
      * @param {object} ctx
      * @param {object} env
@@ -161,9 +172,21 @@ export class LeijiSkill extends ActiveSkill {
      */
     aiShouldActivate(self, ctx, env) {
         const e = this.engine;
-        const leijiTargets = e.players.filter(p => !p.isDead && p.id !== self.id);
-        if (leijiTargets.length === 0) return { activate: false, reason: 'no_target' };
-        // 有可作用目标 + 25% 概率黑桃判定 → 净收益正
+        const aiBrain = e?.aiBrain;
+        if (!aiBrain) {
+            // 兜底：无 AI 时维持原逻辑（有目标就发动）
+            const leijiTargets = e.players.filter(p => !p.isDead && p.id !== self.id);
+            if (leijiTargets.length === 0) return { activate: false, reason: 'no_target' };
+            return { activate: true, reason: 'leiji_fallback' };
+        }
+
+        const candidates = e.players.filter(p => !p.isDead && p.id !== self.id);
+        if (candidates.length === 0) return { activate: false, reason: 'no_target' };
+
+        // 用公共函数评估最优目标的期望净收益（含传导风险）
+        const best = this._selectBestLeijiTarget(self, candidates, aiBrain);
+        if (!best) return { activate: false, reason: 'no_profitable_target' };
+
         return { activate: true, reason: 'leiji_smart' };
     }
 
@@ -180,5 +203,89 @@ export class LeijiSkill extends ActiveSkill {
     checkJudgeEffectiveness(judgeCard, resultCard) {
         if (judgeCard?.key !== 'leiji') return null;
         return resultCard?.suit === 'spade';
+    }
+
+    // ==================== 属性伤害传导评估（复用公共基础设施） ====================
+
+    /**
+     * 评估对指定目标使用雷击的期望净收益
+     *
+     * 复用公共基础设施 shared/chain_damage_evaluator.js：
+     * - getEffectiveElementalDamage：防具修正后的实际雷电伤害（白银狮子 -1，藤甲不修正雷电）
+     * - evaluateChainDamageNetValue：铁索连环传导净收益（目标横置时，传导到其他横置角色）
+     *
+     * 评估逻辑：
+     * 1. 计算目标直接受雷电伤害的损失值（敌正友负）
+     * 2. 若目标横置，叠加传导到其他横置角色的净收益
+     * 3. 乘以黑桃判定命中概率（约 25%），得到期望净收益
+     *
+     * @param {Player} source - 雷击拥有者
+     * @param {Player} target - 候选目标
+     * @param {Player[]} candidates - 所有候选目标（用于传导遍历）
+     * @param {object} aiBrain - AI 大脑
+     * @returns {number} 期望净收益（EVU），正数=值得，负数=误伤风险
+     */
+    _evaluateLeijiTargetNetValue(source, target, candidates, aiBrain) {
+        const skillRegistry = this.engine?.skillRegistry;
+        const BASE_THUNDER_DAMAGE = 2;  // 雷击基础雷电伤害2点
+        const HP_VALUE = 2.0;           // 1 HP = 2.0 EVU
+        const LOW_HP_THRESHOLD = 2;
+        const LOW_HP_MULT = 1.5;
+        const HIT_PROBABILITY = 0.25;   // 黑桃判定命中概率约25%（54张牌中黑桃13张）
+
+        // 防具修正后的实际雷电伤害
+        // 雷电伤害：白银狮子 -1（最低0），藤甲不修正（藤甲只对火伤 +1）
+        const effectiveDamage = skillRegistry?.getEffectiveElementalDamage
+            ? skillRegistry.getEffectiveElementalDamage(target, BASE_THUNDER_DAMAGE, 'thunder')
+            : BASE_THUNDER_DAMAGE;
+
+        // 目标直接受伤害的损失值
+        const lowHpMult = target.hp <= LOW_HP_THRESHOLD ? LOW_HP_MULT : 1.0;
+        const directLoss = effectiveDamage * HP_VALUE * lowHpMult;
+        const isEnemy = aiBrain.isEnemy(source, target);
+        let netValue = isEnemy ? directLoss : -directLoss;
+
+        // 铁索连环传导净收益（目标横置时，传导到其他横置角色）
+        if (target.chained && skillRegistry?.evaluateChainDamageNetValue) {
+            const isEnemyFn = (src, tgt) => aiBrain.isEnemy(src, tgt);
+            netValue += skillRegistry.evaluateChainDamageNetValue({
+                source: source,
+                originTarget: target,
+                players: candidates,
+                baseDamage: effectiveDamage,
+                damageType: 'thunder',
+                isEnemyFn: isEnemyFn,
+                hpValue: HP_VALUE,
+                lowHpThreshold: LOW_HP_THRESHOLD,
+                lowHpMult: LOW_HP_MULT
+            });
+        }
+
+        // 考虑25%命中概率（期望值）——判定为黑桃才造成伤害
+        return netValue * HIT_PROBABILITY;
+    }
+
+    /**
+     * 选择雷击最优目标（期望净收益最高者）
+     *
+     * 遍历所有候选目标，用公共传导评估函数计算期望净收益，
+     * 选净收益 >0 且最高者。若所有候选净收益 ≤ 0 返回 null（不发动）。
+     *
+     * @param {Player} source - 雷击拥有者
+     * @param {Player[]} candidates - 候选目标列表
+     * @param {object} aiBrain - AI 大脑
+     * @returns {Player|null} 最优目标，null 表示无正收益目标
+     */
+    _selectBestLeijiTarget(source, candidates, aiBrain) {
+        let bestTarget = null;
+        let bestValue = 0;  // 阈值：净收益必须 >0 才选
+        for (const target of candidates) {
+            const netValue = this._evaluateLeijiTargetNetValue(source, target, candidates, aiBrain);
+            if (netValue > bestValue) {
+                bestValue = netValue;
+                bestTarget = target;
+            }
+        }
+        return bestTarget;
     }
 }

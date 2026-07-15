@@ -139,6 +139,45 @@
         });
     }
 
+    // ===== 铁索连环横置计数辅助（Bug 5，2026-07-15）=====
+    // 复用公共基础设施：shared/chain_damage_evaluator.js 的 countChainedBySide
+    // 优先用 context.allies/context.enemies（AIBrain 注入的真实 Player 对象，含 .chained）；
+    // 未注入时回退到 gameState.players（序列化状态，同样含 .chained/.role）。
+    // 友方横置包含使用者自身（自身横置时同样被属性杀传导）。
+    const CHAIN_DAMAGE_EVALUATOR = (typeof module !== 'undefined' && module.exports)
+        ? require('./chain_damage_evaluator.js')
+        : (typeof window !== 'undefined' && window.CHAIN_DAMAGE_EVALUATOR) || {};
+
+    function countChainedBySide(owner, context, gameState) {
+        if (!owner) return { ally: 0, enemy: 0 };
+        const allies = context?.allies;
+        const enemies = context?.enemies;
+        if (allies && enemies && CHAIN_DAMAGE_EVALUATOR.countChainedBySide) {
+            // 构造合并的 players 数组 + isEnemyFn 回调，委托给公共函数
+            const players = [...allies, ...enemies];
+            const enemyIds = new Set(enemies.map(e => e.id));
+            const isEnemyFn = (src, tgt) => enemyIds.has(tgt.id);
+            return CHAIN_DAMAGE_EVALUATOR.countChainedBySide(owner, players, isEnemyFn);
+        }
+        // 回退：gameState.players + identity 判断
+        const players = gameState?.players;
+        if (!Array.isArray(players)) return { ally: 0, enemy: 0 };
+        const isEnemyFn = (src, tgt) => isEnemy(src, tgt, players);
+        if (CHAIN_DAMAGE_EVALUATOR.countChainedBySide) {
+            return CHAIN_DAMAGE_EVALUATOR.countChainedBySide(owner, players, isEnemyFn);
+        }
+        // 兜底（公共函数未加载时）：原内联实现
+        let ally = 0, enemy = 0;
+        if (owner.chained) ally++;
+        for (const p of players) {
+            if (!p || p.isDead || !p.chained) continue;
+            if (p.id === owner.id) continue;
+            if (isEnemy(owner, p, players)) enemy++;
+            else ally++;
+        }
+        return { ally, enemy };
+    }
+
     /**
      * 目标价值规则表
      *
@@ -398,6 +437,63 @@
                 return hasArmor(target, 'tengjia');
             },
             modifier: () => ({ playBonus: 0.5, reason: 'tiesuo_target_tengjia_enemy' })
+        },
+
+        // ============================================
+        // ===== 属性杀（火杀/雷杀）铁索连环风险规则（Bug 5，2026-07-15）=====
+        // ============================================
+        // 官方规则：属性杀对横置目标造成属性伤害时，伤害沿铁索连环传导给所有横置角色。
+        // 当友方横置多于敌方时，传导伤害更多落在己方身上，对使用者整体为负收益。
+        //
+        // 规则 2（权值反转）：属性杀指向横置目标 + 队友横置数 > 敌人横置数 → 权值反转
+        //   - 复用 invertForTarget 机制：在 evaluateCardImpactForTarget step4 反转 targetView 符号，
+        //     经 _evaluateCardNetValue 阵营反转后，sourceView 由正变负（收益→损失）
+        //   - 属性杀非锦囊，wuxie 不会调用 evaluateCardImpactForTarget，故无无懈副作用
+        //   - 队友横置数严格大于敌人横置数（用户要求"大于"）
+        {
+            id: 'elemental_sha_chain_invert',
+            cardKey: '*',
+            priority: 9,
+            condition: (target, gameState, context) => {
+                const card = context?.card;
+                if (!card || (card.key !== 'huosha' && card.key !== 'leisha')) return false;
+                if (!target || target.chained !== true) return false;
+                const owner = context?.owner;
+                if (!owner) return false;
+                const { ally, enemy } = countChainedBySide(owner, context, gameState);
+                return ally > enemy;
+            },
+            modifier: () => ({ invertForTarget: true, reason: 'elemental_sha_chain_invert' })
+        },
+        // 规则 3（低血队友保护）：属性杀指向横置目标 + 横置队友有 hp≤1 → 适用度 -1.5
+        //   - 传导伤害可能直接击杀低血队友，风险极高，强降权
+        //   - 横置队友包含使用者自身（自身横置且 hp≤1 时同样触发）
+        {
+            id: 'elemental_sha_chain_ally_critical',
+            cardKey: '*',
+            priority: 10,
+            condition: (target, gameState, context) => {
+                const card = context?.card;
+                if (!card || (card.key !== 'huosha' && card.key !== 'leisha')) return false;
+                if (!target || target.chained !== true) return false;
+                const owner = context?.owner;
+                if (!owner) return false;
+                // 检查是否存在 hp≤1 的横置队友（含使用者自身）
+                const allies = context?.allies;
+                if (allies) {
+                    const selfCritical = owner.chained && owner.hp <= 1;
+                    const allyCritical = allies.some(a => !a.isDead && a.chained && a.hp <= 1);
+                    return selfCritical || allyCritical;
+                }
+                // 回退：gameState.players
+                const players = gameState?.players;
+                if (!Array.isArray(players)) return false;
+                return players.some(p =>
+                    !p.isDead && p.chained && p.hp <= 1 &&
+                    (p.id === owner.id || isAlly(owner, p, players))
+                );
+            },
+            modifier: () => ({ playBonus: -1.5, reason: 'elemental_sha_chain_ally_critical' })
         },
 
         // ============================================

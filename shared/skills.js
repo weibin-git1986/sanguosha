@@ -1020,7 +1020,9 @@ const SKILL_DATABASE = {
         heroId: 'chenqun',
         type: SKILL_TYPES.ACTIVE,
         effectCategory: SKILL_EFFECT_CATEGORIES.BUFF_CARD,
-        targetType: SKILL_TARGET_TYPES.ALLY,
+        // 修复（2026-07-14，Bug D）：原 ALLY 与技能实际行为不一致
+        //   定品可对任意已受伤角色发动（含敌人），不限于友军
+        targetType: SKILL_TARGET_TYPES.ANY,
         trigger: 'phaseUse',
         needTarget: true,
         maxUses: null,

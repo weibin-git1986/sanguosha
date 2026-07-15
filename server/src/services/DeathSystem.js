@@ -110,6 +110,10 @@ export class DeathSystem {
             if (target.hp > 0) break;
             if (target.isDead) break;
             if (player.isDead) continue;
+            // 修复（2026-07-14，Bug 3 防御性）：跳过自身濒死但尚未结算的玩家（不跳过自救）
+            //   铁索传导场景：原始目标 hp=0 但濒死结算已提前到传导之前（主修复），
+            //   此处为防御性检查，防止类似场景下濒死角色参与他人救援循环
+            if (player !== target && player.hp <= 0) continue;
 
             const isSelf = player.id === target.id;
 
@@ -433,7 +437,12 @@ export class DeathSystem {
         player.chained = false;
 
         // === 步骤 3：killer.killCount++ ===
-        if (killer) {
+        // 修复（2026-07-14）：原仅 if (killer) 判空，缺少自杀和击杀者已死检查
+        //   与同文件 _executeKillReward（593 行）和 onDeath dispatch（742 行）的检查惯例对齐：
+        //   - killer === player：自杀场景（如铁索连环传导回源致死、火攻自己致死），不应给死者自己 +1
+        //   - killer.isDead：击杀者已死亡（如连环传导先后致死，A 已死后 B 死亡但 killer=A），不应给死人 +1
+        //   官方规则：击杀关系仅在击杀者存活且非自杀时计入；奖罚在 _executeKillReward 已有三重检查
+        if (killer && killer !== player && !killer.isDead) {
             if (!killer.killCount) killer.killCount = 0;
             killer.killCount++;
         }
@@ -441,6 +450,16 @@ export class DeathSystem {
         // === 步骤 4：checkGameEnd（官方第1步：亮身份+检测结束）===
         // 官方规则：角色死亡 → 亮出身份牌 → 检测游戏结束条件
         // 若游戏结束（如主公死亡），不再执行后续行殇/弃牌/奖惩
+        // Bug #8 修复（2026-07-15）：补充"亮出身份牌"日志
+        //   原问题：第 1 步（亮身份+检测游戏结束）未输出亮身份日志，日志中未见"亮出身份牌"记录
+        //   修复：在 checkGameEnd 前输出亮身份日志，复用已有 roleNames 映射（line 407），不硬编码身份名称
+        if (e.gameMode === 'identity' && player.role) {
+            const roleName = roleNames[player.role] || player.role;
+            e.log(`${e.getPlayerLogName(player)} 亮出身份牌：${roleName}`, 'system', {
+                playerId: player.id,
+                role: player.role
+            });
+        }
         const gameEndResult = e.checkGameEnd();
         if (gameEndResult) {
             // 修复（2026-07-13）：原直接 return 跳过 emit('player_death')，导致审计汇总
