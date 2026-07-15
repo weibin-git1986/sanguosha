@@ -1,24 +1,21 @@
 /**
  * BaiyinSkill - 白银狮子（防具装备技能）
  *
- * 技能描述：装备后，失去该装备时若未满血则回复 1 点体力。
- * 技能类型：装备技能（被动，丢失时触发效果）
- * 触发时点：afterEquipLost（装备被丢失后时点）
+ * 技能描述：
+ * 1. 装备后，每次受到伤害时若伤害 > 1，则伤害 -1。
+ * 2. 失去该装备时若未满血则回复 1 点体力。
  *
- * 设计说明（P1 装备技能类化迁移）：
- * - 完美复刻 GameEngine.handleTimingAfterEquipLost 中的白银狮子分支 (GameEngine.js:4842-4846)
- *   旧实现：if (lostCard && lostCard.key === 'baiyin' && player.hp < player.maxHp) { player.hp = ...; }
- * - 通过 EquipmentSkill.isEquipped() 自动过滤（不依赖时点，改为 lostCard.key === 'baiyin' 检查）
- * - 不触发亮将
+ * 技能类型：装备技能（被动）
+ * 触发时点：
+ * - onReceivingDamage（受到伤害时，减伤 1）
+ * - afterEquipLost（装备被丢失后时点，回血 1）
  *
- * 时点设计：
- * - afterEquipLost 时点（已存在，枭姬也在该时点）
- * - 本类只处理"丢白银狮子"分支，与枭姬/其他装备丢失逻辑共存
+ * 设计说明（P1 装备技能类化迁移 + 2026-07-15 减伤效果补全）：
+ * - 减伤效果原先缺失（BaiyinSkill 未重写任何减伤钩子），现已通过 onReceivingDamage 时点补全
+ * - 与藤甲（TengjiaSkill）保持一致，均走 onReceivingDamage 时点修改 ctx.amount
+ * - 青釭剑无视防具：通过 e.ignoreArmorInDamage.has(source.id) 检查
  *
  * AI 决策：装备技能，自动触发，无需 aiShouldActivate
- *
- * 旧实现位置（保留作为兜底，本类通过 SkillRegistry dispatch 替代）：
- * - GameEngine.handleTimingAfterEquipLost 中的白银狮子分支（已在 P1 阶段迁移完成）
  */
 
 import { EquipmentSkill, SKILL_SOURCES, SKILL_TYPES, SKILL_BEHAVIORS } from '../BaseSkill.js';
@@ -30,16 +27,57 @@ export class BaiyinSkill extends EquipmentSkill {
             source: SKILL_SOURCES.EQUIPMENT,
             type: SKILL_TYPES.NORMAL,
             behavior: SKILL_BEHAVIORS.PASSIVE,
-            triggers: ['afterEquipLost']
+            triggers: ['onReceivingDamage', 'afterEquipLost']
         }, engine);
     }
 
     /**
-     * 白银狮子的"已装备"由 lostCard.key 决定（时点语义：丢牌）
-     * 这里返回 true（让时点统一路由过来），具体由 onAfterEquipLost 内部判断 lostCard.key
+     * 白银狮子的"已装备"由 lostCard.key / equipments.armor.key 决定
+     * onReceivingDamage 由 SkillRegistry.dispatchTiming 按装备者分发，已过滤
+     * onAfterEquipLost 内部判断 lostCard.key
      */
     isEquipped(player) {
         return Boolean(player);
+    }
+
+    /**
+     * onReceivingDamage 时点（伤害结算路径）：装备白银狮子 → 伤害 > 1 时减 1
+     * @param {object} ctx - onReceivingDamage 上下文
+     *   关键字段：target, source, amount, type, card
+     * @param {Player} player - 白银狮子装备者（受到伤害的目标）
+     *
+     * 官方规则（用户确认 2026-07-15）：
+     * - 伤害 > 1 时，伤害 -1（不是"减到1"，是"减1"）
+     * - 伤害 = 1 时不减
+     *
+     * 青釭剑无视防具：
+     * - ignoreArmorInDamage 含 source.id 时跳过（与 TengjiaSkill 保持一致）
+     */
+    async onReceivingDamage(ctx, player) {
+        if (!ctx || !player || player.isDead) return;
+        // 仅对白银狮子装备者受到伤害时生效
+        if (ctx.target !== player) return;
+        // 官方规则：伤害 > 1 时才减 1
+        if (ctx.amount <= 1) return;
+
+        const e = this.engine;
+
+        // 青釭剑无视防具（与 TengjiaSkill.onReceivingDamage 保持一致）
+        if (e.ignoreArmorInDamage?.has(ctx.source?.id)) return;
+
+        const originalAmount = ctx.amount;
+        ctx.amount -= 1;
+        e.emit('equip_effect', {
+            playerId: player.id,
+            equip: '白银狮子',
+            message: `白银狮子：伤害从${originalAmount}点减少到${ctx.amount}点`
+        });
+        e.log(`${e.getPlayerLogName(player)} 的【白银狮子】减伤效果：伤害从${originalAmount}点减少到${ctx.amount}点`, 'skill', {
+            playerId: player.id,
+            equip: 'baiyin',
+            originalAmount,
+            newAmount: ctx.amount
+        });
     }
 
     /**
@@ -78,7 +116,7 @@ export const BAIYIN_META = {
     type: SKILL_TYPES.NORMAL,
     behavior: SKILL_BEHAVIORS.PASSIVE,
     targetType: null,
-    triggers: ['afterEquipLost'],
+    triggers: ['onReceivingDamage', 'afterEquipLost'],
     revealBehavior: 'auto',
-    description: '装备后，失去该装备时若未满血则回复 1 点体力。'
+    description: '装备后，每次受到伤害时若伤害 > 1 则伤害 -1；失去该装备时若未满血则回复 1 点体力。'
 };

@@ -142,7 +142,8 @@ export class ShaUseSystem {
             const shanResult = await e.executeShanResponse(target, attacker, shaCard, {
                 shanNeeded,
                 autoDodged: beforeShaCtx.autoDodged,
-                cardColor: additionalData.cardColor
+                cardColor: additionalData.cardColor,
+                ignoreArmor: beforeShaCtx.ignoreArmor
             });
             dodged = shanResult.dodged;
             if (!dodged && shanResult.reason === 'game_ended') {

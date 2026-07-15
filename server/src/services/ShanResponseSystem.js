@@ -43,7 +43,8 @@ export class ShanResponseSystem {
             isAoe = null,
             shanNeeded = 1,
             autoDodged = false,
-            cardColor = null
+            cardColor = null,
+            ignoreArmor = false
         } = options;
 
         if (e.gameState === 'ended') {
@@ -56,7 +57,8 @@ export class ShanResponseSystem {
             card,
             isAoe,
             shanNeeded,
-            cardColor
+            cardColor,
+            ignoreArmor
         };
 
         // ===== 步骤 1：是否可响应 =====

@@ -106,9 +106,9 @@
         if (armor.key === 'tengjia' && damageType === 'fire') {
             damage += 1;
         }
-        // 白银狮子：每次受到伤害时，伤害 -1（最低 0）
-        if (armor.key === 'bailishi') {
-            damage = Math.max(0, damage - 1);
+        // 白银狮子：受到伤害时，若伤害 > 1 则伤害 -1（官方规则 2026-07-15）
+        if (armor.key === 'baiyin') {
+            if (damage > 1) damage -= 1;
         }
         return damage;
     }

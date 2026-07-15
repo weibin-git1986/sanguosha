@@ -992,9 +992,10 @@ class Player {
         }
 
         if (this.equips.armor && this.equips.armor.key === 'baiyin' && amount > 1 && !ignoreArmor) {
-            game.log(`【白银狮子】效果：伤害从${amount}点减少到1点`, 'skill');
+            const originalAmount = amount;
+            amount = amount - 1;
+            game.log(`【白银狮子】效果：伤害从${originalAmount}点减少到${amount}点`, 'skill');
             game.showSkillEffect(this, '白银狮子', { equipKey: '白银狮子' });
-            amount = 1;
         }
 
         this.lastDamageSource = source;

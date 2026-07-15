@@ -57,12 +57,20 @@ export class BaguaSkill extends EquipmentSkill {
 
     /**
      * producingShan 时点：装备八卦阵 → 可判定代替闪
-     * @param {object} ctx - producingShan 上下文 { player, responded, shan, ... }
+     * @param {object} ctx - producingShan 上下文 { player, responded, shan, ignoreArmor, ... }
      * @param {Player} player - 需要出闪的玩家
+     *
+     * 青釭剑无视防具（2026-07-15 修复）：
+     *   - 攻击者装备青釭剑时，ignoreArmor=true 由 ShaUseSystem → ShanResponseSystem 传递
+     *   - 八卦阵是防具技能，应被青釭剑无视，直接跳过不触发判定
+     *   - 与 RenwangSkill/TengjiaSkill 在 beforeShaResolve 时点检查 ignoreArmor 保持一致
      */
     async onProducingShan(ctx, player) {
         if (!ctx || !player || player.isDead) return;
         if (ctx.responded) return;
+
+        // 青釭剑无视防具 → 八卦阵不触发
+        if (ctx.ignoreArmor) return;
 
         const e = this.engine;
 
