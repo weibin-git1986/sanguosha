@@ -119,9 +119,10 @@ export class LuanwuSkill extends LimitedSkill {
                 // 修复（2026-07-14）：传 source: player（贾诩），体力流失致死时击杀者为贾诩
                 //   官方规则：乱武体力流失致死由贾诩负责击杀关系
                 const loseResult = await e.loseHpAsync(p, 1, { silentLog: true, source: player });
-                // 修复（2026-07-09）：loseHpAsync 因 isDead 提前返回时不应输出误导日志
-                // 修复（2026-07-14）：loseHpAsync 在失去体力过程中可能导致目标死亡，需检查 died 字段
-                if (!loseResult.success || loseResult.died) {
+                // 修复（2026-07-17，Bug #2）：仅 !success（isDead/gameEnded 提前返回）才跳过日志
+                //   扣血后致死（died=true）时仍应输出"失去1点体力"日志（确实扣血了）
+                //   原逻辑把 died 也作为 continue 条件，导致致死情况下日志被抑制
+                if (!loseResult.success) {
                     continue;
                 }
                 e.log(`${e.getPlayerLogName(p)} 没有可作用的目标,失去1点体力，剩余体力${loseResult.remainingHp}`, 'damage');
@@ -174,11 +175,10 @@ export class LuanwuSkill extends LimitedSkill {
                 // 修复（2026-07-14）：传 source: player（贾诩），体力流失致死时击杀者为贾诩
                 //   官方规则：乱武体力流失致死由贾诩负责击杀关系
                 const loseResult = await e.loseHpAsync(p, 1, { silentLog: true, source: player });
-                // 修复（2026-07-09）：loseHpAsync 因 isDead 提前返回时不应输出"失去1点体力"误导日志
-                // 原实现：无论 loseResult.success 是否为 true 都输出"失去1点体力，剩余体力X"
-                //   导致死亡玩家仍显示"失去1点体力"（实际未扣血，loseResult.remainingHp 为 undefined）
-                // 修复（2026-07-14）：loseHpAsync 在失去体力过程中可能导致目标死亡，需检查 died 字段
-                if (!loseResult.success || loseResult.died) {
+                // 修复（2026-07-17，Bug #2）：仅 !success（isDead/gameEnded 提前返回）才跳过日志
+                //   扣血后致死（died=true）时仍应输出"失去1点体力"日志（确实扣血了）
+                //   原逻辑把 died 也作为 continue 条件，导致致死情况下日志被抑制
+                if (!loseResult.success) {
                     continue;
                 }
                 e.log(`${e.getPlayerLogName(p)} 无法对 ${e.getPlayerLogName(target)} 使用【杀】,失去1点体力，剩余体力${loseResult.remainingHp}`, 'damage');
@@ -194,7 +194,8 @@ export class LuanwuSkill extends LimitedSkill {
             // - 主公 hp > 2 时（健康）：正常出杀，攻击主公没问题
             if (p.role === 'loyalist' && target.role === 'lord' && target.hp <= 2 && p.hp > target.hp) {
                 const protectResult = await e.loseHpAsync(p, 1, { silentLog: true, source: player });
-                if (!protectResult.success || protectResult.died) {
+                // 修复（2026-07-17，Bug #2）：仅 !success 才跳过日志，died 时仍输出日志
+                if (!protectResult.success) {
                     continue;
                 }
                 e.log(`${e.getPlayerLogName(p)} 忠于主公，选择自残失去1点体力而非攻击主公，剩余体力${protectResult.remainingHp}`, 'skill');

@@ -770,6 +770,128 @@ body {
     box-shadow: 0 0 10px rgba(212, 175, 55, 0.4);
 }
 
+/* ==================== 卡牌状态区分（按需出现交互升级） ==================== */
+
+/* 可出/可选状态 - 金色脉动光晕提示 */
+.hand-card.playable {
+    cursor: pointer;
+    animation: hand-card-playable-glow 2s ease-in-out infinite;
+}
+
+@keyframes hand-card-playable-glow {
+    0%, 100% {
+        box-shadow: 0 0 8px rgba(212, 175, 55, 0.45), 0 4px 8px rgba(0,0,0,0.3);
+    }
+    50% {
+        box-shadow: 0 0 16px rgba(212, 175, 55, 0.75), 0 0 24px rgba(212, 175, 55, 0.25), 0 4px 8px rgba(0,0,0,0.3);
+    }
+}
+
+/* 可出态 hover 增强 */
+.hand-card.playable:hover {
+    transform: translateY(var(--card-hand-hover-offset)) scale(var(--card-hand-hover-scale));
+    box-shadow: 0 20px 40px rgba(0,0,0,0.5), 0 0 20px rgba(212, 175, 55, 0.6);
+    z-index: 5;
+    animation: none;
+}
+
+/* 不可用状态 - 半透明 + 灰度 + 禁止光标 */
+.hand-card.disabled {
+    opacity: 0.4;
+    filter: grayscale(0.6);
+    cursor: not-allowed;
+    pointer-events: auto;
+}
+
+.hand-card.disabled:hover {
+    transform: none;
+    box-shadow: 0 4px 8px rgba(0,0,0,0.3);
+}
+
+/* 模式选中态（手牌框模式下被选中的牌，如仁德/制衡）- 蓝光提示 */
+.hand-card.mode-selected {
+    transform: translateY(var(--card-hand-selected-offset)) scale(var(--card-hand-selected-scale));
+    box-shadow:
+        0 0 20px rgba(52, 152, 219, 0.8),
+        0 0 40px rgba(52, 152, 219, 0.25),
+        0 10px 30px rgba(0,0,0,0.4);
+    z-index: 10;
+}
+
+/* 模式可选态（手牌框模式下可被选入技能的牌）- 绿色微光 */
+.hand-card.mode-selectable {
+    cursor: pointer;
+    box-shadow: 0 0 12px rgba(46, 204, 113, 0.5), 0 4px 8px rgba(0,0,0,0.3);
+    animation: hand-card-mode-selectable-pulse 2.5s ease-in-out infinite;
+}
+
+@keyframes hand-card-mode-selectable-pulse {
+    0%, 100% { box-shadow: 0 0 8px rgba(46, 204, 113, 0.4), 0 4px 8px rgba(0,0,0,0.3); }
+    50% { box-shadow: 0 0 16px rgba(46, 204, 113, 0.7), 0 4px 8px rgba(0,0,0,0.3); }
+}
+
+.hand-card.mode-selectable:hover {
+    transform: translateY(var(--card-hand-hover-offset)) scale(var(--card-hand-hover-scale));
+    z-index: 5;
+    animation: none;
+    box-shadow: 0 20px 40px rgba(0,0,0,0.5), 0 0 20px rgba(46, 204, 113, 0.6);
+}
+
+/* 手牌框模式激活时的容器提示边框 */
+.hand-area.mode-active {
+    border: 2px solid rgba(46, 204, 113, 0.6);
+    box-shadow: 0 -5px 25px rgba(46, 204, 113, 0.2), 0 -5px 20px rgba(0,0,0,0.5);
+}
+
+.hand-area.mode-active.rende-mode {
+    border-color: rgba(231, 76, 60, 0.6);
+    box-shadow: 0 -5px 25px rgba(231, 76, 60, 0.2), 0 -5px 20px rgba(0,0,0,0.5);
+}
+
+.hand-area.mode-active.zhiheng-mode {
+    border-color: rgba(155, 89, 182, 0.6);
+    box-shadow: 0 -5px 25px rgba(155, 89, 182, 0.2), 0 -5px 20px rgba(0,0,0,0.5);
+}
+
+.hand-area.mode-active.zhangba-mode {
+    border-color: rgba(243, 156, 18, 0.6);
+    box-shadow: 0 -5px 25px rgba(243, 156, 18, 0.2), 0 -5px 20px rgba(0,0,0,0.5);
+}
+
+.hand-area.mode-active.discard-mode {
+    border-color: rgba(231, 76, 60, 0.6);
+    box-shadow: 0 -5px 25px rgba(231, 76, 60, 0.2), 0 -5px 20px rgba(0,0,0,0.5);
+}
+
+.hand-area.mode-active.custom-mode {
+    border-color: rgba(52, 152, 219, 0.6);
+    box-shadow: 0 -5px 25px rgba(52, 152, 219, 0.2), 0 -5px 20px rgba(0,0,0,0.5);
+}
+
+/* 装备虚拟卡：在手牌框中显示的装备区卡牌，带角标区分 */
+.hand-card.equip-card-virtual {
+    position: relative;
+}
+
+.equip-virtual-badge {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 18px;
+    height: 18px;
+    background: linear-gradient(135deg, #8B4513, #A0522D);
+    border: 1px solid #FFD700;
+    border-radius: 3px;
+    color: #FFD700;
+    font-size: 10px;
+    font-weight: bold;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 5;
+    text-shadow: 0 0 2px rgba(0,0,0,0.8);
+}
+
 /* ==================== 游戏提示增强 ==================== */
 #game-tip {
     background: linear-gradient(145deg, rgba(26, 15, 8, 0.97), rgba(10, 6, 3, 0.97));

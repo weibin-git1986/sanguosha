@@ -1407,12 +1407,11 @@ class Player {
                         let toDiscard = [];
                         
                         if (!source.isAI) {
-                            const result = await game.askForMultiCardSelect(
-                                '刚烈',
-                                '请选择两张手牌弃置',
-                                source.hand,
-                                2
-                            );
+                            const result = await game.askForHandSelect({
+                                title: '刚烈',
+                                minCount: 2,
+                                maxCount: 2
+                            });
                             if (result.confirmed && result.cards.length === 2) {
                                 toDiscard = result.cards;
                             } else {
@@ -5286,12 +5285,10 @@ class Player {
                 if (useLiuli) {
                     let discardCard;
                     if (!target.isAI) {
-                        const result = await game.askForCardSelect(
-                            '流离',
-                            '请选择要弃置的一张牌（包括手牌和装备牌）',
-                            liuliAllCards ,
-                            []
-                        );
+                        const result = await game.askForHandSelect({
+                            title: '流离',
+                            includeEquips: true
+                        });
                         if (!result.confirmed || !result.card) {
                             useLiuli = false;
                         } else {
@@ -5529,11 +5526,12 @@ class Player {
                                 if (result) {
                                     this.shaCount--;
 
-                                    const selectedSha = await game.askForCardSelect(
-                                        '青龙偃月刀',
-                                        '请选择另一张【杀】继续使用',
-                                        availableShaCards
-                                    );
+                                    const selectedSha = await game.askForHandSelect({
+                                        title: '青龙偃月刀',
+                                        minCount: 1,
+                                        maxCount: 1,
+                                        cardFilter: (c) => availableShaCards.includes(c)
+                                    });
 
                                     if (selectedSha.confirmed && selectedSha.card) {
                                         await this.useCard(selectedSha.card, target);
@@ -5624,12 +5622,11 @@ class Player {
                 if (this.hand.length >= 2) {
                     let useGuanshi = false;
                     if (!this.isAI) {
-                        const result = await game.askForMultiCardSelect(
-                            '贯石斧',
-                            '是否弃置两张牌强制命中？',
-                            this.hand,
-                            2
-                        );
+                        const result = await game.askForHandSelect({
+                            title: '贯石斧',
+                            minCount: 2,
+                            maxCount: 2
+                        });
                         if (result.confirmed && result.cards.length === 2) {
                             useGuanshi = true;
                             for (const c of result.cards) await this.discardCard(c, game, { reason: 'guanshi' });
@@ -5814,11 +5811,12 @@ class Player {
                     if (result) {
                         this.shaCount--;
 
-                        const selectedSha = await game.askForCardSelect(
-                            '青龙偃月刀',
-                            '请选择另一张【杀】继续使用',
-                            availableShaCards
-                        );
+                        const selectedSha = await game.askForHandSelect({
+                            title: '青龙偃月刀',
+                            minCount: 1,
+                            maxCount: 1,
+                            cardFilter: (c) => availableShaCards.includes(c)
+                        });
 
                         if (selectedSha.confirmed && selectedSha.card) {
                             await this.useCard(selectedSha.card, target);
@@ -6090,12 +6088,12 @@ class Player {
             let allAvailableCards = currentResponder._collectAvailableCards('sha');
             
             if (!currentResponder.isAI && allAvailableCards.length > 0) {
-                const result = await game.askForCardSelect(
-                    '决斗',
-                    `请选择一张【杀】来打出${needTwoSha ? '（需要两张）' : ''}`,
-                    allAvailableCards,
-                    []
-                );
+                const result = await game.askForHandSelect({
+                    title: '决斗',
+                    minCount: 1,
+                    maxCount: 1,
+                    cardFilter: (c) => allAvailableCards.includes(c)
+                });
 
                 if (result.confirmed && result.card) {
                     const selectedCard = result.card;
@@ -6122,12 +6120,12 @@ class Player {
                         const remainingCards = currentResponder._collectAvailableCards('sha');
 
                         if (remainingCards.length > 0) {
-                            const result2 = await game.askForCardSelect(
-                                '决斗',
-                                '请选择第二张【杀】',
-                                remainingCards,
-                                []
-                            );
+                            const result2 = await game.askForHandSelect({
+                                title: '决斗',
+                                minCount: 1,
+                                maxCount: 1,
+                                cardFilter: (c) => remainingCards.includes(c)
+                            });
 
                             if (result2.confirmed && result2.card) {
                                 const selectedCard2 = result2.card;
@@ -6298,12 +6296,12 @@ class Player {
             );
 
             if (useHuogong) {
-                const result = await game.askForCardSelect(
-                    '火攻',
-                    `请选择一张${suitNameCN}花色的手牌弃置`,
-                    sameSuitCards,
-                    []
-                );
+                const result = await game.askForHandSelect({
+                    title: '火攻',
+                    minCount: 1,
+                    maxCount: 1,
+                    cardFilter: (c) => sameSuitCards.includes(c)
+                });
 
                 if (result.confirmed && result.card) {
                     selectedCard = result.card;

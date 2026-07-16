@@ -4,10 +4,9 @@
  * 技能描述：锁定技，你使用锦囊牌无距离限制。
  *
  * 技能类型：锁定技（type: 'locked'）
- * 触发方式：纯被动（统一查询接口，不监听时点）
+ * 触发方式：监听 modifyCardRange 时点（设置 noDistanceLimit flag）
  *
  * 设计说明（方案 E：技能类化迁移，第 21 批）：
- * - 通过 getDistanceModifier 统一查询接口实现"锦囊无距离限制"
  * - **官方规则完全对齐**：
  *   - 仅锦囊牌生效（不适用于杀/闪/桃等基本牌）
  *   - 锦囊 = card.type === 'trick' || 'delayTrick' || 在锦囊 cardKey 列表中
@@ -15,17 +14,17 @@
  * - 锁定技永远发动（aiShouldActivate 默认返回 true）
  * - 不需持久化状态
  *
+ * 亮将时机（2026-07-16 双暗将模式）：
+ * - 主动亮将：使用锦囊牌时由 askRevealHiddenSkillsForCardUse 询问
+ * - 暗将状态下 onModifyCardRange 不生效（由 isHidden() 守卫）
+ * - 亮将后通过 onModifyCardRange 设置 noDistanceLimit=true 生效
+ *
  * 旧实现位置（保留作为兜底，本类通过 skillMigration.qicai 开关切换）：
- * - GameEngine.handleTimingModifyCardRange (GameEngine.js:5445-5467, 内联 7 行)
+ * - GameEngine.handleTimingModifyCardRange (GameEngine.js:4460-4471, 已迁移到 dispatchTiming)
  *
  * 双端不一致（详见 MIGRATION_CLIENT_TODO.md）：
  * - 客户端 trigger='distanceLimit'（UI 分类字段）
  * - 元数据已统一为 LOCKED 类型
- *
- * 时点设计（2026-06-12）：
- * - 奇才的功能是"过滤距离"，属于节点过滤
- * - 不挂时点，直接通过 getDistanceModifier 统一接口返回 -Infinity（= 无距离）
- * - GameEngine.handleTimingModifyCardRange 检测 noDistanceLimit=true 后跳过距离检查
  */
 
 import { LockedSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
@@ -36,37 +35,55 @@ export class QicaiSkill extends LockedSkill {
             ...meta,
             source: SKILL_SOURCES.HERO,
             behavior: SKILL_BEHAVIORS.PASSIVE,
-            triggers: []  // 纯被动，用统一查询接口
+            triggers: ['modifyCardRange']  // 监听 modifyCardRange 时点设置 noDistanceLimit
         }, engine);
     }
 
     /**
-     * 距离修正：from 是黄月英时，使用锦囊 → 距离 -Infinity
-     * 完美复刻 官方规则"你使用锦囊牌无距离限制"
+     * modifyCardRange 时点处理：奇才对锦囊牌设置 noDistanceLimit
      *
-     * @param {Player} from - 距离计算起点玩家
-     * @param {Player} to - 距离计算终点玩家
-     * @param {object} ctx - { card, cardKey, ... }
-     * @returns {number} -Infinity 表示无距离限制
+     * 生效条件：
+     *   - 非暗将状态（isHidden()=false，由 askRevealHiddenSkillsForCardUse 在用牌前询问亮将）
+     *   - 当前卡牌为锦囊牌（含延时锦囊）
+     *
+     * 效果：设置 ctx.noDistanceLimit = true，让 getValidTargets 跳过 shunshou/bingliang 的距离检查
+     *
+     * @param {object} ctx - { player, cardKey, card, noDistanceLimit, distanceModifier }
+     * @param {Player} player - 当前玩家
      */
-    getDistanceModifier(from, to, ctx) {
-        if (from.isDead) return 0;
-        if (from.id === to.id) return 0; // 不对自己生效
+    onModifyCardRange(ctx, player) {
+        if (!player || player.isDead) return;
+        // 暗将守卫：未亮将时奇才不生效（符合"时点由技能类自行决定"设计原则）
+        if (this.isHidden()) return;
+        if (!this._isTrickCard(ctx?.card, ctx?.cardKey)) return;
+        ctx.noDistanceLimit = true;
+    }
 
-        // 奇才只对锦囊生效
-        const card = ctx?.card;
-        const cardKey = ctx?.cardKey;
-        if (!card && !cardKey) return 0;
+    /**
+     * 声明奇才在使用锦囊牌时需要询问亮将
+     * 奇才对锦囊牌生效（无距离限制），非锦囊牌不需要亮将
+     *
+     * @param {Object} card - 卡牌对象
+     * @param {string} cardKey - 卡牌 key（可能是 useAs 转化后的）
+     * @returns {boolean}
+     */
+    shouldRevealForCardUse(card, cardKey) {
+        return this._isTrickCard(card, cardKey);
+    }
 
-        const isTrickCard = card?.type === 'trick' ||
-                             card?.type === 'delayTrick' ||
-                             ['guohe', 'shunshou', 'juedou', 'wuzhong', 'huogong',
-                              'jiedao', 'nanman', 'wanjian', 'lebusishu', 'bingliang',
-                              'shandian', 'tiesuo', 'taoyuan', 'wuxie'].includes(cardKey);
-        if (!isTrickCard) return 0;
-
-        // 锦囊牌 → 无距离限制
-        return -Infinity;
+    /**
+     * 判断是否为锦囊牌（含延时锦囊）
+     * 供 onModifyCardRange 和 shouldRevealForCardUse 复用，避免重复判断逻辑
+     *
+     * @param {Object} card - 卡牌对象
+     * @param {string} cardKey - 卡牌 key
+     * @returns {boolean}
+     */
+    _isTrickCard(card, cardKey) {
+        if (card?.type === 'trick' || card?.type === 'delayTrick') return true;
+        return ['guohe', 'shunshou', 'juedou', 'wuzhong', 'huogong',
+                'jiedao', 'nanman', 'wanjian', 'lebusishu', 'bingliang',
+                'shandian', 'tiesuo', 'taoyuan', 'wuxie'].includes(cardKey);
     }
 }
 
@@ -81,8 +98,8 @@ export const QICAI_META = {
     type: 'locked',
     behavior: SKILL_BEHAVIORS.PASSIVE,
     targetType: 'SELF',
-    triggers: [],  // 不监听时点，用 getDistanceModifier 统一查询接口
-    revealBehavior: 'auto',  // 锁定技在使用锦囊时自动亮将
+    triggers: ['modifyCardRange'],  // 监听 modifyCardRange 时点
+    revealBehavior: 'prompt',  // 主动亮将：使用锦囊牌时由 askRevealHiddenSkillsForCardUse 询问
     description: '锁定技，你使用锦囊牌无距离限制。',
     heroId: 'huangyueying'
 };

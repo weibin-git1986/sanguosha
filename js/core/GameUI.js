@@ -1101,9 +1101,9 @@ class GameUI {
         const g = this.game;
         const handArea = document.getElementById('hand-area');
         handArea.innerHTML = '';
-        
+
         if (!g.humanPlayer) return;
-        
+
         let inner = handArea.querySelector('.hand-area-inner');
         if (!inner) {
             inner = document.createElement('div');
@@ -1112,22 +1112,68 @@ class GameUI {
         } else {
             inner.innerHTML = '';
         }
-        
+
+        // 接入 HandAreaModeManager 与 CardPlayabilityChecker
+        const modeManager = g.handAreaModeManager;
+        const isSelectMode = modeManager && modeManager.isSelectMode();
+        const currentPlayer = g.players ? g.players[g.currentPlayerIndex] : null;
+        const isMyPlayPhase = currentPlayer && g.humanPlayer && currentPlayer.id === g.humanPlayer.id &&
+                              g.gameState === 'playing' && g.phase === 'play' && !g._isProcessing;
+        // 计算每张牌的可玩性（仅 normal 模式且自己出牌阶段时才判断 playable/disabled）
+        const playabilityMap = (!isSelectMode && isMyPlayPhase && typeof CardPlayabilityChecker !== 'undefined')
+            ? CardPlayabilityChecker.checkHand(g.humanPlayer.hand, currentPlayer, g)
+            : null;
+
         g.humanPlayer.hand.forEach((card, index) => {
             if (!card) return;
-            
+
             const cardEl = document.createElement('div');
-            
-            const isZhangbaSelected = g.activeSkill && g.activeSkill.type === 'zhangba' && 
-                                      g.zhangbaSelectedCards && g.zhangbaSelectedCards.some(c => c.id === card.id);
-            
-            cardEl.className = `hand-card${isZhangbaSelected ? ' selected' : ''}`;
+
+            // 状态类计算
+            const stateClasses = [];
+            let canClick = true;
+
+            if (isSelectMode && modeManager) {
+                // 选牌模式：使用 mode-selectable / mode-selected
+                if (modeManager.isCardSelected(card)) {
+                    stateClasses.push('mode-selected');
+                } else {
+                    const selectable = modeManager.isCardSelectable(card, g.humanPlayer);
+                    if (selectable === false) {
+                        stateClasses.push('disabled');
+                        canClick = false;
+                    } else {
+                        stateClasses.push('mode-selectable');
+                    }
+                }
+            } else {
+                // normal 模式
+                const isZhangbaSelected = g.activeSkill && g.activeSkill.type === 'zhangba' &&
+                                          g.zhangbaSelectedCards && g.zhangbaSelectedCards.some(c => c.id === card.id);
+                if (isZhangbaSelected) {
+                    stateClasses.push('selected');
+                } else if (g.selectedCard && g.selectedCard.id === card.id) {
+                    stateClasses.push('selected');
+                } else if (playabilityMap) {
+                    const check = playabilityMap.get(card.id);
+                    if (check) {
+                        if (check.playable) {
+                            stateClasses.push('playable');
+                        } else {
+                            stateClasses.push('disabled');
+                            // disabled 仍允许点击以显示原因提示
+                        }
+                    }
+                }
+            }
+
+            cardEl.className = `hand-card${stateClasses.length > 0 ? ' ' + stateClasses.join(' ') : ''}`;
             cardEl.style.pointerEvents = 'auto';
-            cardEl.style.cursor = 'pointer';
-            
+            cardEl.style.cursor = canClick ? 'pointer' : 'not-allowed';
+
             let usageHint = '';
-        const cardData = card.data || CARD_DATABASE[card.key];
-        switch(cardData ? cardData.usageType : null) {
+            const cardData = card.data || CARD_DATABASE[card.key];
+            switch (cardData ? cardData.usageType : null) {
                 case CARD_USAGE_TYPES.SELF:
                     usageHint = '自我使用';
                     break;
@@ -1144,23 +1190,69 @@ class GameUI {
                     usageHint = '延时锦囊';
                     break;
             }
-            
+
+            // disabled 状态附加原因到 title
+            let reasonSuffix = '';
+            if (playabilityMap) {
+                const check = playabilityMap.get(card.id);
+                if (check && !check.playable && check.reason) {
+                    reasonSuffix = `\n⚠ ${check.reason}`;
+                }
+            }
+
             const description = cardData ? cardData.description : '';
-            cardEl.title = `${card.name} [${usageHint}]\n${description}`;
-            
+            cardEl.title = `${card.name} [${usageHint}]\n${description}${reasonSuffix}`;
+
             const cardFrontHtml = g.renderCardFront(card);
             cardEl.innerHTML = cardFrontHtml;
-            
+
             cardEl.onclick = () => g.selectCard(cardEl, card);
             inner.appendChild(cardEl);
         });
-        
+
+        // 选牌模式或丈八蛇矛激活时强制可点击（兼容旧逻辑）
         if (g.activeSkill && g.activeSkill.type === 'zhangba') {
             const allHandCards = inner.querySelectorAll('.hand-card');
             allHandCards.forEach(el => {
                 el.style.pointerEvents = 'auto';
-                el.style.cursor = 'pointer';
-                el.style.opacity = '1';
+            });
+        }
+
+        // 装备虚拟卡渲染：选牌模式且 includeEquips 时，在手牌后追加装备区卡牌
+        if (isSelectMode && modeManager && modeManager.shouldIncludeEquips()) {
+            const equips = modeManager.getSelectableEquips();
+            equips.forEach(({ card, slot }) => {
+                if (!card) return;
+
+                const cardEl = document.createElement('div');
+                const stateClasses = ['equip-card-virtual']; // 装备虚拟卡标识类
+
+                if (modeManager.isEquipSelected(card, slot)) {
+                    stateClasses.push('mode-selected');
+                } else {
+                    stateClasses.push('mode-selectable');
+                }
+
+                cardEl.className = `hand-card${stateClasses.length > 0 ? ' ' + stateClasses.join(' ') : ''}`;
+                cardEl.style.pointerEvents = 'auto';
+                cardEl.style.cursor = 'pointer';
+                // dataset 标记为装备卡，携带 slot 信息
+                cardEl.dataset.zone = 'equip';
+                cardEl.dataset.slot = slot;
+                cardEl.dataset.cardId = card.id;
+
+                const cardData = card.data || (typeof CARD_DATABASE !== 'undefined' ? CARD_DATABASE[card.key] : null);
+                const usageHint = '装备区';
+                const description = cardData ? cardData.description : '';
+                const slotLabels = { weapon: '武器', armor: '防具', horseMinus: '-1马', horsePlus: '+1马' };
+                cardEl.title = `${card.name} [${slotLabels[slot] || '装备'}]\n${description}`;
+
+                const cardFrontHtml = g.renderCardFront(card);
+                cardEl.innerHTML = cardFrontHtml
+                    + '<div class="equip-virtual-badge">装</div>';
+
+                cardEl.onclick = () => g.selectCard(cardEl, card);
+                inner.appendChild(cardEl);
             });
         }
     }

@@ -15,14 +15,21 @@ class NetworkGameMixin {
         this._targetSelectOverlay = null;
     }
 
+    /**
+     * 联机技能目标选择（复用底部统一确定按钮）
+     * 改造说明：
+     *   - 删除浮动按钮 #online-target-confirm-btn / #online-target-skip-btn / #online-target-cancel-btn
+     *   - 复用底部 #btn-confirm（由 ActionButtonManager 状态驱动显隐）
+     *   - 单选场景（maxTargets=1）：showSkillTargets 点击即提交
+     *   - 多选场景（maxTargets>1）：showSkillTargets 点选切换 + confirmAction 触发提交
+     *   - skip 语义简化：onSkip 与 onCancel 行为一致时统一走 onCancel
+     */
     _showPlayerPanelTargetSelect(options) {
         const {
             availableTargets,
             maxTargets = 1,
             title = '选择目标',
             tipMessage = '请选择目标',
-            confirmLabel = '确认',
-            cancelLabel = '取消',
             showSkip = false,
             skipLabel = '跳过',
             timeout = (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30),
@@ -43,182 +50,82 @@ class NetworkGameMixin {
             return;
         }
 
+        // 单目标单候选且无跳过：直接提交
         if (maxTargets === 1 && availableTargets.length === 1 && !showSkip) {
             if (onConfirm) onConfirm([availableTargets[0].id]);
             return;
         }
 
-        const selectedTargetIds = [];
-
-        game.showTip(tipMessage);
+        // 构造提示信息（含跳过提示）
+        const fullTip = showSkip
+            ? `${tipMessage}（可点取消${skipLabel ? `：${skipLabel}` : ''}）`
+            : tipMessage;
+        game.showTip(fullTip);
 
         const targetPlayers = availableTargets.map(t => game.players.find(p => p && p.id === t.id)).filter(p => p);
 
-        game.showSkillTargets(targetPlayers, (clickedPlayer) => {
-            const clickedId = clickedPlayer.id;
-            const idx = selectedTargetIds.indexOf(clickedId);
-            if (idx >= 0) {
-                selectedTargetIds.splice(idx, 1);
-            } else if (selectedTargetIds.length < maxTargets) {
-                selectedTargetIds.push(clickedId);
+        // 存储联机回调（供 confirmAction/cancelAction 在多选模式下触发）
+        // onSkip 与 onCancel 行为一致时统一走 onCancel；若 onSkip 独立存在则优先触发
+        game._skillTargetCallbacks = {
+            onCancel: () => {
+                if (showSkip && onSkip) {
+                    onSkip();
+                } else if (onCancel) {
+                    onCancel();
+                }
             }
-            this._updateTargetSelectInfo(selectedTargetIds, maxTargets, title);
-        });
+        };
 
-        this._createTargetSelectButtons({
-            title,
+        // 使用 showSkillTargets 统一入口
+        // 单选模式（maxTargets=1）：点击即提交，callback(player)
+        // 多选模式（maxTargets>1）：点选切换 + 确定按钮提交，callback(selectedPlayers)
+        game.showSkillTargets(targetPlayers, (result) => {
+            // 单选：result 是单个 player；多选：result 是 selectedPlayers 数组
+            if (maxTargets === 1) {
+                const player = result;
+                if (game._skillTargetCallbacks) {
+                    game._skillTargetCallbacks = null;
+                }
+                if (onConfirm) onConfirm([player.id]);
+            } else {
+                const selectedPlayers = result;
+                if (game._skillTargetCallbacks) {
+                    game._skillTargetCallbacks = null;
+                }
+                if (onConfirm) {
+                    const selectedIds = selectedPlayers.map(p => p.id);
+                    onConfirm(selectedIds);
+                }
+            }
+        }, {
             maxTargets,
-            confirmLabel,
-            cancelLabel,
-            showSkip,
-            skipLabel,
-            selectedTargetIds,
-            onConfirm,
-            onCancel,
-            onSkip
+            onSelectChange: (selectedIds) => {
+                // 更新提示信息显示已选数量
+                if (maxTargets > 1) {
+                    game.showTip(`${title} - 已选择: ${selectedIds.length}/${maxTargets}（点确定提交）`);
+                }
+            }
         });
 
+        // 超时处理
         this._targetSelectTimeout = setTimeout(() => {
+            // 在清理前保存选中状态（clearTargetSelection 会清空 skillTargetSelectedIds）
+            const selectedIdsSnapshot = (game.skillTargetSelectedIds || []).slice();
             this._cleanupPlayerPanelTargetSelect();
-            if (selectedTargetIds.length > 0 && onConfirm) {
-                onConfirm(selectedTargetIds);
+            if (selectedIdsSnapshot.length > 0 && onConfirm) {
+                // 超时且有选中：按提交处理
+                const selectedPlayers = selectedIdsSnapshot
+                    .map(id => game.players.find(p => p && p.id === id))
+                    .filter(p => p);
+                if (maxTargets === 1) {
+                    onConfirm([selectedPlayers[0].id]);
+                } else {
+                    onConfirm(selectedPlayers.map(p => p.id));
+                }
             } else if (onCancel) {
                 onCancel();
             }
         }, (timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30)) * 1000);
-    }
-
-    _updateTargetSelectInfo(selectedTargetIds, maxTargets, title) {
-        const infoEl = document.getElementById('online-target-select-info');
-        if (infoEl) {
-            infoEl.textContent = `${title} - 已选择: ${selectedTargetIds.length}/${maxTargets}`;
-        }
-        const confirmBtn = document.getElementById('online-target-confirm-btn');
-        if (confirmBtn) {
-            confirmBtn.disabled = selectedTargetIds.length === 0;
-            confirmBtn.style.opacity = selectedTargetIds.length > 0 ? '1' : '0.5';
-        }
-
-        const game = this.game;
-        game.players.forEach(player => {
-            if (player.isDead) return;
-            const container = game.getPlayerElement(player);
-            const panel = container ? container.querySelector('.player-panel') : null;
-            if (panel && panel.getAttribute('data-skill-target') === 'true') {
-                if (selectedTargetIds.includes(player.id)) {
-                    panel.classList.add('selected-target');
-                } else {
-                    panel.classList.remove('selected-target');
-                }
-            }
-        });
-    }
-
-    _createTargetSelectButtons(options) {
-        const {
-            title,
-            maxTargets,
-            confirmLabel,
-            cancelLabel,
-            showSkip,
-            skipLabel,
-            selectedTargetIds,
-            onConfirm,
-            onCancel,
-            onSkip
-        } = options;
-
-        this._removeTargetSelectButtons();
-
-        const btnContainer = document.createElement('div');
-        btnContainer.id = 'online-target-select-buttons';
-        btnContainer.style.cssText = `
-            position: fixed;
-            bottom: 140px;
-            left: 50%;
-            transform: translateX(-50%);
-            display: flex;
-            gap: 12px;
-            z-index: 1000;
-            align-items: center;
-        `;
-
-        const infoEl = document.createElement('div');
-        infoEl.id = 'online-target-select-info';
-        infoEl.style.cssText = `
-            color: #ffd700;
-            font-size: 14px;
-            font-weight: bold;
-            text-shadow: 0 0 6px rgba(0,0,0,0.8);
-            white-space: nowrap;
-        `;
-        infoEl.textContent = `${title} - 已选择: 0/${maxTargets}`;
-        btnContainer.appendChild(infoEl);
-
-        const confirmBtn = document.createElement('button');
-        confirmBtn.id = 'online-target-confirm-btn';
-        confirmBtn.textContent = confirmLabel;
-        confirmBtn.style.cssText = `
-            padding: 10px 24px;
-            background: linear-gradient(135deg, #4a3520, #6b4c2a);
-            border: 2px solid #c8a84e;
-            border-radius: 10px;
-            color: #e8d5a3;
-            font-size: 15px;
-            cursor: pointer;
-            opacity: 0.5;
-        `;
-        confirmBtn.disabled = true;
-        confirmBtn.addEventListener('click', () => {
-            this._cleanupPlayerPanelTargetSelect();
-            if (onConfirm) onConfirm(selectedTargetIds);
-        });
-        btnContainer.appendChild(confirmBtn);
-
-        if (showSkip) {
-            const skipBtn = document.createElement('button');
-            skipBtn.id = 'online-target-skip-btn';
-            skipBtn.textContent = skipLabel;
-            skipBtn.style.cssText = `
-                padding: 10px 24px;
-                background: linear-gradient(135deg, #2a5a2a, #3a7a3a);
-                border: 2px solid #6abf6a;
-                border-radius: 10px;
-                color: #d0f0d0;
-                font-size: 15px;
-                cursor: pointer;
-            `;
-            skipBtn.addEventListener('click', () => {
-                this._cleanupPlayerPanelTargetSelect();
-                if (onSkip) onSkip();
-            });
-            btnContainer.appendChild(skipBtn);
-        }
-
-        const cancelBtn = document.createElement('button');
-        cancelBtn.id = 'online-target-cancel-btn';
-        cancelBtn.textContent = cancelLabel;
-        cancelBtn.style.cssText = `
-            padding: 10px 24px;
-            background: linear-gradient(135deg, #333, #555);
-            border: 2px solid #666;
-            border-radius: 10px;
-            color: #999;
-            font-size: 15px;
-            cursor: pointer;
-        `;
-        cancelBtn.addEventListener('click', () => {
-            this._cleanupPlayerPanelTargetSelect();
-            if (onCancel) onCancel();
-        });
-        btnContainer.appendChild(cancelBtn);
-
-        document.body.appendChild(btnContainer);
-    }
-
-    _removeTargetSelectButtons() {
-        const existing = document.getElementById('online-target-select-buttons');
-        if (existing) existing.remove();
     }
 
     _cleanupPlayerPanelTargetSelect() {
@@ -227,7 +134,6 @@ class NetworkGameMixin {
             this._targetSelectTimeout = null;
         }
         this.game.clearTargetSelection();
-        this._removeTargetSelectButtons();
     }
 
     _getSuitSymbol(suit) {
@@ -1117,14 +1023,25 @@ class NetworkGameMixin {
                     hasJijiuOption: data.hasJijiuOption
                 }));
             } else if (responseType === 'jijiu') {
-                // 急救：服务端 askAndPick 二合一选牌（选红色牌 = 决定发动 + 选哪张牌）
-                // 与 guicai/guidao 一致的设计：专用选牌弹窗 + availableCards
+                // 急救：手牌框选牌，按服务端 availableCards 过滤可选红色牌
                 const enrichedCards = (data.availableCards || []).map(ac => GameNetworkAdapter.enrichCard(ac)).filter(c => c);
-                this.game.showOnlineResponseDialog(buildDialogOptions({
+                const availableCardIds = enrichedCards.map(c => c.id);
+                this.game.askForHandSelect({
                     title: '急救',
-                    availableCards: enrichedCards,
-                    dyingPlayerId: data.dyingPlayerId
-                }));
+                    minCount: 1,
+                    maxCount: 1,
+                    cardFilter: (c) => availableCardIds.includes(c.id)
+                }).then(result => {
+                    if (result.confirmed && result.card) {
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('jijiu', null, { cardId: result.card.id });
+                        }
+                    } else {
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('pass', null);
+                        }
+                    }
+                });
             } else if (responseType === 'jiushi') {
                 this.game.showOnlineResponseDialog(buildDialogOptions({
                     title: '濒死自救'
@@ -1363,23 +1280,46 @@ class NetworkGameMixin {
                     message: pdMsg
                 }));
             } else if (responseType === 'guicai') {
-                const effectLabel = judgeEffectName ? `【${judgeEffectName}】` : '';
-                const guicaiMsg = reason || `${effectLabel}判定是否使用【鬼才】替换判定牌？`;
-                this.game.showOnlineResponseDialog(buildDialogOptions({
-                    title: judgeEffectName ? `鬼才 - ${judgeEffectName}判定` : '鬼才',
-                    reason: guicaiMsg,
-                    message: guicaiMsg
-                }));
+                // 鬼才：手牌框选牌（与单机模式统一），选任意一张手牌替换判定牌
+                this.game.askForHandSelect({
+                    title: '鬼才',
+                    minCount: 1,
+                    maxCount: 1,
+                    cardFilter: (c) => true
+                }).then(result => {
+                    if (result.confirmed && result.card) {
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('guicai', null, { cardId: result.card.id });
+                        }
+                    } else {
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('pass', null);
+                        }
+                    }
+                });
             } else if (responseType === 'guidao') {
-                // 鬼道：选牌弹窗（与鬼才一致），传递 availableCards 供客户端展示可选黑色牌
-                const effectLabel = judgeEffectName ? `【${judgeEffectName}】` : '';
-                const guidaoMsg = reason || `${effectLabel}判定是否使用【鬼道】用黑色牌替换判定牌？`;
-                this.game.showOnlineResponseDialog(buildDialogOptions({
-                    title: judgeEffectName ? `鬼道 - ${judgeEffectName}判定` : '鬼道',
-                    reason: guidaoMsg,
-                    message: guidaoMsg,
-                    availableCards: data.availableCards || null
-                }));
+                // 鬼道：手牌框选牌（含装备），按服务端 availableCards 过滤可选黑色牌
+                const availableCards = (data.availableCards || []).map(ac => ac.card || ac);
+                const availableCardIds = availableCards.map(c => c.id);
+                const availableEquips = (data.availableCards || []).filter(ac => ac.zone === 'equip');
+                this.game.askForHandSelect({
+                    title: '鬼道',
+                    minCount: 1,
+                    maxCount: 1,
+                    includeEquips: availableEquips.length > 0,
+                    cardFilter: (c) => availableCardIds.includes(c.id),
+                    equipFilter: (eq, slot) => availableEquips.some(ae => ae.id === eq.id && ae.slot === slot)
+                }).then(result => {
+                    if (result.confirmed && result.card) {
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('guidao', null, { cardId: result.card.id, zone: result.item?.zone, slot: result.item?.slot });
+                        }
+                    } else {
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('pass', null);
+                        }
+                    }
+                });
             } else if (responseType === 'leiji_target') {
                 const { availableTargets } = data;
                 this._handleLeijiTargetResponse(reason, availableTargets, responseTimeout);
@@ -1412,7 +1352,6 @@ class NetworkGameMixin {
                     message: reason || '是否发动【悲歌】弃置一张牌令受伤角色判定？'
                 }));
             } else if (responseType === 'beige_club_discard') {
-                const { availableCardIds, maxDiscard: clubMaxDiscard } = data;
                 const sourcePlayer = this.game.players.find(p => p && p.id === playerId);
                 if (!sourcePlayer) {
                     console.warn('[NetworkGameMixin] beige_club_discard: source player not found');
@@ -1421,12 +1360,14 @@ class NetworkGameMixin {
                     }
                     return;
                 }
+                const isClub = (c) => c && (c.suit?.name === '♣' || c.suit === 'club');
                 const handCards = sourcePlayer.handCards || sourcePlayer.hand || [];
                 const equipCards = sourcePlayer.equips ? Object.values(sourcePlayer.equips).filter(e => e !== null) : [];
-                const allCards = [...handCards, ...equipCards];
-                const availableCards = allCards.filter(c => availableCardIds && availableCardIds.includes(c.id));
-                const actualMax = Math.min(clubMaxDiscard || 2, availableCards.length);
-                if (actualMax <= 0) {
+                const availableClubCount = handCards.filter(isClub).length + equipCards.filter(isClub).length;
+                // 兼容服务端 discardCount / maxDiscard 两种字段名；按实际可弃梅花数封顶，避免 UI 卡死
+                const desiredCount = data.discardCount || data.maxDiscard || 2;
+                const effectiveCount = Math.min(desiredCount, availableClubCount);
+                if (effectiveCount <= 0) {
                     if (this.game.networkAdapter) {
                         this.game.networkAdapter.sendResponse('pass', null);
                     }
@@ -1435,67 +1376,55 @@ class NetworkGameMixin {
                 if (this.game.onlineUI) {
                     this.game.onlineUI.startResponseTimer(responseTimeout);
                 }
-                this.game.openMultiCardSelectDialog(
-                    '悲歌',
-                    reason || '判定为梅花，请选择要弃置的牌',
-                    availableCards,
-                    actualMax,
-                    (result) => {
-                        if (this.game.onlineUI) {
-                            this.game.onlineUI.stopResponseTimer();
+                this.game.askForHandSelect({
+                    title: '悲歌-弃牌',
+                    minCount: effectiveCount,
+                    maxCount: effectiveCount,
+                    includeEquips: true,
+                    cardFilter: isClub,
+                    equipFilter: (eq) => isClub(eq)
+                }).then(result => {
+                    if (this.game.onlineUI) {
+                        this.game.onlineUI.stopResponseTimer();
+                    }
+                    const cards = result.cards || (result.card ? [result.card] : []);
+                    if (result.confirmed && cards.length > 0) {
+                        const selectedIds = cards.map(c => c.id);
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('beige_club_discard', null, { cardIds: selectedIds });
                         }
-                        if (result.confirmed && result.cards && result.cards.length > 0) {
-                            const selectedIds = result.cards.slice(0, actualMax).map(c => c.id);
-                            if (this.game.networkAdapter) {
-                                this.game.networkAdapter.sendResponse('beige_club_discard', null, { cardIds: selectedIds });
-                            }
-                        } else {
-                            if (this.game.networkAdapter) {
-                                this.game.networkAdapter.sendResponse('pass', null);
-                            }
+                    } else {
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('pass', null);
                         }
                     }
-                );
+                });
             } else if (responseType === 'zhiheng_selectCards') {
-                // 制衡：选任意张要弃的牌（手牌+装备），任意张（无 requiredCount）
-                // 服务端 emit 字段：availableCards [{id, suit, rank, name, zone, slot}, ...]
-                const { availableCards } = data;
-                const enrichedCards = (availableCards || []).map(ac => {
-                    const card = GameNetworkAdapter.enrichCard(ac);
-                    if (card && ac.zone) card._zone = ac.zone;
-                    if (card && ac.slot) card._slot = ac.slot;
-                    return card;
-                }).filter(c => c);
-                if (enrichedCards.length === 0) {
-                    if (this.game.networkAdapter) {
-                        this.game.networkAdapter.sendResponse('pass', null);
-                    }
-                    return;
-                }
+                // 制衡：手牌框选任意张牌（手牌+装备），任意张（无 requiredCount）
+                // 注意：askForHandSelect 以 maxCount>1 判定多选模式，这里用 99 表示"不限上限"
                 if (this.game.onlineUI) {
                     this.game.onlineUI.startResponseTimer(responseTimeout);
                 }
-                this.game.openMultiCardSelectDialog(
-                    '制衡',
-                    reason || '请选择要弃置的任意张牌（手牌/装备）',
-                    enrichedCards,
-                    null,
-                    (result) => {
-                        if (this.game.onlineUI) {
-                            this.game.onlineUI.stopResponseTimer();
+                this.game.askForHandSelect({
+                    title: '制衡',
+                    minCount: 1,
+                    maxCount: 99,
+                    includeEquips: true
+                }).then(result => {
+                    if (this.game.onlineUI) {
+                        this.game.onlineUI.stopResponseTimer();
+                    }
+                    if (result.confirmed && result.cards && result.cards.length > 0) {
+                        const selectedIds = result.cards.map(c => c.id);
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('zhiheng_selectCards', null, { cardIds: selectedIds });
                         }
-                        if (result.confirmed && result.cards && result.cards.length > 0) {
-                            const selectedIds = result.cards.map(c => c.id);
-                            if (this.game.networkAdapter) {
-                                this.game.networkAdapter.sendResponse('zhiheng_selectCards', null, { cardIds: selectedIds });
-                            }
-                        } else {
-                            if (this.game.networkAdapter) {
-                                this.game.networkAdapter.sendResponse('pass', null);
-                            }
+                    } else {
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('pass', null);
                         }
                     }
-                );
+                });
             } else if (responseType === 'guanxing_arrange') {
                 // 确保guanxingData已设置，如果没有则从当前数据中获取
                 console.log('[NetworkGameMixin] onResponseRequired: guanxing_arrange, data:', data);
@@ -1721,8 +1650,16 @@ class NetworkGameMixin {
 
         cancelBtn.style.display = 'none';
 
-        if (overlay) overlay.classList.add('active');
-        if (dialog) dialog.classList.add('active');
+        // 正确显示弹窗：移除 hidden class + 重置 style.display
+        // 与 showCardSelectDialog/showYesNoDialog 保持一致的显示方式
+        if (overlay) {
+            overlay.classList.remove('hidden');
+            overlay.style.display = '';
+        }
+        if (dialog) {
+            dialog.classList.remove('hidden');
+            dialog.style.display = '';
+        }
 
         if (timeout) {
             let timeLeft = timeout;
@@ -1813,8 +1750,16 @@ class NetworkGameMixin {
 
         cancelBtn.style.display = 'none';
 
-        if (overlay) overlay.classList.add('active');
-        if (dialog) dialog.classList.add('active');
+        // 正确显示弹窗：移除 hidden class + 重置 style.display
+        // 与 showCardSelectDialog/showYesNoDialog 保持一致的显示方式
+        if (overlay) {
+            overlay.classList.remove('hidden');
+            overlay.style.display = '';
+        }
+        if (dialog) {
+            dialog.classList.remove('hidden');
+            dialog.style.display = '';
+        }
 
         if (timeout) {
             let timeLeft = timeout;
@@ -2128,24 +2073,17 @@ class NetworkGameMixin {
             return;
         }
 
-        const availableCards = allCards.map(c => {
-            const isEquip = equipCards.includes(c);
-            return { card: c, zone: isEquip ? 'equip' : 'hand' };
-        });
-
-        this.showCardSelectDialog({
-            responseType: 'liuli_card',
-            title: '流离 - 选择弃置牌',
-            message: reason || '请选择一张牌弃置（包括手牌和装备牌）',
-            availableCards: availableCards,
-            timeout: timeout,
-            showCardsFaceUp: true,
-            onSelect: (cardId) => {
+        this.game.askForHandSelect({
+            title: '流离',
+            minCount: 1,
+            maxCount: 1,
+            includeEquips: true
+        }).then(result => {
+            if (result.confirmed && result.card) {
                 if (this.game.networkAdapter) {
-                    this.game.networkAdapter.sendResponse('liuli_card', cardId);
+                    this.game.networkAdapter.sendResponse('liuli_card', null, { cardId: result.card.id, slot: result.item?.slot });
                 }
-            },
-            onCancel: () => {
+            } else {
                 if (this.game.networkAdapter) {
                     this.game.networkAdapter.sendResponse('pass', null);
                 }

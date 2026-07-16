@@ -711,6 +711,8 @@ export class SkillRegistry {
             if (instance.source === SKILL_SOURCES.EQUIPMENT) {
                 if (typeof instance.isEquipped === 'function' && !instance.isEquipped(player)) continue;
             }
+            // 暗将守卫（2026-07-16）：未亮将的武将技能不生效
+            if (typeof instance.isHidden === 'function' && instance.isHidden()) continue;
             if (typeof instance.getDamageBonus === 'function') {
                 const bonus = instance.getDamageBonus(player, target, ctx);
                 if (bonus && bonus > 0 && instance.id) ids.push(instance.id);
@@ -730,6 +732,8 @@ export class SkillRegistry {
             if (instance.source === SKILL_SOURCES.EQUIPMENT) {
                 if (typeof instance.isEquipped === 'function' && !instance.isEquipped(player)) continue;
             }
+            // 暗将守卫（2026-07-16）：未亮将的武将技能不生效
+            if (typeof instance.isHidden === 'function' && instance.isHidden()) continue;
             if (typeof instance.getDamageReduction === 'function') {
                 const reduction = instance.getDamageReduction(player, target, ctx);
                 if (reduction && reduction > 0 && instance.id) ids.push(instance.id);
@@ -822,6 +826,8 @@ export class SkillRegistry {
             if (instance.source === SKILL_SOURCES.EQUIPMENT) {
                 if (typeof instance.isEquipped === 'function' && !instance.isEquipped(player)) continue;
             }
+            // 暗将守卫（2026-07-16）：未亮将的武将技能不生效
+            if (typeof instance.isHidden === 'function' && instance.isHidden()) continue;
             if (typeof instance.getDamageBonus === 'function') {
                 total += instance.getDamageBonus(player, target, ctx) || 0;
             }
@@ -840,6 +846,8 @@ export class SkillRegistry {
             if (instance.source === SKILL_SOURCES.EQUIPMENT) {
                 if (typeof instance.isEquipped === 'function' && !instance.isEquipped(player)) continue;
             }
+            // 暗将守卫（2026-07-16）：未亮将的武将技能不生效
+            if (typeof instance.isHidden === 'function' && instance.isHidden()) continue;
             if (typeof instance.getDamageReduction === 'function') {
                 total += instance.getDamageReduction(player, target, ctx) || 0;
             }
@@ -858,6 +866,8 @@ export class SkillRegistry {
             if (instance.source === SKILL_SOURCES.EQUIPMENT) {
                 if (typeof instance.isEquipped === 'function' && !instance.isEquipped(player)) continue;
             }
+            // 暗将守卫（2026-07-16）：未亮将的武将技能不生效
+            if (typeof instance.isHidden === 'function' && instance.isHidden()) continue;
             if (typeof instance.canUseSha === 'function' && !instance.canUseSha(player, target, ctx)) {
                 return false;
             }
@@ -880,6 +890,8 @@ export class SkillRegistry {
             if (instance.source === SKILL_SOURCES.EQUIPMENT) {
                 if (typeof instance.isEquipped === 'function' && !instance.isEquipped(player)) continue;
             }
+            // 暗将守卫（2026-07-16）：未亮将的武将技能不生效
+            if (typeof instance.isHidden === 'function' && instance.isHidden()) continue;
             if (typeof instance.isShaDisabled === 'function' && instance.isShaDisabled(player)) {
                 return true;
             }
@@ -897,6 +909,8 @@ export class SkillRegistry {
             if (instance.source === SKILL_SOURCES.EQUIPMENT) {
                 if (typeof instance.isEquipped === 'function' && !instance.isEquipped(player)) continue;
             }
+            // 暗将守卫（2026-07-16）：未亮将的武将技能不生效
+            if (typeof instance.isHidden === 'function' && instance.isHidden()) continue;
             if (typeof instance.canRespondShan === 'function' && !instance.canRespondShan(player, target, ctx)) {
                 return false;
             }
@@ -915,6 +929,8 @@ export class SkillRegistry {
                     // 装备技能的距离修正需要 from 装备
                     if (typeof instance.isEquipped === 'function' && !instance.isEquipped(from)) continue;
                 }
+                // 暗将守卫（2026-07-16）：未亮将的武将技能不生效（马术/奇才等）
+                if (typeof instance.isHidden === 'function' && instance.isHidden()) continue;
                 if (typeof instance.getDistanceModifier === 'function') {
                     total += instance.getDistanceModifier(from, to, ctx) || 0;
                 }
@@ -926,6 +942,9 @@ export class SkillRegistry {
     /**
      * 聚合 canBeTargetedByCard：任一技能返回 false 即过滤
      * 用于 handleTimingBeforeTargeted 等场景
+     *
+     * 注意（2026-07-16）：暗将守卫让 AI 决策时不预先"知道"隐藏的帷幕/空城/谦逊，
+     * 对方照常可以选中这些玩家；实际选中后由 onBeforeTargeted 时点触发亮将+取消目标
      */
     canBeTargetedByCard(player, cardKey, card, ctx) {
         const instanceMap = this._playerSkills.get(player.id);
@@ -934,6 +953,8 @@ export class SkillRegistry {
             if (instance.source === SKILL_SOURCES.EQUIPMENT) {
                 if (typeof instance.isEquipped === 'function' && !instance.isEquipped(player)) continue;
             }
+            // 暗将守卫（2026-07-16）：未亮将的武将技能不生效（帷幕/空城/谦逊等）
+            if (typeof instance.isHidden === 'function' && instance.isHidden()) continue;
             if (typeof instance.canBeTargetedByCard === 'function' &&
                 !instance.canBeTargetedByCard(player, cardKey, card, ctx)) {
                 return false;
@@ -953,6 +974,8 @@ export class SkillRegistry {
             if (instance.source === SKILL_SOURCES.EQUIPMENT) {
                 if (typeof instance.isEquipped === 'function' && !instance.isEquipped(player)) continue;
             }
+            // 暗将守卫（2026-07-16）：未亮将的武将技能不生效（咆哮等）
+            if (typeof instance.isHidden === 'function' && instance.isHidden()) continue;
             if (typeof instance.getShaUsageLimit === 'function') {
                 const limit = instance.getShaUsageLimit(player, ctx);
                 if (typeof limit === 'number' && limit > max) max = limit;
@@ -972,6 +995,8 @@ export class SkillRegistry {
             if (instance.source === SKILL_SOURCES.EQUIPMENT) {
                 if (typeof instance.isEquipped === 'function' && !instance.isEquipped(user)) continue;
             }
+            // 暗将守卫（2026-07-16）：未亮将的武将技能不生效（无双等）
+            if (typeof instance.isHidden === 'function' && instance.isHidden()) continue;
             if (typeof instance.getRequiredShanCountForSha === 'function') {
                 const count = instance.getRequiredShanCountForSha(user, target, card, ctx);
                 if (typeof count === 'number' && count > max) max = count;
@@ -993,6 +1018,8 @@ export class SkillRegistry {
                 if (instance.source === SKILL_SOURCES.EQUIPMENT) {
                     if (typeof instance.isEquipped === 'function' && !instance.isEquipped(player)) continue;
                 }
+                // 暗将守卫（2026-07-16）：未亮将的武将技能不生效（无双等）
+                if (typeof instance.isHidden === 'function' && instance.isHidden()) continue;
                 if (typeof instance.getRequiredShaCountForJuedou === 'function') {
                     const count = instance.getRequiredShaCountForJuedou(attacker, defender, card, ctx);
                     if (typeof count === 'number' && count > max) max = count;
@@ -1010,6 +1037,8 @@ export class SkillRegistry {
         for (const instanceMap of this._playerSkills.values()) {
             for (const instance of instanceMap.values()) {
                 if (instance.source === SKILL_SOURCES.EQUIPMENT) continue;  // 装备不参与完杀
+                // 暗将守卫（2026-07-16）：未亮将的武将技能不生效（完杀等）
+                if (typeof instance.isHidden === 'function' && instance.isHidden()) continue;
                 if (typeof instance.canRescueWithTao === 'function' &&
                     !instance.canRescueWithTao(player, dyingPlayer, ctx)) {
                     return false;
@@ -1017,6 +1046,45 @@ export class SkillRegistry {
             }
         }
         return true;
+    }
+
+    /**
+     * 聚合查询：玩家在使用指定卡牌时，可主动亮将的暗将技能列表
+     *
+     * 双暗将模式下，部分锁定技（马术/奇才/咆哮）的效果作用于卡牌使用流程早期阶段
+     * （距离检查/次数检查），早于 beforeUseCard 时点，无法通过时点亮将。
+     * 本接口提供统一查询入口，由 GameEngine.askRevealHiddenSkillsForCardUse 调用，
+     * 在 canUseCard 通过后、距离检查前遍历暗将技能，触发亮将询问。
+     *
+     * 设计原则：
+     *   - 纯查询接口（无副作用）
+     *   - 不硬编码技能名，由各技能类通过 shouldRevealForCardUse 钩子自行声明
+     *   - 复用 isHidden() 公共守卫判断暗将状态
+     *
+     * @param {Player} player - 使用卡牌的玩家
+     * @param {Object} card  - 卡牌对象
+     * @param {string} cardKey - 卡牌 key（可能是 useAs 转化后的 key）
+     * @returns {Array<BaseSkill>} 需要询问亮将的技能实例列表
+     */
+    getRevealableSkillsForCardUse(player, card, cardKey) {
+        const result = [];
+        if (!player) return result;
+
+        const instanceMap = this._playerSkills.get(player.id);
+        if (!instanceMap) return result;
+
+        for (const instance of instanceMap.values()) {
+            // 装备技能不走此路径（装备技不暗将）
+            if (instance.source === SKILL_SOURCES.EQUIPMENT) continue;
+            // 必须是暗将状态（已亮将的技能不需要询问）
+            if (typeof instance.isHidden !== 'function' || !instance.isHidden()) continue;
+            // 技能类自行声明是否对此卡牌感兴趣
+            if (typeof instance.shouldRevealForCardUse !== 'function') continue;
+            if (instance.shouldRevealForCardUse(card, cardKey)) {
+                result.push(instance);
+            }
+        }
+        return result;
     }
 
     // ==================== AI 协调入口 ====================

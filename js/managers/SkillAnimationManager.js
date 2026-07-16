@@ -9,21 +9,19 @@ class SkillAnimationManager {
         this.isPlaying = false;
         this.currentAnimation = null;
         this.animationContainer = null;
-        this.targetArrowContainer = null;
-        
-        
+
+
         // 最近播放的动画记录（用于去重）
         this.recentAnimations = new Map();
         this.dedupWindow = (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.DEDUP_WINDOW) || 500;
-        
+
         this.init();
     }
-    
+
     init() {
         this.createAnimationContainer();
-        this.createTargetArrowContainer();
     }
-    
+
     // 创建动画容器
     createAnimationContainer() {
         this.animationContainer = document.createElement('div');
@@ -31,24 +29,7 @@ class SkillAnimationManager {
         this.animationContainer.className = 'skill-animation-container';
         document.body.appendChild(this.animationContainer);
     }
-    
-    // 创建目标箭头容器
-    createTargetArrowContainer() {
-        this.targetArrowContainer = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        this.targetArrowContainer.setAttribute('id', 'skill-target-arrow-container');
-        this.targetArrowContainer.setAttribute('class', 'skill-target-arrow-container');
-        this.targetArrowContainer.style.cssText = `
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            pointer-events: none;
-            z-index: 2500;
-        `;
-        document.body.appendChild(this.targetArrowContainer);
-    }
-    
+
     // ==================== 核心接口方法 ====================
     
     /**
@@ -155,18 +136,20 @@ class SkillAnimationManager {
         
         this.animationContainer.appendChild(animationEl);
         
-        // 显示目标指向箭头
+        // 显示目标指向箭头（委托给统一的 SkillArrowManager，避免重复实现）
         if (options.showTargetArrows && targets && targets.length > 0) {
-            this.drawTargetArrows(source, targets);
+            // 委托给 SkillArrowManager，它负责阵营颜色判断和多目标时差延时
+            if (this.game.skillArrowManager) {
+                this.game.skillArrowManager.playSkillArrow(animation.skillName || '', source, targets);
+            }
         }
-        
+
         // 等待动画完成
         const _activeDuration = (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.ACTIVE_SKILL_DURATION) || 2000;
         await this.waitForAnimation(animationEl, options.duration || _activeDuration);
-        
-        // 清理
+
+        // 清理（箭头由 SkillArrowManager 自行管理生命周期）
         this.cleanupAnimation(animationEl);
-        this.clearTargetArrows();
     }
     
     createActiveSkillElement(animation) {
@@ -318,84 +301,8 @@ class SkillAnimationManager {
         return wrapper;
     }
     
-    // ==================== 目标指向箭头系统 ====================
-    
-    drawTargetArrows(source, targets) {
-        this.clearTargetArrows();
-        
-        const sourceEl = this.game.getPlayerElement(source);
-        if (!sourceEl) return;
-        
-        const sourceRect = sourceEl.getBoundingClientRect();
-        const sourceX = sourceRect.left + sourceRect.width / 2;
-        const sourceY = sourceRect.top + sourceRect.height / 2;
-        
-        targets.forEach((target, index) => {
-            const targetEl = this.game.getPlayerElement(target);
-            if (!targetEl) return;
-            
-            const targetRect = targetEl.getBoundingClientRect();
-            const targetX = targetRect.left + targetRect.width / 2;
-            const targetY = targetRect.top + targetRect.height / 2;
-            
-            this.createArrowLine(sourceX, sourceY, targetX, targetY, index);
-        });
-    }
-    
-    createArrowLine(x1, y1, x2, y2, index) {
-        const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-        line.setAttribute('x1', x1);
-        line.setAttribute('y1', y1);
-        line.setAttribute('x2', x2);
-        line.setAttribute('y2', y2);
-        line.setAttribute('stroke', '#e74c3c');
-        line.setAttribute('stroke-width', '4');
-        line.setAttribute('stroke-dasharray', '10,5');
-        line.setAttribute('opacity', '0.9');
-        line.classList.add('skill-target-arrow');
-        
-        // 添加箭头标记
-        const marker = document.createElementNS('http://www.w3.org/2000/svg', 'marker');
-        marker.setAttribute('id', `arrowhead-${index}`);
-        marker.setAttribute('markerWidth', '10');
-        marker.setAttribute('markerHeight', '7');
-        marker.setAttribute('refX', '9');
-        marker.setAttribute('refY', '3.5');
-        marker.setAttribute('orient', 'auto');
-        
-        const polygon = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
-        polygon.setAttribute('points', '0 0, 10 3.5, 0 7');
-        polygon.setAttribute('fill', '#e74c3c');
-        marker.appendChild(polygon);
-        
-        const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
-        defs.appendChild(marker);
-        this.targetArrowContainer.appendChild(defs);
-        
-        line.setAttribute('marker-end', `url(#arrowhead-${index})`);
-        this.targetArrowContainer.appendChild(line);
-        
-        // 添加动画
-        this.animateArrowLine(line);
-    }
-    
-    animateArrowLine(line) {
-        const length = Math.sqrt(
-            Math.pow(parseFloat(line.getAttribute('x2')) - parseFloat(line.getAttribute('x1')), 2) +
-            Math.pow(parseFloat(line.getAttribute('y2')) - parseFloat(line.getAttribute('y1')), 2)
-        );
-        
-        line.style.strokeDasharray = length;
-        line.style.strokeDashoffset = length;
-        line.style.animation = 'skill-arrow-draw 0.5s ease-out forwards';
-    }
-    
-    clearTargetArrows() {
-        this.targetArrowContainer.innerHTML = '';
-    }
-    
     // ==================== 工具方法 ====================
-    
+
     waitForAnimation(element, duration) {
         return new Promise(resolve => {
             setTimeout(() => {

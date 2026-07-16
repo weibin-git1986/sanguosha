@@ -64,11 +64,16 @@ export class HangshangSkill extends ActiveSkill {
         if (!deadPlayer || !deadPlayer.isDead) return;
 
         // 1. 询问（"可以"语义）
+        // 修复（2026-07-16 Bug #2）：通过 extraEmitData 传递 allCardsToDiscard，
+        //   让 aiShouldActivate 能正确判断死亡角色是否有牌可拿
+        //   根因：onDeath 时点触发时，DeathSystem 步骤5 已清空 deadPlayer.handCards/equipments/judgeCards，
+        //         所有牌已收集到 ctx.allCardsToDiscard。aiShouldActivate 若检查 deadPlayer 牌区会始终得到 0。
         const useHangshang = await e.askSkillUse(self, {
             responseType: 'hangshang',
             skillName: '行殇',
             reason: `${deadPlayer.name} 已死亡，是否发动【行殇】获得其所有牌？`,
-            sourcePlayerId: deadPlayer.id
+            sourcePlayerId: deadPlayer.id,
+            extraEmitData: { allCardsToDiscard: ctx.allCardsToDiscard || [] }
         });
         if (!useHangshang) return;
 
@@ -123,14 +128,24 @@ export class HangshangSkill extends ActiveSkill {
      */
     aiShouldActivate(player, context, gameState) {
         if (player.isDead) return { activate: false, reason: 'dead' };
-        // 修复（2026-07-14）：askSkillUse 构建 context 时用 source 字段（= sourcePlayerId 对应的 Player），
+        // 修复（2026-07-09）：askSkillUse 构建 context 时用 source 字段（= sourcePlayerId 对应的 Player），
         //   未设置 player 字段。行殇场景中 source 就是死亡角色，这里兼容读取。
         const deadPlayer = context?.player || context?.source;
         if (!deadPlayer || deadPlayer.id === player.id) return { activate: false, reason: 'self_death' };
-        // 至少 2 张牌才发动（避免无意义）
-        const cardsCount = (deadPlayer.handCards?.length || 0)
-            + (deadPlayer.equipments ? Object.values(deadPlayer.equipments).filter(e => e !== null).length : 0)
-            + (deadPlayer.judgeCards?.length || 0);
+        // 修复（2026-07-16 Bug #2）：检查 ctx.allCardsToDiscard 而非 deadPlayer 牌区
+        //   根因：onDeath 时点触发时，DeathSystem 步骤5 已清空 deadPlayer.handCards/equipments/judgeCards，
+        //         所有牌已收集到 ctx.allCardsToDiscard。检查 deadPlayer 牌区会始终得到 0，导致行殇永不触发。
+        //   修复：优先检查 context.allCardsToDiscard（权威数据源），回退到 deadPlayer 牌区（兼容人类玩家路径）
+        const allCardsToDiscard = context?.allCardsToDiscard;
+        let cardsCount;
+        if (Array.isArray(allCardsToDiscard) && allCardsToDiscard.length > 0) {
+            cardsCount = allCardsToDiscard.length;
+        } else {
+            // 回退：人类玩家路径或未传递 allCardsToDiscard 时，检查 deadPlayer 牌区
+            cardsCount = (deadPlayer.handCards?.length || 0)
+                + (deadPlayer.equipments ? Object.values(deadPlayer.equipments).filter(e => e !== null).length : 0)
+                + (deadPlayer.judgeCards?.length || 0);
+        }
         if (cardsCount < 2) return { activate: false, reason: 'no_cards' };
         return { activate: true, reason: 'hangshang_smart' };
     }

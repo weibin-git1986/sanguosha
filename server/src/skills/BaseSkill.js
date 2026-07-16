@@ -66,6 +66,17 @@ const isShaCard = __sharedCardKeys.isShaCard || function (card) {
 // 导出供所有服务端模块复用（禁止再硬编码杀清单）
 export { SHA_KEYS, SHA_KEYS_SET, isShaCard };
 
+/**
+ * 有距离限制的卡牌 key 清单（供马术等距离修正技能判断是否需要亮将）
+ * 规则：
+ *   - 杀（含属性杀）：必须在攻击范围内
+ *   - 顺手牵羊：距离必须为 1
+ *   - 兵粮寸断：距离必须为 1
+ *   - 过河拆桥：无距离限制（不在此清单）
+ */
+const DISTANCE_LIMITED_CARDS = Object.freeze([...SHA_KEYS, 'shunshou', 'bingliang']);
+export { DISTANCE_LIMITED_CARDS };
+
 export const SKILL_SOURCES = Object.freeze({
     HERO: 'hero',                    // 武将技能
     EQUIPMENT: 'equipment',          // 装备技能（武器/防具/坐骑）
@@ -208,6 +219,26 @@ export class BaseSkill {
     onDetach(player) {
         delete player.markers[this.id];
         this._owner = null;
+    }
+
+    /**
+     * 检查技能是否处于暗将状态（双暗将模式下未亮将的武将技能不生效）
+     *
+     * 设计原则（2026-07-16 用户硬约束）：
+     * - 未亮将时，武将技能不发挥作用，对方照常可以选择到这些技能拥有者
+     * - 触发亮将之后（如帷幕/空城），对方对他使用的卡牌不会回滚，而是会失去效果进入弃置
+     * - 查询接口（AI 决策用）由 SkillRegistry 统一守卫；时点（实际触发用）由技能类自行决定
+     *
+     * 复用 Player.findSkillByNameOrId 公共辅助函数查询 hidden 状态
+     *
+     * @returns {boolean} true = 技能处于暗将状态（不生效），false = 正常生效
+     */
+    isHidden() {
+        if (!this._owner) return false;
+        if (!this._owner.isDualHeroMode || this._owner.dualHeroSubMode !== 'an') return false;
+        const skill = this._owner.findSkillByNameOrId(this.id);
+        if (!skill || typeof skill === 'string') return false;
+        return !!skill.hidden;
     }
 
     /**
@@ -403,6 +434,28 @@ export class BaseSkill {
      */
     canRescueWithTao(player, dyingPlayer, ctx) {
         return true;
+    }
+
+    /**
+     * 声明本技能在玩家使用指定卡牌时是否需要询问亮将
+     *
+     * 双暗将模式下，部分锁定技（马术/奇才/咆哮等）在暗将状态下不生效，
+     * 但其效果作用于卡牌使用流程的早期阶段（距离检查/次数检查），
+     * 早于 beforeUseCard 时点，无法通过时点亮将。
+     *
+     * 本钩子由 GameEngine.askRevealHiddenSkillsForCardUse 统一入口调用：
+     *   - 在 canUseCard 通过后、距离检查前，遍历玩家暗将状态技能
+     *   - 技能类重写此钩子返回 true 时，触发亮将询问
+     *   - 亮将后 isHidden() 返回 false，后续距离/次数检查中技能自然生效
+     *
+     * 默认返回 false（不触发），子类按需重写。
+     *
+     * @param {Object} card - 卡牌对象
+     * @param {string} cardKey - 卡牌 key（可能是 useAs 转化后的 key）
+     * @returns {boolean} true 表示此卡牌使用时需要询问亮将
+     */
+    shouldRevealForCardUse(card, cardKey) {
+        return false;
     }
 
     // ==================== AI 决策接口（默认实现，子类按需重写） ====================

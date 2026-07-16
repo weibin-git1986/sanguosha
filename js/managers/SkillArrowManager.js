@@ -1,5 +1,10 @@
 // 技能箭头动画管理器
-// 统一管理所有指向性技能的箭头动画显示
+// 统一管理所有指向性技能/卡牌的箭头动画显示
+// 设计原则：
+//   1. 不硬编码技能名白名单 —— 基于 targets 自动显示箭头
+//   2. 阵营颜色由 source/target 关系自动判断（敌红/友绿/己蓝）
+//   3. 多目标时差延时 —— 每个目标箭头按顺序出现，让人一眼看出先后
+//   4. 统一入口 —— 所有箭头动画通过 playSkillArrow / showSkillArrow 调用
 
 class SkillArrowManager {
     constructor(game) {
@@ -7,64 +12,41 @@ class SkillArrowManager {
         this.arrowContainer = null;
         this.activeArrows = new Map();
         this.arrowIdCounter = 0;
-        
-        // 箭头配置
+
+        // 箭头默认配置
         this.config = {
-            // 箭头样式
-            strokeColor: '#e74c3c',
+            strokeColor: '#e74c3c',      // 默认红色（敌人）
             strokeWidth: 4,
             strokeDasharray: '10,5',
             opacity: 0.9,
-            
-            // 动画配置
-            drawDuration: 500,
-            fadeOutDuration: 300,
-            holdDuration: 1500,
-            
-            // 箭头标记大小
+
+            drawDuration: 500,           // 单条箭头绘制时长
+            fadeOutDuration: 300,        // 淡出时长
+            holdDuration: 1500,          // 全部绘制完成后保持时长
+            targetStaggerDelay: 300,     // 多目标时差延时（每个目标间隔）
+
             markerSize: 10,
-            
-            // 高性能模式
             highPerformanceMode: true
         };
-        
-        // 需要显示箭头的技能列表（基于targetType和实际逻辑）
-        this.targetedSkills = {
-            // 主动技 - 指向敌人
-            'jijiang': { targetCount: 1, targetType: 'enemy' },      // 激将
-            'fanjian': { targetCount: 1, targetType: 'enemy' },      // 反间
-            'lijian': { targetCount: 2, targetType: 'enemy' },       // 离间（需要2个男性目标）
-            'tuxi': { targetCount: 'multi', targetType: 'enemy' },   // 突袭（1-2个目标）
-            'kurou': { targetCount: 0, targetType: 'self' },         // 苦肉（对自己）
-            'guose': { targetCount: 1, targetType: 'enemy' },        // 国色
-            'qingnang': { targetCount: 1, targetType: 'ally' },      // 青囊
-            'leiji': { targetCount: 1, targetType: 'enemy' },        // 雷击
-            'jieyin': { targetCount: 1, targetType: 'ally' },        // 结姻
-            'dingpin': { targetCount: 1, targetType: 'ally' },       // 定品
-            'tianyi': { targetCount: 1, targetType: 'enemy' },       // 天义
-            'mieji': { targetCount: 1, targetType: 'enemy' },        // 灭计
-            'juece': { targetCount: 1, targetType: 'enemy' },        // 绝策
-            
-            // 被动技触发时显示
-            'fankui': { targetCount: 1, targetType: 'enemy' },       // 反馈
-            'ganglie': { targetCount: 1, targetType: 'enemy' },      // 刚烈
-            'mengjin': { targetCount: 1, targetType: 'enemy' },      // 猛进
+
+        // 阵营颜色配置（不再按技能名硬编码，按 source/target 关系自动判断）
+        this.factionColors = {
+            enemy: '#e74c3c',   // 红色 - 敌方
+            ally: '#27ae60',    // 绿色 - 友方
+            self: '#3498db'     // 蓝色 - 自己
         };
-        
+
         this.init();
     }
-    
+
     init() {
         this.createArrowContainer();
     }
-    
+
     createArrowContainer() {
-        // 检查是否已存在
-        let container = document.getElementById('skill-arrow-container');
-        if (container) {
-            container.remove();
-        }
-        
+        const existing = document.getElementById('skill-arrow-container');
+        if (existing) existing.remove();
+
         this.arrowContainer = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         this.arrowContainer.setAttribute('id', 'skill-arrow-container');
         this.arrowContainer.setAttribute('class', 'skill-arrow-container');
@@ -79,90 +61,156 @@ class SkillArrowManager {
         `;
         document.body.appendChild(this.arrowContainer);
     }
-    
+
     /**
-     * 显示技能指向箭头
-     * @param {Player} source - 技能发动者
+     * 显示技能/卡牌指向箭头（异步完整版）
+     * @param {Player} source - 发动者
      * @param {Array<Player>|Player} targets - 目标（单个或数组）
      * @param {Object} options - 配置选项
+     * @param {string} [options.strokeColor] - 自定义颜色（不传则按阵营自动判断）
+     * @param {number} [options.targetStaggerDelay] - 多目标时差延时（ms）
      */
     async showSkillArrow(source, targets, options = {}) {
         const config = { ...this.config, ...options };
-        
-        // 标准化目标为数组
+
         const targetArray = Array.isArray(targets) ? targets : [targets];
-        if (targetArray.length === 0) return;
-        
+        // 过滤无效目标和自己对自己（除非明确要求显示自身箭头）
+        const validTargets = targetArray.filter(t => t && t.id !== source.id);
+        if (validTargets.length === 0) return;
+
         const arrowId = `skill-arrow-${++this.arrowIdCounter}`;
-        
-        // 创建箭头组
+
         const arrowGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
         arrowGroup.setAttribute('id', arrowId);
         arrowGroup.setAttribute('class', 'skill-arrow-group');
-        
-        // 创建defs（箭头标记）
-        const defs = this.createArrowMarker(arrowId, config);
-        arrowGroup.appendChild(defs);
-        
-        // 获取源位置
+
         const sourcePos = this.getPlayerCenter(source);
         if (!sourcePos) return;
-        
-        // 为每个目标创建箭头
+
+        // 为每个目标创建箭头（按顺序，带时差延时）
         const arrowLines = [];
-        targetArray.forEach((target, index) => {
+        const staggerDelay = config.targetStaggerDelay || this.config.targetStaggerDelay;
+
+        for (let i = 0; i < validTargets.length; i++) {
+            const target = validTargets[i];
             const targetPos = this.getPlayerCenter(target);
-            if (!targetPos) return;
-            
+            if (!targetPos) continue;
+
+            // 按阵营自动判断颜色（未被 options 覆盖时）
+            const color = options.strokeColor || this.getFactionColor(source, target);
+            const markerId = `${arrowId}-marker-${i}`;
+
+            const defs = this.createArrowMarker(markerId, { ...config, strokeColor: color });
+            arrowGroup.appendChild(defs);
+
             const line = this.createArrowLine(
                 sourcePos.x, sourcePos.y,
                 targetPos.x, targetPos.y,
-                `${arrowId}-marker`,
-                config,
-                index
+                markerId,
+                { ...config, strokeColor: color },
+                i
             );
+            // 初始隐藏，等时差延时后显示
+            line.style.opacity = '0';
             arrowGroup.appendChild(line);
-            arrowLines.push(line);
-        });
-        
+            arrowLines.push({ line, color, length: parseFloat(line.dataset.length) });
+        }
+
         this.arrowContainer.appendChild(arrowGroup);
         this.activeArrows.set(arrowId, { group: arrowGroup, lines: arrowLines });
-        
-        // 播放绘制动画
-        await this.animateArrowDraw(arrowLines, config);
-        
+
+        // 按顺序播放每条箭头的绘制动画（时差延时）
+        await this.animateArrowDrawStaggered(arrowLines, config, staggerDelay);
+
         // 保持显示
         await this.delay(config.holdDuration);
-        
+
         // 淡出并清理
         await this.fadeOutAndRemove(arrowId, config);
-        
+
         return arrowId;
     }
-    
+
+    /**
+     * 根据阵营关系自动判断箭头颜色
+     * @param {Player} source - 发动者
+     * @param {Player} target - 目标
+     * @returns {string} 颜色值
+     */
+    getFactionColor(source, target) {
+        // 同一人 → 蓝色（理论上已在上层过滤）
+        if (source.id === target.id) return this.factionColors.self;
+
+        // 联机模式：基于 localPlayerId 判断敌友
+        if (this.game.isOnlineMode && this.game.localPlayerId) {
+            const isSourceAlly = this.isAlly(source.id, this.game.localPlayerId);
+            const isTargetAlly = this.isAlly(target.id, this.game.localPlayerId);
+            // 目标是友方 → 绿色；目标是敌方 → 红色
+            return isTargetAlly ? this.factionColors.ally : this.factionColors.enemy;
+        }
+
+        // 单机模式：基于身份判断（主公/忠臣一方，反贼一方，内奸独立）
+        return this.getFactionColorByIdentity(source, target);
+    }
+
+    /**
+     * 联机模式阵营判断（基于队伍/身份）
+     */
+    isAlly(playerId1, playerId2) {
+        // 简化判断：同队为友，不同队为敌
+        const p1 = this.game.players.find(p => p && p.id === playerId1);
+        const p2 = this.game.players.find(p => p && p.id === playerId2);
+        if (!p1 || !p2) return false;
+        // 基于身份：主公+忠臣 vs 反贼；内奸独立
+        const lordAllies = ['lord', 'loyalist'];
+        const isP1LordSide = lordAllies.includes(p1.identity);
+        const isP2LordSide = lordAllies.includes(p2.identity);
+        return isP1LordSide === isP2LordSide;
+    }
+
+    /**
+     * 单机模式基于身份判断阵营颜色
+     */
+    getFactionColorByIdentity(source, target) {
+        const humanPlayer = this.game.humanPlayer;
+        if (!humanPlayer) return this.factionColors.enemy;
+
+        // 以人类玩家视角判断 target 是敌是友
+        const lordAllies = ['lord', 'loyalist'];
+        const isTargetLordSide = lordAllies.includes(target.identity);
+        const isHumanLordSide = lordAllies.includes(humanPlayer.identity);
+
+        // 内奸视角：所有人都是"敌人"（红色）
+        if (humanPlayer.identity === 'traitor') {
+            return this.factionColors.enemy;
+        }
+
+        return isTargetLordSide === isHumanLordSide ? this.factionColors.ally : this.factionColors.enemy;
+    }
+
     /**
      * 创建箭头标记
      */
-    createArrowMarker(arrowId, config) {
+    createArrowMarker(markerId, config) {
         const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
-        
+
         const marker = document.createElementNS('http://www.w3.org/2000/svg', 'marker');
-        marker.setAttribute('id', `${arrowId}-marker`);
+        marker.setAttribute('id', markerId);
         marker.setAttribute('markerWidth', config.markerSize);
         marker.setAttribute('markerHeight', config.markerSize * 0.7);
         marker.setAttribute('refX', config.markerSize - 1);
         marker.setAttribute('refY', config.markerSize * 0.35);
         marker.setAttribute('orient', 'auto');
-        
+
         const polygon = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
         polygon.setAttribute('points', `0 0, ${config.markerSize} ${config.markerSize * 0.35}, 0 ${config.markerSize * 0.7}`);
         polygon.setAttribute('fill', config.strokeColor);
         marker.appendChild(polygon);
-        
+
         defs.appendChild(marker);
         return defs;
     }
-    
+
     /**
      * 创建箭头线条
      */
@@ -178,150 +226,120 @@ class SkillArrowManager {
         line.setAttribute('opacity', config.opacity);
         line.setAttribute('marker-end', `url(#${markerId})`);
         line.setAttribute('class', 'skill-arrow-line');
-        line.style.filter = 'drop-shadow(0 0 3px rgba(231, 76, 60, 0.6))';
-        
-        // 计算线条长度用于动画
+        line.style.filter = `drop-shadow(0 0 3px ${this.hexToRgba(config.strokeColor, 0.6)})`;
+
         const length = Math.sqrt(Math.pow(x2 - x1, 2) + Math.pow(y2 - y1, 2));
         line.dataset.length = length;
-        
+
         return line;
     }
-    
+
     /**
-     * 箭头绘制动画
+     * 多目标时差绘制动画
+     * 每个目标的箭头按顺序出现，间隔 staggerDelay ms
      */
-    async animateArrowDraw(lines, config) {
-        lines.forEach((line, index) => {
-            const length = parseFloat(line.dataset.length);
-            line.style.strokeDasharray = length;
-            line.style.strokeDashoffset = length;
-            
-            // 错开多箭头的动画时间
-            setTimeout(() => {
-                line.style.transition = `stroke-dashoffset ${config.drawDuration}ms ease-out`;
-                line.style.strokeDashoffset = '0';
-            }, index * 100);
+    async animateArrowDrawStaggered(arrowLines, config, staggerDelay) {
+        const drawPromises = arrowLines.map((item, index) => {
+            return new Promise(resolve => {
+                setTimeout(() => {
+                    const { line, length } = item;
+                    // 初始隐藏状态 → 准备绘制
+                    line.style.strokeDasharray = length;
+                    line.style.strokeDashoffset = length;
+                    line.style.opacity = config.opacity;
+                    // 触发绘制动画
+                    requestAnimationFrame(() => {
+                        line.style.transition = `stroke-dashoffset ${config.drawDuration}ms ease-out, opacity ${config.drawDuration}ms ease-out`;
+                        line.style.strokeDashoffset = '0';
+                    });
+                    // 等待这条线绘制完成
+                    setTimeout(resolve, config.drawDuration);
+                }, index * staggerDelay);
+            });
         });
-        
-        await this.delay(config.drawDuration + lines.length * 100);
+
+        await Promise.all(drawPromises);
     }
-    
+
     /**
      * 淡出并移除箭头
      */
     async fadeOutAndRemove(arrowId, config) {
         const arrowData = this.activeArrows.get(arrowId);
         if (!arrowData) return;
-        
+
         const { group } = arrowData;
         group.style.transition = `opacity ${config.fadeOutDuration}ms ease-out`;
         group.style.opacity = '0';
-        
+
         await this.delay(config.fadeOutDuration);
-        
+
         if (group.parentNode) {
             group.parentNode.removeChild(group);
         }
         this.activeArrows.delete(arrowId);
     }
-    
+
     /**
      * 获取玩家中心位置
      */
     getPlayerCenter(player) {
         const element = this.game.getPlayerElement(player);
         if (!element) return null;
-        
+
         const rect = element.getBoundingClientRect();
         return {
             x: rect.left + rect.width / 2,
             y: rect.top + rect.height / 2
         };
     }
-    
-    /**
-     * 检查技能是否需要显示箭头
-     */
-    isTargetedSkill(skillName) {
-        const skillId = this.getSkillId(skillName);
-        return this.targetedSkills.hasOwnProperty(skillId);
-    }
-    
-    /**
-     * 获取技能目标配置
-     */
-    getSkillTargetConfig(skillName) {
-        const skillId = this.getSkillId(skillName);
-        return this.targetedSkills[skillId] || null;
-    }
-    
-    /**
-     * 技能名称转ID
-     */
-    getSkillId(skillName) {
-        const nameToId = {
-            '仁德': 'rende', '激将': 'jijiang', '武圣': 'wusheng', '咆哮': 'paoxiao',
-            '龙胆': 'longdan', '奸雄': 'jianxiong', '护驾': 'hujia', '反馈': 'fankui',
-            '鬼才': 'guicai', '制衡': 'zhiheng', '救援': 'jiuyuan', '英姿': 'yingzi',
-            '反间': 'fanjian', '无双': 'wushuang', '离间': 'lijian', '闭月': 'biyue',
-            '观星': 'guanxing', '空城': 'kongcheng', '集智': 'jizhi', '奇才': 'qicai',
-            '马术': 'mashu', '铁骑': 'tieji', '裸衣': 'luoyi', '天妒': 'tiandu',
-            '遗计': 'yiji', '刚烈': 'ganglie', '突袭': 'tuxi', '谦逊': 'qianxun',
-            '连营': 'lianying', '奇袭': 'qixi', '苦肉': 'kurou', '国色': 'guose',
-            '流离': 'liuli', '青囊': 'qingnang', '急救': 'jijiu', '雷击': 'leiji',
-            '鬼道': 'guidao', '黄天': 'huangtian', '乱击': 'luanji', '悲歌': 'beige',
-            '断肠': 'duanchang', '行殇': 'hangshang', '放逐': 'fangzhu', '颂威': 'songwei',
-            '落英': 'luoying', '酒诗': 'jiushi', '天义': 'tianyi',
-            '枭姬': 'xiaoji', '结姻': 'jieyin', '潜袭': 'qianxi',
-            '精策': 'jingce', '定品': 'dingpin', '法恩': 'faen',
-            '连环': 'lianhuan', '涅槃': 'niepan', '完杀': 'wansha',
-            '乱武': 'luanwu', '帷幕': 'weimu', '猛进': 'mengjin',
-            '绝策': 'juece', '灭计': 'mieji', '焚城': 'fencheng'
-        };
-        return nameToId[skillName] || skillName.toLowerCase();
-    }
-    
-    /**
-     * 便捷方法：播放技能箭头动画（立即显示，不等待）
-     */
-    playSkillArrow(skillName, source, targets) {
-        if (!this.isTargetedSkill(skillName)) return;
 
-        const config = this.targetedSkills[this.getSkillId(skillName)];
-
-        // 根据技能类型调整箭头样式
-        const options = {};
-        if (config.targetType === 'ally') {
-            options.strokeColor = '#27ae60'; // 绿色表示友方
-        } else if (config.targetType === 'self') {
-            options.strokeColor = '#3498db'; // 蓝色表示自己
-        }
+    /**
+     * 便捷方法：播放技能/卡牌箭头动画（立即显示，不等待完成）
+     * 不再检查白名单，只要有 targets 就显示
+     * @param {string} skillName - 技能/卡牌名称（用于日志，不影响是否显示）
+     * @param {Player} source - 发动者
+     * @param {Array<Player>|Player} targets - 目标
+     * @param {Object} [options] - 额外配置
+     */
+    playSkillArrow(skillName, source, targets, options = {}) {
+        if (!source || !targets) return;
 
         // 立即开始显示，不等待完成
         this.showSkillArrow(source, targets, options).catch(error => {
-            console.error('Skill arrow animation error:', error);
+            console.error('[SkillArrowManager] 箭头动画错误:', error);
         });
     }
-    
+
     /**
      * 清除所有箭头
      */
     clearAllArrows() {
-        this.activeArrows.forEach((data, arrowId) => {
-            if (data.group.parentNode) {
+        this.activeArrows.forEach((data) => {
+            if (data.group && data.group.parentNode) {
                 data.group.parentNode.removeChild(data.group);
             }
         });
         this.activeArrows.clear();
     }
-    
+
     /**
      * 更新配置
      */
     updateConfig(newConfig) {
         this.config = { ...this.config, ...newConfig };
     }
-    
+
+    /**
+     * hex 颜色转 rgba
+     */
+    hexToRgba(hex, alpha) {
+        const r = parseInt(hex.slice(1, 3), 16);
+        const g = parseInt(hex.slice(3, 5), 16);
+        const b = parseInt(hex.slice(5, 7), 16);
+        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    }
+
     /**
      * 延迟工具方法
      */

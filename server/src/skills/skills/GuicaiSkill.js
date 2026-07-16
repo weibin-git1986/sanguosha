@@ -74,6 +74,16 @@ export class GuicaiSkill extends ActiveSkill {
         const { player, judgeCard, resultCard } = ctx;
         if (!player || !judgeCard || !resultCard) return null;
 
+        // 修复（2026-07-16 Bug #6）：同一玩家同时拥有鬼才和鬼道时，避免重复改判
+        //   根因：dispatchTiming 对同一玩家的多个技能依次调用，ctx.resultCard 未被更新，
+        //         导致第二个技能操作的 resultCard 是旧值，且 JudgeSystem for 循环 break 导致
+        //         只取第一个结果，第二个技能消耗了手牌但结果被忽略。
+        //   修复：检查 ctx.judgeReplacedBy（由前一个改判技能设置），若已被其他技能改判则不发动。
+        //   官方规则：每次判定只有一次改判机会，玩家只能选择发动其中一个。
+        if (ctx.judgeReplacedBy && ctx.judgeReplacedBy !== self.id) {
+            return null;
+        }
+
         // 1. 检查手牌（鬼才限手牌）
         if (!self.handCards || self.handCards.length === 0) return null;
 
@@ -154,6 +164,10 @@ export class GuicaiSkill extends ActiveSkill {
             originalCard: (e.judgeSystem?._toJSON ? e.judgeSystem._toJSON(resultCard) : resultCard),
             newCard: (replaceCard.toJSON ? replaceCard.toJSON() : replaceCard)
         });
+
+        // 修复（2026-07-16 Bug #6）：改判成功后更新 ctx，防止同玩家其他改判技能重复发动
+        ctx.judgeReplacedBy = self.id;
+        ctx.resultCard = replaceCard;
 
         return { card: replaceCard, replaced: true, replacedCard: resultCard };
     }

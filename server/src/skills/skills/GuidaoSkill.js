@@ -1,7 +1,7 @@
 /**
  * GuidaoSkill - 鬼道（张角）
  *
- * 技能描述：当一名角色的判定牌生效前，你可以用一张黑色牌代替之。
+ * 技能描述：当一名角色的判定牌生效前，你可以打出一张黑色牌替换之。
  * 技能类型：主动技（判定前可发动）
  * 触发时点：judgeOn（判定进行时 = 抽完判定牌后、改判生效前）
  *
@@ -9,9 +9,9 @@
  * - 完美复刻 JudgeSystem.performJudge 中的鬼道分支 (JudgeSystem.js:178-253)
  * - **黑色牌（手牌+装备区）**：支持手牌+装备区黑色牌（用户决定 2026-06-10）
  * - **任意角色判定**：可对任意角色的判定牌发动
- * - **关键修复**：鬼道是"替换"机制 — 获得"被换下的判定牌"（官方解释对齐 2026-06-10）
- *   - 与"鬼才"（代替）不同：鬼才作废原判定牌，鬼道**张角获得被换下的判定牌**
- *   - 例如：原判定牌 A → 鬼才改成判定牌 B → 鬼道用 C 替换 → 张角**获得 B**（鬼才的牌），C 生效
+ * - **"替换之"机制**：打出新牌代替旧判定牌，被换下的原判定牌被张角拿回手里
+ *   - 官方规则对齐（2026-07-16 用户确认）："替换之"= 新牌代替旧牌 + 旧牌拿回手里
+ *   - 与鬼才"代替"不同：鬼才作废原判定牌（进弃牌堆），鬼道获得原判定牌（拿回手里）
  *
  * 时点设计：
  * - 用 judgeOn（判定进行时）
@@ -67,6 +67,16 @@ export class GuidaoSkill extends ActiveSkill {
         const e = this.engine;
         const { player, judgeCard, resultCard } = ctx;
         if (!player || !judgeCard || !resultCard) return null;
+
+        // 修复（2026-07-16 Bug #6）：同一玩家同时拥有鬼才和鬼道时，避免重复改判
+        //   根因：dispatchTiming 对同一玩家的多个技能依次调用，ctx.resultCard 未被更新，
+        //         导致第二个技能操作的 resultCard 是旧值，且 JudgeSystem for 循环 break 导致
+        //         只取第一个结果，第二个技能消耗了手牌但结果被忽略。
+        //   修复：检查 ctx.judgeReplacedBy（由前一个改判技能设置），若已被其他技能改判则不发动。
+        //   官方规则：每次判定只有一次改判机会，玩家只能选择发动其中一个。
+        if (ctx.judgeReplacedBy && ctx.judgeReplacedBy !== self.id) {
+            return null;
+        }
 
         // 1. 收集可用黑色牌（手牌 + 装备区）
         const handBlackCards = (self.handCards || []).filter(c => c.suit === 'spade' || c.suit === 'club');
@@ -157,6 +167,10 @@ export class GuidaoSkill extends ActiveSkill {
             newCard: (replaceCard.toJSON ? replaceCard.toJSON() : replaceCard)
         });
 
+        // 修复（2026-07-16 Bug #6）：改判成功后更新 ctx，防止同玩家其他改判技能重复发动
+        ctx.judgeReplacedBy = self.id;
+        ctx.resultCard = replaceCard;
+
         // 6. 判断是否装备区 + 移除牌（手牌 or 装备区）
         const isEquipCard = Object.values(self.equipments || {}).includes(replaceCard);
         if (isEquipCard) {
@@ -167,10 +181,10 @@ export class GuidaoSkill extends ActiveSkill {
             self.handCards = self.handCards.filter(c => c.id !== replaceCard.id);
         }
 
-        // 7. **关键修复（官方解释对齐 2026-06-10）**：
-        //    鬼道是"替换"机制 — 张角获得"被换下的判定牌"（resultCard）
-        //    与鬼才的"代替"（原判定牌进入弃牌堆）不同
-        // 走统一入口 gainCardsToHandAsync 触发 5 个新时点（cardTransfer_before/cardGain_* / handCardsChanged）
+        // 7. 鬼道"替换之"机制：被换下的原判定牌被张角拿回手里
+        //    官方规则对齐（2026-07-16 用户确认）："替换之"表示打出新牌代替旧判定牌，
+        //    旧判定牌被拿回手里（而非进入弃牌堆）
+        //    走统一入口 gainCardsToHandAsync 触发完整时点（cardTransfer_before/cardGain_* / handCardsChanged）
         await e.gainCardsToHandAsync(self, [resultCard], {
             reason: 'judge_replacement',
             source: 'judge',
@@ -313,5 +327,5 @@ export const GUIDAO_META = {
     targetType: null,
     triggers: ['judgeOn'],  // 判定进行时时点
     revealBehavior: 'auto',
-    description: '当一名角色的判定牌生效前，你可以用一张黑色牌或【闪电】代替之。'
+    description: '当一名角色的判定牌生效前，你可以打出一张黑色牌替换之。'
 };

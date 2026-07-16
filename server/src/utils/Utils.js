@@ -200,6 +200,11 @@ export const Utils = {
                     const skill = player.skills?.find(s =>
                         s && (s.id === skillId || s.name === skillId)
                     );
+                    // 修复（2026-07-17，Bug #1 方案 B）：暗将守卫防御层
+                    //   即使 marker 因时点路径未加守卫而被设置，显示层也应跳过暗将技能，
+                    //   避免泄露暗将状态给观察者（违反双暗将规则）。
+                    //   注：此为防御层，根治方案在技能类本身（见 PaoxiaoSkill 2026-07-17 修正）。
+                    if (skill?.hidden) continue;
                     statusTags.push(skill?.name || skillId);
                 }
             }

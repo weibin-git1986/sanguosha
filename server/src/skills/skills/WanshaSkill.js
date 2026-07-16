@@ -4,31 +4,30 @@
  * 技能描述：锁定技，除你以外，只有处于濒死状态的角色才能使用【桃】。
  *
  * 技能类型：锁定技（type: 'locked'）
- * 触发方式：turnStartOn 时点（2026-06-11 修正：原 playPhaseBegin 错，应为回合开始时）
+ * 触发方式：onDying 时点（自己回合内有人濒死时亮将）
  *
  * 设计说明（方案 E：技能类化迁移，第 12 批锁定技）：
- * - turnStartOn 标记 `player.markers.wansha.active = true`（本回合完杀激活）
- * - turnEndAfter 清理 markers.wansha（避免跨回合状态泄露）
- * - canRescueWithTao 查**所有玩家**的 markers.wansha.active（不依赖 ctx.wanshaOwner）
  * - **官方规则完全对齐**：
  *   - 完杀生效时：除自己以外的角色
  *   - 只能用桃的情况：濒死角色本人
  *   - 第三方（既不是自己，也不是濒死角色）不能用桃救人
- * - **修复 v2:84 P1 bug**：旧实现"currentPlayer===player"守卫多余（完杀是技能不是回合内行动）
  * - 锁定技永远发动（aiShouldActivate 默认返回 true）
+ *
+ * 亮将时机（2026-07-16 双暗将模式）：
+ * - 主动亮将：自己回合内有人濒死时通过 onDying 时点触发
+ * - 非自己回合不亮将（完杀仅在自己回合生效）
+ * - 暗将状态下 canRescueWithTao 返回 true（不阻止救援，由 SkillRegistry 聚合接口 isHidden 守卫统一处理）
+ * - 亮将后 canRescueWithTao 返回 false（阻止第三方桃救援）
  *
  * 旧实现位置（保留作为兜底，本类通过 skillMigration.wansha 开关切换）：
  * - GameEngine.rescueDyingAsync (GameEngine.js:2851-2863) wanshaActive 判断
  * - SkillExecutor.executeWansha (SkillExecutor.js:2412-2424, 已死代码)
  *
- * 双端不一致（详见 MIGRATION_CLIENT_TODO.md）：
- * - 客户端 trigger='phaseUse'（UI 分类字段），无 effectCategory
- * - 元数据已统一为 LOCKED 类型
- *
- * ⭐ 2026-06-11 修正：原 design 使用 ctx.wanshaOwner 协议 + 无时点
- *   - 错 1：完杀是回合开始时激活，不是出牌阶段开始时
- *   - 错 2：ctx.wanshaOwner 是外部依赖，调用方忘传就失效
- *   - 修正：turnStartOn + markers.wansha.active + SkillRegistry 扫描所有 markers
+ * ⭐ 2026-07-16 修正：移除 turnStartOn + markers.wansha 机制
+ *   - 原设计：turnStartOn 标记 markers.wansha.active，canRescueWithTao 扫描 markers
+ *   - 问题：暗将状态下 onTurnStartOn 的 isHidden 守卫阻止 marker 设置，导致死锁
+ *   - 修正：改为 onDying 时点亮将，canRescueWithTao 直接检查 isHidden + 回合判断
+ *   - 优势：亮将时机与技能效果直接相关（濒死时），无需跨回合状态
  */
 
 import { LockedSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
@@ -39,38 +38,55 @@ export class WanshaSkill extends LockedSkill {
             ...meta,
             source: SKILL_SOURCES.HERO,
             behavior: SKILL_BEHAVIORS.PASSIVE,
-            triggers: ['turnStartOn']  // 2026-06-11 修正：回合开始时激活
+            triggers: ['onDying']  // 自己回合内有人濒死时亮将
         }, engine);
     }
 
     /**
-     * 回合开始时点：标记本回合完杀激活
-     * @param {object} ctx - turnStartOn 上下文
-     * @param {Player} player - 当前回合玩家
+     * onDying 时点处理：自己回合内有人濒死时触发亮将
+     *
+     * 生效条件：
+     *   - 当前回合是完杀拥有者的回合
+     *   - 技能处于暗将状态
+     *
+     * 注意：onDying 时点的 player 是濒死角色，不一定是完杀拥有者
+     * 完杀拥有者通过 this._owner 获取，回合判断通过 this.engine.currentPlayer
+     *
+     * 方法名约定：timing='onDying' 以 'on' 开头，_timingToMethodName 直接返回 'onDying'
+     *
+     * @param {object} ctx - { player, source }（player 是濒死角色）
+     * @param {Player} player - 濒死角色（不使用，仅满足签名约定）
      */
-    onTurnStartOn(ctx, player) {
-        if (!player || player.isDead) return;
-        if (!player.markers.wansha) {
-            player.markers.wansha = { active: true, owner: player.id };
-        } else {
-            player.markers.wansha.active = true;
-            player.markers.wansha.owner = player.id;
-        }
+    onDying(ctx, player) {
+        if (!this.engine) return;
+        // 仅在自己回合内有人濒死时亮将
+        const currentPlayer = this.engine.getCurrentPlayer?.() || this.engine.players?.[this.engine.currentPlayerIndex];
+        if (!currentPlayer || currentPlayer.id !== this._owner?.id) return;
+        if (!this.isHidden()) return;
+        // 触发亮将
+        this._revealForDying();
     }
 
     /**
-     * 回合结束后清理（避免跨回合状态泄露）
-     * @param {object} ctx - turnEndAfter 上下文
-     * @param {Player} player - 当前回合玩家
+     * 濒死时的亮将逻辑
+     * 复用 checkAndRevealForSkill 公共入口
      */
-    onTurnEndAfter(ctx, player) {
-        if (!player || !player.markers.wansha) return;
-        player.markers.wansha.active = false;
+    _revealForDying() {
+        if (!this.engine) return;
+        this.engine.checkAndRevealForSkill(this._owner, 'wansha', '自己回合内有人濒死时亮将');
     }
 
     /**
      * 濒死状态时该玩家能否用【桃】救援濒死角色
      * 完美复刻 官方规则"除你以外，只有处于濒死状态的角色才能使用【桃】"
+     *
+     * 亮将后生效逻辑：
+     *   - 完杀拥有者自己 → 允许
+     *   - 濒死角色自己 → 允许
+     *   - 第三方救人 → 阻止
+     *
+     * 暗将状态下返回 true（不阻止救援），亮将后返回 false（阻止第三方）
+     * 暗将守卫已由 SkillRegistry.canRescueWithTao 统一处理（2026-07-16）
      *
      * @param {Player} player - 当前被询问使用桃的玩家
      * @param {Player} dyingPlayer - 濒死状态的角色
@@ -78,29 +94,12 @@ export class WanshaSkill extends LockedSkill {
      * @returns {boolean} true = 可以使用桃
      */
     canRescueWithTao(player, dyingPlayer, ctx) {
-        // 默认允许救援
-        // 完杀的限制仅当"场上有人完杀激活 + 不是完杀者本人 + 不是濒死角色"时生效
-        const wanshaOwner = this._findWanshaOwner();
-        if (!wanshaOwner) return true;
-        if (wanshaOwner.isDead) return true;  // 完杀者已死 → 无效
-        if (player.id === wanshaOwner.id) return true;  // 完杀者自己 → 允许
-        if (player.id === dyingPlayer.id) return true;  // 濒死者自己 → 允许
+        // 完杀拥有者自己 → 允许
+        if (player.id === this._owner?.id) return true;
+        // 濒死角色自己 → 允许
+        if (player.id === dyingPlayer.id) return true;
         // 第三方救人 → 阻止
         return false;
-    }
-
-    /**
-     * 查找当前场上激活完杀的玩家
-     * 扫描所有 player.markers.wansha.active = true 的玩家
-     */
-    _findWanshaOwner() {
-        const players = this.engine?.players || [];
-        for (const p of players) {
-            if (p.markers?.wansha?.active) {
-                return p;
-            }
-        }
-        return null;
     }
 }
 
@@ -115,7 +114,7 @@ export const WANSHA_META = {
     type: 'locked',
     behavior: SKILL_BEHAVIORS.PASSIVE,
     targetType: 'SELF',
-    triggers: ['turnStartOn'],  // 2026-06-11 修正：回合开始时激活
-    revealBehavior: 'auto',  // 锁定技在濒死时自动亮将
+    triggers: ['onDying'],  // 自己回合内有人濒死时亮将
+    revealBehavior: 'prompt',  // 主动亮将：濒死时由 onDying 时点触发
     description: '锁定技，除你以外，只有处于濒死状态的角色才能使用【桃】。'
 };

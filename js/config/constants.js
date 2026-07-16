@@ -30,6 +30,15 @@ const CARD_USAGE_TYPES = {
     DELAY: 'delay'
 };
 
+// 指向性卡牌 key 列表（使用时需要显示指向箭头的卡牌）
+// 包括：杀类（4 种）、单目标锦囊、AOE 锦囊
+const TARGETED_CARD_KEYS = [
+    'sha', 'huosha', 'leisha', 'bing_sha',  // 杀类
+    'juedou', 'huogong', 'jiedao', 'tiesuo', // 单目标即时锦囊
+    'shunshou', 'guohe',                      // 顺手牵羊/过河拆桥
+    'nanman', 'wanjian', 'taoyuan', 'wugu'    // AOE 锦囊
+];
+
 const CARD_EFFECT_CATEGORIES = {
     DIRECT_DAMAGE: 'direct_damage',
     ELEMENTAL_DAMAGE: 'elemental_damage',
@@ -236,14 +245,15 @@ function getElementName(element) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { 
-        CONFIG, 
-        SUITS, 
-        RANKS, 
-        CARD_TYPES, 
-        CARD_USAGE_TYPES, 
+    module.exports = {
+        CONFIG,
+        SUITS,
+        RANKS,
+        CARD_TYPES,
+        CARD_USAGE_TYPES,
         CARD_EFFECT_CATEGORIES,
         CARD_TARGET_TYPES,
+        TARGETED_CARD_KEYS,
         GAME_CONSTANTS,
         HERO_STATUS,
         HERO_SLOT,

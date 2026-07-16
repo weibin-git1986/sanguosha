@@ -12176,6 +12176,12 @@ class Game {
                     const duration = isTrick ? 1200 : 800;
                     this.animateCardFly(enrichedCard, playerEl, null, duration, targetPlayers, player);
                 }
+
+                // 指向性卡牌补充技能指向箭头（复用 showSkillEffect 统一入口）
+                // 覆盖：杀/火杀/雷杀/冰杀、决斗、火攻、借刀杀人、铁索连环、顺手牵羊、过河拆桥、南蛮、万箭、桃园、五谷
+                if (typeof TARGETED_CARD_KEYS !== 'undefined' && TARGETED_CARD_KEYS.includes(effectiveKey) && targetPlayers.length > 0) {
+                    this.showSkillEffect(player, cardName, { targets: targetPlayers, animationType: 'active' });
+                }
             }
         }
         

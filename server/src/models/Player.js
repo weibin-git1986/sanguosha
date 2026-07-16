@@ -297,13 +297,23 @@ export class Player {
         return false;
     }
 
-    hasSkill(skillId) {
-        return this.skills.some(s => {
-            if (typeof s === 'string') {
-                return s === skillId;
-            }
-            return s.id === skillId || s.name === skillId;
+    /**
+     * 按技能名或 ID 查找玩家技能对象（公共辅助函数，统一匹配逻辑）
+     * 兼容 skillId（英文 ID 如 'tianyi'）和 name（中文如 '天义'）两种格式，
+     * 同时兼容 s 为字符串和对象两种数据结构。
+     * @param {string} skillNameOrId - 技能 ID 或中文名
+     * @returns {object|string|undefined} 匹配的技能对象/字符串，未找到返回 undefined
+     */
+    findSkillByNameOrId(skillNameOrId) {
+        if (!skillNameOrId) return undefined;
+        return this.skills.find(s => {
+            if (typeof s === 'string') return s === skillNameOrId;
+            return s.id === skillNameOrId || s.name === skillNameOrId;
         });
+    }
+
+    hasSkill(skillId) {
+        return !!this.findSkillByNameOrId(skillId);
     }
 
     resetTurnState() {

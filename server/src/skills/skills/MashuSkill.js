@@ -21,7 +21,7 @@
  * - 元数据已统一为 LOCKED 类型
  */
 
-import { LockedSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { LockedSkill, SKILL_SOURCES, SKILL_BEHAVIORS, DISTANCE_LIMITED_CARDS } from '../BaseSkill.js';
 
 export class MashuSkill extends LockedSkill {
     constructor(meta, engine) {
@@ -47,6 +47,19 @@ export class MashuSkill extends LockedSkill {
         if (from.id === to.id) return 0; // 不对自己生效
         return -1;
     }
+
+    /**
+     * 声明马术在使用有距离限制的卡牌时需要询问亮将
+     * 有距离限制的卡牌：杀（含属性杀）/顺手牵羊/兵粮寸断
+     * 过河拆桥无距离限制，不需要亮将马术
+     *
+     * @param {Object} card - 卡牌对象
+     * @param {string} cardKey - 卡牌 key（可能是 useAs 转化后的）
+     * @returns {boolean}
+     */
+    shouldRevealForCardUse(card, cardKey) {
+        return DISTANCE_LIMITED_CARDS.includes(cardKey);
+    }
 }
 
 /**
@@ -61,6 +74,6 @@ export const MASHU_META = {
     behavior: SKILL_BEHAVIORS.PASSIVE,
     targetType: 'SELF',
     triggers: [],  // 不监听时点，用 getDistanceModifier 统一查询接口
-    revealBehavior: 'auto',  // 锁定技在距离计算时自动亮将
+    revealBehavior: 'prompt',  // 主动亮将：使用有距离限制的卡牌时由 askRevealHiddenSkillsForCardUse 询问
     description: '锁定技，你计算与其他角色的距离-1。'
 };

@@ -216,8 +216,9 @@ describe('咆哮 (paoxiao) - 杀使用次数', () => {
         e = makeEngine();
         player = makePlayer('p1', { name: '张飞', skills: ['咆哮'] });
         e.skillRegistry.attachToPlayer(player, ['paoxiao']);
-        // 2026-06-11 修正：咆哮是回合开始时激活的状态，需要先调 onTurnStartOn 标记
-        new PaoxiaoSkill(PAOXIAO_META, e).onTurnStartOn({ player }, player);
+        // 2026-07-17 修正：咆哮是查询式锁定技，不再依赖 turnStartOn + markers
+        // getShaUsageLimit 直接检查 ctx.phase === 'play' 返回 Infinity
+        // 暗将守卫由 SkillRegistry.getShaUsageLimit 统一处理
     });
 
     it('出牌阶段 → Infinity', () => {
@@ -239,17 +240,6 @@ describe('咆哮 (paoxiao) - 杀使用次数', () => {
     it('咆哮者已死亡 → 1（失效）', () => {
         player.isDead = true;
         expect(e.skillRegistry.getShaUsageLimit(player, { phase: 'play' })).toBe(1);
-    });
-
-    it('onTurnStartOn 标记 active', () => {
-        expect(player.markers.paoxiao.active).toBe(true);
-    });
-
-    it('onTurnEndAfter 清理 active', () => {
-        new PaoxiaoSkill(PAOXIAO_META, e).onTurnEndAfter({ player }, player);
-        // 修复（2026-07-14）：clearMarkers 清空 markers.paoxiao 为空对象 {}
-        //   与裸衣/完杀等技能统一清理风格，避免跨回合状态残留
-        expect(player.markers.paoxiao).toEqual({});
     });
 });
 

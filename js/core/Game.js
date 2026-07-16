@@ -102,6 +102,9 @@ class Game {
         this.skillManager = new SkillManager(this);
         this.cardEffectHandler = new CardEffectHandler(this);
         this.heroSelectManager = new HeroSelectManager(this);
+        // 新增：操作按钮统一管理器 + 手牌框模式管理器
+        this.actionButtonManager = new ActionButtonManager(this);
+        this.handAreaModeManager = new HandAreaModeManager(this);
     }
     
     async triggerTiming(timing, context = {}) {
@@ -5083,10 +5086,8 @@ class Game {
             this.multiTargetConfig = null;
             this.clearTargetSelection();
             document.querySelectorAll('.hand-card').forEach(el => el.classList.remove('selected'));
-            document.getElementById('btn-confirm').style.display = 'none';
-            document.getElementById('btn-cancel').style.display = 'none';
-            document.getElementById('btn-recast').style.display = 'none';
-            
+            // 按钮显隐由 ActionButtonManager 在 updateUI 中状态驱动
+
             if (player.skipPlayPhase) {
                 player.skipPlayPhase = false;
                 this.proceedToSkipPlayPhase(player);
@@ -5178,11 +5179,12 @@ class Game {
                     );
 
                     if (result) {
-                        const cardResult = await this.askForCardSelect(
-                            '鬼才',
-                            `${effectLabel}判定原判定牌：【${card.getFullName()}】(${card.suit.name}${card.rank})<br>请选择一张手牌作为新的判定牌`,
-                            p.hand
-                        );
+                        const cardResult = await this.askForHandSelect({
+                            title: '鬼才',
+                            minCount: 1,
+                            maxCount: 1,
+                            cardFilter: (c) => true
+                        });
 
                         if (cardResult.confirmed && cardResult.card) {
                             finalCard = cardResult.card;
@@ -5222,19 +5224,21 @@ class Game {
                     );
 
                     if (result) {
-                        const cardResult = await this.askForCardSelect(
-                            '鬼道',
-                            `${effectLabel}判定原判定牌：【${card.getFullName()}】(${card.suit.name}${card.rank})<br>请选择一张黑色牌作为新的判定牌`,
-                            blackCards
-                        );
-                        
+                        const cardResult = await this.askForHandSelect({
+                            title: '鬼道',
+                            minCount: 1,
+                            maxCount: 1,
+                            includeEquips: true,
+                            cardFilter: (c) => typeof c.isBlack === 'function' ? c.isBlack() : c.suit?.color === 'black',
+                            equipFilter: (eq) => typeof eq.isBlack === 'function' ? eq.isBlack() : eq.suit?.color === 'black'
+                        });
+
                         if (cardResult.confirmed && cardResult.card) {
                             const oldCard = finalCard;
                             finalCard = cardResult.card;
-                            const isEquipCard = Object.values(p.equips).includes(finalCard);
-                            if (isEquipCard) {
-                                const slot = Object.keys(p.equips).find(key => p.equips[key] === finalCard);
-                                if (slot) await p.loseEquip(slot, this, 'skill');
+                            const item = cardResult.item;
+                            if (item && item.zone === 'equip' && item.slot) {
+                                await p.loseEquip(item.slot, this, 'skill');
                                 await this.deck.discard(finalCard, { type: 'player', player: p, from: 'equip' }, 'use');
                             } else {
                                 await p.loseHandAndTrigger(finalCard, this);
@@ -5351,6 +5355,22 @@ class Game {
         this.activeSkill = { type: 'zhangba', player };
         this.zhangbaSelectedCards = [];
         this.showTip('请选择两张手牌当作杀使用');
+
+        // 改造：进入手牌框选牌模式（融合到手牌框）
+        this.handAreaModeManager.enterMode(HAND_AREA_MODES.ZHANGBA, {
+            minCount: 2,
+            maxCount: 2,
+            onComplete: (cards) => {
+                // 同步到 zhangbaSelectedCards 以兼容 confirmZhangba 旧逻辑
+                this.zhangbaSelectedCards = cards || [];
+                this.confirmZhangba();
+            },
+            onCancel: () => {
+                this.clearSkillState();
+                this.zhangbaSelectedCards = [];
+                this.updateUI();
+            }
+        });
 
         this.updateUI();
     }
@@ -5473,20 +5493,31 @@ class Game {
         }
     }
     
-    showSkillTargets(players, callback) {
+    /**
+     * 显示技能目标选择面板
+     * 支持两种模式：
+     *   - 单选模式（maxTargets=1，默认）：点击目标即提交，callback(player)
+     *   - 多选模式（maxTargets>1）：点选切换选中 + 确定按钮提交，callback(selectedPlayers)
+     * @param {Array<Player>} players 可选目标列表
+     * @param {Function} callback 提交回调（单选接收 player，多选接收 selectedPlayers 数组）
+     * @param {Object} options { maxTargets=1, onSelectChange(selectedIds) }
+     */
+    showSkillTargets(players, callback, options = {}) {
+        const maxTargets = options.maxTargets || 1;
+        const onSelectChange = options.onSelectChange;
+
         const targetIds = players.map(p => p.id);
-        
-        console.log(`[showSkillTargets] players: ${players.map(p => p.name).join(', ')}, callback: ${typeof callback}`);
+
         this.skillTargetIds = targetIds;
         this.skillTargetCallback = callback;
-        console.log(`[showSkillTargets] skillTargetCallback set, skillTargetIds: ${targetIds.join(',')}`);
-        
-        this.players.forEach((player, index) => {
+        this.skillTargetMax = maxTargets;
+        this.skillTargetSelectedIds = [];
+        this.skillTargetOnSelectChange = onSelectChange;
+
+        this.players.forEach((player) => {
             if (player.isDead) return;
-            
             const container = this.getPlayerElement(player);
             const panel = container ? container.querySelector('.player-panel') : null;
-            
             if (targetIds.includes(player.id)) {
                 if (panel) {
                     panel.classList.add('selectable');
@@ -5494,7 +5525,7 @@ class Game {
                 }
             }
         });
-        
+
         if (!this.skillTargetClickHandler) {
             this.skillTargetClickHandler = (e) => {
                 const panel = e.target.closest('.player-panel[data-skill-target="true"]');
@@ -5502,13 +5533,65 @@ class Game {
                     const rawId = panel.getAttribute('data-player-id');
                     const playerId = rawId && !isNaN(Number(rawId)) ? parseInt(rawId) : rawId;
                     const player = this.players.find(p => p.id === playerId);
-                    if (player && this.skillTargetIds && playerId !== null && this.skillTargetIds.includes(playerId)) {
-                        this.skillTargetCallback(player);
+                    if (player && this.skillTargetIds && this.skillTargetIds.includes(playerId)) {
+                        this._handleSkillTargetClick(player);
                     }
                 }
             };
-            document.getElementById('main-area').addEventListener('click', this.skillTargetClickHandler);
+            const mainArea = document.getElementById('main-area');
+            if (mainArea) mainArea.addEventListener('click', this.skillTargetClickHandler);
         }
+    }
+
+    /**
+     * 处理技能目标面板点击（内部方法）
+     * 单选模式：点击即提交
+     * 多选模式：点选切换选中状态
+     */
+    _handleSkillTargetClick(player) {
+        if (!this.skillTargetIds || !this.skillTargetIds.includes(player.id)) return;
+
+        // 单选模式：点击即提交
+        if (!this.skillTargetMax || this.skillTargetMax <= 1) {
+            const cb = this.skillTargetCallback;
+            this.clearTargetSelection();
+            if (cb) cb(player);
+            return;
+        }
+
+        // 多选模式：点选切换
+        const idx = this.skillTargetSelectedIds.indexOf(player.id);
+        if (idx >= 0) {
+            this.skillTargetSelectedIds.splice(idx, 1);
+        } else if (this.skillTargetSelectedIds.length < this.skillTargetMax) {
+            this.skillTargetSelectedIds.push(player.id);
+        }
+
+        this._updateSkillTargetSelection();
+
+        if (this.skillTargetOnSelectChange) {
+            this.skillTargetOnSelectChange(this.skillTargetSelectedIds);
+        }
+
+        this.updateUI();
+    }
+
+    /**
+     * 更新技能目标面板的选中视觉状态（内部方法）
+     */
+    _updateSkillTargetSelection() {
+        this.players.forEach(player => {
+            if (player.isDead) return;
+            const container = this.getPlayerElement(player);
+            const panel = container ? container.querySelector('.player-panel') : null;
+            if (panel && panel.getAttribute('data-skill-target') === 'true') {
+                if (this.skillTargetSelectedIds && this.skillTargetSelectedIds.includes(player.id)) {
+                    panel.classList.add('selected-target');
+                } else {
+                    panel.classList.remove('selected-target');
+                }
+            }
+        });
     }
 
     async askForTargetSelect(validTargets, tipMessage = '请选择目标') {
@@ -5525,6 +5608,10 @@ class Game {
         this.activeSkill = null;
         this.skillTargets = [];
         this.skillStep = 0;
+        // 清理手牌框选牌模式（如有）
+        if (this.handAreaModeManager && this.handAreaModeManager.isSelectMode()) {
+            this.handAreaModeManager.exitMode();
+        }
         this.clearTargetSelection();
     }
 
@@ -5540,11 +5627,12 @@ class Game {
         this.activeSkill = { skill, player, type: 'guose' };
         this.skillStep = 1;
 
-        const result = await this.askForCardSelect(
-            '国色',
-            '请选择一张方块牌当作【乐不思蜀】使用（包括手牌和装备牌）',
-            diamondCards
-        );
+        const result = await this.askForHandSelect({
+            title: '国色',
+            includeEquips: true,
+            cardFilter: c => c.suit?.name === '♦' || c.suit === 'diamond',
+            equipFilter: (eq) => eq.suit?.name === '♦' || eq.suit === 'diamond'
+        });
 
         if (!result.confirmed || !result.card) {
             this.clearSkillState();
@@ -5570,11 +5658,11 @@ class Game {
         }
 
         this.showSkillTargets(validTargets, async (target) => {
-            await this.executeGuose(player, skill, result.card, target);
+            await this.executeGuose(player, skill, result.card, target, result.item);
         });
     }
 
-    async executeGuose(player, skill, card, target) {
+    async executeGuose(player, skill, card, target, item = null) {
         if (this.isOnlineMode) {
             // 联机模式：card/target 由服务端 askSkillUse 流程获取，此处可能为 null
             this.log(`${player.name} 发动【国色】`, 'skill');
@@ -5597,9 +5685,9 @@ class Game {
         this.log(`${player.name} 发动【国色】，将【${card.getFullName()}】当作【乐不思蜀】对 ${target.name} 使用`, 'skill');
         this.showSkillEffect(player, '国色', { targets: [target] });
 
-        const isEquipCard = Object.values(player.equips).includes(card);
+        const isEquipCard = item && item.zone === 'equip';
         if (isEquipCard) {
-            const slot = Object.keys(player.equips).find(key => player.equips[key] === card);
+            const slot = item.slot;
             if (slot) {
                 await player.loseEquip(slot, this, 'guose');
             }
@@ -5636,12 +5724,12 @@ class Game {
             this.showTip('你没有手牌可以交给其他角色！');
             return;
         }
-        
+
         this.activeSkill = { skill, player, type: 'rende' };
         this.skillStep = 1;
 
         this.showTip('请选择要交给手牌的目标角色');
-        
+
         const validTargets = this.players.filter(p => p !== player && !p.isDead);
         console.log(`[activateRende] validTargets: ${validTargets.map(p => p.name).join(', ')}`);
         this.showSkillTargets(validTargets, (target) => {
@@ -5649,28 +5737,32 @@ class Game {
             this.rendeSelectTarget(player, skill, target);
         });
     }
-    
+
     async rendeSelectTarget(player, skill, target) {
         console.log(`[rendeSelectTarget] called with target: ${target ? target.name : 'null'}`);
         this.activeSkill.target = target;
         this.skillStep = 2;
-        
+
         this.clearTargetSelection();
-        
-        console.log(`[rendeSelectTarget] opening card select dialog, player.hand length: ${player.hand ? player.hand.length : 0}`);
-        const result = await this.askForCardSelect(
-            '仁德',
-            `请选择要交给 ${target.name} 的牌`,
-            player.hand,
-            []
-        );
-        console.log(`[rendeSelectTarget] dialog result: confirmed=${result.confirmed}, card=${result.card ? result.card.name : 'null'}`);
-        
-        if (result.confirmed && result.card) {
-            await this.executeRende(player, skill, target, result.card);
-        } else {
-            this.clearSkillState();
-        }
+
+        // 改造：进入手牌框选牌模式（融合到手牌框，不再弹独立选牌框）
+        this.handAreaModeManager.enterMode(HAND_AREA_MODES.RENDE, {
+            minCount: 1,
+            maxCount: 1,
+            onComplete: async (cards) => {
+                if (cards && cards.length > 0) {
+                    await this.executeRende(player, skill, target, cards[0]);
+                } else {
+                    this.clearSkillState();
+                }
+            },
+            onCancel: () => {
+                this.clearSkillState();
+                this.updateUI();
+            }
+        });
+        this.showTip(`请在手牌区选择要交给 ${target.name} 的牌，选完点击"确定"`);
+        this.updateUI();
     }
     
     async executeRende(player, skill, target, card) {
@@ -5890,11 +5982,12 @@ class Game {
 
         this.activeSkill = { skill, player, type: 'huangtian' };
 
-        const result = await this.askForCardSelect(
-            '黄天',
-            '请选择一张【闪】或【闪电】交给张角',
-            shanOrShandian
-        );
+        const result = await this.askForHandSelect({
+            title: '黄天',
+            minCount: 1,
+            maxCount: 1,
+            cardFilter: (c) => c.key === 'shan' || c.key === 'shandian'
+        });
 
         if (result.confirmed && result.card) {
             const card = result.card;
@@ -5984,40 +6077,51 @@ class Game {
 
         this.activeSkill = { skill, player, type: 'zhiheng' };
 
-        this.showTip('请选择要制衡的牌（点击确定完成选择）');
-
-        const allCards = [...handCards, ...equipCards];
-        const result = await this.askForMultiCardSelect(
-            '制衡',
-            '请选择要制衡的牌',
-            allCards,
-            null
-        );
-
-        if (result.confirmed && result.cards.length > 0) {
-            await this.executeZhiheng(player, skill, result.cards);
-        } else {
-            this.clearSkillState();
-        }
-    }
-    
-    async executeZhiheng(player, skill, cards) {
-        const count = cards.length;
-        
-        const handCards = [];
-        const equipCards = [];
-        
-        cards.forEach(card => {
-            if (player.hand.includes(card)) {
-                handCards.push(card);
-            } else {
-                equipCards.push(card);
+        // 进入手牌框选牌模式（融合到手牌框，含装备卡）
+        this.handAreaModeManager.enterMode(HAND_AREA_MODES.ZHIHENG, {
+            minCount: 1,
+            maxCount: 0, // 0 表示不限上限
+            includeEquips: true,
+            onComplete: async (result) => {
+                // result 可能是 cards 数组（旧模式）或 items 数组（includeEquips 模式）
+                let items;
+                if (Array.isArray(result) && result.length > 0 && result[0].card) {
+                    items = result;
+                } else {
+                    items = (result || []).map(c => ({ card: c, zone: 'hand' }));
+                }
+                if (items && items.length > 0) {
+                    await this.executeZhiheng(player, skill, items);
+                } else {
+                    this.clearSkillState();
+                }
+            },
+            onCancel: () => {
+                this.clearSkillState();
+                this.updateUI();
             }
         });
-        
+        this.showTip('请在手牌区选择要制衡的牌，选完点击"确定"');
+        this.updateUI();
+    }
+    
+    async executeZhiheng(player, skill, items) {
+        const count = items.length;
+
+        const handCards = [];
+        const equipCards = [];
+
+        items.forEach(item => {
+            if (item.zone === 'equip') {
+                equipCards.push(item.card);
+            } else {
+                handCards.push(item.card);
+            }
+        });
+
         if (this.isOnlineMode) {
             const skillId = this.getSkillId(skill.name) || skill.id || skill.name;
-            const cardIds = cards.map(c => c.id);
+            const cardIds = items.map(i => i.card.id);
 
             this.log(`${player.name} 发动【制衡】，弃置 ${count} 张牌`, 'skill');
             this.showSkillEffect(player, '制衡');
@@ -6321,14 +6425,13 @@ class Game {
     
     async lijianSelectTarget2(player, skill, target1, target2) {
         this.clearTargetSelection();
-        
-        const result = await this.askForCardSelect(
-            '离间',
-            '请选择要弃置的牌',
-            player.hand,
-            []
-        );
-        
+
+        const result = await this.askForHandSelect({
+            title: '离间',
+            minCount: 1,
+            maxCount: 1
+        });
+
         if (result.confirmed && result.card) {
             await this.executeLijian(player, skill, target1, target2, result.card);
         } else {
@@ -6383,12 +6486,11 @@ class Game {
 
         this.showTip('请选择两张相同花色的手牌');
 
-        const result = await this.askForMultiCardSelect(
-            '乱击',
-            '请选择两张相同花色的手牌',
-            player.hand,
-            2
-        );
+        const result = await this.askForHandSelect({
+            title: '乱击',
+            minCount: 2,
+            maxCount: 2
+        });
 
         if (result.confirmed && result.cards.length === 2) {
             if (result.cards[0].suit !== result.cards[1].suit) {
@@ -6530,12 +6632,11 @@ class Game {
     async qingnangSelectTarget(player, skill, target) {
         this.clearTargetSelection();
 
-        const result = await this.askForCardSelect(
-            '青囊',
-            `请选择要弃置的手牌`,
-            player.hand,
-            []
-        );
+        const result = await this.askForHandSelect({
+            title: '青囊',
+            minCount: 1,
+            maxCount: 1
+        });
 
         if (result.confirmed && result.card) {
             await this.executeQingnang(player, skill, target, result.card);
@@ -6767,37 +6868,19 @@ class Game {
     async jieyinSelectTarget(player, skill, target) {
         this.clearTargetSelection();
 
-        // 选择第一张手牌
-        const result1 = await this.askForCardSelect(
-            '结姻',
-            `请选择第一张手牌弃置`,
-            player.hand,
-            []
-        );
+        // 选择两张手牌弃置
+        const result = await this.askForHandSelect({
+            title: '结姻',
+            minCount: 2,
+            maxCount: 2
+        });
 
-        if (!result1.confirmed || !result1.card) {
+        if (!result.confirmed || !result.cards || result.cards.length !== 2) {
             this.clearSkillState();
             return;
         }
 
-        const firstCard = result1.card;
-        const remainingCards = player.hand.filter(c => c !== firstCard);
-
-        // 选择第二张手牌
-        const result2 = await this.askForCardSelect(
-            '结姻',
-            `请选择第二张手牌弃置`,
-            remainingCards,
-            []
-        );
-
-        if (!result2.confirmed || !result2.card) {
-            this.clearSkillState();
-            return;
-        }
-
-        const secondCard = result2.card;
-        await this.executeJieyin(player, skill, target, [firstCard, secondCard]);
+        await this.executeJieyin(player, skill, target, result.cards);
     }
 
     async executeJieyin(player, skill, target, discardCards) {
@@ -6880,12 +6963,12 @@ class Game {
     async dingpinSelectTarget(player, skill, target, availableCards) {
         this.clearTargetSelection();
         
-        const cardResult = await this.askForCardSelect(
-            '定品',
-            `请选择一张手牌弃置（需与本回合使用/弃置的牌类别不同）`,
-            availableCards,
-            []
-        );
+        const cardResult = await this.askForHandSelect({
+            title: '定品',
+            minCount: 1,
+            maxCount: 1,
+            cardFilter: (c) => availableCards.includes(c)
+        });
         
         if (!cardResult.confirmed || !cardResult.card) {
             this.clearSkillState();
@@ -7029,12 +7112,12 @@ class Game {
         // 选择黑色锦囊牌
         const blackTrickCards = result.blackTrickCards;
 
-        const cardResult = await this.askForCardSelect(
-            '灭计',
-            '请选择一张黑色锦囊牌置于牌堆顶',
-            blackTrickCards,
-            []
-        );
+        const cardResult = await this.askForHandSelect({
+            title: '灭计',
+            minCount: 1,
+            maxCount: 1,
+            cardFilter: (c) => blackTrickCards.includes(c)
+        });
 
         if (!cardResult.confirmed || !cardResult.card) {
             return;
@@ -7231,12 +7314,11 @@ class Game {
 
     async selectPindianCard(player, skillName, prompt) {
         if (!player.isAI) {
-            const result = await this.askForCardSelect(
-                skillName,
-                prompt,
-                player.hand,
-                []
-            );
+            const result = await this.askForHandSelect({
+                title: skillName,
+                minCount: 1,
+                maxCount: 1
+            });
             if (result.confirmed && result.card) {
                 return result.card;
             }
@@ -7281,16 +7363,14 @@ class Game {
             );
 
             if (result) {
-                const cardResult = await this.askForCardSelect(
-                    '悲歌',
-                    '请选择要弃置的牌（手牌或装备）',
-                    allCards,
-                    []
-                );
+                const cardResult = await this.askForHandSelect({
+                    title: '悲歌',
+                    includeEquips: true
+                });
                 if (cardResult.confirmed && cardResult.card) {
                     useBeige = true;
                     discardCard = cardResult.card;
-                    isEquipCard = equipCards.includes(discardCard);
+                    isEquipCard = cardResult.item && cardResult.item.zone === 'equip';
                 }
             }
         } else {
@@ -7361,20 +7441,18 @@ class Game {
                                 discardedCount++;
                             }
                         } else {
-                            for (let i = 0; i < maxDiscard; i++) {
-                                const cards = getSourceCards();
-                                if (cards.length === 0) break;
-                                const cardResult = await this.askForCardSelect(
-                                    '悲歌',
-                                    `判定结果为梅花！请选择第${i + 1}张要弃置的牌（共需${maxDiscard}张，包括手牌和装备）`,
-                                    cards,
-                                    []
-                                );
-                                if (cardResult.confirmed && cardResult.card) {
-                                    await source.discardCard(cardResult.card, this, { reason: 'beige' });
+                            const cardResult = await this.askForHandSelect({
+                                title: '悲歌-弃牌',
+                                minCount: maxDiscard,
+                                maxCount: maxDiscard,
+                                includeEquips: true,
+                                cardFilter: c => c.suit?.name === '♣' || c.suit === 'club',
+                                equipFilter: (eq) => eq.suit?.name === '♣' || eq.suit === 'club'
+                            });
+                            if (cardResult.confirmed && cardResult.items) {
+                                for (const item of cardResult.items) {
+                                    await source.discardCard(item.card, this, { reason: 'beige' });
                                     discardedCount++;
-                                } else {
-                                    break;
                                 }
                             }
                         }
@@ -8846,6 +8924,65 @@ class Game {
         if (this.humanPlayer) {
             this.renderHandCards();
         }
+
+        // 同步操作按钮状态并更新显隐
+        this._syncActionButtonFlags();
+        if (this.actionButtonManager) {
+            this.actionButtonManager.update();
+        }
+    }
+
+    /**
+     * 同步 ActionButtonManager 所需的状态标记
+     * 将散落的 selectedCard/selectedTarget/zhangba/multiTargets 等状态集中同步到管理器
+     */
+    _syncActionButtonFlags() {
+        const abm = this.actionButtonManager;
+        if (!abm) return;
+
+        // 已选手牌
+        const hasSelectedCard = !!(this.selectedCard);
+        // 已选目标（单目标或多目标）
+        const hasSelectedTarget = !!(this.selectedTarget) ||
+                                  !!(this.multiTargets && this.multiTargets.length > 0);
+        // 丈八蛇矛已选满 2 张
+        const hasZhangbaFull = !!(this.activeSkill && this.activeSkill.type === 'zhangba' &&
+                                  this.zhangbaSelectedCards && this.zhangbaSelectedCards.length >= 2);
+        // 当前选中的牌可重铸
+        let hasRecastableCard = false;
+        if (this.selectedCard) {
+            const card = this.selectedCard;
+            const multiConfig = this.getMultiTargetConfig && this.getMultiTargetConfig(this.players[this.currentPlayerIndex], card);
+            if (multiConfig && multiConfig.canRecast) {
+                hasRecastableCard = true;
+            } else if (card.canRecast) {
+                hasRecastableCard = true;
+            }
+        }
+        // 技能选目标流程中
+        const isSelectingSkillTarget = !!(this.skillTargetIds && this.skillTargetIds.length > 0 && this.skillTargetCallback);
+        // 已选技能目标数（多选模式从 skillTargetSelectedIds 取，单选模式从 selectedTarget 取）
+        let skillTargetCount = 0;
+        let skillTargetMax = 0;
+        if (isSelectingSkillTarget) {
+            skillTargetMax = this.skillTargetMax || 1;
+            if (skillTargetMax > 1) {
+                skillTargetCount = (this.skillTargetSelectedIds && this.skillTargetSelectedIds.length) || 0;
+            } else if (this.selectedTarget) {
+                skillTargetCount = 1;
+            }
+        }
+
+        abm.setFlags({
+            hasSelectedCard,
+            hasSelectedTarget,
+            hasZhangbaFull,
+            hasRecastableCard,
+            isConfirmingSkill: !!(this.activeSkill),
+            isSelectingSkillTarget,
+            skillTargetCount,
+            skillTargetMax
+        });
     }
 
     updateRemoteWaitingIndicator() {
@@ -9516,9 +9653,15 @@ class Game {
         }
 
         soundManager.playSelect();
-        
+
+        // 选牌模式下（仁德/制衡/丈八等），优先走模式内选牌逻辑
+        if (this.handAreaModeManager && this.handAreaModeManager.isSelectMode()) {
+            this.handleModeCardSelect(cardElement, card);
+            return;
+        }
+
         if (this.phase !== 'play') return;
-        
+
         // 检查游戏状态，如果在濒死状态，只有濒死的玩家可以使用手牌
         if (this.gameState === 'dying') {
             // 找到濒死的玩家
@@ -9537,7 +9680,7 @@ class Game {
             this.showTip('当前不能使用手牌');
             return;
         }
-        
+
         // 检查是否是当前回合玩家
         const currentPlayer = this.players[this.currentPlayerIndex];
         // 使用 player.id 比较而不是对象引用比较，避免双武将模式下引用不一致的问题
@@ -9545,13 +9688,22 @@ class Game {
             this.showTip('当前不是你的回合，无法使用手牌');
             return;
         }
-        
+
         // 检查当前玩家是否已死亡
         if (currentPlayer.isDead) {
             this.showTip('您已阵亡，无法使用卡牌');
             return;
         }
-        
+
+        // 不可用卡牌点击提示原因（复用 CardPlayabilityChecker）
+        if (typeof CardPlayabilityChecker !== 'undefined') {
+            const check = CardPlayabilityChecker.checkCard(card, currentPlayer, this);
+            if (!check.playable) {
+                this.showTip(check.reason || '该牌当前不可使用');
+                return;
+            }
+        }
+
         if (this.activeSkill && this.activeSkill.type === 'zhangba') {
             this.handleZhangbaCardSelect(cardElement, card);
             return;
@@ -9585,13 +9737,71 @@ class Game {
             this.askForLianhuanConversion(card, cardElement);
             return;
         }
-        
+
         if (canConvert) {
             this.askForConversion(card, cardElement, convertOption).catch(err => console.error('[Game] askForConversion error:', err));
             return;
         }
-        
+
         this.processNormalCardSelect(card, cardElement);
+    }
+
+    /**
+     * 手牌框选牌模式下的卡牌点击处理
+     * 由 HandAreaModeManager 驱动，统一处理 rende/zhiheng/zhangba 等模式
+     */
+    handleModeCardSelect(cardElement, card) {
+        const modeManager = this.handAreaModeManager;
+        if (!modeManager || !modeManager.isSelectMode()) return;
+
+        // 判断点击的是装备虚拟卡还是手牌
+        const isEquipCard = cardElement && cardElement.dataset && cardElement.dataset.zone === 'equip';
+        const slot = isEquipCard ? cardElement.dataset.slot : null;
+
+        let result;
+        if (isEquipCard && slot) {
+            result = modeManager.toggleEquip(card, slot);
+        } else {
+            result = modeManager.toggleCard(card);
+        }
+
+        if (result === null) {
+            // 达到上限
+            const params = modeManager.getParams();
+            this.showTip(`最多选择 ${params.maxCount} 张牌`);
+            return;
+        }
+
+        const params = modeManager.getParams();
+        const count = modeManager.getSelectedCount();
+        const mode = modeManager.getMode();
+
+        // 根据模式给出提示
+        let tipMessage = '';
+        if (mode === HAND_AREA_MODES.ZHANGBA) {
+            tipMessage = `请选择两张手牌当作杀使用（已选${count}/2）`;
+        } else if (mode === HAND_AREA_MODES.RENDE) {
+            const target = this.activeSkill && this.activeSkill.target ? this.activeSkill.target : null;
+            const targetName = target ? target.name : '目标';
+            tipMessage = `已选 ${count} 张牌交给 ${targetName}`;
+        } else if (mode === HAND_AREA_MODES.ZHIHENG) {
+            tipMessage = `已选 ${count} 张牌制衡`;
+        } else if (mode === HAND_AREA_MODES.DISCARD) {
+            tipMessage = `已选 ${count}/${params.maxCount} 张牌弃置`;
+        } else {
+            const label = params.title || '选牌';
+            const minCount = params.minCount || 1;
+            const maxCount = params.maxCount || 0;
+            if (maxCount > 0) {
+                tipMessage = `${label}（已选 ${count}/${maxCount}）`;
+            } else {
+                tipMessage = `${label}（已选 ${count}，至少 ${minCount} 张）`;
+            }
+        }
+        this.showTip(tipMessage);
+
+        // 触发 UI 更新（重新渲染手牌以反映选中状态 + 更新按钮）
+        this.updateUI();
     }
     
     async askForConversion(card, cardElement, convertOption) {
@@ -9939,11 +10149,10 @@ class Game {
         
         if (this.zhangbaSelectedCards.length === 2) {
             this.showTip('已选择两张牌，请点击"确定"使用丈八蛇矛');
-            document.getElementById('btn-confirm').style.display = 'inline-block';
         } else {
             this.showTip(`请选择两张手牌当作杀使用（已选择${this.zhangbaSelectedCards.length}/2）`);
-            document.getElementById('btn-confirm').style.display = 'none';
         }
+        this.updateUI();
     }
     
     handleCardSelection(card) {
@@ -10332,13 +10541,13 @@ class Game {
         this.skillTargetIds = null;
         this.cardTargetIds = null;
         this.skillTargetCallback = null;
+        this.skillTargetMax = 0;
+        this.skillTargetSelectedIds = null;
+        this.skillTargetOnSelectChange = null;
         this.jiedaoStep = 0;
         this.jiedaoTargetA = null;
         this.jiedaoTargetB = null;
-        document.getElementById('btn-confirm').style.display = 'none';
-        const recastBtn2 = document.getElementById('btn-recast');
-        if (recastBtn2) recastBtn2.style.display = 'none';
-        
+        // 按钮显隐统一由 ActionButtonManager 在 updateUI 中状态驱动
         // 清理突袭技能的取消按钮
         const cancelBtn = document.getElementById('tuxi-cancel-btn');
         if (cancelBtn) {
@@ -10472,11 +10681,49 @@ class Game {
             return;
         }
 
-        if (this.isOnlineMode && !this.canPerformAction('confirmAction')) {
+        // 技能选目标（多选模式）允许回合外响应，跳过回合检查
+        const isSkillTargetMultiSelect = !!(this.skillTargetIds && this.skillTargetCallback && this.skillTargetMax > 1);
+        if (this.isOnlineMode && !isSkillTargetMultiSelect && !this.canPerformAction('confirmAction')) {
             this.showTip('不是你的回合，无法确认操作！');
             return;
         }
-        
+
+        // 手牌框选牌模式下的确定：触发模式完成回调
+        if (this.handAreaModeManager && this.handAreaModeManager.isSelectMode()) {
+            if (!this.handAreaModeManager.meetsMinCount()) {
+                const params = this.handAreaModeManager.getParams();
+                this.showTip(`请至少选择 ${params.minCount} 张牌`);
+                return;
+            }
+            // 退出模式并触发完成回调
+            const modeManager = this.handAreaModeManager;
+            const cards = modeManager.getSelectedCards();
+            modeManager.exitMode();
+            modeManager.triggerComplete();
+            // triggerComplete 已调用 onComplete，此处不再处理后续逻辑
+            if (cards && cards.length > 0) {
+                // onComplete 内部会执行技能逻辑
+            } else {
+                this.updateUI();
+            }
+            return;
+        }
+
+        // 技能选目标（多选模式）下的确定：触发 callback 提交已选目标
+        if (this.skillTargetIds && this.skillTargetCallback && this.skillTargetMax > 1) {
+            if (!this.skillTargetSelectedIds || this.skillTargetSelectedIds.length === 0) {
+                this.showTip('请至少选择 1 个目标');
+                return;
+            }
+            const selectedPlayers = this.skillTargetSelectedIds
+                .map(id => this.players.find(p => p && p.id === id))
+                .filter(p => p);
+            const cb = this.skillTargetCallback;
+            this.clearTargetSelection();
+            if (cb) cb(selectedPlayers);
+            return;
+        }
+
         if (this.activeSkill && this.activeSkill.type === 'zhangba') {
             await this.confirmZhangba();
             return;
@@ -11132,11 +11379,30 @@ class Game {
             return;
         }
 
+        // 手牌框选牌模式下的取消：触发取消回调
+        if (this.handAreaModeManager && this.handAreaModeManager.isSelectMode()) {
+            const modeManager = this.handAreaModeManager;
+            modeManager.exitMode();
+            modeManager.triggerCancel();
+            return;
+        }
+
+        // 技能选目标（多选模式）下的取消：触发 onCancel 回调
+        if (this.skillTargetIds && this.skillTargetCallback && this.skillTargetMax > 1) {
+            const callbacks = this._skillTargetCallbacks;
+            this.clearTargetSelection();
+            // 优先触发 onSkip（若存在且与 onCancel 等价），否则触发 onCancel
+            if (callbacks && callbacks.onCancel) {
+                callbacks.onCancel();
+            }
+            this._skillTargetCallbacks = null;
+            return;
+        }
+
         if (this.activeSkill && this.activeSkill.type === 'zhangba') {
             this.activeSkill = null;
             this.zhangbaSelectedCards = [];
             document.querySelectorAll('.hand-card').forEach(el => el.classList.remove('selected'));
-            document.getElementById('btn-confirm').style.display = 'none';
             this.updateUI();
             return;
         }
@@ -11274,18 +11540,84 @@ class Game {
         }
     }
     
-    async askForDiscard(player, count) {
+    /**
+     * 通用手牌框选牌方法（替代 askForCardSelect / askForMultiCardSelect）
+     * 在手牌框内选牌，不弹独立模态框
+     * 支持装备卡虚拟牌（通过 options.includeEquips + options.equipFilter）
+     *
+     * @param {Object} options - 选牌参数
+     * @param {string} options.title - 提示标题
+     * @param {number} [options.minCount=1] - 最少选牌数
+     * @param {number} [options.maxCount=1] - 最多选牌数（0=不限）
+     * @param {Function} [options.cardFilter] - 手牌可选性判断 (card, player, game) => boolean
+     * @param {boolean} [options.includeEquips=false] - 是否包含装备区卡牌
+     * @param {Function} [options.equipFilter] - 装备卡可选性判断 (equipCard, slot, player, game) => boolean
+     * @param {string} [options.mode] - 模式（默认 CUSTOM，可传 DISCARD 等）
+     * @returns {Promise<{confirmed: boolean, card?: Object, cards?: Array, items?: Array}>}
+     *   单选(maxCount=1): {confirmed, card, item}
+     *   多选(maxCount>1或minCount>1): {confirmed, cards, items}
+     *   items 格式: [{card, zone:'hand'|'equip', slot?}]
+     */
+    async askForHandSelect(options = {}) {
+        const {
+            title = '选牌',
+            minCount = 1,
+            maxCount = 1,
+            cardFilter = null,
+            includeEquips = false,
+            equipFilter = null,
+            mode = null
+        } = options;
+
+        const selectMode = mode || HAND_AREA_MODES.CUSTOM;
+        const isMulti = maxCount > 1 || minCount > 1;
+
         return new Promise((resolve) => {
-            this.openMultiCardSelectDialog(
-                '弃牌阶段',
-                `请选择要弃置的卡牌（需要选择 ${count} 张）`,
-                player.hand,
-                count,
-                (result) => resolve(result)
-            );
+            this.handAreaModeManager.enterMode(selectMode, {
+                title,
+                minCount,
+                maxCount,
+                selectableFilter: cardFilter,
+                includeEquips,
+                equipFilter,
+                onComplete: (result) => {
+                    // result 可能是 cards 数组（旧模式）或 items 数组（CUSTOM/includeEquips）
+                    let items;
+                    if (Array.isArray(result) && result.length > 0 && result[0].card) {
+                        items = result;
+                    } else {
+                        items = (result || []).map(c => ({ card: c, zone: 'hand' }));
+                    }
+                    const cards = items.map(item => item.card);
+
+                    if (isMulti) {
+                        resolve({ confirmed: true, cards, items });
+                    } else {
+                        resolve({ confirmed: true, card: cards[0] || null, item: items[0] || null });
+                    }
+                },
+                onCancel: () => {
+                    if (isMulti) {
+                        resolve({ confirmed: false, cards: [], items: [] });
+                    } else {
+                        resolve({ confirmed: false, card: null, item: null });
+                    }
+                }
+            });
+            this.updateUI();
         });
     }
-    
+
+    async askForDiscard(player, count) {
+        // 弃牌阶段迁入手牌框模式（仅手牌，不含装备）
+        return this.askForHandSelect({
+            title: '弃牌阶段',
+            minCount: count,
+            maxCount: count,
+            mode: HAND_AREA_MODES.DISCARD
+        });
+    }
+
     async askForCardSelect(title, message, cards, hiddenCards = []) {
         console.log(`[askForCardSelect] title=${title}, message=${message}, cards count=${cards ? cards.length : 0}`);
         
@@ -11576,13 +11908,11 @@ class Game {
         if (preselectedCards && preselectedCards.length > 0) {
             selectedCards = preselectedCards;
         } else if (!player.isAI) {
-            const availableCards = player.hand;
-            const result = await this.askForCardSelect(
-                context || '亮牌',
-                title || `请选择${cardCount > 1 ? cardCount + '张' : '一张'}手牌展示`,
-                availableCards,
-                []
-            );
+            const result = await this.askForHandSelect({
+                title: context || '亮牌',
+                minCount: 1,
+                maxCount: 1
+            });
             if (result.confirmed && result.card) {
                 selectedCards = [result.card];
             } else if (forceSelect) {

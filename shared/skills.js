@@ -116,7 +116,7 @@ const SKILL_DATABASE = {
         riskLevel: 1,
         priority: 1,
         identityMultipliers: { lord: 1.0, loyalist: 1.1, rebel: 1.3, traitor: 1.2 },
-        revealBehavior: 'auto',
+        revealBehavior: 'prompt',
         description: '锁定技，出牌阶段，你使用【杀】无次数限制',
         isLordSkill: false
     },
@@ -306,7 +306,7 @@ const SKILL_DATABASE = {
         riskLevel: 1,
         priority: 1,
         identityMultipliers: { lord: 1.0, loyalist: 1.1, rebel: 1.4, traitor: 1.3 },
-        revealBehavior: 'auto',
+        revealBehavior: 'prompt',
         description: '锁定技，当你使用【杀】指定目标后，该角色需依次使用两张【闪】才能抵消；当你使用【决斗】指定目标后，该角色需依次打出两张【杀】才能响应',
         isLordSkill: false
     },
@@ -420,7 +420,7 @@ const SKILL_DATABASE = {
         riskLevel: 1,
         priority: 1,
         identityMultipliers: { lord: 1.0, loyalist: 1.0, rebel: 1.0, traitor: 1.0 },
-        revealBehavior: 'auto',
+        revealBehavior: 'prompt',
         description: '锁定技，你使用锦囊牌无距离限制',
         isLordSkill: false
     },
@@ -439,7 +439,7 @@ const SKILL_DATABASE = {
         riskLevel: 1,
         priority: 1,
         identityMultipliers: { lord: 1.0, loyalist: 1.0, rebel: 1.3, traitor: 1.1 },
-        revealBehavior: 'auto',
+        revealBehavior: 'prompt',
         description: '锁定技，你计算与其他角色的距离-1',
         isLordSkill: false
     },
@@ -745,7 +745,7 @@ const SKILL_DATABASE = {
         priority: 3,
         identityMultipliers: { lord: 1.0, loyalist: 1.0, rebel: 1.0, traitor: 1.2 },
         revealBehavior: 'prompt',
-        description: '当一名角色的判定牌生效前，你可以用一张黑色牌替换之',
+        description: '当一名角色的判定牌生效前，你可以打出一张黑色牌替换之',
         isLordSkill: false
     },
     'huangtian': {
@@ -1109,7 +1109,7 @@ const SKILL_DATABASE = {
         riskLevel: 1,
         priority: 1,
         identityMultipliers: { lord: 1.0, loyalist: 1.0, rebel: 1.3, traitor: 1.2 },
-        revealBehavior: 'auto',
+        revealBehavior: 'prompt',
         description: '锁定技，在你的回合，除你以外，只有处于濒死状态的角色才能使用【桃】',
         isLordSkill: false
     },

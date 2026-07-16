@@ -23,7 +23,7 @@ import { ChainStateSystem } from './ChainStateSystem.js';
 // 第 35 批 P34+P35 合并（2026-06-15）：死亡系统（濒死救援 + 死亡清理合并为单一类）
 import { DeathSystem } from './DeathSystem.js';
 import { SkillRegistry } from '../skills/SkillRegistry.js';
-import { SHA_KEYS, isShaCard } from '../skills/BaseSkill.js';
+import { SHA_KEYS, isShaCard, DISTANCE_LIMITED_CARDS } from '../skills/BaseSkill.js';
 import { CARD_TABLE } from '../../../shared/card_values.js';
 import { SKILL_REGISTRY_BOOTSTRAP } from '../skills/bootstrap.js';
 import { Utils } from '../utils/Utils.js';
@@ -537,6 +537,31 @@ export class GameEngine extends EventEmitter {
         }
         this.log('所有玩家已完成选将', 'system');
 
+        // 修复（2026-07-16 Bug #3，2026-07-16 用户修正）：双暗将模式下主公开局只亮主将，emit 亮将事件通知客户端
+        //   initializePlayerHero 中已调用 player.revealHero('primary') 亮明主公主将，
+        //   此处补发 hero_revealed 事件，让客户端同步显示
+        //   用户修正（2026-07-16）：主公只需亮主将，副将保持暗将
+        if (this.isDualHeroMode && this.dualHeroSubMode === 'an') {
+            const lord = this.players.find(p => p.role === 'lord');
+            if (lord && lord.isDualHeroMode) {
+                const heroInfo = lord.heroes.find(h => h.slot === 'primary');
+                if (heroInfo && heroInfo.status === 'revealed') {
+                    const heroName = heroInfo.data?.name || heroInfo.key;
+                    this.log(`${this.getPlayerLogName(lord)} 亮出主将：${heroName}（主公开局明将）`, 'skill', { playerId: lord.id, heroKey: heroInfo.key, slot: 'primary', reason: 'lord_init' });
+                    this.emit('hero_revealed', {
+                        playerId: lord.id,
+                        heroKey: heroInfo.key,
+                        slot: 'primary',
+                        heroName,
+                        isFirstReveal: false,
+                        reason: 'lord_init',
+                        timing: 'lord_init',
+                        gameState: this.getGameState()
+                    });
+                }
+            }
+        }
+
         this.dealInitialCards();
 
         // testMode：游戏开始时输出游戏模式与各身份/队伍人数信息
@@ -624,7 +649,15 @@ export class GameEngine extends EventEmitter {
                     } else {
                         player.name = primaryHero.name;
                     }
-                    if (player.role === 'lord') {
+                    // 修复（2026-07-16 Bug #3，2026-07-16 用户修正）：双暗将模式下主公开局只亮主将
+                    //   根因：原代码仅给主公 maxHp+1，但未亮明武将，导致主公武将状态为暗将，
+                    //         maxHp 初始为 3（暗将默认值）而非正确的主将hp+1
+                    //   修复：主公且双暗将模式时，调用 revealHero('primary') 亮明主将，
+                    //         revealHero 内部会正确计算 maxHp（含主公+1），无需额外 maxHp+=1
+                    //   用户修正（2026-07-16）：主公只需亮主将，副将保持暗将，后续按正常亮将流程触发
+                    if (player.role === 'lord' && dualHeroSubMode === 'an') {
+                        player.revealHero('primary');
+                    } else if (player.role === 'lord') {
                         player.maxHp += 1;
                         player.hp = player.maxHp;
                     }
@@ -1570,6 +1603,12 @@ export class GameEngine extends EventEmitter {
             }
         }
 
+        // 双暗将模式：用牌前主动亮将询问（2026-07-16）
+        // 马术/奇才/咆哮等锁定技的效果作用于距离检查/次数检查阶段，
+        // 早于 beforeUseCard 时点，需在此处询问亮将，亮将后技能自然生效
+        // 通过 getRevealableSkillsForCardUse 查询接口获取技能列表，不硬编码技能名
+        await this.askRevealHiddenSkillsForCardUse(player, card, useAs || cardKey);
+
         // 目标距离合法性校验（2026-06-29 修复顺手牵羊/兵粮寸断距离 bug）
         // 规则：
         //   - 杀/火杀/雷杀：必须在攻击范围内（isInAttackRange）
@@ -1577,9 +1616,9 @@ export class GameEngine extends EventEmitter {
         //   - 兵粮寸断：距离必须为 1
         //   - 奇才技能：所有锦囊牌无视距离（getValidTargets 内部已处理 noDistanceLimit）
         // 复用 getValidTargets 逻辑，避免重复实现距离计算
-        const DISTANCE_CHECK_CARDS = [...SHA_KEYS, 'shunshou', 'bingliang'];
+        // DISTANCE_LIMITED_CARDS 从 BaseSkill 导入（避免硬编码卡牌 key 清单）
         const effectiveKey = useAs || cardKey;
-        if (!isVirtualCardUse && DISTANCE_CHECK_CARDS.includes(effectiveKey) && targets.length > 0) {
+        if (!isVirtualCardUse && DISTANCE_LIMITED_CARDS.includes(effectiveKey) && targets.length > 0) {
             const validTargets = this.getValidTargets(playerId, effectiveKey, card);
             const validTargetIds = new Set(validTargets.map(t => t.id));
             const invalidTarget = targets.find(t => !validTargetIds.has(t.id));
@@ -1652,7 +1691,8 @@ export class GameEngine extends EventEmitter {
                 skillName,
                 cardId: card.id,
                 originalCardKey: card.key,
-                useAs: useAs
+                useAs: useAs,
+                targets: targets.map(t => t.id)
             });
         }
 
@@ -2497,6 +2537,7 @@ export class GameEngine extends EventEmitter {
             heroName,
             isFirstReveal,
             reason,
+            timing: reason,  // 修复（2026-07-16 Bug #5）：添加 timing 字段，与测试脚本/客户端收集逻辑对齐
             gameState: this.getGameState()
         });
 
@@ -2618,11 +2659,9 @@ export class GameEngine extends EventEmitter {
 
     async revealHiddenSkillIfNeeded(player, skillNameOrId) {
         if (!player.isDualHeroMode || player.dualHeroSubMode !== 'an') return true;
-        const skill = player.skills.find(s => {
-            const name = typeof s === 'string' ? s : (s.name || s.id);
-            return name === skillNameOrId && s.hidden;
-        });
-        if (!skill) return true;
+        const skill = player.findSkillByNameOrId(skillNameOrId);
+        if (!skill || typeof skill === 'string') return true;
+        if (!skill.hidden) return true;
         if (skill.revealBehavior && skill.revealBehavior !== 'auto') return true;
         await this.checkAndRevealHiddenSkill(player, skill);
         return !skill._skipThisTrigger;
@@ -2631,12 +2670,82 @@ export class GameEngine extends EventEmitter {
     checkAndRevealForSkill(player, skillName, reason = 'skill_trigger') {
         if (!player.isDualHeroMode || player.dualHeroSubMode !== 'an') return;
         if (!skillName) return;
-        const skill = player.skills.find(s => s.name === skillName);
-        if (!skill || !skill.hidden) return;
+        // 复用 Player.findSkillByNameOrId 公共辅助函数（修复 2026-07-16 Bug #1）
+        //   根因：原代码 `s.name || s.id` 短路求值，s.name（中文）永远为真值，
+        //         s.id（英文）分支永不执行。而 activateSkill 入口传入的是英文 skillId，
+        //         导致 '国色' === 'guose' → false → 转化技/主动技不触发亮将
+        //   修复：统一使用 findSkillByNameOrId，同时匹配 s.name 和 s.id
+        const skill = player.findSkillByNameOrId(skillName);
+        if (!skill || typeof skill === 'string' || !skill.hidden) return;
         const slot = skill.slot || 'primary';
         this.revealHeroForPlayer(player, slot, reason).catch(err => {
             console.error('[revealHiddenHeroForSkill] revealHeroForPlayer 失败:', err);
         });
+    }
+
+    /**
+     * 双暗将模式：使用卡牌前主动亮将询问统一入口
+     *
+     * 场景：部分锁定技（马术/奇才/咆哮）的效果作用于卡牌使用流程早期阶段
+     * （距离检查/次数检查），早于 beforeUseCard 时点，无法通过时点亮将。
+     * 本方法在 canUseCard 通过后、距离检查前调用，让玩家主动决定是否亮将。
+     *
+     * 设计原则（遵循 6 条硬性规则）：
+     *   - 不硬编码：通过 SkillRegistry.getRevealableSkillsForCardUse 查询接口获取技能列表
+     *   - 复用基础设施：AI 走 aiShouldActivate 钩子，真人走 askSkillUse 询问
+     *   - 责权明确：本方法只管"询问亮将"，技能效果由各自钩子生效
+     *   - 统一入口：所有"用牌前亮将"都走此入口
+     *
+     * 调用位置：useCard 流程中 canUseCard 之后、距离检查之前
+     *
+     * @param {Player} player - 使用卡牌的玩家
+     * @param {Object} card - 卡牌对象
+     * @param {string} cardKey - 卡牌 key（可能是 useAs 转化后的 key）
+     */
+    async askRevealHiddenSkillsForCardUse(player, card, cardKey) {
+        // 非双暗将模式直接返回（零开销）
+        if (!player || !player.isDualHeroMode || player.dualHeroSubMode !== 'an') return;
+        if (!this.skillRegistry) return;
+
+        // 通过查询接口获取需要询问的技能（不硬编码技能名）
+        const skills = this.skillRegistry.getRevealableSkillsForCardUse(player, card, cardKey);
+        if (skills.length === 0) return;
+
+        for (const skill of skills) {
+            if (player.isAI) {
+                // AI 决策：复用 aiShouldActivate 钩子，让技能类自行评估是否亮将
+                // 锁定技默认返回 activate: true（BaseSkill.aiShouldActivate），
+                // 技能类可重写以提供更精细的决策（如基于手牌/场面评估亮将收益）
+                const context = {
+                    card,
+                    cardKey,
+                    reason: 'reveal_for_card_use',
+                    sourcePlayerId: player.id
+                };
+                const result = this.skillRegistry.aiShouldActivate(
+                    player, skill.id, context, this.getGameState?.() || {}
+                );
+                if (result?.activate === true) {
+                    await this.checkAndRevealHiddenSkill(player, skill);
+                }
+                continue;
+            }
+
+            // 真人玩家：复用 askSkillUse 询问（内部会触发 checkAndRevealForSkill）
+            // responseType = skill.id，让客户端复用技能询问 UI
+            // extraEmitData.revealAsk = true 标记这是亮将询问（供客户端区分）
+            await this.askSkillUse(player, {
+                responseType: skill.id,
+                skillName: skill.id,
+                reason: `是否亮将发动【${skill.name}】？`,
+                sourcePlayerId: player.id,
+                extraEmitData: {
+                    cardId: card?.id,
+                    cardKey,
+                    revealAsk: true
+                }
+            });
+        }
     }
 
     checkDynamicTeamDivision() {
@@ -4168,9 +4277,13 @@ export class GameEngine extends EventEmitter {
             }
         }
 
-        if (!context.takenByTiandu) {
-            await this.triggerTiming('afterCardDiscarded', { cards: [resultCard], player, reason: 'judge' });
-        }
+        // 修复（2026-07-15 Bug #1）：删除重复触发 afterCardDiscarded
+        //   原代码：if (!context.takenByTiandu) { await this.triggerTiming('afterCardDiscarded', ...); }
+        //   根因：JudgeSystem.performJudge 第 258 行 engine.discardCards([finalResultCard], player, 'judge')
+        //   已经把判定牌移到弃牌堆并触发 afterCardDiscarded（第一次）。
+        //   此处再次触发 afterCardDiscarded（第二次）会导致落英等"弃置梅花获得"类技能被重复询问，
+        //   可能出现"拿了两张相同的卡牌"的异常（两次询问并发时都从 discardPile 找到同一张牌）。
+        //   修复：删除此处的重复触发，afterCardDiscarded 仅由 discardCards 内部触发一次。
     }
 
     async handleTimingAfterFlipOrChain(context) {
@@ -4330,13 +4443,13 @@ export class GameEngine extends EventEmitter {
         if (!from || from.isDead) return;
 
         // 第 23 批（2026-06-12）：完全走 SkillRegistry（移除 skillMigration 守卫 + 旧实现）
-        // 马术(MashuSkill) 通过聚合查询 getDistanceModifier 生效
-        if (this.skillRegistry?.hasPlayerSkill(from, 'mashu')) {
-            const modifier = this.skillRegistry.getDistanceModifier(from, to, context);
-            if (modifier !== 0) {
-                context.distance += modifier;
-                this.revealHiddenSkillIfNeeded(from, '马术');
-            }
+        // 2026-07-16 双暗将模式修复：移除硬编码 hasPlayerSkill(from, 'mashu') 守卫
+        //   - 聚合查询接口 SkillRegistry.getDistanceModifier 已包含 isHidden 守卫
+        //   - 亮将逻辑由 askRevealHiddenSkillsForCardUse 在用牌前询问统一处理
+        //   - 任意距离修正技能（含马术）通过聚合接口统一生效
+        const modifier = this.skillRegistry?.getDistanceModifier(from, to, context) || 0;
+        if (modifier !== 0) {
+            context.distance += modifier;
         }
     }
 
@@ -4350,14 +4463,12 @@ export class GameEngine extends EventEmitter {
         if (!player || player.isDead) return;
 
         // 第 23 批（2026-06-12）：完全走 SkillRegistry（移除 skillMigration 守卫 + 旧实现）
-        // 奇才(QicaiSkill) 通过 hasPlayerSkill 判断后生效
-        if (this.skillRegistry?.hasPlayerSkill(player, 'qicai')) {
-            const isTrickCard = card?.type === 'trick' || ['guohe', 'shunshou', 'juedou', 'wuzhong', 'huogong', 'jiedao', 'nanman', 'wanjian', 'lebusishu', 'bingliang', 'shandian', 'tiesuo', 'taoyuan', 'wuxie'].includes(cardKey);
-            if (isTrickCard) {
-                context.noDistanceLimit = true;
-            }
-            this.revealHiddenSkillIfNeeded(player, '奇才');
-        }
+        // 2026-07-16 双暗将模式修复：移除硬编码 hasPlayerSkill(player, 'qicai') 守卫
+        //   - 改为 dispatchTiming('modifyCardRange') 路由，技能类自行处理 isHidden 守卫
+        //   - 符合"时点由技能类自行决定"设计原则（dispatchTiming 不加 isHidden 守卫）
+        //   - 亮将逻辑由 askRevealHiddenSkillsForCardUse 在用牌前询问统一处理
+        //   - 当前监听者：QicaiSkill.onModifyCardRange（锦囊牌设置 noDistanceLimit）
+        this.skillRegistry?.dispatchTiming('modifyCardRange', context, player);
     }
 
     /**
@@ -4386,12 +4497,12 @@ export class GameEngine extends EventEmitter {
         if (!player || player.isDead) return;
 
         // 咆哮通过统一查询接口 getShaUsageLimit 生效（P5 锁定技接口替换）
+        // 2026-07-16 双暗将模式修复：移除硬编码 hasPlayerSkill(player, 'paoxiao') + revealHiddenSkillIfNeeded
+        //   - 聚合查询接口 SkillRegistry.getShaUsageLimit 已包含 isHidden 守卫
+        //   - 亮将逻辑由 askRevealHiddenSkillsForCardUse 在用牌前询问统一处理
         const skillLimit = this.skillRegistry?.getShaUsageLimit(player, context);
         if (skillLimit > 1) {
             context.shaLimit = Number.isFinite(skillLimit) ? skillLimit : 999;
-        }
-        if (this.skillRegistry?.hasPlayerSkill(player, 'paoxiao') && player.markers?.paoxiao?.active) {
-            this.revealHiddenSkillIfNeeded(player, '咆哮');
         }
 
         // P1 完成版（2026-06-13）：诸葛连弩改为 dispatchTiming
@@ -4599,6 +4710,17 @@ export class GameEngine extends EventEmitter {
     async handleTimingOnDying(context) {
         const { player, source } = context;
         if (!player) return;
+
+        // 2026-07-16 双暗将模式：分发 onDying 时点到所有存活玩家
+        // 完杀(WanshaSkill.onOnDying) 需要在自己回合内有人濒死时亮将
+        // 完杀拥有者可能是任意玩家（不一定是濒死角色），所以需向所有存活玩家分发
+        // 技能类内部通过 this._owner + 回合判断自行过滤
+        if (this.skillRegistry) {
+            for (const p of this.players) {
+                if (p.isDead) continue;
+                await this.skillRegistry.dispatchTiming('onDying', context, p);
+            }
+        }
     }
 
     /**
@@ -4637,18 +4759,20 @@ export class GameEngine extends EventEmitter {
         const { player, card, targets, useAs, cardKey } = context;
         if (!player || player.isDead) return;
 
-        // 完杀通过统一查询接口 canRescueWithTao 生效（P5 锁定技接口替换）
+        // 2026-07-16 双暗将模式修复：清理完杀硬编码 + revealHiddenSkillIfNeeded
+        //   - 完杀亮将逻辑由 onDying 时点触发（WanshaSkill.onOnDying）
+        //   - 完杀效果通过 canRescueWithTao 聚合查询接口生效（isHidden 守卫统一处理）
+        //   - 以下保留桃救援拦截逻辑，但移除硬编码 wanshaOwner 查询和 revealHiddenSkillIfNeeded
         if ((cardKey === 'tao' || useAs === 'tao') && this.skillRegistry) {
             const dyingPlayer = this.players.find(p => p.id === this._dyingPlayerId);
             if (dyingPlayer && !this.skillRegistry.canRescueWithTao(player, dyingPlayer, context)) {
-                const wanshaOwner = this.players.find(p => p.markers?.wansha?.active);
-                if (wanshaOwner) {
-                    await this.revealHiddenSkillIfNeeded(wanshaOwner, '完杀');
-                }
                 context.cancelled = true;
                 context.cancelReason = '完杀生效，只有濒死角色才能使用桃';
             }
         }
+
+        // 分发 beforeUseCard 时点到技能类（让无双等技能能监听该时点）
+        await this.skillRegistry?.dispatchTiming('beforeUseCard', context, player);
     }
 
     async handleTimingAfterUseCard(context) {

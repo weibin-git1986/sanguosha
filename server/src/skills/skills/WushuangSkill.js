@@ -5,10 +5,12 @@
  *          与你【决斗】的角色每次需打出两张【杀】。
  *
  * 技能类型：锁定技（type: 'locked'）
- * 触发方式：纯被动（统一查询接口，不监听时点）
+ * 触发方式：
+ *   - 攻击方：shouldRevealForCardUse 钩子（使用杀/决斗时由 askRevealHiddenSkillsForCardUse 询问亮将）
+ *   - 被指定方：onBeforeTargeted 时点（被决斗指定时亮将）
+ *   - 效果：getRequiredShanCountForSha / getRequiredShaCountForJuedou 查询接口
  *
  * 设计说明（方案 E：技能类化迁移，第 12 批锁定技）：
- * - 完美复刻 GameEngine.executeJuedou (GameEngine.js:2130-2134) 的 modifyJuedouShaNeeded 时点处理
  * - 通过统一查询接口 getRequiredShanCountForSha / getRequiredShaCountForJuedou 实现
  * - **官方规则完全对齐**：
  *   - 杀场景：目标需要 2 张闪才能抵消
@@ -16,16 +18,18 @@
  * - 锁定技永远发动（aiShouldActivate 默认返回 true）
  * - 不需持久化状态（无 marker 字段）
  *
+ * 亮将时机（2026-07-16 双暗将模式）：
+ * - 攻击方亮将：使用杀/决斗时由 askRevealHiddenSkillsForCardUse 询问（shouldRevealForCardUse 钩子）
+ * - 被指定方亮将：被决斗指定时通过 onBeforeTargeted 时点触发
+ * - 暗将状态下查询接口返回默认值 1（由 SkillRegistry 聚合接口的 isHidden 守卫统一处理）
+ * - 亮将后查询接口返回实际值 2
+ *
  * 旧实现位置（保留作为兜底，本类通过 skillMigration.wushuang 开关切换）：
  * - GameEngine.executeJuedou (GameEngine.js:2127-2149) modifyJuedouShaNeeded 时点
  * - SkillExecutor.executeWushuang (SkillExecutor.js:522-534, 已死代码)
- *
- * 双端不一致（详见 MIGRATION_CLIENT_TODO.md）：
- * - 客户端无独立的 executeWushuang，由 trigger='phaseUse' 决定（但实际是杀/决斗时被动）
- * - 元数据已统一为 LOCKED 类型
  */
 
-import { LockedSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { LockedSkill, SKILL_SOURCES, SKILL_BEHAVIORS, SHA_KEYS } from '../BaseSkill.js';
 
 export class WushuangSkill extends LockedSkill {
     constructor(meta, engine) {
@@ -33,8 +37,54 @@ export class WushuangSkill extends LockedSkill {
             ...meta,
             source: SKILL_SOURCES.HERO,
             behavior: SKILL_BEHAVIORS.PASSIVE,
-            triggers: []  // 纯被动，用统一查询接口
+            triggers: ['beforeTargeted']  // 被决斗指定时亮将
         }, engine);
+    }
+
+    /**
+     * beforeTargeted 时点处理：被决斗指定时触发亮将
+     *
+     * 生效条件：
+     *   - 当前卡牌为决斗
+     *   - target 是本技能拥有者（被决斗指定的一方）
+     *   - 技能处于暗将状态
+     *
+     * 注意：此亮将路径仅覆盖"被决斗指定"场景；
+     * "使用杀/决斗"场景由 shouldRevealForCardUse 钩子在用牌前询问亮将
+     *
+     * @param {object} ctx - { source, target, cardKey, card, ... }
+     * @param {Player} player - 被指定的玩家
+     */
+    onBeforeTargeted(ctx, player) {
+        if (!player || player.isDead) return;
+        if (!this.isHidden()) return;
+        // 仅决斗场景需要被指定方亮将（杀场景由攻击方 shouldRevealForCardUse 处理）
+        if (ctx?.cardKey !== 'juedou') return;
+        // 仅当 target 是本技能拥有者时亮将
+        if (ctx?.target?.id !== this._owner?.id) return;
+        // 触发亮将（非异步，由技能类自行管理）
+        this._revealForJuedouTargeted();
+    }
+
+    /**
+     * 被决斗指定时的亮将逻辑
+     * 复用 checkAndRevealForSkill 公共入口
+     */
+    _revealForJuedouTargeted() {
+        if (!this.engine) return;
+        this.engine.checkAndRevealForSkill(this._owner, 'wushuang', '被决斗指定时亮将');
+    }
+
+    /**
+     * 声明无双在使用杀/决斗时需要询问亮将
+     * 无双对杀（含属性杀）和决斗生效
+     *
+     * @param {Object} card - 卡牌对象
+     * @param {string} cardKey - 卡牌 key（可能是 useAs 转化后的）
+     * @returns {boolean}
+     */
+    shouldRevealForCardUse(card, cardKey) {
+        return SHA_KEYS.includes(cardKey) || cardKey === 'juedou';
     }
 
     /**
@@ -45,17 +95,12 @@ export class WushuangSkill extends LockedSkill {
      * 原实现只检查 user.isDead；无双目标已死亡时不应需要闪（杀无意义）
      * 死亡边界：user 或 target 任一死亡 → 返回 1（无双不生效）
      *
+     * 暗将守卫已由 SkillRegistry.getRequiredShanCountForSha 统一处理（2026-07-16）
+     *
      * @returns {number} 2（无双强制 2 张）
      */
     getRequiredShanCountForSha(user, target, card, ctx) {
         if (user.isDead || target.isDead) return 1;
-        // 暗双将模式：无双生效时自动亮将（revealBehavior='auto'，fire-and-forget）
-        // user 即无双重叠方（SkillRegistry 仅查询 user 的技能实例）
-        if (this.engine?.revealHiddenSkillIfNeeded) {
-            this.engine.revealHiddenSkillIfNeeded(this._owner || user, '无双').catch(err => {
-                console.error('[WushuangSkill] revealHiddenSkillIfNeeded 失败:', err);
-            });
-        }
         // emit skill_activated 供客户端显示技能动画（每次出杀只调用一次，无需去重）
         this._emitSkillActivated(user, target, '无双：目标需打出两张闪');
         return 2;
@@ -79,6 +124,8 @@ export class WushuangSkill extends LockedSkill {
      * 第 24 批（2026-06-12）：增加 defender.isDead 检查
      * 死亡边界：attacker 或 defender 任一死亡 → 返回 1（无双不生效）
      *
+     * 暗将守卫已由 SkillRegistry.getRequiredShaCountForJuedou 统一处理（2026-07-16）
+     *
      * @returns {number} 1（吕布自己出杀）/ 2（对方出杀）
      */
     getRequiredShaCountForJuedou(attacker, defender, card, ctx) {
@@ -88,12 +135,6 @@ export class WushuangSkill extends LockedSkill {
         if (this._owner && attacker.id === this._owner.id) return 1;
 
         // 对方作为 attacker（与吕布决斗的角色）→ 无双生效，返回 2
-        // 暗双将模式：无双生效时自动亮将（revealBehavior='auto'，fire-and-forget）
-        if (this.engine?.revealHiddenSkillIfNeeded && this._owner) {
-            this.engine.revealHiddenSkillIfNeeded(this._owner, '无双').catch(err => {
-                console.error('[WushuangSkill] revealHiddenSkillIfNeeded 失败:', err);
-            });
-        }
         // emit skill_activated 供客户端显示技能动画
         // 决斗 while 循环中每轮都会调用，用 card.id 去重避免同一张决斗牌重复 emit
         // targets 取需要出杀的一方（attacker），playerId 取无双重叠方（this._owner）
@@ -137,7 +178,7 @@ export const WUSHUANG_META = {
     type: 'locked',
     behavior: SKILL_BEHAVIORS.PASSIVE,
     targetType: 'SELF',
-    triggers: [],  // 纯被动，用统一查询接口
-    revealBehavior: 'auto',  // 锁定技在杀/决斗时自动亮将
+    triggers: ['beforeTargeted'],  // 被决斗指定时亮将
+    revealBehavior: 'prompt',  // 主动亮将：使用杀/决斗时由 askRevealHiddenSkillsForCardUse 询问
     description: '锁定技，你使用【杀】时，目标需使用两张【闪】才能抵消；与你【决斗】的角色每次需打出两张【杀】。'
 };

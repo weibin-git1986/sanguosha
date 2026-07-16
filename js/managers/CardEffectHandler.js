@@ -41,9 +41,13 @@ class CardEffectHandler {
     
     async executeCard(card, player, target, secondaryTarget) {
         const handler = this.getHandler(card.key);
-        
+
         await eventManager.emit(EVENT_TYPES.CARD_USE, { card, player, target });
-        
+
+        // 指向性卡牌统一显示指向箭头（单机模式入口）
+        // 复用 showSkillEffect → SkillArrowManager 链路，避免重复实现
+        this._showCardTargetArrows(card, player, target, secondaryTarget);
+
         let result;
         if (handler) {
             if (card.key === 'jiedao') {
@@ -57,8 +61,60 @@ class CardEffectHandler {
             console.warn(`No handler for card: ${card.key}`);
             result = { success: false };
         }
-        
+
         return result;
+    }
+
+    /**
+     * 指向性卡牌箭头显示（单机模式统一入口）
+     * 仅对 TARGETED_CARD_KEYS 中的卡牌生效，委托 showSkillEffect 处理
+     */
+    _showCardTargetArrows(card, player, target, secondaryTarget) {
+        if (typeof TARGETED_CARD_KEYS === 'undefined' || !TARGETED_CARD_KEYS.includes(card.key)) {
+            return;
+        }
+        const arrowTargets = this._resolveCardArrowTargets(card, player, target, secondaryTarget);
+        if (arrowTargets.length === 0) return;
+
+        const cardName = card.name || card.key;
+        this.game.showSkillEffect(player, cardName, { targets: arrowTargets, animationType: 'active' });
+    }
+
+    /**
+     * 根据卡牌类型解析箭头目标
+     * - 借刀杀人：展示 targetA → targetB 两人
+     * - 铁索连环：target 可能是单个或数组
+     * - AOE（南蛮/万箭）：所有其他存活玩家
+     * - 桃园/五谷：所有存活玩家（含自身）
+     * - 其他单目标卡牌：直接使用 target
+     */
+    _resolveCardArrowTargets(card, player, target, secondaryTarget) {
+        const key = card.key;
+
+        if (key === 'jiedao') {
+            const targets = [];
+            if (target) targets.push(target);
+            if (secondaryTarget) targets.push(secondaryTarget);
+            return targets;
+        }
+
+        if (key === 'tiesuo') {
+            if (Array.isArray(target)) return target.filter(p => p && !p.isDead);
+            return target ? [target] : [];
+        }
+
+        if (key === 'nanman' || key === 'wanjian') {
+            return player.getCounterClockwiseTargets(player, false);
+        }
+
+        if (key === 'taoyuan' || key === 'wugu') {
+            return player.getCounterClockwiseTargets(player, true);
+        }
+
+        if (Array.isArray(target)) {
+            return target.filter(p => p && !p.isDead);
+        }
+        return target ? [target] : [];
     }
     
     async handleSha(card, player, target) {
@@ -365,12 +421,12 @@ class CardEffectHandler {
             );
 
             if (useHuogong) {
-                const result = await this.game.askForCardSelect(
-                    '火攻',
-                    `请选择一张${suitNameCN}花色的手牌弃置`,
-                    sameSuitCards,
-                    []
-                );
+                const result = await this.game.askForHandSelect({
+                    title: '火攻',
+                    minCount: 1,
+                    maxCount: 1,
+                    cardFilter: (c) => sameSuitCards.includes(c)
+                });
 
                 if (result.confirmed && result.card) {
                     selectedCard = result.card;
