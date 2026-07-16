@@ -18,6 +18,9 @@ class ActionButtonManager {
         // isSelectingSkillTarget: 技能选目标流程中（用于显示确定按钮）
         // skillTargetCount: 已选技能目标数
         // skillTargetMax: 技能目标最大数
+        // isInHandAreaMode: 手牌区选牌模式（DISCARD/RENDE/ZHIHENG/CUSTOM 等）
+        // handAreaMeetsMin: 手牌区选牌已满足最小数量
+        // handAreaHasSelection: 手牌区选牌已选至少 1 张
         this._flags = {
             hasSelectedCard: false,
             hasSelectedTarget: false,
@@ -26,7 +29,10 @@ class ActionButtonManager {
             isConfirmingSkill: false,
             isSelectingSkillTarget: false,
             skillTargetCount: 0,
-            skillTargetMax: 0
+            skillTargetMax: 0,
+            isInHandAreaMode: false,
+            handAreaMeetsMin: false,
+            handAreaHasSelection: false
         };
     }
 
@@ -61,7 +67,10 @@ class ActionButtonManager {
             isConfirmingSkill: false,
             isSelectingSkillTarget: false,
             skillTargetCount: 0,
-            skillTargetMax: 0
+            skillTargetMax: 0,
+            isInHandAreaMode: false,
+            handAreaMeetsMin: false,
+            handAreaHasSelection: false
         };
     }
 
@@ -97,8 +106,9 @@ class ActionButtonManager {
 
         // === 结束回合 ===
         // 仅本地玩家自己的出牌阶段/弃牌阶段，且不在处理中、不在响应流程中
+        // 手牌区选牌模式期间隐藏结束回合按钮，避免误触 EndTurn 触发服务端防重入拦截
         let endTurnVisible = false;
-        if (isHumanTurn && !g._isProcessing && !needsResponse) {
+        if (isHumanTurn && !g._isProcessing && !needsResponse && !flags.isInHandAreaMode) {
             if (gameState === 'playing' && (phase === 'play' || phase === 'discard')) {
                 endTurnVisible = true;
             }
@@ -106,13 +116,19 @@ class ActionButtonManager {
 
         // === 确定 ===
         // 以下场景需要确定按钮：
-        //   1. 已选牌且已选目标（常规出牌）
-        //   2. 丈八蛇矛已选满 2 张
-        //   3. 技能选目标流程中已选满/至少 1 个（含联机回合外响应）
-        //   4. 自身使用（桃/装备）已选牌
+        //   1. 手牌区选牌模式（DISCARD/RENDE/ZHIHENG/CUSTOM）满足最小数量
+        //   2. 已选牌且已选目标（常规出牌）
+        //   3. 丈八蛇矛已选满 2 张
+        //   4. 技能选目标流程中已选满/至少 1 个（含联机回合外响应）
+        //   5. 自身使用（桃/装备）已选牌
         let confirmVisible = false;
         if (!g._isProcessing) {
-            if (flags.isSelectingSkillTarget && flags.skillTargetMax > 1) {
+            if (flags.isInHandAreaMode) {
+                // 手牌区选牌模式：满足最小数量即可确认（支持回合外响应，如联机鬼道/国色）
+                if (flags.handAreaMeetsMin) {
+                    confirmVisible = true;
+                }
+            } else if (flags.isSelectingSkillTarget && flags.skillTargetMax > 1) {
                 // 技能选目标（多选模式）：至少选 1 个即可提交（不受 gameState/isHumanTurn 限制，支持回合外响应）
                 if (flags.skillTargetCount >= 1) {
                     confirmVisible = true;
@@ -137,7 +153,10 @@ class ActionButtonManager {
         // 有任何进行中的选牌/选目标/技能流程时显示
         let cancelVisible = false;
         if (!g._isProcessing) {
-            if (flags.isSelectingSkillTarget && flags.skillTargetMax > 1) {
+            if (flags.isInHandAreaMode) {
+                // 手牌区选牌模式：进入即显示取消（支持回合外响应，如联机鬼道/国色）
+                cancelVisible = true;
+            } else if (flags.isSelectingSkillTarget && flags.skillTargetMax > 1) {
                 // 技能选目标（多选模式）：支持回合外响应
                 cancelVisible = true;
             } else if (isHumanTurn) {

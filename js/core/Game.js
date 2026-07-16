@@ -4379,10 +4379,8 @@ class Game {
         if (player.isDualHeroMode && !player.isHeroRevealed(HERO_SLOT.SECONDARY)) {
             const shouldReveal = this.aiShouldRevealSecondaryHero(player);
             if (shouldReveal) {
-                const secondaryHero = player.getSecondaryHero();
-                player.revealHero(HERO_SLOT.SECONDARY);
-                this.log(`${this._getPlayerLogName(player)} 的副将登场！`, 'skill');
-                this.showSkillEffect(player, '登场', { heroKey: secondaryHero ? secondaryHero.key : null });
+                // 统一走 revealHeroBySlot，确保亮将动画/首亮奖励/分队检查完整
+                this.revealHeroBySlot(player.id, HERO_SLOT.SECONDARY);
             }
         }
         
@@ -8616,14 +8614,9 @@ class Game {
             return true;
         }
         
-        const secondaryHero = player.getSecondaryHero();
-        if (player.revealHero(HERO_SLOT.SECONDARY, this)) {
-            this.log(`${player.name} 的副将登场！`, 'skill');
-            this.showSkillEffect(player, '登场', { heroKey: secondaryHero ? secondaryHero.key : null });
-            this.updateUI();
-            return true;
-        }
-        return false;
+        // 单机模式：统一走 revealHeroBySlot，确保亮将动画/首亮奖励/分队检查完整
+        // 避免直接调用 player.revealHero 绕过统一入口导致动画缺失
+        return this.revealHeroBySlot(playerId, HERO_SLOT.SECONDARY);
     }
     
     requestRevealHero(playerId, slot) {
@@ -8973,6 +8966,13 @@ class Game {
             }
         }
 
+        // 手牌区选牌模式状态（DISCARD/RENDE/ZHIHENG/CUSTOM 等）
+        // 同步到 flags 供 ActionButtonManager 决定确定/取消按钮可见性，避免 ActionButtonManager 直接耦合 HandAreaModeManager
+        const handAreaModeManager = this.handAreaModeManager;
+        const isInHandAreaMode = !!(handAreaModeManager && handAreaModeManager.isSelectMode());
+        const handAreaMeetsMin = isInHandAreaMode && handAreaModeManager.meetsMinCount();
+        const handAreaHasSelection = isInHandAreaMode && handAreaModeManager.getSelectedCount() > 0;
+
         abm.setFlags({
             hasSelectedCard,
             hasSelectedTarget,
@@ -8981,7 +8981,11 @@ class Game {
             isConfirmingSkill: !!(this.activeSkill),
             isSelectingSkillTarget,
             skillTargetCount,
-            skillTargetMax
+            skillTargetMax,
+            // 手牌区选牌模式相关标志
+            isInHandAreaMode,
+            handAreaMeetsMin,
+            handAreaHasSelection
         });
     }
 
@@ -12716,9 +12720,11 @@ class Game {
                     }
                 }
                 // 播放亮将动画（与普通双将模式分支保持一致，与单机 revealHeroBySlot 对齐）
-                if (heroInfo && heroInfo.data) {
+                // 当 HERO_DATABASE 未命中导致 heroInfo.data 缺失时，用服务端传来的 heroName 构造 fallback
+                const heroDataForAnim = heroInfo.data || (heroName ? { name: heroName, id: heroKey } : null);
+                if (heroDataForAnim) {
                     this.showSkillEffect(player, '登场', { heroKey: heroInfo.key });
-                    this.playRevealHeroAnimation(player, heroInfo.data, slot === 'primary' ? 'primary' : 'secondary').catch(err => {
+                    this.playRevealHeroAnimation(player, heroDataForAnim, slot === 'primary' ? 'primary' : 'secondary').catch(err => {
                         console.warn('[Game] 亮将动画播放失败:', err);
                     });
                 }
@@ -12728,9 +12734,10 @@ class Game {
                 if (heroInfo && heroInfo.status === HERO_STATUS.HIDDEN) {
                     player.revealHero(heroSlot, this);
                 }
-                if (heroInfo && heroInfo.data) {
+                const heroDataForAnim = (heroInfo && heroInfo.data) || (heroName ? { name: heroName, id: heroKey } : null);
+                if (heroDataForAnim) {
                     this.showSkillEffect(player, '登场', { heroKey: heroInfo.key });
-                    this.playRevealHeroAnimation(player, heroInfo.data, slot === 'primary' ? 'primary' : 'secondary').catch(err => {
+                    this.playRevealHeroAnimation(player, heroDataForAnim, slot === 'primary' ? 'primary' : 'secondary').catch(err => {
                         console.warn('[Game] 亮将动画播放失败:', err);
                     });
                 }

@@ -1958,14 +1958,26 @@ export class GameEngine extends EventEmitter {
                         }
                         this.shaCount.set(player.id, currentShaCount + 1);
                     }
+                    // 修复（2026-07-16）：多目标杀酒 buff 应对所有目标生效（对齐客户端 Game.js:10927-10936）
+                    // 原实现给所有目标传 skipJiuConsume: true 导致酒 buff 完全失效；
+                    // 现改为循环外检查并消耗酒 buff，传 jiuDamageBonus 让所有目标伤害+1
+                    const hasJiu = !additionalData.skipJiuConsume && this.jiuUsedPlayers?.has(player.id);
+                    if (hasJiu) {
+                        this.jiuUsedPlayers.delete(player.id);
+                        this.log(`${this.getPlayerLogName(player)} 的【酒】效果生效，伤害+1`, 'skill');
+                    }
                     const results = [];
                     for (const target of targets) {
                         if (!target.isDead) {
-                            const r = await this.executeSha(player, target, { ...additionalData, skipShaCount: true, skipJiuConsume: true }, card);
+                            const r = await this.executeSha(player, target, {
+                                ...additionalData,
+                                skipShaCount: true,
+                                skipJiuConsume: true,  // 已在循环外消耗，不让 ShaUseSystem 再消耗
+                                jiuDamageBonus: hasJiu ? 1 : 0  // 传入酒 buff 加成值
+                            }, card);
                             results.push(r);
                         }
                     }
-                    this.jiuUsedPlayers.delete(player.id);
                     return { success: true, results };
                 }
                 return await this.executeSha(player, targets[0], additionalData, card);
@@ -2543,11 +2555,14 @@ export class GameEngine extends EventEmitter {
 
         // 仅在2V2模式中给首亮奖励（P5 摸牌流程统一，2026-06-11 走 executeDraw）
         if (isFirstReveal && reason !== 'death_auto' && this.gameMode === GAME_MODES.MODE_2V2) {
+            // Bug #10 修复：先输出"首次亮将"声明日志，再执行摸牌
+            //   原实现先 drawCardsAsync（内部 emit card_draw 触发摸牌日志），
+            //   后输出声明日志，导致日志时序颠倒（摸牌日志先于声明日志）
+            this.log(`${logName} 首次亮将，摸3张牌`, 'skill', { playerId: player.id });
             await this.drawCardsAsync(player, 3, {
                 phase: 'reward',
                 reason: 'first_reveal'
             });
-            this.log(`${logName} 首次亮将，摸3张牌`, 'skill', { playerId: player.id });
             // 注：drawCardsAsync 内部已 emit('card_draw')，不需要再补
         }
 

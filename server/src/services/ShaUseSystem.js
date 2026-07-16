@@ -125,8 +125,13 @@ export class ShaUseSystem {
         }
 
         // 计算伤害值（酒buff）
+        // 修复（2026-07-16）：新增 jiuDamageBonus 字段处理多目标杀场景
+        // 多目标杀时 GameEngine 在循环外统一消耗酒 buff，通过 jiuDamageBonus 传入加成值
         let damage = 1;
-        if (!additionalData.skipJiuConsume && e.jiuUsedPlayers && e.jiuUsedPlayers.get && e.jiuUsedPlayers.get(attacker.id)) {
+        if (additionalData.jiuDamageBonus > 0) {
+            // 多目标杀：酒 buff 加成已由 GameEngine 调用方消耗，直接应用加成值
+            damage = 1 + additionalData.jiuDamageBonus;
+        } else if (!additionalData.skipJiuConsume && e.jiuUsedPlayers && e.jiuUsedPlayers.get && e.jiuUsedPlayers.get(attacker.id)) {
             damage = 2;
             e.jiuUsedPlayers.delete(attacker.id);
             e.log(`${e.getPlayerLogName(attacker)} 的【酒】效果生效，伤害+1`, 'skill');

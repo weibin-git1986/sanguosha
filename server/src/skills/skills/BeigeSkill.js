@@ -1,5 +1,5 @@
 /**
- * BeigeSkill - 悲歌（蔡茂）
+ * BeigeSkill - 悲歌（蔡文姬）
  *
  * 技能描述：当一名角色受到【杀】造成的伤害后，若其存活，你可以弃置一张牌，
  *           令其进行判定：黑桃，伤害来源翻面；红桃，其回复1点体力；
@@ -38,8 +38,8 @@
  * - 客户端 GameResponseDialog.js:632 处理响应
  * - 客户端 Game_check.js:7377-7450 完整实代码
  *
- * ⚠️ 武将归属争议：shared/skills.js heroId='caimao'（蔡茂）
- *    官方三国杀中【悲歌】属于蔡茂，heroId 正确，无需修改
+ * ⚠️ 武将归属说明：shared/heroes.js 中蔡文姬的数据 key 为 'caimao'（历史遗留 pinyin 拼写），
+ *    官方三国杀中【悲歌】属于蔡文姬，heroId='caimao' 指向蔡文姬数据，正确无需修改
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
@@ -295,6 +295,6 @@ export const BEIGE_META = {
     triggers: ['afterDamage'],
     revealBehavior: 'prompt',
     description: '当一名角色受到【杀】造成的伤害后，若其存活，你可以弃置一张牌，令其进行判定：黑桃，伤害来源翻面；红桃，其回复1点体力；方块，其摸两张牌；梅花，伤害来源弃置两张牌',
-    heroId: 'caimao',  // ⚠️ 蔡茂（不是曹植）
+    heroId: 'caimao',  // 蔡文姬（数据 key 为 caimao，历史遗留 pinyin 拼写）
     isLordSkill: false
 };

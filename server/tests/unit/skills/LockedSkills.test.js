@@ -90,8 +90,10 @@ describe('锁定技 A 组 - 构造与元数据', () => {
         expect(WUSHUANG_META.source).toBe(SKILL_SOURCES.HERO);
         expect(WUSHUANG_META.type).toBe('locked');
         expect(WUSHUANG_META.behavior).toBe(SKILL_BEHAVIORS.PASSIVE);
-        expect(WUSHUANG_META.revealBehavior).toBe('auto');
-        expect(WUSHUANG_META.triggers).toEqual([]);
+        // 2026-07-16 修正：无双改为主动亮将（shouldRevealForCardUse + onBeforeTargeted）
+        expect(WUSHUANG_META.revealBehavior).toBe('prompt');
+        // 2026-07-16 修正：增加 beforeTargeted 时点（被决斗指定时亮将）
+        expect(WUSHUANG_META.triggers).toEqual(['beforeTargeted']);
     });
 
     it('空城元数据正确', () => {
@@ -103,7 +105,8 @@ describe('锁定技 A 组 - 构造与元数据', () => {
     it('咆哮元数据正确', () => {
         expect(PAOXIAO_META.id).toBe('paoxiao');
         expect(PAOXIAO_META.type).toBe('locked');
-        expect(PAOXIAO_META.revealBehavior).toBe('auto');
+        // 2026-07-17 修正：咆哮改为主动亮将（shouldRevealForCardUse）
+        expect(PAOXIAO_META.revealBehavior).toBe('prompt');
     });
 
     it('帷幕元数据正确', () => {
@@ -115,7 +118,8 @@ describe('锁定技 A 组 - 构造与元数据', () => {
     it('完杀元数据正确', () => {
         expect(WANSHA_META.id).toBe('wansha');
         expect(WANSHA_META.type).toBe('locked');
-        expect(WANSHA_META.revealBehavior).toBe('auto');
+        // 2026-07-16 修正：完杀改为主动亮将（onDying 时点）
+        expect(WANSHA_META.revealBehavior).toBe('prompt');
     });
 
     it('5 个技能全部继承 LockedSkill', () => {
@@ -304,18 +308,9 @@ describe('完杀 (wansha) - 桃救援限制', () => {
         dying = makePlayer('p3', { name: '濒死角色', hp: 0 });
         e.skillRegistry.attachToPlayer(wanshaOwner, ['wansha']);
         e.players = [wanshaOwner, other, dying];
-        // 2026-06-11 修正：完杀是回合开始时激活，需要先调 onTurnStartOn 标记
-        new WanshaSkill(WANSHA_META, e).onTurnStartOn({ player: wanshaOwner }, wanshaOwner);
-    });
-
-    it('onTurnStartOn 标记 active', () => {
-        expect(wanshaOwner.markers.wansha.active).toBe(true);
-        expect(wanshaOwner.markers.wansha.owner).toBe(wanshaOwner.id);
-    });
-
-    it('onTurnEndAfter 清理 active', () => {
-        new WanshaSkill(WANSHA_META, e).onTurnEndAfter({ player: wanshaOwner }, wanshaOwner);
-        expect(wanshaOwner.markers.wansha.active).toBe(false);
+        // 2026-07-17 修正：完杀改为查询式锁定技，不再依赖 turnStartOn + markers
+        // canRescueWithTao 直接检查 player/dyingPlayer 与 _owner 的关系
+        // 暗将守卫由 SkillRegistry.canRescueWithTao 统一处理
     });
 
     it('完杀者自己救人 → 允许', () => {
@@ -334,14 +329,10 @@ describe('完杀 (wansha) - 桃救援限制', () => {
     });
 
     it('完杀者已死亡 → 第三方允许救人（完杀失效）', () => {
+        // 2026-07-17 修正：完杀者死亡后，死亡流程会调用 detachFromPlayer 移除技能实例
+        //   SkillRegistry.canRescueWithTao 遍历所有玩家技能，移除后自然不再阻止
         wanshaOwner.isDead = true;
-        const result = e.skillRegistry.canRescueWithTao(other, dying, {});
-        expect(result).toBe(true);
-    });
-
-    it('无完杀者 → 允许（markers 未激活）', () => {
-        // 清理完杀标记 → 模拟"完杀未激活"
-        wanshaOwner.markers.wansha.active = false;
+        e.skillRegistry.detachFromPlayer(wanshaOwner);
         const result = e.skillRegistry.canRescueWithTao(other, dying, {});
         expect(result).toBe(true);
     });

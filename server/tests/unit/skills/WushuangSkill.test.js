@@ -68,12 +68,14 @@ describe('WushuangSkill', () => {
             expect(WUSHUANG_META.behavior).toBe(SKILL_BEHAVIORS.PASSIVE);
         });
 
-        it('triggers 为空（纯被动，统一查询接口）', () => {
-            expect(WUSHUANG_META.triggers).toEqual([]);
+        it('triggers 包含 beforeTargeted（被决斗指定时亮将）', () => {
+            // 2026-07-16 修正：无双改为主动亮将，增加 beforeTargeted 时点
+            expect(WUSHUANG_META.triggers).toEqual(['beforeTargeted']);
         });
 
-        it('revealBehavior 为 auto', () => {
-            expect(WUSHUANG_META.revealBehavior).toBe('auto');
+        it('revealBehavior 为 prompt（主动亮将）', () => {
+            // 2026-07-16 修正：无双改为主动亮将（shouldRevealForCardUse + onBeforeTargeted）
+            expect(WUSHUANG_META.revealBehavior).toBe('prompt');
         });
 
         it('description 包含两条规则', () => {

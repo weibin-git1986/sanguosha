@@ -148,6 +148,9 @@ export class JianxiongSkill extends ActiveSkill {
         if (!ctx) return false;
         const target = ctx.target || player;
         if (!target || target.isDead) return false;
+        // Bug #3 同类修复：奸雄规则为"当你受到伤害后"，player 必须是 target（受害者）
+        // 防止悲歌等"任意角色响应"型技能分发时误触发奸雄
+        if (!player || target.id !== player.id) return false;
         // 必须有造成伤害的来源
         if (!ctx.source) return false;
         // 必须有造成伤害的牌

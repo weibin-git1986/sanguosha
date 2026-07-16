@@ -39,7 +39,7 @@
  * - 客户端未修复 suit 对象/字符串兼容（[v2:228](file:///e:/WB/CODE/kimi_sanguosha/.trae/documents/三国杀技能规则对齐审核报告_v2.md#L228)）
  */
 
-import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS, isDiscardReason } from '../BaseSkill.js';
 import { Utils } from '../../utils/Utils.js';
 
 // 延时锦囊本身（乐不思蜀/兵粮寸断/闪电）在判定完成后进入弃牌堆，
@@ -76,12 +76,12 @@ export class LuoyingSkill extends ActiveSkill {
         const { cards, reason, player: sourcePlayer } = ctx || {};
         if (!Array.isArray(cards) || cards.length === 0) return;
 
-        // 2. 排除非"弃置"原因（用过的牌不应触发）
-        //    第 38 批修复（用户决策 2026-07-10）：移除 'judge' 过滤
-        //    官方规则：落英可获得"其他角色弃置的牌中的梅花牌"
-        //    判定牌进入弃牌堆属于角色弃置行为，判定牌为梅花时应触发落英
-        //    （之前 2026-07-09 新增的 'judge' 过滤是错误的，现回退）
-        if (reason === 'use' || reason === 'play') return;
+        // 2. 排除非"弃置"原因
+        //    官方规则对齐：落英获得"其他角色**弃置**的牌中的梅花牌"
+        //    - "弃置"= 主动丢弃行为（弃牌阶段/技能弃牌/死亡弃牌/判定牌进弃牌堆）
+        //    - "使用/转化"≠ 弃置（乱击/国色/连环/奇袭等将手牌当其他牌使用的代价牌不应触发）
+        //    - 使用 isDiscardReason 公共辅助函数判断 reason 语义（shared/card_flow_reasons.js）
+        if (!isDiscardReason(reason)) return;
 
         const e = this.engine;
 

@@ -66,6 +66,18 @@ const isShaCard = __sharedCardKeys.isShaCard || function (card) {
 // 导出供所有服务端模块复用（禁止再硬编码杀清单）
 export { SHA_KEYS, SHA_KEYS_SET, isShaCard };
 
+// ===== 加载 shared/card_flow_reasons.js（卡牌流转 reason 分类，IIFE 格式）=====
+// 统一"弃置"vs"使用/转化"的 reason 语义判断，供落英等"弃置触发"类技能复用
+const __sharedCardFlowReasons = __loadCardValuesData('../../../shared/card_flow_reasons.js');
+const isDiscardReason = __sharedCardFlowReasons.isDiscardReason || function (reason) {
+    // 兜底实现：无 reason 视为弃置
+    if (!reason) return true;
+    // 兜底白名单（与 shared/card_flow_reasons.js 保持一致）
+    return ['discard', 'phase', 'phase_timeout', 'judge', 'death', 'niepan', 'fangzhu', 'kurou', 'zhiheng', 'jieyin'].includes(reason);
+};
+// 导出供落英等"弃置触发"类技能复用
+export { isDiscardReason };
+
 /**
  * 有距离限制的卡牌 key 清单（供马术等距离修正技能判断是否需要亮将）
  * 规则：

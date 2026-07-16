@@ -240,9 +240,20 @@ export class TurnManager {
         try {
             await e.triggerTiming('playAfter', { player: currentPlayer });
 
-            // 修复（2026-07-13）：补全"出牌阶段结束"日志标记
-            //   符合 project_memory 中"draw/play/discard 阶段需输出明确的开始/结束标记日志"的规范
-            e.log(`${e.getPlayerLogName(currentPlayer)} 的出牌阶段结束`, 'system', { playerId: currentPlayer.id, phase: 'play_end' });
+            // Bug #6 修复：玩家在出牌阶段中死亡（如刚烈自杀循环）时，
+            //   不再输出"出牌阶段结束"日志，避免死亡玩家残留回合日志
+            if (!currentPlayer.isDead) {
+                // 修复（2026-07-13）：补全"出牌阶段结束"日志标记
+                //   符合 project_memory 中"draw/play/discard 阶段需输出明确的开始/结束标记日志"的规范
+                e.log(`${e.getPlayerLogName(currentPlayer)} 的出牌阶段结束`, 'system', { playerId: currentPlayer.id, phase: 'play_end' });
+            }
+
+            // Bug #6 修复：玩家死亡后跳过弃牌阶段，直接进入结束阶段
+            //   executeEndPhase 内部已有 isDead 检查会处理 nextPlayer
+            if (currentPlayer.isDead) {
+                await this.executeEndPhase(currentPlayer);
+                return { success: true };
+            }
 
             const handLimit = this.getHandLimit(currentPlayer);
             const excess = currentPlayer.handCards.length - handLimit;

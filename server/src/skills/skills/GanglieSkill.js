@@ -66,6 +66,15 @@ export class GanglieSkill extends ActiveSkill {
      * 受到伤害后时点：刚烈发动逻辑
      * 完美复刻 SkillExecutor.executeGanglie 的完整流程（含 P0 BUG 修复）
      *
+     * 官方规则对齐（Bug #3 修复）：刚烈规则为"当你受到伤害后"，
+     *   即刚烈持有者(self)必须是受害者(target)。
+     *   悲歌等"任意角色响应"型技能通过 dispatchTiming('afterDamage', ctx, responder)
+     *   分发时会遍历到刚烈，此时 self ≠ target（self=悲歌响应者，target=受害者），
+     *   刚烈不应发动，否则会导致：
+     *   1. 非受害者发动刚烈（规则错误）
+     *   2. 刚烈判定后 source（原伤害来源）对 self 造成伤害
+     *   3. self 受伤后又触发刚烈，形成自杀循环
+     *
      * @param {object} ctx - afterDamage 上下文 { target, source, amount, type, ... }
      * @param {Player} self - 技能拥有者（受伤害者）
      */
@@ -74,6 +83,9 @@ export class GanglieSkill extends ActiveSkill {
         const { target, source } = ctx;
         if (!self || self.isDead) return;
         if (!self.hasSkill('刚烈')) return;
+        // Bug #3 修复：刚烈规则为"当你受到伤害后"，self 必须是 target（受害者）
+        // 防止悲歌等"任意角色响应"型技能分发时误触发刚烈
+        if (!target || target.id !== self.id) return;
         if (!source || source.isDead) return;
 
         // 1. 询问发动

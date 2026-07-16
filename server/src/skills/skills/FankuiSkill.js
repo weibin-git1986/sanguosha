@@ -70,6 +70,9 @@ export class FankuiSkill extends ActiveSkill {
         const { target, source } = ctx;
         if (!self || self.isDead) return;
         if (!self.hasSkill('反馈')) return;
+        // Bug #3 同类修复：反馈规则为"当你受到伤害后"，self 必须是 target（受害者）
+        // 防止悲歌等"任意角色响应"型技能分发时误触发反馈
+        if (!target || target.id !== self.id) return;
         if (!source || source.isDead) return;
 
         // 修复（2026-07-13）：铁索连环传导伤害时，伤害来源沿用原始来源（火杀使用者）。

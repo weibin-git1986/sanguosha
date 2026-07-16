@@ -118,7 +118,8 @@ describe('Group G/H - 构造与元数据', () => {
         expect(QICAI_META.id).toBe('qicai');
         expect(QICAI_META.name).toBe('奇才');
         expect(QICAI_META.type).toBe('locked');
-        expect(QICAI_META.triggers).toEqual([]);  // 不挂时点
+        // 2026-07-16 修正：奇才增加 onModifyCardRange 方法处理锦囊距离
+        expect(QICAI_META.triggers).toEqual(['modifyCardRange']);
         expect(QICAI_META.heroId).toBe('huangyueying');
     });
 
@@ -199,8 +200,8 @@ describe('救援 - 官方规则对齐（用户决策 2026-06-12）', () => {
     });
 });
 
-// ==================== 3. 奇才：统一查询接口 ====================
-describe('奇才 - getDistanceModifier 统一接口', () => {
+// ==================== 3. 奇才：onModifyCardRange 时点处理 ====================
+describe('奇才 - onModifyCardRange 时点处理', () => {
     let player, engine, qicaiSkill;
 
     beforeEach(() => {
@@ -210,40 +211,30 @@ describe('奇才 - getDistanceModifier 统一接口', () => {
         engine.skillRegistry.attachToPlayer(player, ['qicai']);
     });
 
-    it('锦囊牌 → 返回 -Infinity（无距离限制）', () => {
-        const target = makePlayer('p2', { heroKey: 'machao' });
-        const result = qicaiSkill.getDistanceModifier(player, target, { card: { type: 'trick', key: 'wuzhong' } });
-        expect(result).toBe(-Infinity);
+    it('锦囊牌 → 设置 noDistanceLimit=true（无距离限制）', () => {
+        // 2026-07-16 修正：奇才从 getDistanceModifier 迁移到 onModifyCardRange 时点
+        const ctx = { player, card: { type: 'trick', key: 'wuzhong' }, cardKey: 'wuzhong', noDistanceLimit: false };
+        qicaiSkill.onModifyCardRange(ctx, player);
+        expect(ctx.noDistanceLimit).toBe(true);
     });
 
-    it('基本牌（杀）→ 返回 0', () => {
-        const target = makePlayer('p2', { heroKey: 'machao' });
-        const result = qicaiSkill.getDistanceModifier(player, target, { card: { type: 'basic', key: 'sha' } });
-        expect(result).toBe(0);
+    it('基本牌（杀）→ 不设置 noDistanceLimit', () => {
+        const ctx = { player, card: { type: 'basic', key: 'sha' }, cardKey: 'sha', noDistanceLimit: false };
+        qicaiSkill.onModifyCardRange(ctx, player);
+        expect(ctx.noDistanceLimit).toBe(false);
     });
 
-    it('基本牌（闪）→ 返回 0', () => {
-        const target = makePlayer('p2', { heroKey: 'machao' });
-        const result = qicaiSkill.getDistanceModifier(player, target, { card: { type: 'basic', key: 'shan' } });
-        expect(result).toBe(0);
-    });
-
-    it('对自己 → 返回 0', () => {
-        const result = qicaiSkill.getDistanceModifier(player, player, { card: { type: 'trick' } });
-        expect(result).toBe(0);
-    });
-
-    it('死亡玩家 → 返回 0', () => {
-        const target = makePlayer('p2', { heroKey: 'machao' });
-        player.isDead = true;
-        const result = qicaiSkill.getDistanceModifier(player, target, { card: { type: 'trick' } });
-        expect(result).toBe(0);
+    it('基本牌（闪）→ 不设置 noDistanceLimit', () => {
+        const ctx = { player, card: { type: 'basic', key: 'shan' }, cardKey: 'shan', noDistanceLimit: false };
+        qicaiSkill.onModifyCardRange(ctx, player);
+        expect(ctx.noDistanceLimit).toBe(false);
     });
 
     it('cardKey 字符串列表判断（无 card 对象）', () => {
-        const target = makePlayer('p2', { heroKey: 'machao' });
-        const result = qicaiSkill.getDistanceModifier(player, target, { cardKey: 'wuzhong' });
-        expect(result).toBe(-Infinity);
+        // 2026-07-16 修正：奇才从 getDistanceModifier 迁移到 onModifyCardRange 时点
+        const ctx = { player, cardKey: 'wuzhong', noDistanceLimit: false };
+        qicaiSkill.onModifyCardRange(ctx, player);
+        expect(ctx.noDistanceLimit).toBe(true);
     });
 });
 

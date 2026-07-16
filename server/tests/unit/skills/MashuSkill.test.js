@@ -57,7 +57,8 @@ describe('MashuSkill - 构造与元数据', () => {
         expect(MASHU_META.source).toBe(SKILL_SOURCES.HERO);
         expect(MASHU_META.type).toBe('locked');
         expect(MASHU_META.triggers).toEqual([]);  // 不监听时点
-        expect(MASHU_META.revealBehavior).toBe('auto');
+        // 2026-07-16 修正：马术改为主动亮将（shouldRevealForCardUse）
+        expect(MASHU_META.revealBehavior).toBe('prompt');
         expect(MASHU_META.description).toBe('锁定技，你计算与其他角色的距离-1。');
     });
 
