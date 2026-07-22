@@ -837,6 +837,27 @@ body {
     box-shadow: 0 20px 40px rgba(0,0,0,0.5), 0 0 20px rgba(46, 204, 113, 0.6);
 }
 
+/* 响应阶段转化牌可选态（被转化技按钮激活为可选的源牌）- 紫色微光
+   与真牌的绿色 mode-selectable 区分，提示"此牌将作为转化牌打出"
+   色调与响应阶段转化技按钮 skill-response-active 呼应 */
+.hand-card.mode-convert-selectable {
+    cursor: pointer;
+    box-shadow: 0 0 12px rgba(142, 68, 173, 0.55), 0 4px 8px rgba(0,0,0,0.3);
+    animation: hand-card-mode-convert-selectable-pulse 2.5s ease-in-out infinite;
+}
+
+@keyframes hand-card-mode-convert-selectable-pulse {
+    0%, 100% { box-shadow: 0 0 8px rgba(142, 68, 173, 0.45), 0 4px 8px rgba(0,0,0,0.3); }
+    50% { box-shadow: 0 0 16px rgba(142, 68, 173, 0.75), 0 4px 8px rgba(0,0,0,0.3); }
+}
+
+.hand-card.mode-convert-selectable:hover {
+    transform: translateY(var(--card-hand-hover-offset)) scale(var(--card-hand-hover-scale));
+    z-index: 5;
+    animation: none;
+    box-shadow: 0 20px 40px rgba(0,0,0,0.5), 0 0 20px rgba(142, 68, 173, 0.7);
+}
+
 /* 手牌框模式激活时的容器提示边框 */
 .hand-area.mode-active {
     border: 2px solid rgba(46, 204, 113, 0.6);

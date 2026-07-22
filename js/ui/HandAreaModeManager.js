@@ -344,28 +344,66 @@ class HandAreaModeManager {
 
     /**
      * 触发完成回调
+     * 内部会自动调用 exitMode 退出模式，确保回调不会因状态清空而丢失。
+     * 调用方只需调用本方法，无需手动 exitMode（入口统一 + 责权清晰）。
      */
     triggerComplete() {
-        if (this._onComplete) {
-            const items = this.getSelectedItems();
-            // 兼容旧接口：onComplete 期望接收 cards 数组
-            // 新接口：onComplete 期望接收 items 数组（带 zone 信息）
-            // 判断方式：如果模式是 CUSTOM 或 params 传了 includeEquips，传 items；否则传 cards
-            if (this._mode === HAND_AREA_MODES.CUSTOM || this.shouldIncludeEquips()) {
-                this._onComplete(items);
-            } else {
-                this._onComplete(items.map(item => item.card));
-            }
+        // 在 exitMode 清空状态之前，先保存回调引用和回调所需的参数
+        // 否则 exitMode 会把 _onComplete 置为 null，导致回调永远不触发
+        const callback = this._onComplete;
+        if (!callback) {
+            // 无回调时也应当退出模式，避免模式卡死
+            this.exitMode();
+            return;
+        }
+
+        const items = this.getSelectedItems();
+        const wasCustomMode = this._mode === HAND_AREA_MODES.CUSTOM;
+        const includeEquips = this.shouldIncludeEquips();
+
+        // 退出模式，清空所有内部状态（包括 _onComplete）
+        this.exitMode();
+
+        // 调用回调（根据进入模式时的约定，决定传 items 还是 cards）
+        if (wasCustomMode || includeEquips) {
+            callback(items);
+        } else {
+            callback(items.map(item => item.card));
         }
     }
 
     /**
      * 触发取消回调
+     * 内部会自动调用 exitMode 退出模式，确保回调不会因状态清空而丢失。
+     * 调用方只需调用本方法，无需手动 exitMode（入口统一 + 责权清晰）。
      */
     triggerCancel() {
-        if (this._onCancel) {
-            this._onCancel();
+        // 保存回调引用，避免被 exitMode 清空
+        const callback = this._onCancel;
+        this.exitMode();
+        if (callback) {
+            callback();
         }
+    }
+
+    /**
+     * 动态更新 CUSTOM 模式的 selectableFilter（不清空已选牌）
+     * 用于响应模式下技能按钮切换可选牌池
+     * @param {Function} newFilter - 新的 (card, player, game) => boolean
+     */
+    updateSelectableFilter(newFilter) {
+        if (this._mode !== HAND_AREA_MODES.CUSTOM) {
+            console.warn('[HandAreaModeManager] updateSelectableFilter 仅支持 CUSTOM 模式');
+            return;
+        }
+        this._params.selectableFilter = newFilter;
+    }
+
+    /**
+     * 清空当前已选牌（切换 filter 时调用，避免选中不可选的牌）
+     */
+    clearSelection() {
+        this._selectedCardIds.clear();
     }
 
     /**

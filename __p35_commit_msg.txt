@@ -1,0 +1,55 @@
+第 35 批 P35a + P35b DeathSystem 抽取 + 命名一致性改造（2026-06-15）
+
+== P35a DeathSystem 抽取 ==
+用户决策："DyingSystem 跟 DeathSystem 这两个抽取出来放在一个类中就可以，
+都是死亡相关的，别分太多个类了"
+
+→ 濒死救援循环（DyingSystem）+ 死亡后清理（DeathSystem）→ 合并为单一 DeathSystem
+
+== P35b 命名一致性 ==
+紧跟 P35a 用户反馈："你那个 deathsystem 里面的具体处理函数的命名，
+要跟之前已经提取出来的系统中的那些命名保持一致"
+
+命名约定调研：
+  - HealSystem: healAsync（语义化动作 + Async 后缀）
+  - TrickSystem: executeXxx（execute 前缀）
+  - DamageSystem: dealDamageAsync（语义化动作 + Async 后缀）
+
+P35a 旧名 → P35b 新名：
+  - handleDyingAsync          → rescueDyingAsync     （语义化动词）
+  - handlePlayerDeath         → processPlayerDeath    （语义化动词）
+  - handleOnDyingAskCard      → dispatchOnDyingAskCard （dispatch 前缀）
+  - handleOnDyingAskSpecialty → dispatchOnDyingAskSpecialty
+  - handleOnDeath             → dispatchOnDeath
+  - executeNiepanDying        → 保留                  （execute 前缀已一致）
+
+== 公开 API ==
+  - rescueDyingAsync(target, source)         — 濒死救援（与 HealSystem.healAsync 一致）
+  - processPlayerDeath(player, killer)       — 死亡清理（与 executeXxx 区分）
+  - executeNiepanDying(player, target)       — 涅槃辅助（与 TrickSystem.executeXxx 一致）
+  - dispatchOnDyingAskCard(ctx)              — onDyingAskCard 时点分发
+  - dispatchOnDyingAskSpecialty(ctx)         — onDyingAskSpecialty 时点分发
+  - dispatchOnDeath(ctx)                     — onDeath 时点分发（行殇/断肠）
+
+== 修改文件（12 files +533 -557） ==
+新增：
+  - server/src/services/DeathSystem.js       (~510 行)
+  - server/tests/unit/DeathSystem.test.js    (16 tests)
+
+修改：
+  - server/src/services/GameEngine.js        (5 处薄委托 + registerTimingHandler 引用改新名)
+  - server/src/services/DamageSystem.js      (3 个调用点 handleDyingAsync→rescueDyingAsync 等)
+  - server/src/services/HealSystem.js        (1 处注释)
+  - server/src/skills/MIGRATION_CLIENT_TODO.md  (追加 P35 + P35b 记录)
+  - server/src/skills/skills/NiepanSkill.js  (1 处注释)
+  - server/src/skills/skills/JiushiSkill.js  (1 处注释)
+  - server/src/skills/skills/JijiuSkill.js   (2 处注释)
+  - server/src/skills/skills/WanshaSkill.js  (1 处注释)
+  - server/src/skills/skills/HangshangSkill.js (2 处注释)
+  - server/src/skills/skills/DuanchangSkill.js (2 处注释)
+
+== 测试 ==
+  - DeathSystem.test.js: 16/16 ✓
+  - 基线：88 files / 1835 tests passed | 1 skipped（+16 tests 来自 DeathSystem.test.js）
+  - E2E 冒烟 2/2 pass
+  - 客户端无新增待修点

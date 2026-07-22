@@ -1,0 +1,12 @@
+===== Game 1 [ID_8P] =====
+Result: "no_winner"
+Turns: unknown
+======================================================================
+
+[FATAL] TypeError: runner.runGame is not a function
+    at runOneGame (file:///E:/WB/CODE/kimi_sanguosha/server/tests/run_debug_games.js:57:35)
+    at main (file:///E:/WB/CODE/kimi_sanguosha/server/tests/run_debug_games.js:81:30)
+    at file:///E:/WB/CODE/kimi_sanguosha/server/tests/run_debug_games.js:88:1
+    at ModuleJob.run (node:internal/modules/esm/module_job:413:25)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:654:26)
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)

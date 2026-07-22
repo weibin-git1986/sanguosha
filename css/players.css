@@ -643,6 +643,24 @@
     box-shadow: 0 2px 8px rgba(39, 174, 96, 0.3);
 }
 
+/* 技能禁用态（当前不可发动：非本人出牌阶段 / 响应流程中 / 已用完）
+   渲染为灰色弱化样式，不绑定 onclick，点击无效果；与可发动的绿色态形成明确对比 */
+.skill-item.skill-disabled {
+    background: linear-gradient(135deg, rgba(90, 90, 90, 0.18), rgba(70, 70, 70, 0.12));
+    border: 1px solid rgba(130, 130, 130, 0.28);
+    cursor: not-allowed;
+    opacity: 0.55;
+}
+
+.skill-item.skill-disabled .skill-name {
+    color: rgba(255, 215, 0, 0.45);
+}
+
+.skill-item.skill-disabled .skill-action {
+    background: linear-gradient(145deg, #6b6b6b, #555555);
+    opacity: 0.75;
+}
+
 .skill-action {
     font-size: 10px;
     padding: 2px 8px;
@@ -658,6 +676,117 @@
 
 .skill-activatable .skill-action {
     background: linear-gradient(145deg, #27ae60, #229954);
+}
+
+/* 响应模式下转化技能按钮高亮（脉冲发光效果） */
+.skill-item.skill-response-active {
+    background: linear-gradient(135deg, rgba(142, 68, 173, 0.4), rgba(108, 52, 131, 0.3));
+    border: 1px solid rgba(255, 215, 0, 0.7);
+    cursor: pointer;
+    animation: skill-response-pulse 1.5s ease-in-out infinite;
+}
+
+.skill-item.skill-response-active:hover {
+    background: linear-gradient(135deg, rgba(142, 68, 173, 0.6), rgba(108, 52, 131, 0.4));
+    transform: scale(1.03);
+    box-shadow: 0 2px 12px rgba(142, 68, 173, 0.5);
+}
+
+.skill-item.skill-response-active .skill-action {
+    background: linear-gradient(145deg, #8e44ad, #6c3483);
+}
+
+/* 响应模式下已激活的转化技能按钮（切换状态） */
+.skill-item.skill-response-activated {
+    background: linear-gradient(135deg, rgba(192, 57, 43, 0.4), rgba(150, 40, 27, 0.3));
+    border: 1px solid rgba(231, 76, 60, 0.8);
+    cursor: pointer;
+    box-shadow: 0 0 8px rgba(231, 76, 60, 0.4);
+}
+
+.skill-item.skill-response-activated:hover {
+    background: linear-gradient(135deg, rgba(192, 57, 43, 0.6), rgba(150, 40, 27, 0.4));
+    transform: scale(1.03);
+}
+
+.skill-item.skill-response-activated .skill-action {
+    background: linear-gradient(145deg, #c0392b, #96281b);
+}
+
+/* 未亮将但可触发亮将询问的技能（转化技/主动技）- 金色微光 + "亮将"角标
+   双暗将模式下，未亮将的可主动发动技能按钮显示此样式
+   色调与 skill-activatable（绿）/ skill-response-active（紫）区分，提示"待亮将"
+   点击触发亮将询问（SkillManager.askRevealForSkill），不绕过亮将机制 */
+.skill-item.skill-revealable {
+    position: relative;
+    background: linear-gradient(135deg, rgba(241, 196, 15, 0.32), rgba(200, 160, 10, 0.22));
+    border: 1px solid rgba(241, 196, 15, 0.6);
+    cursor: pointer;
+    animation: skill-revealable-pulse 1.8s ease-in-out infinite;
+}
+
+.skill-item.skill-revealable:hover {
+    background: linear-gradient(135deg, rgba(241, 196, 15, 0.5), rgba(200, 160, 10, 0.35));
+    transform: scale(1.03);
+    box-shadow: 0 2px 12px rgba(241, 196, 15, 0.5);
+}
+
+.skill-item.skill-revealable .skill-action {
+    background: linear-gradient(145deg, #f39c12, #d68910);
+}
+
+/* 右上角"亮将"角标（参考 skill-limited::before 的三角样式） */
+.skill-item.skill-revealable::after {
+    content: '亮';
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    font-size: 9px;
+    color: #fff;
+    background: linear-gradient(145deg, #f1c40f, #d4ac0d);
+    padding: 1px 4px;
+    border-radius: 4px;
+    font-weight: bold;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+}
+
+@keyframes skill-revealable-pulse {
+    0%, 100% {
+        box-shadow: 0 0 6px rgba(241, 196, 15, 0.35);
+    }
+    50% {
+        box-shadow: 0 0 14px rgba(241, 196, 15, 0.7);
+    }
+}
+
+@keyframes skill-response-pulse {
+    0%, 100% { box-shadow: 0 0 4px rgba(255, 215, 0, 0.3); }
+    50% { box-shadow: 0 0 12px rgba(255, 215, 0, 0.6); }
+}
+
+/* 响应特殊按钮（酒诗/涅槃） */
+.response-extra-btn {
+    padding: 8px 20px;
+    color: #fff;
+    border: 2px solid var(--color-gold, #ffd700);
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: bold;
+    transition: all 0.2s;
+}
+
+.response-extra-btn.extra-btn-jiushi {
+    background: linear-gradient(145deg, #27ae60, #229954);
+}
+
+.response-extra-btn.extra-btn-niepan {
+    background: linear-gradient(145deg, #e67e22, #d35400);
+}
+
+.response-extra-btn:hover {
+    transform: scale(1.05);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
 }
 
 /* 已使用的技能样式 */

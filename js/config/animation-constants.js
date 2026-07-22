@@ -44,6 +44,11 @@ const ANIMATION_CONFIG = {
     // 亮将淡出
     REVEAL_FADE_OUT: 600,
 
+    // ============ AI 动作延时 ============
+    // AI 每个动作之间的间隔延时（ms），让玩家看清每个动作
+    // 约 21 处引用 game.animationManager.aiActionDelay，修改此处即全局生效
+    AI_ACTION_DELAY: 1200,
+
     // ============ 通用 UI ============
     // 提示/阶段显示停留时长
     TIP_DURATION: 2000,

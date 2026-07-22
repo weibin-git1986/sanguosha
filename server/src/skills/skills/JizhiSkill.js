@@ -127,5 +127,5 @@ export const JIZHI_META = {
     targetType: null,
     triggers: ['onUseTrick'],  // 使用锦囊牌时
     revealBehavior: 'prompt',
-    description: '当你使用普通锦囊牌时，你可以摸一张牌。'
+    description: '当你使用一张非延时性锦囊牌时，你可以摸一张牌。'
 };

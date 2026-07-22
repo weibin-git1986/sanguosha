@@ -1,0 +1,13 @@
+﻿
+ RUN  v4.1.8 E:/WB/CODE/kimi_sanguosha/server
+
+ ✓ tests/unit/skills/QingnangSkill.test.js (27 tests) 63ms
+ ✓ tests/unit/skills/FanjianSkill.test.js (27 tests) 56ms
+ ✓ tests/unit/skills/RendeSkill.test.js (26 tests) 61ms
+ ✓ tests/unit/skills/LijianSkill.test.js (34 tests) 69ms
+
+ Test Files  4 passed (4)
+      Tests  114 passed (114)
+   Start at  12:23:21
+   Duration  1.44s (transform 848ms, setup 0ms, import 1.52s, tests 249ms, environment 1ms)
+

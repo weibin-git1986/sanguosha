@@ -27,11 +27,11 @@
  * - 友方判断用 `GameEngine.isAlly(player, dyingTarget)`（**身份派系**）
  */
 
-import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
-import { Utils } from '../../utils/Utils.js';
+import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS, isRedCard } from '../BaseSkill.js';
 
-// 红色花色（急救可转换）
-const RED_SUITS = new Set(['heart', 'diamond']);
+// 红色花色（急救可转换）— 复用 shared 层 isRedCard 公共辅助函数（修复 Bug 11 时迁移）
+// 旧实现：本地维护 RED_SUITS = new Set(['heart', 'diamond'])，与 DeathSystem 重复
+// 新实现：直接调用 isRedCard，消除重复
 
 export class JijiuSkill extends ActiveSkill {
     constructor(meta, engine) {
@@ -62,11 +62,9 @@ export class JijiuSkill extends ActiveSkill {
         if (card.key === 'tao') return false;
         // 酒不能当桃使用（酒只能自救，且只能作为【酒】使用）
         if (card.key === 'jiu') return false;
-        const suit = card.suit;
-        const color = card.color;
-        // 兼容 suit/color 为字符串或对象两种情况
-        const suitName = typeof suit === 'object' ? suit.name : suit;
-        return RED_SUITS.has(suitName) || color === 'red';
+        // 修复（2026-07-21 Bug 11）：复用 shared 层 isRedCard 公共辅助函数
+        //   消除与 DeathSystem 的红色花色判断重复
+        return isRedCard(card);
     }
 
     /** 获取该玩家手牌 + 装备牌中可被急救转换的牌（红色非桃） */
@@ -172,55 +170,39 @@ export class JijiuSkill extends ActiveSkill {
 
         if (!selectedCard) return;
 
-        // 6. 弃源牌（手牌 → loseCardsFromHandAsync，装备 → discardEquip）
-        // 参考国色技能 GuoseSkill 的模式
-        // 第 35 批修复（2026-07-10）：日志移到弃置之前，保证 afterCardDiscarded 时点触发的日志在弃牌日志之后
+        // 6. 走 useCard 统一入口（2026-07-21 修复 B1，对齐转化技统一模式）
+        // 原实现：手动 loseCardsFromHandAsync/discardEquip + emit card_conversion/skill_activated + healAsync
+        //   缺失 beforeUseCard/afterUseCard 时点、card_played/card_use 事件、useAs 转换日志
+        // 修复：调用 useCard 走完整转化流程，与武圣/龙胆/国色手牌分支一致
+        //   - useCard 转化分支输出"发动【急救】，将XX当【桃】使用"日志 + emit skill_activated
+        //   - useCard 消耗源牌（手牌走 useCardFromHand，装备走 discardEquip，由 fromEquip 决定）
+        //   - useCard 触发 beforeUseCard/afterUseCard 时点 + card_played/card_use 事件
+        //   - useCard → executeCardEffect('tao') → executeTao → healAsync（透传 isDying）
+        //   - isDying: true 让 healAsync 按"应急救濒死"模式回血（不按 maxHp 截断到 0）
+        //   - skill: 'jijiu' 让 healAsync 日志/事件正确标注来源技能
+        // 修复（2026-07-21 Bug 1）：增加 skipPhaseCheck: true
+        //   根因：急救是回合外触发技，但 useCard 调用 canUseCard 时未透传 skipPhaseCheck，
+        //         canUseCard 默认执行回合检查（player.id !== currentPlayer.id 时拒绝），
+        //         导致急救在非自己回合调用 useCard 时被拦截，返回"不是你的回合"。
+        //   修复：透传 skipPhaseCheck: true 跳过回合检查（与闪响应杀/酒诗自救同模式）。
         const fromEquip = !(player.handCards || []).includes(selectedCard);
-
-        // 先输出技能声明日志（在弃置之前）
-        e.log(`${e.getPlayerLogName(player)} 发动【急救】，将${Utils.formatCard(selectedCard)}当作【桃】使用`, 'skill', {
-            playerId: player.id,
+        const useResult = await e.useCard(player.id, selectedCard.id, [dyingTarget.id], {
+            useAs: 'tao',
+            convertedBy: 'jijiu',
+            isDying: true,
             skill: 'jijiu',
-            targetId: dyingTarget.id
+            fromEquip,
+            skipPhaseCheck: true
         });
 
-        if (fromEquip) {
-            await e.discardEquip(player, selectedCard, 'jijiu');
-        } else {
-            await e.loseCardsFromHandAsync(player, [selectedCard], {
-                reason: 'jijiu',
-                destination: 'discard',
-                silentLog: true
+        // useCard 失败处理（如 beforeUseCard 被取消）：仅记录日志，不抛错
+        if (!useResult || useResult.success === false) {
+            e.log(`${e.getPlayerLogName(player)} 发动【急救】失败：${useResult?.error || '使用流程被取消'}`, 'skill', {
+                playerId: player.id,
+                skill: 'jijiu',
+                error: useResult?.error
             });
         }
-
-        // 7. 视为桃 + emit
-        e.emit('card_conversion', {
-            playerId: player.id,
-            fromSkill: 'jijiu',
-            originalCard: selectedCard.toJSON ? selectedCard.toJSON() : selectedCard,
-            convertedTo: 'tao'
-        });
-
-        e.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'jijiu',
-            result: {
-                success: true,
-                triggered: true,
-                isConvert: true,
-                convertedTo: 'tao',
-                targetId: dyingTarget.id
-            }
-        });
-
-        // 8. 回复濒死目标 1 点体力（统一调 HealSystem.healAsync）
-        await e.healSystem.healAsync(dyingTarget, player, 1, {
-            reason: 'jijiu',
-            skill: 'jijiu',
-            isDying: true,
-            isVirtual: true
-        });
     }
 
     // ============================================
@@ -237,9 +219,12 @@ export class JijiuSkill extends ActiveSkill {
     aiShouldActivate(player, context, gameState) {
         const e = this.engine;
         const currentPlayer = e.getCurrentPlayer();
-        // 修复（2026-07-13）：askSkillUse 构建 context 时用 source 字段（= sourcePlayerId 对应的 Player），
-        //   未设置 dyingTarget 字段。急救场景中 source 就是濒死目标，这里兼容读取。
-        const dyingTarget = context?.dyingTarget || context?.source;
+        // 修复（2026-07-21 Bug 11 P2）：直接读 context.dyingTarget（askSkillUse 已统一注入）
+        //   原实现：`context?.dyingTarget || context?.source` 兼容读取（hack）
+        //     原因是 askSkillUse 构建 context 时未设置 dyingTarget 字段
+        //   修复：askSkillUse 现在自动从 extraEmitData.dyingPlayerId 解析 dyingTarget，
+        //     技能类只读不补，符合"责权明确"原则
+        const dyingTarget = context?.dyingTarget;
 
         // 1. 红色手牌检查
         const convertibleCards = this.getConvertibleCards(player);

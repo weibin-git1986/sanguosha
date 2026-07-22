@@ -85,13 +85,26 @@ export class DamageSystem {
 
         await e.triggerTiming('onDamage', { target, source, amount, type });
 
-        e.log(`${e.getPlayerLogName(target)} 受到${source ? '来自' + e.getPlayerLogName(source) + '的' : ''}${amount}点${damageTypeName}伤害，剩余体力${target.hp}`, 'damage', {
-            targetId: target.id, sourceId: source?.id, amount, type, currentHp: target.hp, fromChain
+        // 修复（2026-07-21 Bug 13/15）：伤害日志增加卡牌来源信息
+        //   原实现：日志仅输出 target/source/amount/type/hp，未包含造成伤害的卡牌
+        //   导致审计时无法从伤害日志直接判断伤害是由哪张牌造成的（杀/决斗/闪电/南蛮/万箭等）
+        //   修复：当存在 card 参数时追加"（来自【XX】）"信息，同步更新 emit('damage') 元数据
+        //   复用 Utils.formatCardSimple 公共方法（不硬编码卡牌名）
+        //   无 card 参数时（如体力流失）保持原格式不变
+        const cardDesc = card ? `（来自${Utils.formatCardSimple(card)}）` : '';
+        e.log(`${e.getPlayerLogName(target)} 受到${source ? '来自' + e.getPlayerLogName(source) + '的' : ''}${amount}点${damageTypeName}伤害${cardDesc}，剩余体力${target.hp}`, 'damage', {
+            targetId: target.id, sourceId: source?.id, amount, type, currentHp: target.hp, fromChain,
+            cardId: card?.id || null,
+            cardName: card?.name || null,
+            cardKey: card?.key || null
         });
 
         e.emit('damage', {
             targetId: target.id, sourceId: source?.id, amount, type,
-            currentHp: target.hp, maxHp: target.maxHp, fromChain
+            currentHp: target.hp, maxHp: target.maxHp, fromChain,
+            cardId: card?.id || null,
+            cardName: card?.name || null,
+            cardKey: card?.key || null
         });
 
         e.emit('damage_after', { targetId: target.id, sourceId: source?.id, amount, type, fromChain });
@@ -110,17 +123,11 @@ export class DamageSystem {
 
         if (e.gameState === 'ended') return { success: true, remainingHp: target.hp, gameEnded: true };
 
-        // 铁索传导：在原始目标濒死结算之后（死亡不终止传导）
-        // 官方规则：即使原始目标死亡，传导仍继续；每个传导目标受伤害后也即时濒死结算
-        if (!fromChain && wasChainedBeforeDeath && (type === 'fire' || type === 'thunder')) {
-            e.ignoreArmorInDamage.delete(source?.id);
-            await this.propagateChainDamage(target, source, amount, type);
-        }
-
-        if (e.gameState === 'ended') return { success: true, remainingHp: target.hp, gameEnded: true };
-
-        // 官方规则：afterCausingDamage + afterDamage 在濒死结算之后触发
-        // 如果目标死亡，不会触发这两个时点（死亡角色不触发"受到伤害后"技能）
+        // 修复（2026-07-22 B13）：afterCausingDamage + afterDamage 移到链传导之前
+        //   原实现：先传导后触发 afterCausingDamage/afterDamage
+        //     → 原始目标的"受到伤害后"技能（如反间/烈弓等）延迟到传导结束才触发
+        //   官方规则：原始目标先完整结算（濒死 + afterCausingDamage + afterDamage），
+        //     然后再传导给横置角色
         if (source && !source.isDead) {
             await e.triggerTiming('afterCausingDamage', { source, target, amount, type });
         }
@@ -129,6 +136,15 @@ export class DamageSystem {
 
         if (!target.isDead && target.hp > 0) {
             await e.triggerTiming('afterDamage', { target, source, amount, type, wasFlippedBeforeDamage, lastDamageCard: card });
+        }
+
+        if (e.gameState === 'ended') return { success: true, remainingHp: target.hp, gameEnded: true };
+
+        // 铁索传导：在原始目标完整结算（濒死 + afterCausingDamage + afterDamage）之后
+        // 官方规则：即使原始目标死亡，传导仍继续；每个传导目标受伤害后也即时濒死结算
+        if (!fromChain && wasChainedBeforeDeath && (type === 'fire' || type === 'thunder')) {
+            e.ignoreArmorInDamage.delete(source?.id);
+            await this.propagateChainDamage(target, source, amount, type);
         }
 
         if (e.gameState === 'ended') return { success: true, remainingHp: target.hp, gameEnded: true };
@@ -177,22 +193,23 @@ export class DamageSystem {
             // 已死亡的目标不再受伤（但传导不终止，继续下一个）
             if (chained.isDead) continue;
 
-            // 第 19 批：解除横置走 ChainStateSystem
-            await e.chainStateSystem.unchainPlayerAsync(chained, {
-                reason: 'tiesuo_propagate',
-                source,
-                skill: 'tiesuo'
-            });
-
-            // dealDamageAsync 内部完整处理：受伤 → 铁索传导（嵌套）→ 濒死结算 → afterCausingDamage → afterDamage
+            // dealDamageAsync 内部完整处理：受伤 → 濒死结算 → afterCausingDamage → afterDamage
             // 传导一个就结算一个，死亡不终止传导（循环继续）
             const result = await this.dealDamageAsync(
                 chained, source, originalAmount, type, true, originTarget.lastDamageCard
             );
-            if (result && result.cancelled) {
-                // 取消时反弹横置状态 — 直接字段修改（保持原语义）
-                chained.chained = true;
-                e.emit('chain_change', { playerId: chained.id, chained: true, gameState: e.getGameState() });
+
+            // 修复（2026-07-22 B12）：解除横置移到 dealDamageAsync 之后
+            //   原实现：先 unchainPlayerAsync 再 dealDamageAsync
+            //     → 目标在受到伤害时已是竖置状态，与官方规则"先受伤再断链"不符
+            //   官方规则：铁索传导是"伤害传到 → 受伤 → 断链"，断链在受伤之后
+            //   若伤害被取消（cancelled），不断链（保持横置）
+            if (!(result && result.cancelled) && chained.chained) {
+                await e.chainStateSystem.unchainPlayerAsync(chained, {
+                    reason: 'tiesuo_propagate',
+                    source,
+                    skill: 'tiesuo'
+                });
             }
             // 不 break：即使目标死亡，仍继续传导给下一个横置角色
         }
@@ -220,7 +237,7 @@ export class DamageSystem {
         // silentLog：由上层调用决定是否输出人类可读日志（与 loseCardsFromHandAsync 的 silentLog 接口对齐）
         // 上层已提供上下文日志时传 silentLog=true 避免重复
         if (!options.silentLog) {
-            e.log(`${e.getPlayerLogName(target)} 失去${amount}点体力，剩余体力${target.hp}`, 'damage', {
+            e.log(`${e.getPlayerLogName(target)} 失去${amount}点体力，剩余体力${target.hp}`, 'hpLost', {
                 targetId: target.id, amount, currentHp: target.hp, type: 'loseHp'
             });
         }
@@ -267,7 +284,7 @@ export class DamageSystem {
         // silentLog：由上层调用决定是否输出人类可读日志（与 loseCardsFromHandAsync 的 silentLog 接口对齐）
         // 上层已提供上下文日志时传 silentLog=true 避免重复
         if (!options.silentLog) {
-            e.log(`${e.getPlayerLogName(target)} 失去${amount}点体力，剩余体力${target.hp}`, 'damage', {
+            e.log(`${e.getPlayerLogName(target)} 失去${amount}点体力，剩余体力${target.hp}`, 'hpLost', {
                 targetId: target.id, amount, currentHp: target.hp, type: 'loseHp'
             });
         }

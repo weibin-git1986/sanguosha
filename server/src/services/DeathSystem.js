@@ -71,6 +71,33 @@
 
 import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
 import { Utils } from '../utils/Utils.js';
+// 修复（2026-07-21 Bug 11）：复用 shared 层 isRedCard 公共辅助函数
+//   原实现 DeathSystem.L131/L192 与 JijiuSkill.canConvert 各自重复判断红色牌，
+//   且只检查 handCards 漏装备牌；JijiuSkill.getConvertibleCards 同时检查手牌+装备牌，
+//   导致华佗装备区有红色牌时 canSave=false，根本不进入 onDyingAskCard 时点（前置短路）
+import { isRedCard } from '../skills/BaseSkill.js';
+
+/**
+ * 辅助：判断玩家是否有可作为急救源牌的红色牌（手牌 + 装备牌）
+ *
+ * 复用 isRedCard 公共辅助函数，与 JijiuSkill.getConvertibleCards 范围保持一致：
+ *   - 急救允许使用手牌 + 装备区的红色非桃非酒牌
+ *   - DeathSystem.canSave 前置过滤时必须覆盖同样范围，否则会"前置短路"
+ *
+ * 注：本函数仅做"是否有红色牌"的快速判断，不排除桃/酒（桃本身也是红色，
+ *     但 DeathSystem 已通过 hasPeach 单独检查，急救分支只需"有可转换的红色牌"，
+ *     即使全是红色桃也能进入 onDyingAskCard 时点让 JijiuSkill 做精确筛选）
+ *
+ * @param {Object} player - 玩家
+ * @returns {boolean}
+ */
+function hasRedCardForJijiu(player) {
+    if (!player) return false;
+    const handCards = player.handCards || [];
+    if (handCards.some(c => isRedCard(c))) return true;
+    const equipCards = player.equipments ? Object.values(player.equipments).filter(e => e) : [];
+    return equipCards.some(c => isRedCard(c));
+}
 
 export class DeathSystem {
     constructor(engine) {
@@ -128,7 +155,10 @@ export class DeathSystem {
             const hasJijiu = player.hasSkill('急救');
             const currentPlayer = e.getCurrentPlayer();
             const isNotPlayerTurn = currentPlayer && currentPlayer.id !== player.id;
-            const hasRedCard = player.handCards.some(c => c.color === 'red' || (c.suit === 'heart' || c.suit === 'diamond'));
+            // 修复（2026-07-21 Bug 11）：复用 hasRedCardForJijiu，覆盖手牌+装备区
+            //   原实现只检查 handCards，漏装备牌，导致华佗装备区有红色牌时 canSave=false，
+            //   根本不进入 onDyingAskCard 时点（前置短路）
+            const hasRedCard = hasRedCardForJijiu(player);
             // 修复：player.skills 存储 { name: 'niepan' }（英文ID），原检查 s.name === '涅槃' 永不匹配
             // 改用 player.hasSkill() 统一接口 + SkillRegistry 的 LimitedSkill.canUse() 检查限定技次数
             const niepanInstance = isSelf && typeof e.skillRegistry?.getPlayerSkill === 'function'
@@ -188,54 +218,30 @@ export class DeathSystem {
             while (target.hp <= 0 && !target.isDead) {
                 const stillHasPeach = player.handCards.some(c => c.key === 'tao');
                 const stillHasJiu = isSelf && player.handCards.some(c => c.key === 'jiu');
-                const stillHasJiushi = isSelf && player.hasSkill('酒诗') && !player.flipped;
-                const stillHasRedCard = player.handCards.some(c => c.color === 'red' || (c.suit === 'heart' || c.suit === 'diamond'));
+                // 修复（2026-07-22 B01）：移除 stillHasJiushi（酒诗由 onDyingAskCard 时点完整处理，
+                //   进入 while 循环时酒诗已询问过，不应再作为可救援选项，否则会无限循环：
+                //   canSaveAgain=true → emit response_required → 客户端无酒诗按钮 → 超时 → 循环）
+                // 修复（2026-07-21 Bug 11）：同上，复用 hasRedCardForJijiu 覆盖装备区
+                const stillHasRedCard = hasRedCardForJijiu(player);
                 // 修复：同上，改用 player.hasSkill() + SkillRegistry 的 LimitedSkill.canUse()
                 const currentNiepanInstance = isSelf && typeof e.skillRegistry?.getPlayerSkill === 'function'
                     ? e.skillRegistry.getPlayerSkill(player, 'niepan') : null;
                 const stillHasNiepan = isSelf && player.hasSkill('niepan') &&
                     (!currentNiepanInstance || (typeof currentNiepanInstance.canUse === 'function' && currentNiepanInstance.canUse(player)));
-                const canSaveAgain = stillHasPeach || stillHasJiu || stillHasJiushi || (hasJijiu && isNotPlayerTurn && stillHasRedCard) || stillHasNiepan;
+                const canSaveAgain = stillHasPeach || stillHasJiu || (hasJijiu && isNotPlayerTurn && stillHasRedCard) || stillHasNiepan;
 
                 if (!canSaveAgain) break;
 
                 const neededPeaches = 1 - target.hp;
 
-                if (isSelf && !stillHasPeach && !stillHasJiu && !(hasJijiu && isNotPlayerTurn && stillHasRedCard)) {
-                    if (stillHasJiushi && !stillHasNiepan) {
-                        const useJiushi = await e.askSkillUse(player, {
-                            responseType: 'jiushi',
-                            skillName: '酒诗',
-                            reason: `你濒死，是否发动【酒诗】自救？（还需${neededPeaches}点体力）`,
-                            extraEmitData: { dyingPlayerId: target.id }
-                        });
-
-                        if (useJiushi) {
-                            player.flipped = true;
-                            e.jiuUsedPlayers.set(player.id, true);
-                            // 第 31 批 P31b（2026-06-15）：统一调 HealSystem.healAsync
-                            // 注意：JiushiSkill.onDyingAskCard 也会触发；此处为旧路径兜底
-                            // 通过 SkillRegistry.hasPlayerSkill 守卫避免双重回血
-                            if (!e.skillRegistry?.hasPlayerSkill(player, 'jiushi')) {
-                                await e.healSystem.healAsync(target, player, 1, {
-                                    reason: 'jiushi_fallback',
-                                    skill: 'jiushi',
-                                    isDying: true,
-                                    isVirtual: true,
-                                    skipLog: true
-                                });
-                            }
-                            e.log(`${e.getPlayerLogName(player)} 发动【酒诗】，将武将牌翻面，视为使用一张【酒】，回复1点体力`, 'skill', { playerId: player.id, skill: 'jiushi', flipped: true });
-                            e.emit('skill_activated', { playerId: player.id, skillId: 'jiushi', message: '酒诗：濒死自救' });
-                            e.emit('player_flip', { playerId: player.id, flipped: true });
-                            continue;
-                        }
-                        break;
-                    }
-                    // P35c（2026-06-15）：涅盘分支已删除
-                    // 涅盘真实逻辑在 L194 triggerTiming('onDyingAskSpecialty') → NiepanSkill.onDyingAskSpecialty 完整实现
-                    // executeNiepanDying 触发的是 onDeath 时点（错的），NiepanSkill 不监听 → 无效逻辑
-                }
+                // 修复（2026-07-22 B01）：删除酒诗旧路径兜底分支（死代码）
+                //   根因：酒诗已由 JiushiSkill.onDyingAskCard 在 L192 triggerTiming('onDyingAskCard')
+                //         完整接管（翻面+视为酒+healAsync 回血+记录限次）。若 JiushiSkill 成功回血，
+                //         L193 `if (target.hp > hpBefore) continue` 已跳到下一名玩家，不会进入 while 循环。
+                //         若进入 while 循环说明酒诗已被询问过（玩家拒绝或条件不满足），此处再询问属于
+                //         "双重询问"bug。且 healAsync 被 `!hasPlayerSkill('jiushi')` 守卫拦截（始终 false），
+                //         导致只 emit 假日志"回复1点体力"但不实际回血。
+                //   涅盘分支已于 P35c 删除，真实逻辑在 onDyingAskSpecialty 时点由 NiepanSkill 处理。
 
                 // 统一设计方案 B（2026-06-28）：急救走 onDyingAskCard 时点，通用 tao 弹窗不再处理急救
                 // hasJijiuOption 始终为 false（保留字段兼容客户端，但急救不再通过此入口）
@@ -249,46 +255,24 @@ export class DeathSystem {
                         : `${target.name || target.id}濒死，是否使用桃救助？（还需${neededPeaches}点体力）`,
                     dyingPlayerId: target.id,
                     hasNiepanOption: stillHasNiepan,
-                    hasJiushiOption: stillHasJiushi,
+                    // 修复（2026-07-22 B01）：hasJiushiOption 置 false（酒诗由 onDyingAskCard 时点
+                    //   完整处理，通用 tao 弹窗不再显示酒诗按钮，避免客户端发送酒诗响应后服务端无处理导致死循环）
+                    hasJiushiOption: false,
                     hasJijiuOption: hasJijiuOption,
                     timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT,
                     gameState: e.getGameState(player.id)
                 });
 
                 const resp = await e.waitForResponse(player.id, 'tao', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
-                // P35c（2026-06-15）：'niepan' 响应分支已删除
-                // 涅盘真实逻辑在 L194 triggerTiming('onDyingAskSpecialty') → NiepanSkill.onDyingAskSpecialty 完整实现
-                // 玩家在 UI 选涅盘会在 L180-198 步 c 已被 NiepanSkill 内部 askSkillUse 处理
-                if (resp.response === 'jiushi' || e._isJiushiVirtualResponse(resp)) {
-                    // 酒诗 处理：兼容旧协议 (response='jiushi') 与新协议 (response='jiu' + virtual/viaSkill/useAs)
-                    // 见 shared/network_protocol.js#VIRTUAL_CARDS.jiu
-                    e.checkAndRevealForSkill(player, '酒诗');
-                    const jiushiSkill = player.skills?.find(s => s.name === '酒诗' || s.id === 'jiushi');
-                    if (jiushiSkill) {
-                        jiushiSkill.used = (jiushiSkill.used || 0) + 1;
-                    }
-                    const jiushiLimit = e.getSkillLimit('jiushi');
-                    if (jiushiLimit) {
-                        e.recordSkillUsed(player.id, 'jiushi', jiushiLimit.scope);
-                    }
-                    player.flipped = true;
-                    e.jiuUsedPlayers.set(player.id, true);
-                    // 第 31 批 P31b（2026-06-15）：统一调 HealSystem.healAsync
-                    // 通过 SkillRegistry 守卫避免与 JiushiSkill.onDyingAskCard 双重回血
-                    if (!e.skillRegistry?.hasPlayerSkill(player, 'jiushi')) {
-                        await e.healSystem.healAsync(target, player, 1, {
-                            reason: 'jiushi_fallback',
-                            skill: 'jiushi',
-                            isDying: true,
-                            isVirtual: true,
-                            skipLog: true
-                        });
-                    }
-                    e.log(`${e.getPlayerLogName(player)} 发动【酒诗】，将武将牌翻面，视为使用一张【酒】，回复1点体力`, 'skill', { playerId: player.id, skill: 'jiushi', flipped: true });
-                    e.emit('skill_activated', { playerId: player.id, skillId: 'jiushi', message: '酒诗：濒死自救' });
-                    e.emit('player_flip', { playerId: player.id, flipped: true });
-                    continue;
-                } else if (resp.response === 'tao' || resp.response === 'use') {
+                // 修复（2026-07-22 B01）：删除酒诗响应处理死代码
+                //   根因：酒诗已由 JiushiSkill.onDyingAskCard（L192 triggerTiming('onDyingAskCard')）完整接管，
+                //         包括翻面+视为酒+healAsync 回血+记录限次。此处旧代码的 healAsync 被
+                //         `!hasPlayerSkill('jiushi')` 守卫拦截（始终 false，因为玩家确实有酒诗技能），
+                //         导致只 emit 假日志"回复1点体力"但不实际回血。
+                //   酒诗响应协议（resp.response='jiushi' / 'jiu'+virtual）也不再由客户端发送，
+                //         因为 hasJiushiOption 已置 false（见下方 response_required），客户端不显示酒诗按钮。
+                //   涅盘响应分支已于 P35c 删除，真实逻辑在 onDyingAskSpecialty 时点由 NiepanSkill 处理。
+                if (resp.response === 'tao' || resp.response === 'use') {
                     const respCard = player.handCards.find(c => c.id === resp.cardId);
                     if (respCard) {
                         const isJiuCard = respCard.key === 'jiu';
@@ -544,11 +528,41 @@ export class DeathSystem {
         // 第 32 批修复（2026-07-10）：补充死亡玩家弃牌日志
         // 原问题：e.discardCards 是底层方法，只将牌放入弃牌堆+触发时点，不输出人类可读日志
         //   导致死亡玩家的弃牌日志缺失，无法从日志判断死亡玩家弃了哪些牌
+        // 修复（2026-07-21 Bug 14）：按区域分组显示（手牌/装备区/判定区）
+        //   原实现：所有牌混在一起输出，无法区分区域，影响审计（特别是判定区闪电的弃置）
+        //   修复：复用 allCardsToDiscard 的 zone 字段分组，装备区追加槽位中文名
+        //   复用 Utils.formatCard + Utils.EQUIP_SLOT_TO_CN 公共设施
         if (cardsToDispose.length > 0) {
-            const cardNames = cardsToDispose.map(c => Utils.formatCard(c)).join('、');
-            e.log(`${e.getPlayerLogName(player)} 弃置了${cardsToDispose.length}张牌：${cardNames}`, 'card', {
+            // 按区域分组
+            const handGroup = allCardsToDiscard.filter(it => it.zone === 'hand');
+            const equipGroup = allCardsToDiscard.filter(it => it.zone === 'equip');
+            const judgeGroup = allCardsToDiscard.filter(it => it.zone === 'judge');
+
+            const parts = [];
+            if (handGroup.length > 0) {
+                parts.push(`手牌${handGroup.length}张：${handGroup.map(it => Utils.formatCard(it.card)).join('、')}`);
+            }
+            if (equipGroup.length > 0) {
+                const equipStr = equipGroup.map(it => {
+                    const slotCn = Utils.EQUIP_SLOT_TO_CN[it.slot] || it.slot || '装备';
+                    return `${Utils.formatCard(it.card)}(${slotCn})`;
+                }).join('、');
+                parts.push(`装备区${equipGroup.length}张：${equipStr}`);
+            }
+            if (judgeGroup.length > 0) {
+                parts.push(`判定区${judgeGroup.length}张：${judgeGroup.map(it => Utils.formatCard(it.card)).join('、')}`);
+            }
+
+            e.log(`${e.getPlayerLogName(player)} 死亡弃牌：${parts.join('；')}`, 'card', {
                 playerId: player.id,
                 reason: 'death_discard',
+                handCards: handGroup.map(it => it.card.toJSON ? it.card.toJSON() : it.card),
+                equipCards: equipGroup.map(it => ({
+                    card: it.card.toJSON ? it.card.toJSON() : it.card,
+                    slot: it.slot,
+                    slotCn: Utils.EQUIP_SLOT_TO_CN[it.slot] || it.slot
+                })),
+                judgeCards: judgeGroup.map(it => it.card.toJSON ? it.card.toJSON() : it.card),
                 cardCount: cardsToDispose.length
             });
             await e.discardCards(cardsToDispose, player);

@@ -34,10 +34,7 @@
  * - 客户端 handleWusheng 旧实现"直接改 card.key 错"（项目审核 v2.md 标记），新类用 asCard 修复
  */
 
-import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
-
-// 红色花色（武圣可转换）
-const RED_SUITS = new Set(['heart', 'diamond']);
+import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS, isRedCard } from '../BaseSkill.js';
 
 export class WushengSkill extends ActiveSkill {
     constructor(meta, engine) {
@@ -57,11 +54,10 @@ export class WushengSkill extends ActiveSkill {
     /**
      * 卡牌转换协议：单卡转换判断
      * 红色（红桃/方块）可当杀
+     * P0-2 修复（2026-07-22）：复用 shared 层 isRedCard 公共辅助函数，消除重复 RED_SUITS
      */
     canConvert(card, player) {
-        if (!card) return false;
-        const suit = typeof card.suit === 'object' ? card.suit.name : card.suit;
-        return RED_SUITS.has(suit);
+        return isRedCard(card);
     }
 
     /**

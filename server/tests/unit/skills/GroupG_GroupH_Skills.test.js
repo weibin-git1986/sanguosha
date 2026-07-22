@@ -486,7 +486,9 @@ describe('项目级 bug 修复 - handleTimingModifyHealAmount', () => {
         const src = fs.readFileSync(gePath, 'utf-8');
         // 第 31 批 P31a（2026-06-15）：executeTao 已统一委托给 HealSystem.executeTao
         // source 字段由 healSystem.executeTao → healAsync 内部透传到 modifyHealAmount context
-        const executeTaoMatch = src.match(/executeTao\(player, target\)\s*\{[\s\S]{0,300}/);
+        // B1 修复（2026-07-XX）：executeTao 签名扩展为 (player, target, options = {})，
+        //   透传 isDying/skill 等选项到 healAsync（急救/酒诗等濒死场景需要）
+        const executeTaoMatch = src.match(/executeTao\(player, target(?:,\s*options\s*=\s*\{\})?\)\s*\{[\s\S]{0,300}/);
         expect(executeTaoMatch).toBeTruthy();
         expect(executeTaoMatch[0]).toMatch(/healSystem\.executeTao/);
     });

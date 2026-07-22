@@ -1528,8 +1528,18 @@
         padding-bottom: calc(var(--hand-area-padding-bottom, 10px) + env(safe-area-inset-bottom)) !important;
     }
 
-    #action-buttons {
-        bottom: calc(var(--action-bar-bottom, 10px) + env(safe-area-inset-bottom)) !important;
+    /* 移动端：按钮贴近底部并叠加 safe-area。
+       桌面端（>768px）不在此覆盖，沿用 game-ui-beautify.css 的高位布局
+       （按钮位于手牌区+提示条上方，避免遮挡手牌）。 */
+    @media (max-width: 768px) {
+        #action-buttons {
+            bottom: calc(var(--action-bar-bottom, 10px) + env(safe-area-inset-bottom)) !important;
+        }
+    }
+
+    /* 持久提示条显示时，按钮上移避开提示条（保持与桌面规则一致 + safe-area） */
+    body.has-operation-tip #action-buttons {
+        bottom: calc(var(--hand-area-bottom) + var(--hand-area-min-height) + var(--operation-bar-gap) + var(--operation-bar-height) + 8px + env(safe-area-inset-bottom)) !important;
     }
 
     .setup-footer {

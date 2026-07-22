@@ -228,15 +228,17 @@ export class LianhuanSkill extends ActiveSkill {
     /**
      * 使用分支：选 1-2 名角色横置/解除横置
      *
+     * 改造（2026-07-XX）：复用 useCard 统一入口完成完整流程（与武圣/奇袭一致）
+     *   原实现：手动 loseCardsFromHandAsync + executeTiesuo，绕过 useCard 入口
+     *   问题：(a) 缺失 beforeUseCard/afterUseCard 时点 (b) 缺失 card_played/card_use 事件中
+     *           useAs/convertedBy 字段 (c) 缺失无懈可击询问（铁索连环是 needWuxie=false，
+     *           useCard 内部 isMultiTarget 判断会跳过无懈，行为一致）
+     *   修复：useCard 内部完成 useAs 转换日志 → beforeUseCard → useCardFromHand 消耗源牌
+     *         → executeCardEffect('tiesuo') → executeTiesuo → card_played/card_use → afterUseCard
+     *
      * 目标选择流程：
      *   1. 若 ctx.targets 已有（客户端预选 / AI 决策引擎预选）→ 直接用
-     *   2. 否则走 requestPlayerChoice 统一入口选目标：
-     *      - AI 玩家：requestPlayerChoice 直接调 aiChoice 回调（内部用 aiSelectTarget 选目标）
-     *      - 人类玩家：emit('response_required') + waitForResponse + parseResponse
-     *
-     * P50 修复：之前 AI 玩家走 emit + waitForResponse 绕过统一入口，
-     * AI 不响应 waitForResponse（lianhuan_selectTargets 不在 getAIResponse 处理列表）
-     * 导致返回空 targetIds → no_target_selected → 取消发动。
+     *   2. 否则走 requestPlayerChoice 统一入口选目标
      */
     async _handleUse(player, selectedCard, ctx, e) {
         // 1. 选 1-2 名目标
@@ -294,53 +296,28 @@ export class LianhuanSkill extends ActiveSkill {
             return;
         }
 
-        // 2. 构造虚拟卡（key='tiesuo'，不修改 selectedCard）
-        //    修复（2026-07-14）：虚拟牌应继承原牌的 suit/rank，避免丢失花色点数元数据。
-        //    原代码未设置 suit/rank 字段，影响后续依赖花色的判定。
-        const virtualCard = {
-            key: 'tiesuo',
-            name: '铁索连环',
-            type: 'trick',
-            suit: selectedCard.suit,        // 继承原牌花色
-            rank: selectedCard.rank,        // 继承原牌点数
-            isConvertedCard: true,
-            convertedBy: 'lianhuan',
-            originalCard: {
-                id: selectedCard.id,
-                key: selectedCard.key,
-                name: selectedCard.name,
-                suit: selectedCard.suit,
-                rank: selectedCard.rank
-            }
-        };
-
-        // 3. 先输出技能声明日志（在弃置之前）
-        //    第 35 批修复（2026-07-10）：日志移到 loseCardsFromHandAsync 之前，保证 afterCardDiscarded 时点触发的日志在弃牌日志之后
-        e.log(`${e.getPlayerLogName(player)} 发动【连环】，将${Utils.formatCard(selectedCard)}当【铁索连环】对 ${targets.map(t => e.getPlayerLogName(t)).join('、')} 使用`, 'skill', {
-            playerId: player.id,
-            skill: 'lianhuan',
-            actionType: 'use',
-            targetIds: targets.map(t => t.id),
-            sourceCard: virtualCard.originalCard
+        // 2. 复用 useCard 统一入口完成完整流程（与武圣/奇袭一致）
+        //    useCard 内部完成：useAs 转换日志（自动设置 isConvertedCard/convertedBy/convertedCards）
+        //    → beforeUseCard 时点 → useCardFromHand 消耗源牌 → executeCardEffect('tiesuo') → executeTiesuo
+        //    → card_played/card_use 事件（含 useAs/convertedBy 字段）→ afterUseCard 时点
+        const useResult = await e.useCard(player.id, selectedCard.id, targets.map(t => t.id), {
+            useAs: 'tiesuo',
+            convertedBy: 'lianhuan'
         });
 
-        // 4. 弃源牌（统一走 loseCardsFromHandAsync，destination='discard'）
-        await e.loseCardsFromHandAsync(player, [selectedCard], {
-            reason: 'lianhuan',
-            destination: 'discard',
-            silentLog: true
-        });
+        if (!useResult || useResult.success === false) {
+            ctx.cancelled = true;
+            ctx.cancelReason = useResult?.error || 'useCard_failed';
+            return;
+        }
 
-        const tiesuoResult = await e.trickSystem.executeTiesuo(player, targets, virtualCard);
-
-        // 5. emit
-        //     P45 修复：不再直接 emit skill_activated，改由 GameEngine.activateSkill 统一 emit
         ctx.result = {
             success: true,
             actionType: 'use',
             targetIds: targets.map(t => t.id),
-            sourceCard: virtualCard.originalCard,
-            tiesuoResult
+            sourceCard: { id: selectedCard.id, name: selectedCard.name, suit: selectedCard.suit, rank: selectedCard.rank },
+            tiesuoResult: useResult.result,
+            useCardResult: useResult
         };
     }
 

@@ -84,8 +84,9 @@ describe('阶段 6 动画系统重构', () => {
             expect(code).toMatch(/async waitForQueueEmpty\(/);
         });
 
-        it('保留 aiActionDelay 字段（1 处真实读取 Game.js:5308）', () => {
-            expect(code).toMatch(/this\.aiActionDelay\s*=\s*\d+/);
+        it('保留 aiActionDelay 字段（从 ANIMATION_CONFIG 读取，避免硬编码）', () => {
+            // 支持两种形式：直接数字字面量（旧）或从 ANIMATION_CONFIG 读取（新，单一真相源）
+            expect(code).toMatch(/this\.aiActionDelay\s*=\s*(\d+|\(typeof\s+ANIMATION_CONFIG)/);
         });
 
         it('保留 animationQueue / isPlaying / pauseCallbacks 骨架', () => {

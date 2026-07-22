@@ -1,0 +1,8 @@
+schema_version: 1
+module_path: client/styles
+title: 三国杀游戏界面样式系统
+scope:
+    - css/
+source_files: []
+depends_on: []
+related_to: []

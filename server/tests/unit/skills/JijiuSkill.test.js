@@ -108,7 +108,89 @@ function makeEngine(opts = {}) {
                 return { success: true, healed: actualHealed, currentHp: target.hp };
             })
         },
-        triggerTiming: vi.fn().mockResolvedValue(undefined)
+        triggerTiming: vi.fn().mockResolvedValue(undefined),
+        // 修复（2026-07-21 B1）：JijiuSkill.onDyingAskCard 改为走 useCard 统一入口
+        //   原实现：手动 loseCardsFromHandAsync + emit card_conversion/skill_activated + healAsync
+        //   修复后：调用 e.useCard(player.id, cardId, [targetId], { useAs:'tao', convertedBy:'jijiu', ... })
+        //   useCard mock 模拟真实 useCard 关键行为：
+        //     - 转化分支 emit 'skill_activated'（不 emit 'card_conversion'，与真实 useCard 一致）
+        //     - 消耗源牌（手牌走 loseCardsFromHandAsync）
+        //     - emit 'card_played'
+        //     - 执行效果：tao → healAsync（透传 options 含 isDying/skill）
+        //     - 触发 beforeUseCard/afterUseCard 时点
+        useCard: opts.useCard || vi.fn().mockImplementation(async (playerId, cardId, targetIds = [], options = {}) => {
+            const player = e.players.find(p => p.id === playerId);
+            if (!player) return { success: false, error: '玩家不存在' };
+
+            // 找到源牌
+            const fromEquip = options.fromEquip === true;
+            let card;
+            if (options.virtualCard) {
+                card = options.virtualCard;
+            } else if (fromEquip) {
+                card = Object.values(player.equipments || {}).find(c => c && c.id === cardId);
+            } else {
+                card = (player.handCards || []).find(c => c.id === cardId);
+            }
+            if (!card) return { success: false, error: '卡牌不存在' };
+
+            const useAs = options.useAs || null;
+            const convertedBy = options.convertedBy || null;
+            const cardKey = useAs || card.key;
+
+            // 转化分支：emit 'skill_activated'（与真实 useCard 行 1714 一致，不 emit 'card_conversion'）
+            if (useAs && useAs !== card.key) {
+                card.isConvertedCard = true;
+                card.convertedBy = convertedBy;
+                card.effectiveName = useAs;
+                e.emit('skill_activated', {
+                    playerId,
+                    skillId: convertedBy,
+                    skillName: convertedBy,
+                    cardId: card.id,
+                    originalCardKey: card.key,
+                    useAs: useAs,
+                    targets: targetIds
+                });
+            }
+
+            // 触发 beforeUseCard 时点
+            if (e.triggerTiming) {
+                await e.triggerTiming('beforeUseCard', { player, card, targets: [], useAs, convertedBy, cardKey });
+            }
+
+            // 消耗源牌（手牌走 useCardFromHand → loseCardsFromHandAsync）
+            if (!options.virtualCard && !fromEquip) {
+                await e.loseCardsFromHandAsync(player, [card], { reason: 'use', destination: 'discard' });
+            }
+
+            // emit 'card_played'
+            e.emit('card_played', {
+                playerId,
+                cardId,
+                card: card.toJSON ? card.toJSON() : card,
+                targets: targetIds,
+                useAs: useAs,
+                convertedBy: convertedBy
+            });
+
+            // 执行卡牌效果：tao → executeTao → healAsync（透传 options 含 isDying/skill）
+            if (cardKey === 'tao') {
+                const target = e.players.find(p => p.id === targetIds[0]) || player;
+                await e.healSystem.healAsync(target, player, 1, {
+                    reason: 'tao',
+                    cardKey: 'tao',
+                    ...options
+                });
+            }
+
+            // 触发 afterUseCard 时点
+            if (e.triggerTiming) {
+                await e.triggerTiming('afterUseCard', { player, card, targets: [], useAs });
+            }
+
+            return { success: true };
+        })
     };
     e.skillRegistry = new SkillRegistry(e);
     e.skillRegistry.bootstrap((registry) => {
@@ -163,8 +245,10 @@ describe('JijiuSkill - 卡牌转换协议', () => {
         expect(skill.canConvert(makeCard({ suit: 'club' }), {})).toBe(false);
     });
 
-    it('canConvert(color="red" 也判定为 true)', () => {
-        expect(skill.canConvert(makeCard({ color: 'red' }), {})).toBe(true);
+    it('canConvert(color="red" 无 suit → false，isRedCard 只看实际花色)', () => {
+        // P0-2 修复（2026-07-22）：isRedCard 不再检查 card.color 模板字段，只看实际 suit
+        //   旧实现 card.color === 'red' 先于 suit 检查，导致过河拆桥（♠但 template.color='red'）被误判为红牌
+        expect(skill.canConvert(makeCard({ color: 'red' }), {})).toBe(false);
     });
 
     it('canConvert(桃本身) → false（不需急救）', () => {
@@ -236,7 +320,7 @@ describe('JijiuSkill - onDyingAskCard 时点逻辑（统一设计方案 B）', (
         expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
-    it('AI 完整流程：亮将 + 询问 + 选牌 + 弃牌 + card_conversion + heal +1', async () => {
+    it('AI 完整流程：亮将 + 询问 + 选牌 + useCard 转化 + heal +1（2026-07-21 B1 修复后走 useCard）', async () => {
         const e = makeEngine();
         e.askSkillUse = vi.fn().mockResolvedValue(true);
 
@@ -252,17 +336,30 @@ describe('JijiuSkill - onDyingAskCard 时点逻辑（统一设计方案 B）', (
         }, player);
 
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '急救');
+        // B1 修复后走 useCard 统一入口：useCard 内部调用 loseCardsFromHandAsync 消耗源牌
+        expect(e.useCard).toHaveBeenCalledWith(
+            player.id, 'h1', [target.id],
+            expect.objectContaining({
+                useAs: 'tao',
+                convertedBy: 'jijiu',
+                isDying: true,
+                skill: 'jijiu',
+                fromEquip: false
+            })
+        );
         expect(e.loseCardsFromHandAsync).toHaveBeenCalledWith(
             player, [expect.objectContaining({ suit: 'heart' })],
-            expect.objectContaining({ reason: 'jijiu', destination: 'discard' })
+            expect.objectContaining({ reason: 'use', destination: 'discard' })
         );
-        expect(e.emit).toHaveBeenCalledWith('card_conversion', expect.objectContaining({
-            fromSkill: 'jijiu',
-            convertedTo: 'tao'
-        }));
+        // useCard 转化分支 emit 'skill_activated'（不 emit 'card_conversion'，与真实 useCard 一致）
         expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({
             skillId: 'jijiu',
-            result: expect.objectContaining({ isConvert: true, convertedTo: 'tao' })
+            useAs: 'tao'
+        }));
+        expect(e.emit).toHaveBeenCalledWith('card_played', expect.objectContaining({
+            playerId: player.id,
+            useAs: 'tao',
+            convertedBy: 'jijiu'
         }));
         expect(e.emit).toHaveBeenCalledWith('heal', expect.objectContaining({ playerId: 'p2', amount: 1 }));
         expect(target.hp).toBe(1);
@@ -287,7 +384,7 @@ describe('JijiuSkill - onDyingAskCard 时点逻辑（统一设计方案 B）', (
         expect(target.hp).toBe(0);
     });
 
-    it('人类玩家：askAndPick 选牌 → 完整流程', async () => {
+    it('人类玩家：askAndPick 选牌 → 完整流程（2026-07-21 B1 修复后走 useCard）', async () => {
         const e = makeEngine();
         // mock askAndPick 返回选中的红色牌
         e.askAndPick = vi.fn().mockResolvedValue({ used: true, cardId: 'h1' });
@@ -307,8 +404,14 @@ describe('JijiuSkill - onDyingAskCard 时点逻辑（统一设计方案 B）', (
             responseType: 'jijiu',
             pickFrom: 'card'
         }));
+        // B1 修复后走 useCard 统一入口
+        expect(e.useCard).toHaveBeenCalledWith(
+            player.id, 'h1', [target.id],
+            expect.objectContaining({ useAs: 'tao', convertedBy: 'jijiu' })
+        );
         expect(e.loseCardsFromHandAsync).toHaveBeenCalled();
-        expect(e.emit).toHaveBeenCalledWith('card_conversion', expect.objectContaining({ fromSkill: 'jijiu' }));
+        // useCard 转化分支 emit 'skill_activated'（不 emit 'card_conversion'）
+        expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({ skillId: 'jijiu', useAs: 'tao' }));
         expect(target.hp).toBe(1);
     });
 

@@ -260,10 +260,14 @@ export class FenchengSkill extends ActiveSkill {
         const skillRegistry = this.engine?.skillRegistry;
         const isEnemyFn = (src, tgt) => aiBrain.isEnemy(src, tgt);
 
+        // 传导评估需包含自身（用户要求 2026-07-22：不用特别检测自身，以友方跟敌方对比）
+        // others 仅含其他角色（焚城主循环用），allPlayers 含自身（传导评估用）
+        const allPlayers = (this.engine?.players || []).filter(p => !p.isDead);
+
         // 发动条件（用户硬约束）：横置队友数比横置敌人少至少 2 个时才发动
         // 焚城造成火焰伤害会沿铁索传导，若己方横置角色多则传导风险大于收益
         if (skillRegistry?.shouldAbortByChainRisk) {
-            if (skillRegistry.shouldAbortByChainRisk(player, others, isEnemyFn, 2)) return 0;
+            if (skillRegistry.shouldAbortByChainRisk(player, allPlayers, isEnemyFn, 2)) return 0;
         }
 
         let netValue = 0;
@@ -274,7 +278,7 @@ export class FenchengSkill extends ActiveSkill {
             const handCount = p.handCards?.length || 0;
             const canDiscard = handCount >= minDiscard;
 
-            // 复用公共函数：getEffectiveElementalDamage（防具修正——藤甲火伤+1、白银狮子减伤1）
+            // 复用公共函数：getEffectiveElementalDamage（防具修正——藤甲火伤+1、白银狮子伤害上限1）
             const fireDamage = skillRegistry?.getEffectiveElementalDamage
                 ? skillRegistry.getEffectiveElementalDamage(p, BASE_FIRE_DAMAGE, 'fire')
                 : BASE_FIRE_DAMAGE;
@@ -306,13 +310,14 @@ export class FenchengSkill extends ActiveSkill {
             netValue += isEnemy ? lossValue : -lossValue;
 
             // 铁索连环传导——若该角色受火伤且横置，传导到其他横置角色
-            // 复用公共函数：evaluateChainDamageNetValue（含防具修正 + 自身横置自损）
+            // 复用公共函数：evaluateChainDamageNetValue（含防具修正，自身自然归入友方对比）
             // baseDamage 传该目标的已修正火伤值，传导目标防具在公共函数内独立修正（与原实现一致）
+            // players 传 allPlayers（含自身）：用户要求不以特别检测自身的方式评估传导风险
             if (willTakeFireDamage && p.chained && skillRegistry?.evaluateChainDamageNetValue) {
                 netValue += skillRegistry.evaluateChainDamageNetValue({
                     source: player,
                     originTarget: p,
-                    players: others,
+                    players: allPlayers,
                     baseDamage: fireDamage,
                     damageType: 'fire',
                     isEnemyFn: isEnemyFn,

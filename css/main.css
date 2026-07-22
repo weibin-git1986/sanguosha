@@ -38,6 +38,10 @@
     --hand-area-right: 250px;
     --hand-area-min-height: 115px;
     --hand-area-padding: 10px 20px;
+    /* 操作上下文持久提示条（手牌框上方）
+       gap 预留选中卡牌上浮区（选中卡牌约上浮 30px），避免提示条/按钮遮挡选中的卡牌 */
+    --operation-bar-height: 38px;
+    --operation-bar-gap: 36px;
     --action-bar-bottom: 10px;
     --top-bar-height: 60px;
     --player-position-width: 160px;
@@ -235,6 +239,88 @@ body {
     border-radius: 3px;
 }
 
+/* ==================== 操作上下文持久提示条 ==================== */
+/* 位置：手牌框正上方（与手牌框等宽，左/右对齐 hand-area-left/right）
+ * 显隐：默认 hidden，由 OperationContextBar.show/hide 切换 .hidden class
+ * 联动：body.has-operation-tip 时通知 #action-buttons 进一步上移，避免遮挡提示条 */
+#operation-context-bar {
+    position: fixed;
+    bottom: calc(var(--hand-area-bottom) + var(--hand-area-min-height) + var(--operation-bar-gap));
+    left: var(--hand-area-left);
+    right: var(--hand-area-right);
+    min-height: var(--operation-bar-height);
+    padding: 8px 18px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    background: linear-gradient(145deg, rgba(26, 15, 8, 0.92), rgba(10, 6, 3, 0.92));
+    border: 2px solid var(--color-gold);
+    border-radius: 10px;
+    color: var(--color-gold-bright);
+    font-family: var(--font-title);
+    font-size: 15px;
+    font-weight: 500;
+    letter-spacing: 1px;
+    z-index: 180;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5), 0 0 12px rgba(212, 175, 55, 0.15);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    transition: opacity 0.2s ease, transform 0.2s ease;
+    pointer-events: none;
+}
+
+#operation-context-bar.hidden {
+    opacity: 0;
+    transform: translateY(8px);
+    pointer-events: none;
+    /* 用 visibility 而非 display:none，保留过渡动画 */
+    visibility: hidden;
+}
+
+#operation-context-bar .op-bar-icon {
+    font-size: 16px;
+    line-height: 1;
+}
+
+#operation-context-bar .op-bar-text {
+    flex: 1;
+    text-align: center;
+    text-shadow: 0 0 6px rgba(255, 215, 0, 0.25);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#operation-context-bar .op-bar-subtext {
+    font-family: var(--font-body);
+    font-size: 12px;
+    font-weight: 400;
+    color: rgba(255, 215, 0, 0.7);
+    letter-spacing: 0;
+    white-space: nowrap;
+}
+
+/* 视觉语调：通过 tone-* class 切换边框/辉光色，整体与 #game-tip 暗金主题保持统一 */
+#operation-context-bar.tone-info {
+    border-color: var(--color-gold);
+}
+
+#operation-context-bar.tone-warn {
+    border-color: var(--color-red-light);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5), 0 0 12px rgba(231, 76, 60, 0.25);
+}
+
+#operation-context-bar.tone-warn .op-bar-text {
+    color: #ff8866;
+}
+
+/* 技能语调：统一为暗金主题（与 #game-tip 及默认语调一致），不再使用突兑的绿色 */
+#operation-context-bar.tone-skill {
+    border-color: var(--color-gold-bright);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5), 0 0 12px rgba(255, 215, 0, 0.28);
+}
+
 #start-screen {
     position: fixed;
     top: 0;
@@ -302,7 +388,10 @@ body {
     left: 0;
     width: 100%;
     height: 100%;
-    background: linear-gradient(135deg, rgba(20, 20, 35, 0.98), rgba(15, 25, 45, 0.98));
+    /* 降低不透明度 + 背景模糊，让玩家仍能看到底层的游戏画面，避免突兀 */
+    background: linear-gradient(135deg, rgba(20, 20, 35, 0.82), rgba(15, 25, 45, 0.82));
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
     display: none;
     flex-direction: column;
     justify-content: center;

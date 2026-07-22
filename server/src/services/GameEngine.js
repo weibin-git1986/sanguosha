@@ -119,10 +119,16 @@ export class GameEngine extends EventEmitter {
         this.pendingActions = [];
         this.responseCallbacks = new Map();
         this.timeoutTimers = new Map();
-        this.luoyiPlayers = new Set();
+        // 死代码清理（2026-07-21 Bug 16）：luoyiPlayers 已由 LuoyiSkill 改用 player.markers.luoyi.active 自管
         this.skipPlayPhasePlayers = new Set();
         this.skipDrawPhasePlayers = new Set();
         this.jiuUsedPlayers = new Map();
+        // 修复（2026-07-21 Bug 3）：新增 jiuBuffPlayers，与 jiuUsedPlayers 职责分离
+        //   jiuUsedPlayers：本回合已用过酒（限次检查，canUseCard 用）
+        //   jiuBuffPlayers：当前有酒 buff 待消耗（杀伤害+1，ShaUseSystem 用）
+        //   原问题：jiuUsedPlayers 兼任两个语义，出杀消耗 buff 时 delete 把限次也清空，
+        //           导致玩家可同回合多次用酒（违反"每回合限一次"规则）。
+        this.jiuBuffPlayers = new Map();
         this.ignoreArmorInDamage = new Set();
         this.shanCount = new Map();
         this.shaCount = new Map();
@@ -187,10 +193,12 @@ export class GameEngine extends EventEmitter {
         this.lockedPlayers.clear();
         this.pendingActions = [];
         this.responseCallbacks.clear();
-        this.luoyiPlayers.clear();
+        // 死代码清理（2026-07-21 Bug 16）：luoyiPlayers 已由 LuoyiSkill 改用 player.markers.luoyi.active 自管
         this.skipPlayPhasePlayers.clear();
         this.skipDrawPhasePlayers.clear();
         this.jiuUsedPlayers.clear();
+        // 修复（2026-07-21 Bug 3）：同步清空 jiuBuffPlayers
+        this.jiuBuffPlayers.clear();
         this.shanCount.clear();
         this.shaCount.clear();
         this.gameLog = [];
@@ -370,7 +378,7 @@ export class GameEngine extends EventEmitter {
             if (player.isAI) {
                 setTimeout(() => {
                     this.aiSelectHero(player.id);
-                }, this.aiThinkTime(3000, 2000, 2000));
+                }, this.fastMode ? 0 : this.aiThinkTime(3000, 2000, 2000));
             }
         }
     }
@@ -525,7 +533,7 @@ export class GameEngine extends EventEmitter {
             if (currentStep < this.heroesPerPlayer) {
                 setTimeout(() => {
                     this.aiSelectHero(playerId);
-                }, this.aiThinkTime(1000, 500, 500));
+                }, this.fastMode ? 0 : this.aiThinkTime(1000, 500, 500));
             }
         }
     }
@@ -721,6 +729,10 @@ export class GameEngine extends EventEmitter {
     }
 
     getGameState(viewerId = null) {
+        // 游戏结束后不再做武将信息隐藏：所有玩家都应能看到对手的真实武将
+        // （客户端在结算界面需要渲染所有玩家的真实头像）
+        const isGameOver = this.gameState === 'ended';
+
         const players = this.players.map(p => {
             const state = p.serializeState();
             if (viewerId && p.id !== viewerId) {
@@ -728,7 +740,7 @@ export class GameEngine extends EventEmitter {
                 state.handCards = undefined;
                 delete state.handCards;
 
-                if (p.isDualHeroMode && p.dualHeroSubMode === 'an') {
+                if (!isGameOver && p.isDualHeroMode && p.dualHeroSubMode === 'an') {
                     const hasRevealedPrimary = p.heroes.some(h => h.slot === 'primary' && h.status === 'revealed');
                     const hasRevealedSecondary = p.heroes.some(h => h.slot === 'secondary' && h.status === 'revealed');
 
@@ -769,6 +781,19 @@ export class GameEngine extends EventEmitter {
                             hidden: s.slot === 'secondary'
                         }));
                     }
+                } else if (isGameOver && p.isDualHeroMode && p.dualHeroSubMode === 'an') {
+                    // 游戏结束后：暴露所有武将的真实 key/name/avatar/hp/faction/gender
+                    // 用于客户端结算界面渲染未亮将的武将头像（用户硬约束：不播亮将动画，仅在结算界面展示头像）
+                    state.heroes = p.heroes.map(h => ({
+                        key: h.key,
+                        name: h.data?.name,
+                        avatar: h.data?.avatar,
+                        hp: h.data?.hp,
+                        faction: h.data?.faction,
+                        gender: h.data?.gender,
+                        status: h.status,
+                        slot: h.slot
+                    }));
                 }
             }
             return state;
@@ -794,10 +819,13 @@ export class GameEngine extends EventEmitter {
             })),
             // 当前回合玩家状态快照（供 context_rules 判断"是否可用杀""是否已用酒"等）
             // 仅记录当前回合玩家的数据，非当前回合玩家不受此约束
+            // 修复（2026-07-21 Bug 3）：jiuUsed 改为读 jiuBuffPlayers
+            //   原读 jiuUsedPlayers.has：在出杀消耗 buff 后会变 false，但限次仍 true
+            //   AI 决策关心"是否有酒 buff 待消耗"（决定是否先用酒再出杀），应读 jiuBuffPlayers
             currentPlayer: {
                 id: this.getCurrentPlayer()?.id,
                 shaUsed: this.shaCount.get(this.getCurrentPlayer()?.id) || 0,
-                jiuUsed: this.jiuUsedPlayers.has(this.getCurrentPlayer()?.id) || false
+                jiuUsed: this.jiuBuffPlayers.has(this.getCurrentPlayer()?.id) || false
             },
             gameLog: this.gameLog
         };
@@ -1157,7 +1185,7 @@ export class GameEngine extends EventEmitter {
      * @returns {{ ok: boolean, reason?: string }}
      */
     canUseCard(player, card, options = {}) {
-        const { useAs = null, isVirtualCard = false, skipPhaseCheck = false } = options;
+        const { useAs = null, isVirtualCard = false, skipPhaseCheck = false, isDying = false } = options;
 
         // ===== 1. 游戏状态 =====
         if (this.gameState === 'ended') return { ok: false, reason: '游戏已结束' };
@@ -1205,8 +1233,12 @@ export class GameEngine extends EventEmitter {
 
         // 5.2 数据驱动前置条件（CARD_TABLE 声明）
         // 官方规则：出牌阶段桃仅在 HP < maxHp 时可使用（满体力时无效果，不应浪费）
+        // 修复（2026-07-22 B02）：濒死救援场景跳过此检查
+        //   根因：canUseCard 用"使用者"的 hp 判断满血，但濒死救援时使用者（如华佗急救）可能满血，
+        //         而目标（濒死角色）hp<=0。此时应跳过使用者的满血检查，让桃/急救正常使用。
+        //   修复：isDying=true 时跳过 requiresHpLtMax 检查（与 HealSystem.healAsync 的 isDying 路径一致）。
         const entry = CARD_TABLE[effectiveKey];
-        if (entry?.requiresHpLtMax && player.hp >= player.maxHp) {
+        if (entry?.requiresHpLtMax && !isDying && player.hp >= player.maxHp) {
             return { ok: false, reason: '体力已满，无法使用桃' };
         }
 
@@ -1516,6 +1548,17 @@ export class GameEngine extends EventEmitter {
                 }
             }
 
+            // 修复（2026-07-21 Bug 10）：延时锦囊目标前置过滤
+            //   根因：getValidTargets 未过滤"判定区已有同名延时锦囊"的目标，AI/玩家选到无效目标后
+            //         useCard 才在 executeDelayTrick 中拒绝，造成"使用了XXX失败"冗余日志和卡牌回滚开销。
+            //   修复：在目标选择阶段前置过滤，复用 DelayTrickSystem.hasSameDelayTrick 公共方法。
+            //   官方规则：同一目标判定区不能有两张同名延时锦囊（含闪电）。
+            if (isValid && this.trickSystem?.delayTrickSystem?.isDelayTrick(cardKey)) {
+                if (this.trickSystem.delayTrickSystem.hasSameDelayTrick(target, cardKey)) {
+                    isValid = false;
+                }
+            }
+
             if (isValid) {
                 // 修复（2026-07-09）：接入 canBeTargetedByCard 聚合查询接口
                 // 原因：空城、谦逊、帷幕等锁定技应在目标选择阶段就过滤，而非使用后拦截
@@ -1558,11 +1601,21 @@ export class GameEngine extends EventEmitter {
         const virtualCard = additionalData.virtualCard || null;
         const isVirtualCardUse = !!virtualCard;
 
+        // 装备源牌支持（2026-07-21）：国色/急救等转化技可将装备区牌当目标牌使用
+        // 装备源牌走 discardEquip 消耗（而非 useCardFromHand），但仍走 useCard 完整流程
+        // 与手牌源牌/虚拟牌模式统一：都走 useCard，区别仅在于消耗方式
+        const fromEquip = additionalData.fromEquip === true;
+
         let card;
         if (isVirtualCardUse) {
             // 虚拟牌：由调用方构造（如酒诗的虚拟酒牌），不查手牌
             card = virtualCard;
             if (!card || !card.key) return { success: false, error: '虚拟牌无效' };
+        } else if (fromEquip) {
+            // 装备源牌：从装备区查找
+            const equips = player.equipments || {};
+            card = Object.values(equips).find(c => c && c.id === cardId);
+            if (!card) return { success: false, error: '装备区不存在该牌' };
         } else {
             // 实牌：从手牌查找
             card = player.handCards.find(c => c.id === cardId);
@@ -1578,9 +1631,18 @@ export class GameEngine extends EventEmitter {
         // 统一资格性检查（复用 canUseCard 统一入口）
         // 修复三项遗漏：单目标杀次数/requiresHpLtMax/回合检查
         // AI 和真实玩家共用同一套检查，避免双端不一致
+        // 修复（2026-07-21 Bug 1）：透传 skipPhaseCheck 给 canUseCard
+        //   根因：急救/酒诗等转化技在回合外场景调用 useCard 时，canUseCard 未收到 skipPhaseCheck，
+        //         默认执行回合检查并拒绝（"不是你的回合"），导致急救完全失效。
+        //   修复：从 additionalData 透传 skipPhaseCheck，让 canUseCard 跳过回合检查（响应场景统一）。
+        // 修复（2026-07-22 B02）：透传 isDying 给 canUseCard
+        //   根因：canUseCard 的 requiresHpLtMax 检查用使用者 hp 判断满血，濒死救援时使用者可能满血，
+        //         导致急救/桃被拒绝（"体力已满"）。修复：透传 isDying 让 canUseCard 跳过此检查。
         const usable = this.canUseCard(player, card, {
             useAs,
-            isVirtualCard: isVirtualCardUse
+            isVirtualCard: isVirtualCardUse,
+            skipPhaseCheck: additionalData.skipPhaseCheck === true,
+            isDying: additionalData.isDying === true
         });
         if (!usable.ok) return { success: false, error: usable.reason };
 
@@ -1655,20 +1717,19 @@ export class GameEngine extends EventEmitter {
 
         if (useAs && useAs !== cardKey) {
             cardKey = useAs;
-            const skillNames = {
-                'qixi': '奇袭',
-                'wusheng': '武圣',
-                'longdan': '龙胆',
-                'lianhuan': '连环',
-                'zhuque': '朱雀羽扇'
-            };
+            // 优先通过 skillRegistry 动态获取技能名（避免硬编码技能名映射）
+            // 兜底：使用硬编码字典（registry 不可用时）
+            const skillName = this._getSkillName(convertedBy) || convertedBy || '技能';
             const targetCardNames = {
                 'guohe': '过河拆桥',
                 'sha': '杀',
                 'tiesuo': '铁索连环',
-                'huosha': '火杀'
+                'huosha': '火杀',
+                'lebusishu': '乐不思蜀',
+                'jiu': '酒',
+                'wanjian': '万箭齐发',
+                'tao': '桃'
             };
-            const skillName = skillNames[convertedBy] || convertedBy || '技能';
             effectiveCardName = targetCardNames[useAs] || useAs;
             card.isConvertedCard = true;
             card.convertedBy = convertedBy;
@@ -1742,10 +1803,19 @@ export class GameEngine extends EventEmitter {
             return finalResult;
         }
 
-        const isDelay = !isVirtualCardUse && (card.usageType === 'delay' || ['lebusishu', 'bingliang', 'shandian'].includes(cardKey));
+        // 修复（2026-07-21 Bug 10）：isDelay 改用数据驱动 + DelayTrickSystem.isDelayTrick 公共方法
+        //   原实现硬编码 ['lebusishu', 'bingliang', 'shandian']，违反"不硬编码"规则
+        //   修复：优先用 card.usageType === 'delay'（CARD_TEMPLATES 数据驱动），兜底用 isDelayTrick
+        const isDelay = !isVirtualCardUse && !fromEquip && (
+            card.usageType === 'delay' ||
+            (this.trickSystem?.delayTrickSystem?.isDelayTrick(cardKey) ?? false)
+        );
         // 虚拟牌不消耗手牌，跳过 useCardFromHand
-        if (!isVirtualCardUse) {
+        // 装备源牌走 discardEquip 消耗（不走 useCardFromHand）
+        if (!isVirtualCardUse && !fromEquip) {
             await this.useCardFromHand(player, card, { reason: 'use', toDiscardPile: !isDelay });
+        } else if (fromEquip) {
+            await this.discardEquip(player, card, 'use');
         }
         player.lastUsedCard = card;
         player.cardsUsedThisTurn = (player.cardsUsedThisTurn || 0) + 1;
@@ -1961,9 +2031,11 @@ export class GameEngine extends EventEmitter {
                     // 修复（2026-07-16）：多目标杀酒 buff 应对所有目标生效（对齐客户端 Game.js:10927-10936）
                     // 原实现给所有目标传 skipJiuConsume: true 导致酒 buff 完全失效；
                     // 现改为循环外检查并消耗酒 buff，传 jiuDamageBonus 让所有目标伤害+1
-                    const hasJiu = !additionalData.skipJiuConsume && this.jiuUsedPlayers?.has(player.id);
+                    // 修复（2026-07-21 Bug 3）：消耗酒 buff 改为 delete jiuBuffPlayers（保留 jiuUsedPlayers 限次）
+                    //   原实现 delete jiuUsedPlayers 把限次标记也清空，导致同回合可多次用酒。
+                    const hasJiu = !additionalData.skipJiuConsume && this.jiuBuffPlayers?.has(player.id);
                     if (hasJiu) {
-                        this.jiuUsedPlayers.delete(player.id);
+                        this.jiuBuffPlayers.delete(player.id);
                         this.log(`${this.getPlayerLogName(player)} 的【酒】效果生效，伤害+1`, 'skill');
                     }
                     const results = [];
@@ -1982,9 +2054,16 @@ export class GameEngine extends EventEmitter {
                 }
                 return await this.executeSha(player, targets[0], additionalData, card);
             case 'tao':
-                return this.executeTao(player, targets[0] || player);
+                // 修复（2026-07-21）：传 additionalData 给 executeTao，支持濒死救援场景
+                //   原问题：executeTao 不接收 additionalData，无法传递 isDying 选项
+                //   导致转化技（如急救）走 useCard 路径时，healAsync 不知道是濒死救援，
+                //   按 maxHp 截断回血量，濒死目标 hp=0 时回血后仍 hp=0，无法脱离濒死
+                //   修复：透传 additionalData（含 isDying/skill 等选项）给 executeTao → healAsync
+                return this.executeTao(player, targets[0] || player, additionalData);
             case 'jiu':
-                return this.executeJiu(player);
+                // 修复（2026-07-21 Bug 3）：透传 additionalData 给 executeJiu
+                //   支持 isDying 选项区分"主动用酒（产生 buff）"vs"濒死自救酒（不产生 buff）"
+                return this.executeJiu(player, additionalData);
             // 第 32 批 P33b（2026-06-15）：锦囊路由改用 trickSystem 顶层路由
             // - 顶层执行（executeCardEffect）调 trickSystem.executeCardEffect 统一分发
             // - 子系统：ImmediateTrickSystem / AOETrickSystem / DelayTrickSystem
@@ -2146,8 +2225,8 @@ export class GameEngine extends EventEmitter {
      * - 触发完整时点链：beforeHeal → modifyHealAmount → 实际回血 → afterHeal
      * - 救援（吴势力对孙权用桃）由 modifyHealAmount 时点自动处理（JiuyuanSkill）
      */
-    executeTao(player, target) {
-        return this.healSystem.executeTao(player, target);
+    executeTao(player, target, options = {}) {
+        return this.healSystem.executeTao(player, target, options);
     }
 
     /**
@@ -2210,8 +2289,16 @@ export class GameEngine extends EventEmitter {
         return result;
     }
 
-    executeJiu(player) {
+    executeJiu(player, options = {}) {
+        // 修复（2026-07-21 Bug 3）：酒限次与 buff 分离
+        //   jiuUsedPlayers：本回合已用过酒（限次，canUseCard 检查）— 始终 set
+        //   jiuBuffPlayers：当前酒 buff 待消耗（杀伤害+1，ShaUseSystem 消耗）— 仅非濒死时 set
+        //   例外：濒死自救酒（options.isDying=true）只回血不增伤，故不 set jiuBuffPlayers
+        //         主动用酒/酒诗主动发动：additionalData 无 isDying，set 两个 Map（buff 生效）
         this.jiuUsedPlayers.set(player.id, true);
+        if (!options.isDying) {
+            this.jiuBuffPlayers.set(player.id, true);
+        }
         // 移除重复 log（useCard 入口已输出"使用了【酒】"）
         return { success: true };
     }
@@ -2379,11 +2466,11 @@ export class GameEngine extends EventEmitter {
         const cardDataList = selectedCards.map(c => c.toJSON ? c.toJSON() : c);
         const suitNames = selectedCards.map(c => {
             const suit = typeof c.suit === 'object' ? c.suit.name : c.suit;
-            return SUIT_NAMES[suit] || suit;
+            return SUIT_NAMES[suit] || '?';
         });
         const suitNamesCN = selectedCards.map(c => {
             const suit = typeof c.suit === 'object' ? c.suit.name : c.suit;
-            return SUIT_NAMES_CN[suit] || suit;
+            return SUIT_NAMES_CN[suit] || '?';
         });
 
         // 统一使用 Utils.formatCard 格式（（♠ 4）【雷杀】）
@@ -2512,13 +2599,17 @@ export class GameEngine extends EventEmitter {
         // 判断是否为全场首亮（全场都还没亮过将）
         const isAnyPlayerRevealed = this.players.some(p => p.isDualHeroMode && p.dualHeroSubMode === 'an' && p.heroes.some(h => h.status === 'revealed'));
         const isFirstReveal = !isAnyPlayerRevealed;
-        
+
         // 判断该玩家是否自己第一次亮将
         const isPlayerFirstReveal = !player.heroes.some(h => h.status === 'revealed');
-        
+
         console.log(`[revealHeroForPlayer] player=${player.id}, slot=${slot}, isFirstReveal=${isFirstReveal}, isPlayerFirstReveal=${isPlayerFirstReveal}, dualHeroSubMode=${player.dualHeroSubMode}, heroes=${JSON.stringify(player.heroes.map(h => ({key: h.key, slot: h.slot, status: h.status})))}`);
 
-        if (isPlayerFirstReveal && player.dualHeroSubMode === 'an' && slot === 'secondary') {
+        // SWAP 逻辑：玩家首次亮副将时，把副将交换为主将位置
+        // 使用稳定标记 _hasSwappedHeroes 防止调试换将后重复 SWAP
+        // （调试换将后 isPlayerFirstReveal 可能再次为 true，但已 SWAP 过不应再次交换）
+        if (isPlayerFirstReveal && player.dualHeroSubMode === 'an' && slot === 'secondary'
+            && !player._hasSwappedHeroes) {
             const primaryHero = player.heroes.find(h => h.slot === 'primary');
             console.log(`[revealHeroForPlayer] SWAP condition met: primaryHero=${primaryHero ? primaryHero.key : 'null'}, heroInfo=${heroInfo.key}`);
             if (primaryHero) {
@@ -2531,6 +2622,7 @@ export class GameEngine extends EventEmitter {
                 });
                 slot = 'primary';
                 heroInfo = player.heroes.find(h => h.slot === 'primary');
+                player._hasSwappedHeroes = true;
                 console.log(`[revealHeroForPlayer] After swap: slot=${slot}, heroInfo.key=${heroInfo.key}, heroKeys=${JSON.stringify(player.heroKeys)}`);
             }
         }
@@ -2667,6 +2759,11 @@ export class GameEngine extends EventEmitter {
         const heroInfo = player.heroes.find(h => h.slot === skillSlot);
         if (!heroInfo || heroInfo.status !== 'hidden') return;
 
+        // 设计说明：此处使用 fire-and-forget 是有意为之
+        // revealHeroForPlayer 内部 player.revealHero(slot) 是同步函数，
+        //   会立即设置 heroInfo.status='revealed' 和 skill.hidden=false（同步生效）。
+        // 异步部分（emit hero_revealed 事件、首亮奖励摸牌）不影响当前技能流程的状态判断。
+        // 30+ 处技能类调用 checkAndRevealForSkill 时无需 await，保持调用简洁。
         this.revealHeroForPlayer(player, skillSlot, 'skill_trigger').catch(err => {
             console.error('[revealHeroForSkill] revealHeroForPlayer 失败:', err);
         });
@@ -2693,6 +2790,8 @@ export class GameEngine extends EventEmitter {
         const skill = player.findSkillByNameOrId(skillName);
         if (!skill || typeof skill === 'string' || !skill.hidden) return;
         const slot = skill.slot || 'primary';
+        // 设计说明：fire-and-forget 有意为之，详见 checkAndRevealHiddenSkill 注释
+        // player.revealHero(slot) 同步设置 skill.hidden=false，不影响当前技能流程状态判断
         this.revealHeroForPlayer(player, slot, reason).catch(err => {
             console.error('[revealHiddenHeroForSkill] revealHeroForPlayer 失败:', err);
         });
@@ -3011,7 +3110,7 @@ export class GameEngine extends EventEmitter {
                 if (cp && cp.id === playerId) {
                     this.endTurn(playerId);
                 }
-            }, 1000);
+            }, this.fastMode ? 0 : 1000);
         }
 
         const callback = this.responseCallbacks.get(playerId);
@@ -3118,7 +3217,7 @@ export class GameEngine extends EventEmitter {
 
         if (player && player.isAI) {
             const aiResponse = this.getAIResponse(player, responseType);
-            const thinkDelay = this.aiThinkDelay || 1000;
+            const thinkDelay = this.fastMode ? 0 : (this.aiThinkDelay || 1000);
             return new Promise(resolve => {
                 setTimeout(() => {
                     resolve(aiResponse);
@@ -3297,12 +3396,13 @@ export class GameEngine extends EventEmitter {
                 try {
                     shouldUse = aiBrain.shouldUseWuxie(player, context || {});
                 } catch (err) {
-                    console.warn('[getAIResponse] shouldUseWuxie 失败，回退随机:', err?.message || err);
-                    shouldUse = Math.random() > 0.5;
+                    console.warn('[getAIResponse] shouldUseWuxie 失败，保守不出:', err?.message || err);
+                    // P0-4 修复（2026-07-22）：异常时保守不出无懈，避免随机保护敌方
+                    shouldUse = false;
                 }
             } else {
-                // AIBrain 不可用 → 回退 50% 随机
-                shouldUse = Math.random() > 0.5;
+                // P0-4 修复（2026-07-22）：AIBrain 不可用时保守不出无懈
+                shouldUse = false;
             }
             if (shouldUse) {
                 return { playerId: player.id, response: 'use', cardId: wuxieCard.id };
@@ -3486,7 +3586,14 @@ export class GameEngine extends EventEmitter {
                 const source = sourcePlayerId ? this.getPlayer(sourcePlayerId) : null;
                 const targetId = extraEmitData?.targetId;
                 const target = targetId ? this.getPlayer(targetId) : null;
-                const context = { sourcePlayerId, source, targetId, target, reason, ...extraEmitData };
+                // 修复（2026-07-21 Bug 11 P2）：统一从 extraEmitData.dyingPlayerId 解析 dyingTarget
+                //   原实现：context 不含 dyingTarget 字段，JijiuSkill/JiushiSkill 通过
+                //     `context?.dyingTarget || context?.source` 兼容读取（hack 而非根本解决）
+                //   修复：askSkillUse 作为统一入口负责构建完整 context，技能类只读不补
+                //   责权明确：通用询问方法构建完整 context，技能类只读不补
+                const dyingPlayerId = extraEmitData?.dyingPlayerId;
+                const dyingTarget = dyingPlayerId ? this.getPlayer(dyingPlayerId) : null;
+                const context = { sourcePlayerId, source, targetId, target, reason, ...(dyingTarget ? { dyingTarget } : {}), ...extraEmitData };
                 // 修复（2026-07-09 Bug 6）：AI 决策必须使用完整游戏状态，不传 viewerId。
                 //   原实现传 getGameState(player.id)（客户端显示视图），会隐藏其他玩家 handCards，
                 //   导致 QixiSkill/TuxiSkill 等技能的 aiShouldActivate 检查 p.handCards.length 时失败，
@@ -4446,11 +4553,10 @@ export class GameEngine extends EventEmitter {
         const { player, card, cardKey } = context;
         if (!player || player.isDead) return;
 
-        // 第 23 批（2026-06-12）：完全走 SkillRegistry（移除 skillMigration 守卫 + 旧实现）
-        // 集智(JizhiSkill.onUseTrick) 路由到 dispatchTiming('onUseTrick', context, player)
-        if (this.skillRegistry?.hasPlayerSkill(player, 'jizhi')) {
-            await this.skillRegistry.dispatchTiming('onUseTrick', context, player);
-        }
+        // 修复（2026-07-16）：移除硬编码 jizhi 检查，改用通用 dispatchTiming
+        // 原实现仅路由给 jizhi，其他监听 onUseTrick 的技能被排除
+        // 同时配合 AOETrickSystem 的 onUseTrick 补触发，确保技能转化虚拟牌路径也能触发
+        await this.skillRegistry?.dispatchTiming('onUseTrick', context, player);
     }
 
     handleTimingModifyDistance(context) {
@@ -4517,7 +4623,10 @@ export class GameEngine extends EventEmitter {
         //   - 亮将逻辑由 askRevealHiddenSkillsForCardUse 在用牌前询问统一处理
         const skillLimit = this.skillRegistry?.getShaUsageLimit(player, context);
         if (skillLimit > 1) {
-            context.shaLimit = Number.isFinite(skillLimit) ? skillLimit : 999;
+            // P1-4 修复（2026-07-22）：咆哮返回 Infinity 表示无限制，直接透传而非降级为 999
+            //   原实现 Number.isFinite(skillLimit) ? skillLimit : 999 将 Infinity 降级为 999，
+            //   导致日志显示"第X/999次"。现保留 Infinity，由显示层判断 Number.isFinite 输出"无限"。
+            context.shaLimit = skillLimit;
         }
 
         // P1 完成版（2026-06-13）：诸葛连弩改为 dispatchTiming
@@ -4675,10 +4784,9 @@ export class GameEngine extends EventEmitter {
         if (!target || target.isDead) return;
 
         // 第 23 批（2026-06-12）：完全走 SkillRegistry（移除 skillMigration 守卫）
-        // QianxiSkill 在 beforeDamage 时点监听
-        if (source && !source.isDead && this.skillRegistry?.hasPlayerSkill(source, 'qianxi')) {
-            await this.skillRegistry.dispatchTiming('beforeDamage', context, source);
-        }
+        // 2026-07-20 修复：QianxiSkill 已迁移到 beforeShaHit 时点（与寒冰剑对齐），
+        //   不再监听 beforeDamage（避免被万箭齐发/南蛮入侵/火攻/决斗等非杀伤害误触发）。
+        //   beforeDamage 时点当前无任何技能订阅，保留空实现作为扩展点。
     }
 
     async handleTimingOnDamage(context) {
@@ -4964,14 +5072,16 @@ export class GameEngine extends EventEmitter {
         player.removeCard(cardId);
         await this.discardCards([card], player, 'recast');
 
-        const drawnCard = this.deck.draw();
-        if (drawnCard) {
-            // 第 5 批 Step 3（2026-06-10）卡牌转移系统：走 gainCardsToHandAsync 统一入口
-            await this.gainCardsToHandAsync(player, [drawnCard], {
-                reason: 'recast',
-                source: 'deck'
-            });
-        }
+        // 修复（2026-07-22 B14）：重铸摸牌走 drawCardsAsync 统一入口
+        //   原实现：this.deck.draw() + gainCardsToHandAsync，绕过 CardFlowSystem.executeDraw
+        //     → 缺失摸牌时点（beforeDraw/afterDraw 等 6 个时点），且重复 emit('card_draw')
+        //   修复：走 drawCardsAsync（委托 cardFlowSystem.executeDraw，触发完整时点 + 统一 emit）
+        //   符合 P5 硬约束：卡牌效果摸牌必须走 drawCardsAsync
+        const drawResult = await this.drawCardsAsync(player, 1, {
+            phase: 'skill',
+            reason: 'recast'
+        });
+        const drawnCard = drawResult.cards && drawResult.cards.length > 0 ? drawResult.cards[0] : null;
 
         this.log(`${this.getPlayerLogName(player)} 重铸了${Utils.formatCard(card)}，摸了一张牌`, 'card', {
             playerId,
@@ -4989,12 +5099,7 @@ export class GameEngine extends EventEmitter {
             actionType: 'recast',
             gameState: this.getGameState()
         });
-        this.emit('card_draw', {
-            playerId,
-            cards: drawnCard ? [drawnCard.toJSON ? drawnCard.toJSON() : drawnCard] : [],
-            cardCount: drawnCard ? 1 : 0,
-            gameState: this.getGameState()
-        });
+        // 移除重复 emit('card_draw') — drawCardsAsync 内部已统一 emit（P5 硬约束）
         this.emit('card_use', {
             playerId,
             cardId,
@@ -5966,8 +6071,10 @@ export class GameEngine extends EventEmitter {
         if (!secondaryHero) return { success: false, error: '未知副将: ' + secondaryHeroKey };
 
         const wasLord = player.role === 'lord';
+        // 调试整体换将：重置为初始状态（不保留亮将状态）
+        // setDualHeroes 内部已处理暗双将模式下的 lord +1，外层仅在非暗双将模式补 +1
         player.setDualHeroes(primaryHero, secondaryHero, dualHeroSubMode);
-        if (wasLord) {
+        if (wasLord && dualHeroSubMode !== 'an') {
             player.maxHp += 1;
             player.hp = player.maxHp;
         }
@@ -5996,8 +6103,10 @@ export class GameEngine extends EventEmitter {
 
         const wasLord = player.role === 'lord';
         const subMode = player.dualHeroSubMode || 'mingzhu';
-        player.setDualHeroes(heroData, secondaryHero, subMode);
-        if (wasLord) {
+        // 调试换将：调进来的武将状态跟随原武将状态（用户硬约束）
+        // preserveRevealStatus=true 让 setDualHeroes 按原 heroes 的 status 恢复
+        player.setDualHeroes(heroData, secondaryHero, subMode, { preserveRevealStatus: true });
+        if (wasLord && subMode !== 'an') {
             player.maxHp += 1;
             player.hp = player.maxHp;
         }
@@ -6026,8 +6135,9 @@ export class GameEngine extends EventEmitter {
 
         const wasLord = player.role === 'lord';
         const subMode = player.dualHeroSubMode || 'mingzhu';
-        player.setDualHeroes(primaryHero, heroData, subMode);
-        if (wasLord) {
+        // 调试换将：调进来的武将状态跟随原武将状态（用户硬约束）
+        player.setDualHeroes(primaryHero, heroData, subMode, { preserveRevealStatus: true });
+        if (wasLord && subMode !== 'an') {
             player.maxHp += 1;
             player.hp = player.maxHp;
         }

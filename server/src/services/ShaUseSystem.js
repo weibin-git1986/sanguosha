@@ -85,6 +85,13 @@ export class ShaUseSystem {
 
             e.shaCount.set(attacker.id, currentShaCount + 1);
 
+            // B16（2026-07-22）：补充杀次数日志，便于审计追踪
+            // P1-4 修复（2026-07-22）：shaLimit 为 Infinity（诸葛连弩/咆哮）时显示"无限"而非"Infinity"
+            const shaLimitDisplay = Number.isFinite(shaLimit) ? shaLimit : '无限';
+            e.log(`${e.getPlayerLogName(attacker)} 使用杀（本回合第${currentShaCount + 1}/${shaLimitDisplay}次）`, 'card', {
+                playerId: attacker.id, shaCount: currentShaCount + 1, shaLimit
+            });
+
             if (afterTargetCtx.redirected && afterTargetCtx.newTarget) {
                 return await e.executeSha(attacker, afterTargetCtx.newTarget, { ...additionalData, liuliRedirected: true }, shaCard);
             }
@@ -127,13 +134,15 @@ export class ShaUseSystem {
         // 计算伤害值（酒buff）
         // 修复（2026-07-16）：新增 jiuDamageBonus 字段处理多目标杀场景
         // 多目标杀时 GameEngine 在循环外统一消耗酒 buff，通过 jiuDamageBonus 传入加成值
+        // 修复（2026-07-21 Bug 3）：消耗酒 buff 改为 delete jiuBuffPlayers（保留 jiuUsedPlayers 限次）
+        //   原实现 delete jiuUsedPlayers 把限次标记也清空，导致同回合可多次用酒。
         let damage = 1;
         if (additionalData.jiuDamageBonus > 0) {
             // 多目标杀：酒 buff 加成已由 GameEngine 调用方消耗，直接应用加成值
             damage = 1 + additionalData.jiuDamageBonus;
-        } else if (!additionalData.skipJiuConsume && e.jiuUsedPlayers && e.jiuUsedPlayers.get && e.jiuUsedPlayers.get(attacker.id)) {
+        } else if (!additionalData.skipJiuConsume && e.jiuBuffPlayers && e.jiuBuffPlayers.get && e.jiuBuffPlayers.get(attacker.id)) {
             damage = 2;
-            e.jiuUsedPlayers.delete(attacker.id);
+            e.jiuBuffPlayers.delete(attacker.id);
             e.log(`${e.getPlayerLogName(attacker)} 的【酒】效果生效，伤害+1`, 'skill');
         }
         const damageElement = beforeShaCtx.damageElement;
@@ -255,6 +264,10 @@ export class ShaUseSystem {
                         continueCard.isConvertedCard = true;
                         continueCard.convertedBy = convertedBy;
                         continueCard.convertedCards = [{ id: continueCard.id, key: continueCard.key, name: continueCard.name, suit: continueCard.suit, rank: continueCard.rank }];
+                        // P1-3 修复（2026-07-22）：设置 effectiveName 供下游 ShanResponseSystem 响应日志使用
+                        // 与 GameEngine.executeUseCard (L1740) / ImmediateTrickSystem 借刀杀人 (L687) 约定一致
+                        // 原问题：转换牌（如铁索连环→杀）未设 effectiveName，导致闪响应日志显示"响应【铁索连环】"而非"响应【杀】"
+                        continueCard.effectiveName = '杀';
                         e.log(`${e.getPlayerLogName(attacker)} 发动【${skillName}】，将${Utils.formatCard(continueCard)}当【杀】使用`, 'skill', {
                             playerId: attacker.id, skillId: convertedBy, originalCardKey: continueCard.key, useAs: 'sha'
                         });

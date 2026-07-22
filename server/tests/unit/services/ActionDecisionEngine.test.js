@@ -149,8 +149,8 @@ function makeEngine(opts = {}) {
 // ==================== 1. selectBestCard ====================
 describe('ActionDecisionEngine - selectBestCard', () => {
     it('手牌有 sha + 敌人 → 选 sha 攻击敌人', async () => {
-        const player = makePlayer('p1', { faction: 'wei', handCards: [makeCard({ key: 'sha', id: 'c1' })] });
-        const enemy = makePlayer('p2', { faction: 'shu', hp: 4 });
+        const player = makePlayer('p1', { faction: 'wei', role: 'lord', handCards: [makeCard({ key: 'sha', id: 'c1' })] });
+        const enemy = makePlayer('p2', { faction: 'shu', role: 'rebel', hp: 4 });
         const engine = makeEngine({ players: [player, enemy] });
         const decider = new ActionDecisionEngine(engine);
 
@@ -162,9 +162,9 @@ describe('ActionDecisionEngine - selectBestCard', () => {
     });
 
     it('sha 给低血敌人权重更高', async () => {
-        const player = makePlayer('p1', { faction: 'wei', handCards: [makeCard({ key: 'sha', id: 'c1' })] });
-        const lowHpEnemy = makePlayer('p2', { faction: 'shu', hp: 2 });
-        const fullHpEnemy = makePlayer('p3', { faction: 'shu', hp: 4 });
+        const player = makePlayer('p1', { faction: 'wei', role: 'lord', handCards: [makeCard({ key: 'sha', id: 'c1' })] });
+        const lowHpEnemy = makePlayer('p2', { faction: 'shu', role: 'rebel', hp: 2 });
+        const fullHpEnemy = makePlayer('p3', { faction: 'shu', role: 'rebel', hp: 4 });
         const engine = makeEngine({ players: [player, lowHpEnemy, fullHpEnemy] });
         const decider = new ActionDecisionEngine(engine);
 
@@ -367,8 +367,8 @@ describe('ActionDecisionEngine - selectBestAction', () => {
     });
 
     it('卡牌权重 > 技能权重 → 选卡牌', async () => {
-        const player = makePlayer('p1', { faction: 'wei', handCards: [makeCard({ key: 'sha', id: 'c1' })] });
-        const lowHpEnemy = makePlayer('p2', { faction: 'shu', hp: 1 });
+        const player = makePlayer('p1', { faction: 'wei', role: 'lord', handCards: [makeCard({ key: 'sha', id: 'c1' })] });
+        const lowHpEnemy = makePlayer('p2', { faction: 'shu', role: 'rebel', hp: 1 });
         const engine = makeEngine({
             players: [player, lowHpEnemy],
             activeSkills: [{ id: 'weak_skill' }],

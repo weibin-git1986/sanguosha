@@ -64,11 +64,9 @@ export class DuanchangSkill extends LockedSkill {
         // 暗双将亮将（锁定技自动亮将）
         e.revealHiddenSkillIfNeeded(self, '断肠');
 
-        e.log(`${e.getPlayerLogName(self)} 发动【断肠】，${e.getPlayerLogName(killer)}失去所有武将技能`, 'skill', {
-            playerId: self.id,
-            skill: 'duanchang',
-            targetId: killer.id
-        });
+        // Bug 17 修复（2026-07-21）：锁定技使用"生效"而非"发动"
+        // 复用 LockedSkill.logLockedSkillActivation 公共方法（避免重复字符串拼接）
+        this.logLockedSkillActivation(self, `${e.getPlayerLogName(killer)}失去所有武将技能`, { targetId: killer.id });
         e.emit('skill_activated', {
             playerId: self.id,
             skillId: 'duanchang',

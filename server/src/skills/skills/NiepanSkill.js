@@ -83,10 +83,14 @@ export class NiepanSkill extends LimitedSkill {
         e.checkAndRevealForSkill(player, '涅槃');
 
         // 4. 询问发动
+        // 修复（2026-07-21 Bug 11 P2）：传 sourcePlayerId + extraEmitData.dyingPlayerId
+        //   让 askSkillUse 自动注入 context.dyingTarget，aiShouldActivate 只读不补
         const useNiepan = await e.askSkillUse(player, {
             responseType: 'niepan',
             skillName: '涅槃',
-            reason: `你处于濒死状态，是否发动【涅槃】？弃所有牌，回复体力至3，摸3张牌`
+            reason: `你处于濒死状态，是否发动【涅槃】？弃所有牌，回复体力至3，摸3张牌`,
+            sourcePlayerId: dyingTarget.id,
+            extraEmitData: { dyingPlayerId: dyingTarget.id }
         });
         if (!useNiepan) return;
 
@@ -200,9 +204,11 @@ export class NiepanSkill extends LimitedSkill {
      */
     aiShouldActivate(player, context, gameState) {
         const e = this.engine;
-        // 修复（2026-07-14）：askSkillUse 构建 context 时用 source 字段（= sourcePlayerId 对应的 Player），
-        //   未设置 dyingTarget 字段。涅槃场景中 source 就是濒死目标，这里兼容读取。
-        const dyingTarget = context?.dyingTarget || context?.source;
+        // 修复（2026-07-21 Bug 11 P2）：直接读 context.dyingTarget（askSkillUse 已统一注入）
+        //   原实现：`context?.dyingTarget || context?.source` 兼容读取（hack）
+        //   修复：onDyingAskSpecialty 调 askSkillUse 时已传 extraEmitData.dyingPlayerId，
+        //     askSkillUse 自动解析注入 context.dyingTarget，技能类只读不补
+        const dyingTarget = context?.dyingTarget;
 
         // 1. 濒死目标检查
         if (!dyingTarget || dyingTarget.isDead || dyingTarget.hp > 0) {

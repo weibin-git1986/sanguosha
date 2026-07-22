@@ -40,7 +40,7 @@ export class QinggangSkill extends EquipmentSkill {
             source: SKILL_SOURCES.EQUIPMENT,
             type: SKILL_TYPES.NORMAL,
             behavior: SKILL_BEHAVIORS.PASSIVE,
-            triggers: ['beforeShaResolve']
+            triggers: ['beforeShaResolve', 'selectTargets_filter']
         }, engine);
     }
 
@@ -82,6 +82,28 @@ export class QinggangSkill extends EquipmentSkill {
             message: '青釭剑：无视防具'
         });
     }
+
+    /**
+     * B10 修复4（2026-07-22）：选目标时点注入 ignoreArmor modifier
+     *   目的：让 AI 评估阶段通过 getMultiTargetConfig 收集到青钢剑的 ignoreArmor
+     *   设计：与天义 onSelectTargets_Filter 一致的 modifier 传递模式
+     *   用户硬约束：所有无视防具的技能最终通过 context.ignoreArmor 标志生效，
+     *     不在 target_rules 中硬编码检查特定技能字段
+     *
+     * @param {object} ctx - selectTargets_filter 上下文 { player, handCards, modifiers }
+     * @param {Player} player - 当前玩家
+     */
+    onSelectTargets_Filter(ctx, player) {
+        if (!ctx || !player) return;
+        if (!Array.isArray(ctx.modifiers)) return;
+        if (!this.isEquipped(player)) return;
+
+        ctx.modifiers.push({
+            id: 'qinggang',
+            effectName: '青釭剑',
+            ignoreArmor: true
+        });
+    }
 }
 
 /**
@@ -94,7 +116,7 @@ export const QINGGANG_META = {
     type: SKILL_TYPES.NORMAL,
     behavior: SKILL_BEHAVIORS.PASSIVE,
     targetType: null,
-    triggers: ['beforeShaResolve'],
+    triggers: ['beforeShaResolve', 'selectTargets_filter'],
     revealBehavior: 'auto',
     description: '装备后，你使用的【杀】无视目标防具。'
 };

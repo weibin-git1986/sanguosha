@@ -123,7 +123,82 @@ function makeEngine(opts = {}) {
             isEnemy: (p1, p2) => p1.faction !== p2.faction,
             getAllies: (p) => e.players.filter(x => !x.isDead && x.faction === p.faction),
             getEnemies: (p) => e.players.filter(x => !x.isDead && x.faction !== p.faction)
-        }
+        },
+        // 修复（2026-07-21）：LianhuanSkill._handleUse 已迁移到 useCard 统一入口
+        //   useCard mock 模拟真实 useCard 关键行为：
+        //     - 转化分支设置 isConvertedCard/convertedBy + emit 'skill_activated' + log
+        //     - 消耗源牌（走 loseCardsFromHandAsync，与 LianhuanSkill 测试已有 mock 一致）
+        //     - 执行效果：tiesuo → trickSystem.executeTiesuo
+        //     - 触发 beforeUseCard/afterUseCard 时点 + emit card_played
+        useCard: opts.useCard || vi.fn().mockImplementation(async (playerId, cardId, targetIds = [], options = {}) => {
+            const player = e.players.find(p => p.id === playerId);
+            if (!player) return { success: false, error: '玩家不存在' };
+
+            const card = (player.handCards || []).find(c => c.id === cardId);
+            if (!card) return { success: false, error: '卡牌不存在' };
+
+            const useAs = options.useAs || null;
+            const convertedBy = options.convertedBy || null;
+            let cardKey = useAs || card.key;
+
+            // 转化分支：设置转化标记 + emit 'skill_activated' + log（与真实 useCard 行 1708-1722 一致）
+            if (useAs && useAs !== card.key) {
+                cardKey = useAs;
+                card.isConvertedCard = true;
+                card.convertedBy = convertedBy;
+                card.effectiveName = '铁索连环';
+                e.log(`${e.getPlayerLogName(player)} 发动【${convertedBy}】，将${card.name || card.key}当【铁索连环】使用`, 'skill', {
+                    playerId,
+                    skillId: convertedBy,
+                    originalCardKey: card.key,
+                    useAs: useAs
+                });
+                e.emit('skill_activated', {
+                    playerId,
+                    skillId: convertedBy,
+                    skillName: convertedBy,
+                    cardId: card.id,
+                    originalCardKey: card.key,
+                    useAs: useAs,
+                    targets: targetIds
+                });
+            }
+
+            // 触发 beforeUseCard 时点
+            if (e.triggerTiming) {
+                await e.triggerTiming('beforeUseCard', { player, card, targets: [], useAs, convertedBy, cardKey });
+            }
+
+            // 消耗源牌（走 loseCardsFromHandAsync，与 LianhuanSkill 测试已有 mock 一致）
+            await e.loseCardsFromHandAsync(player, [card], { reason: 'use', destination: 'discard' });
+
+            // emit 'card_played'
+            e.emit('card_played', {
+                playerId,
+                cardId,
+                card: card.toJSON ? card.toJSON() : card,
+                targets: targetIds,
+                useAs: useAs,
+                convertedBy: convertedBy
+            });
+
+            // 执行卡牌效果：tiesuo → trickSystem.executeTiesuo
+            // 注意：传给 executeTiesuo 的 card 需 key='tiesuo'（与真实 useCard 转化分支后 cardKey='tiesuo' 一致）
+            let result;
+            if (cardKey === 'tiesuo') {
+                const targets = e.players.filter(p => targetIds.includes(p.id));
+                const convertedCard = { ...card, key: 'tiesuo', name: '铁索连环' };
+                result = await e.trickSystem.executeTiesuo(player, targets, convertedCard);
+            }
+
+            // 触发 afterUseCard 时点
+            if (e.triggerTiming) {
+                await e.triggerTiming('afterUseCard', { player, card, targets: [], useAs });
+            }
+
+            return { success: true, result };
+        }),
+        triggerTiming: vi.fn().mockResolvedValue(undefined)
     };
     e.skillRegistry = new SkillRegistry(e);
     e.skillRegistry.bootstrap((registry) => {

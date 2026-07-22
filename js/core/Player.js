@@ -224,8 +224,10 @@ class Player {
     
     _handleSecondaryHeroReveal(heroInfo, game) {
         const primaryHero = this.getPrimaryHero();
-        if (!primaryHero || !primaryHero.data) return;
-        
+        // 增加 heroInfo.data 检查：联机模式下其他玩家的 heroes 信息可能被隐藏（data 为 null）
+        // 此时不应进行血量计算，避免 calculateDualHeroHP 读取 null.hp 报错
+        if (!primaryHero || !primaryHero.data || !heroInfo || !heroInfo.data) return;
+
         const heroesData = [primaryHero.data, heroInfo.data];
         let newMaxHp = calculateDualHeroHP(heroesData);
         if (this.role === 'lord') newMaxHp += 1;
@@ -308,10 +310,9 @@ class Player {
                 }
                 
                 if (shouldReveal) {
-                    const revealed = game.revealHeroBySlot(this.id, heroInfo.slot);
+                    const revealed = await game.revealHeroBySlot(this.id, heroInfo.slot);
                     if (revealed) {
-                        // 等待登场动画播放完成
-                        await Utils.delay(1000);
+                        // 亮将动画已在 revealHeroBySlot 内 await 完成，无需额外 delay
                         return this.canUseSkill(skill);
                     }
                 }
@@ -332,6 +333,8 @@ class Player {
     /**
      * 判断玩家是否拥有指定技能（支持英文 id 和中文名匹配）
      * 供共用接口 getAvailableConverts(responseType, player) 内部调用
+     * 注意：本方法不考虑 hidden 状态（即未亮将的暗将技能也返回 true）。
+     *       转化牌收集场景需额外调用 _isSkillHidden 判断，避免绕过亮将机制。
      */
     hasSkill(skillId) {
         if (!this.skills || !skillId) return false;
@@ -339,6 +342,19 @@ class Player {
             if (typeof s === 'string') return s === skillId;
             return s.id === skillId || s.name === skillId;
         });
+    }
+
+    /**
+     * 判断指定技能是否处于隐藏（未亮将）状态
+     * 双将模式下未亮将的技能返回 true；单将模式或已亮将返回 false
+     * 供转化牌收集逻辑使用（_collectAvailableCards / _canConvertTo），
+     * 确保未亮将的转化技不会被自动收集转化牌，必须通过技能按钮触发亮将询问
+     */
+    _isSkillHidden(skillId) {
+        if (!this.skills || !skillId || !this.isDualHeroMode) return false;
+        return this.skills.some(s =>
+            (s.id === skillId || s.name === skillId) && s.hidden === true
+        );
     }
 
     /**
@@ -385,7 +401,9 @@ class Player {
 
             for (const rule of rules) {
                 if (rule.combine) continue; // 丈八蛇矛合牌需 cardIds，UI 单独处理
-                if (!this.hasSkill(rule.skillId)) continue;
+                // 重要：未亮将的暗将技能不应被自动收集转化牌（与 GameResponseDialog._collectResponseCardsWithConverts 保持一致）
+                //       亮将询问由技能按钮点击触发（Game.activateSkill → askRevealForSkill）
+                if (!this.hasSkill(rule.skillId) || this._isSkillHidden(rule.skillId)) continue;
                 if (!checkRestrict(rule)) continue;
 
                 if (rule.from === 'red_non_sha') {
@@ -450,7 +468,8 @@ class Player {
 
         for (const rule of rules) {
             if (rule.combine) continue;
-            if (!this.hasSkill(rule.skillId)) continue;
+            // 未亮将的暗将技能不应被自动收集转化牌（与 _collectAvailableCards 保持一致）
+            if (!this.hasSkill(rule.skillId) || this._isSkillHidden(rule.skillId)) continue;
             if (rule.from === 'red_non_sha' && responseType === 'sha') {
                 if (isRed(card) && !SHA_KEYS.includes(card.key)) return rule;
             } else if (rule.from === 'shan' && responseType === 'sha') {
@@ -993,7 +1012,7 @@ class Player {
 
         if (this.equips.armor && this.equips.armor.key === 'baiyin' && amount > 1 && !ignoreArmor) {
             const originalAmount = amount;
-            amount = amount - 1;
+            amount = 1;
             game.log(`【白银狮子】效果：伤害从${originalAmount}点减少到${amount}点`, 'skill');
             game.showSkillEffect(this, '白银狮子', { equipKey: '白银狮子' });
         }
@@ -1791,8 +1810,8 @@ class Player {
         }
         
         game.log(`${this.name} 阵亡！`, 'battle');
-        const isGameEnded = game.checkGameEnd();
-        
+        const isGameEnded = await game.checkGameEnd();
+
         // 如果游戏未结束，且死亡的是当前回合玩家，则结束当前回合
         if (!isGameEnded && game.players[game.currentPlayerIndex] === this) {
             await game.endTurnAndProceed();
@@ -5456,12 +5475,11 @@ class Player {
                     
                     if (shouldReveal) {
                         // 播放登场动画
-                        const revealed = game.revealSecondaryHero(this.id, true);
+                        const revealed = await game.revealSecondaryHero(this.id, true);
                         if (revealed) {
                             // 重新检查是否可以使用技能
                             canUseWushuang = this.canUseSkill(wushuang);
-                            // 等待登场动画播放完成
-                            await Utils.delay(1000);
+                            // 亮将动画已在 revealSecondaryHero 内 await 完成，无需额外 delay
                         }
                     } else {
                         // 玩家选择不登场，不触发无双
@@ -6038,10 +6056,10 @@ class Player {
                     }
                     
                     if (shouldReveal) {
-                        const revealed = game.revealSecondaryHero(target.id, true);
+                        const revealed = await game.revealSecondaryHero(target.id, true);
                         if (revealed) {
                             targetCanUseWushuang = target.canUseSkill(targetWushuang);
-                            await Utils.delay(1000);
+                            // 亮将动画已在 revealSecondaryHero 内 await 完成，无需额外 delay
                         }
                     }
                 }

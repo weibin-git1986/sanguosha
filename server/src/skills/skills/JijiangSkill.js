@@ -29,7 +29,7 @@
  * - 元数据已统一为 LORD 类型
  */
 
-import { BaseSkill, SKILL_SOURCES, SKILL_TYPES, SKILL_BEHAVIORS, SHA_KEYS } from '../BaseSkill.js';
+import { BaseSkill, SKILL_SOURCES, SKILL_TYPES, SKILL_BEHAVIORS, SHA_KEYS, isRedCard } from '../BaseSkill.js';
 import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class JijiangSkill extends BaseSkill {
@@ -189,10 +189,9 @@ export class JijiangSkill extends BaseSkill {
         }
         // 3. 武圣：红色可当杀
         if (helper.hasSkill?.('武圣') || helper.skills?.includes('武圣')) {
-            if (hand.some(c => {
-                const suit = c.suit?.name || c.suit;
-                return suit === 'heart' || suit === 'diamond' || c.color === 'red';
-            })) return true;
+            // P0-2 修复（2026-07-22）：复用 isRedCard 公共辅助函数，消除内联重复
+            //   原内联检查 c.color === 'red' 有同 isRedCard 一样的模板色字段 bug
+            if (hand.some(c => isRedCard(c))) return true;
         }
         return false;
     }
@@ -243,10 +242,8 @@ export class JijiangSkill extends BaseSkill {
                 if (shanCard) { shaCard = shanCard; convertedBy = 'longdan'; }
             }
             if (!shaCard && hasWusheng) {
-                const redCard = helper.handCards.find(c => {
-                    const suit = c.suit?.name || c.suit;
-                    return suit === 'heart' || suit === 'diamond' || c.color === 'red';
-                });
+                // P0-2 修复（2026-07-22）：复用 isRedCard 公共辅助函数
+                const redCard = helper.handCards.find(c => isRedCard(c));
                 if (redCard) { shaCard = redCard; convertedBy = 'wusheng'; }
             }
             if (shaCard) {

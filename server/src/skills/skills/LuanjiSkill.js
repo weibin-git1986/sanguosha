@@ -170,8 +170,8 @@ export class LuanjiSkill extends ActiveSkill {
      * 玩家主动发动技能时点：乱击发动逻辑
      * - 选 2 张同花色手牌
      * - 弃 2 张手牌（loseCardsFromHandAsync + destination='discard'）
-     * - 构造虚拟万箭齐发
-     * - 复用 e.executeAOE 走全员出闪流程
+     * - 构造虚拟万箭齐发（含 convertedCards 关联弃置源卡牌）
+     * - 走 e.useCard 统一入口（自动触发 onUseTrick 时点 → 集智等技能自然触发）
      */
     async onActivateSkill(ctx, player) {
         if (ctx.skillId !== 'luanji') return;
@@ -244,6 +244,7 @@ export class LuanjiSkill extends ActiveSkill {
             key: 'wanjian',
             name: '万箭齐发',
             type: 'trick',
+            usageType: 'aoe',              // 标记为AOE，useCard按AOE流程处理（无懈走AOETrickSystem内部每目标判定）
             suit: convertedSuit,           // 继承被消耗牌的花色
             rank: 0,                       // 技能转化生成，无固定点数
             id: 'luanji_wanjian_' + Date.now(),
@@ -252,10 +253,16 @@ export class LuanjiSkill extends ActiveSkill {
             convertedCards: selectedCards.map(c => ({ id: c.id, key: c.key, name: c.name, suit: c.suit, rank: c.rank }))
         };
 
-        // 7. 复用 e.executeAOE 走全员出闪
-        //    注意：GameEngine.executeAOE(source, targets, type, card) 会正确转成 options 并传 card
-        //    直接调 trickSystem.executeAOE 需用 (player, card, options) 三参签名
-        const aoeResult = await e.executeAOE(player, [], 'wanjian', virtualCard);
+        // 7. 走 useCard 统一入口使用虚拟万箭齐发
+        //    virtualCard 携带 convertedCards（弃置的源卡牌作为关联卡牌）
+        //    useCard 自动触发 onUseTrick 时点（L1793），集智等监听 onUseTrick 的技能自然触发
+        //    调用链：useCard → executeCardEffect → TrickSystem → AOETrickSystem.executeAOE
+        const aoeResult = await e.useCard(player.id, null, [], {
+            virtualCard: virtualCard,
+            skipJiuConsume: true,
+            convertedBy: 'luanji',
+            useAs: 'wanjian'
+        });
 
         // 8. emit
         //     P45 修复：不再直接 emit skill_activated，改由 GameEngine.activateSkill 统一 emit
@@ -409,7 +416,11 @@ export class LuanjiSkill extends ActiveSkill {
      * - 万箭齐发：所有其他角色需出闪，否则受1点伤害
      *
      * 净收益计算：
-     * - 自身消耗2张手牌 = -2.0 EVU（CARD_VALUE × 2）
+     * - 自身消耗2张手牌 = -实际成本（P1-6 修复 2026-07-22）
+     *   用户硬约束："先把高价值卡牌使用掉之后才发动乱击技能"
+     *   改为按实际被消耗的2张最低 keepFit 同花色牌计算成本：
+     *   - 手牌中高价值牌多（桃1.8/无懈1.6/闪1.5）→ 消耗成本高 → 乱击净收益低 → 自然延迟发动
+     *   - 手牌中只剩低价值牌（装备0.5/铁索0.8/五谷0.8）→ 消耗成本低 → 乱击净收益高 → 可以发动
      * - 对每个其他角色：
      *   - 有闪：消耗1张闪 = 1.0 EVU 损失
      *   - 无闪：受1点伤害 = 2.0 EVU 损失（hp≤2 时×1.5 低血加成）
@@ -448,10 +459,13 @@ export class LuanjiSkill extends ActiveSkill {
         const CARD_VALUE = 1.0;     // 1 Card = 1.0 EVU
         const LOW_HP_THRESHOLD = 2;
         const LOW_HP_MULT = 1.5;
-        const SELF_COST = 2.0;      // 乱击消耗2张手牌
+
+        // P1-6 修复（2026-07-22）：用户要求"先把高价值卡牌使用掉之后才发动乱击技能"
+        // 改为按实际被消耗的2张最低 keepFit 同花色牌计算成本（复用 evaluateCardValue 基础设施）
+        const actualCost = this._estimateLuanjiCost(player);
 
         // 自身消耗2张手牌（负收益）
-        let netValue = -SELF_COST;
+        let netValue = -actualCost;
 
         for (const p of others) {
             const isEnemy = aiBrain.isEnemy(player, p);
@@ -475,6 +489,49 @@ export class LuanjiSkill extends ActiveSkill {
         }
 
         return netValue > 0 ? netValue : 0;
+    }
+
+    /**
+     * 估算乱击消耗2张同花色手牌的实际成本（P1-6 修复 2026-07-22）
+     *
+     * 用户硬约束："先把高价值卡牌使用掉之后才发动乱击技能"
+     * 按 keepFit（留存价值）评估，选择价值最低的同花色对子作为消耗成本。
+     *
+     * 复用 evaluateCardValue（BaseSkill 基础设施）查询 CARD_TABLE，不硬编码卡牌价值。
+     *
+     * 效果：
+     * - 手牌中高价值牌多（桃 keepFit=1.8 / 无懈 1.6 / 闪 1.5）→ 消耗成本高 → 乱击净收益低
+     * - 手牌中只剩低价值牌（装备 0.5 / 铁索 0.8 / 五谷 0.8）→ 消耗成本低 → 乱击净收益高
+     *
+     * @param {Player} player - 发动者
+     * @returns {number} 消耗2张最低 keepFit 同花色牌的价值总和（EVU）；无法配对时返回默认 2.0
+     */
+    _estimateLuanjiCost(player) {
+        const convertibleCards = this.getConvertibleCards(player);
+        if (convertibleCards.length < 2) return 2.0;  // 无法配对，用默认成本
+
+        // 按花色分组（复用 _getSuitName，与 _selectPair 一致）
+        const suitGroups = new Map();
+        for (const c of convertibleCards) {
+            const suit = this._getSuitName(c);
+            if (!suit) continue;
+            if (!suitGroups.has(suit)) suitGroups.set(suit, []);
+            suitGroups.get(suit).push(c);
+        }
+
+        // 对每个花色组（>=2 张）找 2 张 keepFit 最低的，取总价值最低的对子
+        let minCost = Infinity;
+        for (const [, group] of suitGroups.entries()) {
+            if (group.length < 2) continue;
+            const sorted = group.map(c => ({
+                card: c,
+                keepFit: this.evaluateCardValue(c, player, null).keepFit
+            })).sort((a, b) => a.keepFit - b.keepFit);
+            const cost = sorted[0].keepFit + sorted[1].keepFit;
+            if (cost < minCost) minCost = cost;
+        }
+
+        return minCost === Infinity ? 2.0 : minCost;
     }
 
     /**

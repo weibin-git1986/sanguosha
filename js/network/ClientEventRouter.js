@@ -846,7 +846,8 @@ class ClientEventRouter {
     _onHeroRevealed(data) {
         this.queueAction('hero_revealed', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-            this.game.handleHeroRevealed?.(data);
+            // await 亮将动画完成，确保动画期间不处理队列中下一个事件
+            await this.game.handleHeroRevealed?.(data);
             this.adapter._forceRefreshAllPlayerPanels?.();
             this.game.updateUI();
         });

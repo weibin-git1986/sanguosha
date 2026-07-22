@@ -111,38 +111,73 @@ export class Player {
         });
     }
 
-    setDualHeroes(primaryHero, secondaryHero, dualHeroSubMode = null) {
+    setDualHeroes(primaryHero, secondaryHero, dualHeroSubMode = null, options = {}) {
+        // options.preserveRevealStatus: 调试换将时保留原亮将状态（调进来的武将跟随原武将状态）
+        // options.primaryRevealed: 显式指定主将是否已亮
+        // options.secondaryRevealed: 显式指定副将是否已亮
+        const preserveRevealStatus = options.preserveRevealStatus === true;
+        const primaryRevealed = preserveRevealStatus
+            ? (options.primaryRevealed !== undefined ? options.primaryRevealed
+                : (this.heroes && this.heroes.find(h => h.slot === 'primary')?.status === 'revealed'))
+            : (dualHeroSubMode !== 'an');
+        const secondaryRevealed = preserveRevealStatus
+            ? (options.secondaryRevealed !== undefined ? options.secondaryRevealed
+                : (this.heroes && this.heroes.find(h => h.slot === 'secondary')?.status === 'revealed'))
+            : false;
+
         this.heroKeys = [primaryHero.id, secondaryHero.id];
-        this.heroKey = dualHeroSubMode === 'an' ? null : primaryHero.id;
+        this.heroKey = dualHeroSubMode === 'an' ? (primaryRevealed ? primaryHero.id : null) : primaryHero.id;
         this.isDualHeroMode = true;
         this.dualHeroSubMode = dualHeroSubMode;
-        
-        // 初始化武将状态
+
+        // 初始化武将状态（根据 preserveRevealStatus 决定是否保留原亮将状态）
         this.heroes = [
-            { 
-                key: primaryHero.id, 
-                data: primaryHero, 
-                status: dualHeroSubMode === 'an' ? 'hidden' : 'revealed',
-                slot: 'primary' 
+            {
+                key: primaryHero.id,
+                data: primaryHero,
+                status: primaryRevealed ? 'revealed' : 'hidden',
+                slot: 'primary'
             },
-            { 
-                key: secondaryHero.id, 
-                data: secondaryHero, 
-                status: 'hidden',
-                slot: 'secondary' 
+            {
+                key: secondaryHero.id,
+                data: secondaryHero,
+                status: secondaryRevealed ? 'revealed' : 'hidden',
+                slot: 'secondary'
             }
         ];
-        
+
         this.heroStatuses = [
-            { key: primaryHero.id, status: dualHeroSubMode === 'an' ? 'hidden' : 'revealed' },
-            { key: secondaryHero.id, status: 'hidden' }
+            { key: primaryHero.id, status: primaryRevealed ? 'revealed' : 'hidden' },
+            { key: secondaryHero.id, status: secondaryRevealed ? 'revealed' : 'hidden' }
         ];
-        
-        // 暗双将模式：初始未亮明武将时，血量按3点计算
+
+        // 暗双将模式：根据亮将状态决定血量
         if (dualHeroSubMode === 'an') {
-            this.maxHp = 3;
-            this.hp = 3;
-            this.heroDisplayName = '???/???';
+            if (primaryRevealed && secondaryRevealed) {
+                // 双亮：按完整双将血量计算
+                const hp1 = primaryHero.hp;
+                const hp2 = secondaryHero.hp;
+                const maxHp = Math.max(hp1, hp2);
+                this.maxHp = (hp1 === hp2 && maxHp >= 4) ? maxHp + 1 : maxHp;
+                if (this.role === 'lord') this.maxHp += 1;
+                this.hp = this.maxHp;
+                this.heroDisplayName = `${primaryHero.name}/${secondaryHero.name}`;
+                this.faction = primaryHero.faction;
+                this.gender = primaryHero.gender;
+            } else if (primaryRevealed && !secondaryRevealed) {
+                // 仅主将亮：按主将血量计算
+                this.maxHp = primaryHero.hp;
+                if (this.role === 'lord') this.maxHp += 1;
+                this.hp = this.maxHp;
+                this.heroDisplayName = `${primaryHero.name}/???`;
+                this.faction = primaryHero.faction;
+                this.gender = primaryHero.gender;
+            } else {
+                // 全未亮：3点血
+                this.maxHp = 3;
+                this.hp = 3;
+                this.heroDisplayName = '???/???';
+            }
         } else {
             const hp1 = primaryHero.hp;
             const hp2 = secondaryHero.hp;
@@ -151,16 +186,22 @@ export class Player {
             this.hp = this.maxHp;
             this.heroDisplayName = `${primaryHero.name}/${secondaryHero.name}`;
         }
-        
+
         // 合并主将和副将的技能数组，创建新数组赋值给玩家的skills
         const allSkills = [];
         primaryHero.skills.forEach(s => {
-            allSkills.push({...s, used: 0, heroKey: primaryHero.id, slot: 'primary', hidden: dualHeroSubMode === 'an'});
+            allSkills.push({...s, used: 0, heroKey: primaryHero.id, slot: 'primary', hidden: !primaryRevealed && dualHeroSubMode === 'an'});
         });
         secondaryHero.skills.forEach(s => {
-            allSkills.push({...s, used: 0, heroKey: secondaryHero.id, slot: 'secondary', hidden: true});
+            allSkills.push({...s, used: 0, heroKey: secondaryHero.id, slot: 'secondary', hidden: !secondaryRevealed});
         });
         this.skills = allSkills;
+
+        // SWAP 标记：若主将已亮（不论是否换将），认为已 SWAP 过，避免 revealHeroForPlayer 重复 SWAP
+        // 调试换将时，若主将原已亮，换将后仍保持 _hasSwappedHeroes=true
+        if (!this._hasSwappedHeroes) {
+            this._hasSwappedHeroes = primaryRevealed;
+        }
     }
     
     revealHero(slot) {

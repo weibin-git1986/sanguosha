@@ -234,6 +234,9 @@ class NetworkClient {
         this.socket.on('fanjian_suit_selected', (data) => this.handleMessage('fanjian_suit_selected', data));
         this.socket.on('fanjian_card_reveal', (data) => this.handleMessage('fanjian_card_reveal', data));
         this.socket.on('reauth_result', (data) => this.handleMessage('reauth_result', data));
+        this.socket.on('reveal_hero_prompt', (data) => this.handleMessage('reveal_hero_prompt', data));
+        this.socket.on('hero_revealed', (data) => this.handleMessage('hero_revealed', data));
+        this.socket.on('teams_assigned', (data) => this.handleMessage('teams_assigned', data));
 
         this.socket.on('heartbeat_ack', (data) => {
             this.latency = Date.now() - this.lastHeartbeat;

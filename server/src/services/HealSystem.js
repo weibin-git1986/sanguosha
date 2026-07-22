@@ -169,10 +169,15 @@ export class HealSystem {
      * 出牌阶段 → 自己；濒死 → 任意濒死角色
      * 委托给 healAsync
      */
-    async executeTao(player, target) {
+    async executeTao(player, target, options = {}) {
+        // 修复（2026-07-21）：接受 options 参数，支持 isDying/skill 等选项透传
+        //   原问题：executeTao 只接受 (player, target)，无法传递 isDying 选项
+        //   导致转化技（如急救）走 useCard → executeTao 路径时，healAsync 不知道是濒死救援
+        //   修复：合并 options 到 healAsync 调用，保留 reason/cardKey 默认值
         return await this.healAsync(target || player, player, 1, {
             reason: 'tao',
-            cardKey: 'tao'
+            cardKey: 'tao',
+            ...options
         });
     }
 }

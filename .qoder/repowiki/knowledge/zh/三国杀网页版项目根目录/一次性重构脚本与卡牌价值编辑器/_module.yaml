@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: scripts_and_tools
+title: 一次性重构脚本与卡牌价值编辑器
+scope:
+    - scripts/
+    - tools/
+source_files: []
+depends_on: []
+related_to: []

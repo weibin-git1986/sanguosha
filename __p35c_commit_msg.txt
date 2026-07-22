@@ -1,0 +1,37 @@
+第 35 批 P35c 清理 executeNiepanDying 死代码 + 2 块无效涅盘逻辑（2026-06-15）
+
+== 触发 ==
+用户提问："当前系统中这个 executeNiepanDying 还有用到的吗？
+不是已经都转移到那个技能类里面了吗？你检查确认一下"
+
+== 调查发现 ==
+1. executeNiepanDying 内部触发 onDeath 时点（错的）
+2. NiepanSkill 监听的是 onDyingAskSpecialty（NiepanSkill.js:51）
+3. executeNiepanDying 是死代码（涅盘效果实际不触发）
+
+== 严重问题 ==
+- DeathSystem.js:245-258 内层 askSkillUse('niepan') + executeNiepanDying（无效）
+- DeathSystem.js:277-280 玩家响应 'niepan' + executeNiepanDying（无效）
+- 实际效果：玩家在 UI 选涅盘 → 啥也不发生（executeNiepanDying 触发错时点）
+
+== 用户决策 ==
+"删死代码 + 2 块无效逻辑(推荐)"
+
+== 删除清单 ==
+- DeathSystem.js: 1 方法定义（L373-380）+ 2 块调用（L245-258 + L277-280）+ 4 处注释
+- DeathSystem.test.js: 1 describe + 1 it
+- MIGRATION_CLIENT_TODO.md: 2 处描述 + 追加 P35c 章节
+- project_memory.md: 追加第 35 批 P35c 记录
+
+== 涅盘唯一生效路径（未改变） ==
+rescueDyingAsync L180-198 步 c
+  → triggerTiming('onDyingAskSpecialty')
+  → NiepanSkill.onDyingAskSpecialty
+  → 完整实现（弃牌+摸3+hp=3+翻面+重置连环）
+
+== 测试 ==
+- DeathSystem.test.js: 15/15 ✓（原 16 - 1 = 15）
+- NiepanSkill.test.js: 全过（涅盘真实逻辑未受影响）
+- 基线 88 files / 1834 tests passed | 1 skipped（-1 from P35b）
+- E2E 冒烟 2/2 pass
+- 客户端无新增待修点

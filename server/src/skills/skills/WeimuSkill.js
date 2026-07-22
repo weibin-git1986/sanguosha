@@ -29,7 +29,7 @@
  * - 元数据已统一为 LOCKED 类型
  */
 
-import { LockedSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { LockedSkill, SKILL_SOURCES, SKILL_BEHAVIORS, isTrickCard } from '../BaseSkill.js';
 
 export class WeimuSkill extends LockedSkill {
     constructor(meta, engine) {
@@ -45,16 +45,23 @@ export class WeimuSkill extends LockedSkill {
      * 是否可以被某张卡牌选为目标（查询接口，AI 选目标用）
      * 完美复刻 官方规则"你不能成为黑色锦囊牌的目标"
      *
+     * 修复（2026-07-21 Bug 2）：用 isTrickCard(card, cardKey) 替代 card.type 判断锦囊
+     *   根因：转化技场景下 card.type 是原牌类型（如奇袭黑色基本牌→过河拆桥时 card.type='basic'），
+     *         原实现 `card?.type === 'trick'` 漏判转化后的锦囊，导致贾诩被奇袭过河拆桥命中。
+     *   修复：复用 shared 层 isTrickCard 同时检查 card.type 和 cardKey（转化后的 key），
+     *         覆盖"真实锦囊"与"转化为锦囊"两种场景。
+     *   花色判断仍读 card.suit（转化技保留原牌花色，黑色基本牌转化为过河拆桥后仍为黑色）。
+     *
      * @param {Player} player - 待作为目标的玩家（即"自己"）
-     * @param {string} cardKey - 使用的卡牌 key
-     * @param {object} card - 使用的卡牌对象（用于读花色）
+     * @param {string} cardKey - 使用的卡牌 key（转化技场景下为转化后的 key，如 useAs）
+     * @param {object} card - 使用的卡牌对象（用于读花色；转化技场景下为原牌）
+     * @param {object} ctx - 调用上下文（含 source 等）
      * @returns {boolean} false = 过滤掉（帷幕生效）
      */
     canBeTargetedByCard(player, cardKey, card, ctx) {
         if (player.isDead) return true;
-        // 只过滤锦囊（非 basic/equip）
-        const isTrick = card?.type === 'trick' || card?.type === 'delayTrick';
-        if (!isTrick) return true;
+        // 只过滤锦囊（含延时锦囊）— 用 isTrickCard 统一辅助函数判断（修复 Bug 2）
+        if (!isTrickCard(card, cardKey)) return true;
         // 检查花色是否为黑色（黑桃 spade / 梅花 club）
         const suit = card?.suit?.name || card?.suit;
         const isBlack = suit === 'spade' || suit === 'club';
@@ -79,7 +86,9 @@ export class WeimuSkill extends LockedSkill {
 
         const e = this.engine;
         await e.revealHiddenSkillIfNeeded(player, '帷幕');
-        e.log(`${e.getPlayerLogName(player)} 发动【帷幕】，不能成为黑色锦囊的目标`, 'skill', { playerId: player.id, skill: 'weimu' });
+        // Bug 17 修复（2026-07-21）：锁定技使用"生效"而非"发动"
+        // 复用 LockedSkill.logLockedSkillActivation 公共方法（避免重复字符串拼接）
+        this.logLockedSkillActivation(player, '不能成为黑色锦囊的目标');
         e.emit('skill_activated', { playerId: player.id, skillId: 'weimu', message: '帷幕：不能成为黑色锦囊的目标' });
         context.cancelled = true;
         context.cancelReason = '目标有帷幕，不能成为黑色锦囊的目标';

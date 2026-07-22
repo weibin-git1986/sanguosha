@@ -34,7 +34,13 @@ class SkillUsageValidator extends BaseValidator {
                     if (this.game && player.isAI) {
                         const shouldReveal = this.game.aiShouldRevealSecondaryHero(player);
                         if (shouldReveal) {
-                            const revealed = this.game.revealSecondaryHero(player.id, true);
+                            // canUseSkill 为同步判定函数（84 处调用，不宜改 async）
+                            // 此处紧急亮将走 fire-and-forget：状态变更（player.revealHero）在 revealSecondaryHero 内同步完成，
+                            // 动画异步播放。AI 后续动作受 aiActionDelay 节流，动画大致能在下一动作前完成。
+                            const revealPromise = this.game.revealSecondaryHero(player.id, true);
+                            revealPromise.catch(err => console.warn('[SkillUsageValidator] 紧急亮将动画失败:', err));
+                            // 同步检查亮将状态（revealSecondaryHero 内 player.revealHero 已同步执行）
+                            const revealed = heroInfo.status === HERO_STATUS.REVEALED;
                             if (revealed && player.canUseSkill(skill)) {
                                 this.log('副将登场并触发技能', 'success');
                             } else {

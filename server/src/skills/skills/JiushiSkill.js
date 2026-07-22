@@ -55,6 +55,15 @@ export class JiushiSkill extends ActiveSkill {
      * GameEngine.rescueDyingAsync 在濒死时路由调用：
      *   await this.triggerTiming('onDyingAskCard', { player, currentPlayer, dyingTarget, isSelf, isNotPlayerTurn })
      *
+     * 修复（2026-07-21 B2）：对齐转化技统一模式，走 useCard 完整流程
+     *   原实现：手动 flipped + jiuUsedPlayers.set + emit + healAsync
+     *     缺失 beforeUseCard/afterUseCard 时点、card_played/card_use 事件、useAs 转换日志
+     *   修复：翻面 → 构造虚拟酒牌 → useCard 走完整"使用酒"流程 → 手动 healAsync 回血
+     *     - useCard 内部完成：beforeUseCard → executeCardEffect('jiu') → executeJiu（设置 jiuUsedPlayers）
+     *       → card_played/card_use 事件 → afterUseCard
+     *     - useCard 不回血（executeJiu 只设置 jiuUsedPlayers），需手动调 healAsync
+     *     - 与 onActivateSkill 流程一致，区别仅在于濒死自救需额外回血
+     *
      * @param {object} ctx - 激活上下文
      *   - player: 发动技能的玩家
      *   - currentPlayer: 当前回合玩家
@@ -85,41 +94,86 @@ export class JiushiSkill extends ActiveSkill {
         e.checkAndRevealForSkill(player, '酒诗');
 
         // 5. 询问发动
+        // 修复（2026-07-21 Bug 11 P2）：传 sourcePlayerId + extraEmitData.dyingPlayerId
+        //   让 askSkillUse 自动注入 context.dyingTarget，aiShouldActivate 只读不补
         const useJiushi = await e.askSkillUse(player, {
             responseType: 'jiushi',
             skillName: '酒诗',
-            reason: `你濒死且武将牌正面朝上，是否发动【酒诗】翻面视为使用【酒】？`
+            reason: `你濒死且武将牌正面朝上，是否发动【酒诗】翻面视为使用【酒】？`,
+            sourcePlayerId: dyingTarget.id,
+            extraEmitData: { dyingPlayerId: dyingTarget.id }
         });
         if (!useJiushi) return;
 
         // 6. 翻面（flipped false → true，正面朝上 → 背面朝上）
         player.flipped = true;
-        e.jiuUsedPlayers.set(player.id, true);
-
-        // 7. log + emit
-        e.log(`${e.getPlayerLogName(player)} 发动【酒诗】，翻面视为使用一张【酒】（自救）`, 'skill', {
-            playerId: player.id,
-            skill: 'jiushi',
-            targetId: player.id,
-            usedAsJiu: true
-        });
         e.emit('player_flip', { playerId: player.id, flipped: true });
+
+        // P1-5 修复（2026-07-22）：补充技能激活日志
+        // 原问题：useCard 虚拟酒牌分支（card.key='jiu' 且无 useAs）不进入转化日志块（L1718 条件 false），
+        //   且 onDyingAskCard 不走 activateSkill 框架，导致"发动【酒诗】"日志完全缺失。
+        // 按项目约定（GameEngine.activateSkill L4080：技能激活日志由技能类自行输出）补齐。
+        e.log(`${e.getPlayerLogName(player)} 发动【酒诗】，翻面视为使用【酒】（濒死自救）`, 'skill', {
+            playerId: player.id,
+            skillId: 'jiushi'
+        });
+
+        // 7. 构造虚拟酒牌（基于 VIRTUAL_CARDS.jiu 协议，与 onActivateSkill 一致）
+        const virtualJiu = this._createVirtualJiuCard(player);
+
+        // 8. 走 useCard 统一入口（与 onActivateSkill 一致）
+        //    useCard 内部完成：beforeUseCard → executeCardEffect('jiu') → executeJiu（设置 jiuUsedPlayers）
+        //      → card_played/card_use 事件 → afterUseCard
+        //    useCard 转化分支输出"发动【酒诗】，将XX当【酒】使用"日志 + emit skill_activated
+        //    注意：useCard 不回血（executeJiu 只设置 jiuUsedPlayers），需手动调 healAsync
+        // 修复（2026-07-21 Bug 3）：传 isDying: true 让 executeJiu 不产生攻击 buff
+        //   自救酒只回血不增伤，不应 set jiuBuffPlayers（否则玩家自救后出杀会误消耗 buff）。
+        // 修复（2026-07-22 B01）：增加 skipPhaseCheck: true
+        //   根因：酒诗是濒死时点触发的自救技，与是否本人回合无关。但 useCard 内部调 canUseCard
+        //   时默认执行回合检查（player.id !== currentPlayer.id 时拒绝"不是你的回合"），
+        //   导致酒诗在其他玩家回合的濒死救援被拦截。
+        //   修复：透传 skipPhaseCheck: true 跳过回合检查（与 JijiuSkill.onDyingAskCard L195 一致）。
+        const useResult = await e.useCard(player.id, virtualJiu.id, [], {
+            virtualCard: virtualJiu,
+            convertedBy: 'jiushi',
+            actionType: 'use',
+            isDying: true,
+            skipPhaseCheck: true
+        });
+
+        if (useResult && useResult.success === false) {
+            // useCard 失败（如 beforeUseCard 被取消），回滚翻面
+            player.flipped = false;
+            e.emit('player_flip', { playerId: player.id, flipped: false });
+            e.log(`${e.getPlayerLogName(player)} 发动【酒诗】失败：${useResult.error || '使用酒流程被取消'}`, 'skill');
+            return;
+        }
+
+        // 9. emit skill_activated（与 onActivateSkill 通过 ctx.result 触发的格式一致）
+        //    onDyingAskCard 不走 activateSkill 框架，需手动 emit 供客户端显示技能动画
+        //    useCard 虚拟牌分支不触发转化分支（virtualCard.key==='jiu'，无 useAs），
+        //    所以 skill_activated 不会由 useCard 自动 emit，必须在此手动补齐
         e.emit('skill_activated', {
             playerId: player.id,
             skillId: 'jiushi',
+            skillName: '酒诗',
+            targets: [],
             result: {
                 success: true,
                 triggered: true,
-                isConvert: true,            // 视为使用酒
-                targetId: player.id,        // 目标是自己
+                isConvert: true,
                 convertedTo: 'jiu',
-                usedAsJiu: true
+                usedAsJiu: true,
+                virtualCardId: virtualJiu.id,
+                message: '酒诗：翻面视为使用酒'
             }
         });
+
+        // 10. emit jiu_used（酒诗独有事件：客户端同步 jiuActive 喝酒效果）
         e.emit('jiu_used', { playerId: player.id, fromSkill: 'jiushi' });
 
-        // 8. 回复濒死目标 1 点体力（统一调 HealSystem.healAsync）
-        //    第 31 批 P31b（2026-06-15）：不再硬编码 dyingTarget.hp += 1 + emit('heal') + log
+        // 11. 回复濒死目标 1 点体力（useCard 不回血，需手动调 healAsync）
+        //     isDying: true 让 healAsync 按"应急救濒死"模式回血（不按 maxHp 截断到 0）
         await e.healSystem.healAsync(dyingTarget, player, 1, {
             reason: 'jiushi',
             skill: 'jiushi',
@@ -127,10 +181,10 @@ export class JiushiSkill extends ActiveSkill {
             isVirtual: true
         });
 
-        // 9. 触发 afterFlipOrChain 时点（与旧实现一致）
+        // 12. 触发 afterFlipOrChain 时点（与旧实现一致）
         await e.triggerTiming('afterFlipOrChain', { affectedPlayerId: player.id });
 
-        // 10. 记录技能使用（限一次/回合）
+        // 13. 记录技能使用（限一次/回合）
         const limit = e.getSkillLimit('jiushi');
         if (limit) {
             e.recordSkillUsed(player.id, 'jiushi', limit.scope);
@@ -189,6 +243,13 @@ export class JiushiSkill extends ActiveSkill {
         // 4. 翻面（flipped false → true，正面朝上 → 背面朝上）
         player.flipped = true;
         e.emit('player_flip', { playerId: player.id, flipped: true });
+
+        // P1-5 修复（2026-07-22）：补充技能激活日志
+        // 与 onDyingAskCard 一致，按项目约定由技能类自行输出激活日志。
+        e.log(`${e.getPlayerLogName(player)} 发动【酒诗】，翻面视为使用【酒】`, 'skill', {
+            playerId: player.id,
+            skillId: 'jiushi'
+        });
 
         // 5. 构造虚拟酒牌（基于 VIRTUAL_CARDS.jiu 协议，与 shared/network_protocol.js 统一）
         //    虚拟牌不消耗手牌，但走 useCard 完整流程（与武圣/龙胆"实牌转换"模式统一）
@@ -279,9 +340,11 @@ export class JiushiSkill extends ActiveSkill {
      */
     aiShouldActivate(player, context, gameState) {
         const e = this.engine;
-        // 修复（2026-07-14）：askSkillUse 构建 context 时用 source 字段（= sourcePlayerId 对应的 Player），
-        //   未设置 dyingTarget 字段。酒诗场景中 source 就是濒死目标，这里兼容读取。
-        const dyingTarget = context?.dyingTarget || context?.source;
+        // 修复（2026-07-21 Bug 11 P2）：直接读 context.dyingTarget（askSkillUse 已统一注入）
+        //   原实现：`context?.dyingTarget || context?.source` 兼容读取（hack）
+        //   修复：onDyingAskCard 调 askSkillUse 时已传 extraEmitData.dyingPlayerId，
+        //     askSkillUse 自动解析注入 context.dyingTarget，技能类只读不补
+        const dyingTarget = context?.dyingTarget;
 
         // 1. 濒死目标检查
         if (!dyingTarget || dyingTarget.isDead || dyingTarget.hp > 0) {
@@ -304,6 +367,39 @@ export class JiushiSkill extends ActiveSkill {
         }
 
         return { activate: true, reason: 'self_rescue_via_jiushi' };
+    }
+
+    // ============ 转化协议 4 接口（修复 B1+D4：消除 5 处 isConvert 定义不一致） ============
+    // 酒诗是"无源牌虚拟牌"转化技：不消耗手牌，翻面视为使用一张酒
+    // 与武圣/龙胆（消耗手牌转化）不同，canConvert 返回 false、getConvertibleCards 返回 []
+    // 仅用 isConvert=true 标记身份，让 SkillRegistry 数据驱动路径能识别酒诗为转化技
+
+    /** 标记为转化类技能（覆盖 BaseSkill 默认 false） */
+    get isConvert() { return true; }
+
+    /**
+     * 酒诗不消耗手牌（无源牌），不支持"将某张牌转化为酒"
+     * 仅在 onDyingAskCard/onActivateSkill 时点通过 _createVirtualJiuCard 构造虚拟酒
+     * @returns {boolean} 始终 false（不接受外部卡牌转化请求）
+     */
+    canConvert(cardOrCards, player) {
+        return false;
+    }
+
+    /**
+     * 无可转化卡牌（酒诗不消耗手牌）
+     * @returns {Array} 空数组
+     */
+    getConvertibleCards(player) {
+        return [];
+    }
+
+    /**
+     * 转化目标卡牌 key
+     * @returns {string} 'jiu'
+     */
+    getConvertTo() {
+        return 'jiu';
     }
 }
 

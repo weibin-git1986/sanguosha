@@ -150,29 +150,32 @@ export class QixiSkill extends ActiveSkill {
             return;
         }
 
-        // 6. 消耗源牌（从手牌移除并加入弃牌堆）
-        // 复用 useCardFromHand 统一入口，与正常使用过河拆桥的消耗流程一致
-        // 必须在 executeGuohe 之前执行，否则目标无牌时源牌不会被消耗 → AI 无限循环
-        await e.useCardFromHand(player, selectedCard, { reason: 'qixi', toDiscardPile: true });
-
-        // 7. 复用 e.executeGuohe 实现过河拆桥效果
-        e.log(`${e.getPlayerLogName(player)} 发动【奇袭】，将${Utils.formatCard(selectedCard)}当【过河拆桥】对 ${e.getPlayerLogName(target)} 使用`, 'skill', {
-            playerId: player.id,
-            skill: 'qixi',
-            targetId: target.id,
-            sourceCard: selectedCard.toJSON ? selectedCard.toJSON() : { id: selectedCard.id, name: selectedCard.name }
+        // 5. 复用 useCard 统一入口完成完整流程（与武圣一致）
+        //    useCard 内部完成：useAs 转换日志 → beforeUseCard 时点 → useCardFromHand 消耗源牌
+        //    → executeCardEffect('guohe') → 触发 executeGuohe → card_played/card_use 事件 → afterUseCard 时点
+        //    原实现绕过 useCard 直接调 useCardFromHand + executeGuohe，导致：
+        //      (a) 缺失 beforeUseCard/afterUseCard 时点（影响部分技能联动）
+        //      (b) 缺失 card_played/card_use 事件中 useAs/convertedBy/effectiveCardName 字段
+        //      (c) 无懈可击询问被跳过（过河拆桥是 needWuxie 卡牌）
+        const useResult = await e.useCard(player.id, selectedCard.id, [target.id], {
+            useAs: 'guohe',
+            convertedBy: 'qixi'
         });
 
-        const result = await e.trickSystem.executeGuohe(player, target, selectedCard);
+        if (!useResult || useResult.success === false) {
+            ctx.cancelled = true;
+            ctx.cancelReason = useResult?.error || 'useCard_failed';
+            return;
+        }
 
-        // 7. emit skill_activated
-        //    P45 修复：不再直接 emit skill_activated，改由 GameEngine.activateSkill 统一 emit
+        // 6. 设置结果（useCard 已处理日志/emit，此处仅传结果给 activateSkill）
         ctx.result = {
             success: true,
             convertTo: 'guohe',
             targetId: target.id,
             sourceCard: selectedCard.toJSON ? selectedCard.toJSON() : { id: selectedCard.id, name: selectedCard.name },
-            guoheResult: result
+            guoheResult: useResult.result,
+            useCardResult: useResult
         };
     }
 

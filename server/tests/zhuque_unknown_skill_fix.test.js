@@ -42,7 +42,8 @@ describe('朱雀羽扇"未知技能"bug 修复 (E-1 修复) + P1 完成版迁移
 
     it('P1 完成版：useCard 改为 dispatchTiming("useShaConvert") 调用 ZhuqueSkill', () => {
         // useCard 中必须出现 dispatchTiming('useShaConvert', ...) 调用
-        const pattern = /useCard\s*\([^)]*\)\s*\{[\s\S]{0,5000}dispatchTiming\(\s*['"]useShaConvert['"]/;
+        // 修复（2026-07-21）：useCard 函数体随 Bug 1 修复新增注释后超过 5000 字符，放宽到 10000
+        const pattern = /useCard\s*\([^)]*\)\s*\{[\s\S]{0,10000}dispatchTiming\(\s*['"]useShaConvert['"]/;
         expect(gameEngineSrc).toMatch(pattern);
     });
 
@@ -61,15 +62,22 @@ describe('朱雀羽扇"未知技能"bug 修复 (E-1 修复) + P1 完成版迁移
         expect(zhuqueSkillSrc).toMatch(/ctx\.useAs\s*=\s*'huosha'/);
     });
 
-    it('skillNames 字典包含 \'zhuque\': \'朱雀羽扇\'', () => {
-        const pattern = /'zhuque':\s*'朱雀羽扇'/;
-        expect(gameEngineSrc).toMatch(pattern);
+    it('_getSkillName 动态从 skillRegistry 解析技能名（取代硬编码 skillNames 字典，符合"不硬编码"原则）', () => {
+        // 重构（2026-07-XX）：原硬编码 skillNames = { 'zhuque': '朱雀羽扇' } 字典已移除，
+        //   改为 _getSkillName(skillId) 通过 skillRegistry.get(skillId)?.name 动态解析。
+        //   行为等价：当 convertedBy='zhuque' 时，_getSkillName 从 registry 取 '朱雀羽扇'。
+        // 验证 _getSkillName 方法已定义且走 skillRegistry 动态查询
+        expect(gameEngineSrc).toMatch(/_getSkillName\s*\(\s*skillId\s*\)\s*\{/);
+        expect(gameEngineSrc).toMatch(/skillRegistry\?\.get\?\.\(\s*skillId\s*\)/);
+        // 确保硬编码 skillNames 字典已彻底移除（不再回归）
+        expect(gameEngineSrc).not.toMatch(/const\s+skillNames\s*=\s*\{[^}]*'zhuque'/);
     });
 
     it('修复后 useCard 路径中不再有"技能"兜底字符串被直接发出（仅作为 skillName 默认值）', () => {
-        // 验证 skillName = skillNames[convertedBy] || convertedBy || '技能' 仍在
-        // 但同时 convertedBy 会被同步更新，所以 skillName 不再是 '技能'
-        const pattern = /skillName\s*=\s*skillNames\[convertedBy\]\s*\|\|\s*convertedBy\s*\|\|\s*'技能'/;
+        // 重构后：skillName = this._getSkillName(convertedBy) || convertedBy || '技能'
+        // _getSkillName 通过 skillRegistry 动态解析 convertedBy → 技能名（如 'zhuque' → '朱雀羽扇'）
+        // convertedBy 会被朱雀羽扇转换逻辑同步更新，所以 skillName 不再是 '技能'
+        const pattern = /skillName\s*=\s*this\._getSkillName\(convertedBy\)\s*\|\|\s*convertedBy\s*\|\|\s*'技能'/;
         expect(gameEngineSrc).toMatch(pattern);
     });
 });

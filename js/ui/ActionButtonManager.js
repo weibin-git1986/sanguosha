@@ -12,6 +12,7 @@ class ActionButtonManager {
         // 业务流程设置的状态标记
         // hasSelectedCard: 是否已选手牌
         // hasSelectedTarget: 是否已选目标（单/多目标）
+        // selectedCardNoTargetNeeded: 选中的牌无需目标即可确定（AOE：南蛮/万箭/桃园/五谷）
         // hasZhangbaFull: 丈八蛇矛已选满 2 张
         // hasRecastableCard: 当前选中的牌可重铸
         // isConfirmingSkill: 技能选目标/选牌流程中（需要确定按钮）
@@ -24,6 +25,7 @@ class ActionButtonManager {
         this._flags = {
             hasSelectedCard: false,
             hasSelectedTarget: false,
+            selectedCardNoTargetNeeded: false,
             hasZhangbaFull: false,
             hasRecastableCard: false,
             isConfirmingSkill: false,
@@ -62,6 +64,7 @@ class ActionButtonManager {
         this._flags = {
             hasSelectedCard: false,
             hasSelectedTarget: false,
+            selectedCardNoTargetNeeded: false,
             hasZhangbaFull: false,
             hasRecastableCard: false,
             isConfirmingSkill: false,
@@ -136,7 +139,7 @@ class ActionButtonManager {
             } else if (isHumanTurn && gameState === 'playing') {
                 if (flags.hasZhangbaFull) {
                     confirmVisible = true;
-                } else if (flags.hasSelectedCard && flags.hasSelectedTarget) {
+                } else if (flags.hasSelectedCard && (flags.hasSelectedTarget || flags.selectedCardNoTargetNeeded)) {
                     confirmVisible = true;
                 }
             }

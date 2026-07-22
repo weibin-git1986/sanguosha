@@ -228,10 +228,13 @@
 
 /* ==================== 操作按钮美化 ==================== */
 
-/* 操作按钮容器 */
+/* 操作按钮容器
+   默认位置紧贴手牌框顶部（无持久提示条时距手牌框 20px），
+   当显示持久提示条时（body.has-operation-tip）按钮上移到提示条上方避免遮挡。
+   与移动端 responsive.css 行 172-175 行为一致，transition 保证平滑过渡 */
 #action-buttons {
     position: fixed;
-    bottom: calc(var(--hand-area-bottom) + var(--hand-area-min-height) + 8px);
+    bottom: calc(var(--hand-area-bottom) + var(--hand-area-min-height) + 20px);
     left: 50%;
     transform: translateX(-50%);
     display: flex;
@@ -241,10 +244,16 @@
     background: linear-gradient(145deg, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0.5));
     border-radius: 50px;
     border: 1px solid rgba(212, 175, 55, 0.3);
-    box-shadow: 
+    box-shadow:
         0 8px 32px rgba(0, 0, 0, 0.5),
         inset 0 1px 0 rgba(255, 255, 255, 0.1);
     backdrop-filter: blur(10px);
+    transition: bottom 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* 有持久提示条时：按钮上移到提示条上方（避免与 #operation-context-bar 遮挡） */
+body.has-operation-tip #action-buttons {
+    bottom: calc(var(--hand-area-bottom) + var(--hand-area-min-height) + var(--operation-bar-gap) + var(--operation-bar-height) + 8px);
 }
 
 /* 基础按钮样式 */

@@ -223,11 +223,16 @@ const DUAL_HERO_CONFIG = {
 
 function calculateDualHeroHP(heroes) {
     if (!heroes || heroes.length === 0) return 4;
-    if (heroes.length === 1) return heroes[0].hp;
-    
+    if (heroes.length === 1) return heroes[0]?.hp ?? 4;
+
     if (heroes.length === 2) {
-        const hp1 = heroes[0].hp;
-        const hp2 = heroes[1].hp;
+        // 防御性 null 检查：联机模式下其他玩家的 heroes[i].data 可能被隐藏为 null
+        // 任一武将 hp 缺失时，返回已知的那个或默认 4，避免读取 null.hp 报错
+        const hp1 = heroes[0]?.hp;
+        const hp2 = heroes[1]?.hp;
+        if (hp1 == null && hp2 == null) return 4;
+        if (hp1 == null) return hp2;
+        if (hp2 == null) return hp1;
         const maxHp = Math.max(hp1, hp2);
         if (hp1 === hp2 && maxHp >= 4) {
             return maxHp + 1;
@@ -235,7 +240,7 @@ function calculateDualHeroHP(heroes) {
         return maxHp;
     }
     
-    const totalHp = heroes.reduce((sum, h) => sum + h.hp, 0);
+    const totalHp = heroes.reduce((sum, h) => sum + (h?.hp ?? 0), 0);
     return Math.round(totalHp / heroes.length);
 }
 

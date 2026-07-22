@@ -1,0 +1,65 @@
+P42 架构改造：isYesNoType + nameToId 数据驱动（2026-06-18）
+
+【背景】
+P41 修复了客户端/服务端 bug 后，遗留两个硬编码白名单问题：
+1. GameResponseDialog.js isYesNoType = 50 字符串白名单（手工维护）
+2. Game.js getSkillId = 60+ 字符串 nameToId（手工维护）
+
+每加一个技能都要双端手工加白名单/兜底，容易遗漏（P41 tianyi_target/jieyin_target 就是
+fallback 漏掉的实例）。本次改造把这两个判断数据驱动化，从 SKILL_DATABASE 自动派生。
+
+【改造内容】
+1. 新增 shared/skill_response_helpers.js
+   - isYesNoSkillResponseType(responseType, db): 从 DB 元数据判断是否弹 yesNo
+     规则：type === 'active' && !needTarget + 不在黑名单
+   - getSkillIdByName(skillName, db): 从 DB 查 skillId（id 精确匹配 → 中文名匹配）
+   - YESNO_BLACKLIST: 子选择型（xxx_select/xxx_target/xxx_choice）+ 装备/锦囊类
+   - 同时暴露 browser (window.SkillResponseHelpers) + Node (module.exports)
+
+2. js/core/GameResponseDialog.js
+   - isYesNoType 改为 isYesNoByDb + isYesNoByFallback 组合
+   - 优先数据驱动，fallback 50 字符串白名单保留（防御性兜底）
+   - 注释清晰：P42 改造的判断规则
+
+3. js/core/Game.js
+   - getSkillId 优先从 window.SharedSkills.SKILL_DATABASE 查
+   - 兜底 60+ 字符串 nameToId 保留（向后兼容）
+   - 注释清晰：P42 改造
+
+4. index.html
+   - 引入 shared/skill_response_helpers.js（必须在 shared/skills.js 之后）
+
+5. 新增 server/tests/unit/shared/skill_response_helpers.test.js（51 个测试）
+   - YESNO_BLACKLIST 结构（4 组）
+   - isYesNoSkillResponseType（4 类场景：yesNo / 非 yesNo / 黑名单 / 不存在）
+   - getSkillIdByName（id 匹配 / 中文名匹配 / 找不到 / 空 DB）
+   - 集成场景
+
+【P42c 修复】
+创建测试时发现黑名单与 SKILL_DATABASE 冲突：'lianhuan' 和 'beige' 都在黑名单中，
+但 DB 中它们都是 active+needTarget=false（应当是 yesNo）。原因：服务端 LianhuanSkill /
+BeigeSkill 都用 responseType: 'lianhuan' / 'beige' 询问 yesNo，客户端却走 default case
+（lianhuan 走 default 显示手牌，beige 走 case 'beige' 但仍是选卡弹窗）。
+修复：从 YESNO_BLACKLIST 移除 'lianhuan' 和 'beige'，让数据驱动判断生效。
+子选择型（lianhuan_selectCard/Action/Targets, beige_club_discard）仍在黑名单。
+
+【测试基线】
+- 89 → 90 files / 1846 → 1897 tests passed | 1 skipped（+51 from new test file）
+- E2E 冒烟 2/2 pass（AI 自动跑 5 回合 / 3 回合不崩溃）
+- 净精简：index.html +1, Game.js +11, GameResponseDialog.js +30 -1, helper 新建 67 行
+- 测试 +1 文件 / +51 个测试
+
+【客户端无新待修点】
+- 联机模式 yesNo 弹窗 / nameToId 查找都走数据驱动
+- 服务端 askSkillUse 的 responseType 仍按原值发出（lianhuan/beige 等不变）
+- 双端通信字段无变更
+
+【防错建议】
+- 新增技能时只需在 shared/skills.js SKILL_DATABASE 配 type='active' + needTarget，
+  客户端 isYesNoType 自动识别
+- 兜底白名单/黑名单仅为防御性保留，理想情况未来可以从代码中彻底删除
+
+【关联】
+- P41（68219ee）：10 个客户端/服务端 bug 修复（isYesNoType 30→50 扩容等）
+- P40（04b008f）：制衡无弹窗 bug 修复
+- MIGRATION_CLIENT_TODO.md 追加 P41 + P42 章节

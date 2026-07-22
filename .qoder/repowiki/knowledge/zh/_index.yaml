@@ -1,0 +1,115 @@
+# 知识卡导出索引文件
+schema_version: 1
+locale: zh-CN
+branch: master
+nodes_managed: true
+exported_at: "2026-07-19T16:23:07Z"
+modules:
+    "":
+        dir_name: 三国杀网页版项目根目录
+        title: 三国杀网页版项目根目录
+        scope:
+            - index.html
+            - .gitignore
+            - package-lock.json
+            - start-server.bat
+            - start-server.ps1
+            - 启动服务器.bat
+            - 启动服务器 （不重启）.bat
+            - 启动卡牌价值编辑器.bat
+            - 启动卡牌价值编辑器.vbs
+            - overview.md
+            - SPEC.md
+            - DEVELOPMENT_GUIDELINES.md
+            - BUGFIX_REPORT_HAND_AREA_MODE.md
+            - CONVERT_SKILL_ACTIVATABLE_REPORT.md
+            - CREATE_ROOM_FIX_SUMMARY.md
+            - LOG_ISSUES_TODO.md
+            - __diff_skill_db.js
+            - __diff_skill_responses.js
+            - __list_ask_skill_use.js
+            - __list_response_required.js
+            - __list_response_types.js
+            - __list_show_dialog.js
+            - __list_skill_ids.js
+            - __list_skills_step.js
+            - __list_title.js
+            - __p29a_commit.py
+            - __p35_commit_msg.txt
+            - __p35c_commit_msg.txt
+            - __p36_commit_msg.txt
+            - __p41_commit_msg.txt
+            - __p42_commit_msg.txt
+            - __p42_docs_commit_msg.txt
+            - e2e_40game_result.txt
+            - e2e_result.txt
+            - test_result.txt
+            - test_result_4.txt
+            - test_voice.py
+            - 三国杀官方牌堆完整数据.md
+        source_files: []
+        children:
+            - client
+            - docs
+            - scripts_and_tools
+            - server
+            - shared
+        depends_on: []
+        related_to: []
+    client:
+        dir_name: 三国杀网页版客户端
+        title: 三国杀网页版客户端
+        scope:
+            - js/
+            - css/
+        source_files: []
+        children:
+            - client/styles
+        depends_on: []
+        related_to: []
+    client/styles:
+        dir_name: 三国杀游戏界面样式系统
+        title: 三国杀游戏界面样式系统
+        scope:
+            - css/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    docs:
+        dir_name: 三国杀网页版项目文档集
+        title: 三国杀网页版项目文档集
+        scope:
+            - docs/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    scripts_and_tools:
+        dir_name: 一次性重构脚本与卡牌价值编辑器
+        title: 一次性重构脚本与卡牌价值编辑器
+        scope:
+            - scripts/
+            - tools/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    server:
+        dir_name: 三国杀在线对战服务端（Socket.IO + Express）
+        title: 三国杀在线对战服务端（Socket.IO + Express）
+        scope:
+            - server/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    shared:
+        dir_name: 三国杀双端共享常量与领域模型
+        title: 三国杀双端共享常量与领域模型
+        scope:
+            - shared/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []

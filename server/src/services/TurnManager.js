@@ -285,6 +285,8 @@ export class TurnManager {
         e.shaCount.set(player.id, 0);
         e.shanCount.set(player.id, 0);
         e.jiuUsedPlayers.delete(player.id);
+        // 修复（2026-07-21 Bug 3）：同步清理 jiuBuffPlayers（酒 buff 待消耗标记）
+        e.jiuBuffPlayers.delete(player.id);
         e.ignoreArmorInDamage.clear();
         // 修复（2026-07-14）：天义字段迁移到 markers.tianyi，由 TianyiSkill.onTurnEndAfter 自管清理
         //   原 tianyiActive/tianyiWon/shaDisabled 裸字段清理已删除
@@ -293,6 +295,17 @@ export class TurnManager {
         //   TianyiSkill.onTurnEndAfter 仅清理当前回合玩家（天义状态只在当前回合玩家的出牌阶段内生效）
 
         e.phase = GAME_PHASES.END;
+        e.emit('phase_change', { playerId: player.id, phase: GAME_PHASES.END, gameState: e.getGameState() });
+
+        await e.triggerTiming('turnEndBefore', { player });
+
+        // 修复（2026-07-21 Bug 16）：状态摘要捕获移到 turnEndBefore 之后
+        //   原实现：在 turnEndBefore 之前捕获，导致裸衣等即将被清理的状态显示为脏数据
+        //     （审计日志中 [状态: 裸衣] 在回合结束日志中显示，但实际裸衣已被 LuoyiSkill.onTurnEndBefore 清理）
+        //   修复：turnEndBefore 是清理时点（裸衣等在此清理 active marker），
+        //     捕获移到 turnEndBefore 之后，状态摘要反映"回合结束后"的实际状态
+        //   注意：天义等在 turnEndAfter 清理的状态仍会显示（合理，因为这些状态在回合结束时仍存在）
+        //   复用 Utils.getPlayerStateSummary 公共方法（不重复造轮子）
         const turnEndState = Utils.getPlayerStateSummary(player);
         // testMode：回合结束日志附加玩家状态摘要，便于快速审查
         const turnEndMsg = `${e.getPlayerLogName(player)} 的回合结束`;
@@ -306,15 +319,14 @@ export class TurnManager {
             }
         );
 
-        e.emit('phase_change', { playerId: player.id, phase: GAME_PHASES.END, gameState: e.getGameState() });
-
-        await e.triggerTiming('turnEndBefore', { player });
         await e.triggerTiming('turnEndOn', { player });
         await e.triggerTiming('turnEndAfter', { player });
 
         if (e.gameState === 'ended') return;
 
-        e.luoyiPlayers.delete(player.id);
+        // 死代码清理（2026-07-21 Bug 16）：e.luoyiPlayers 是旧的全局 Set
+        //   LuoyiSkill 已改用 player.markers.luoyi.active 自管状态（onTurnEndBefore 清理）
+        //   按硬约束"死代码直接删不修"，删除此行 + GameEngine 中的初始化/清理
 
         e.emit('turn_end', {
             playerId: player.id,
@@ -550,6 +562,8 @@ export class TurnManager {
         e.shanCount.set(player.id, 0);
         e.shaCount.set(player.id, 0);
         e.jiuUsedPlayers.delete(player.id);
+        // 修复（2026-07-21 Bug 3）：同步清理 jiuBuffPlayers（酒 buff 待消耗标记）
+        e.jiuBuffPlayers.delete(player.id);
         // 修复（2026-07-14）：裸衣已迁移到 player.markers.luoyi，由 LuoyiSkill.onTurnEndBefore 自管清理
         //   e.luoyiPlayers 是旧的全局 Set，已无任何写入点（LuoyiSkill 改用 setMarker），属死代码
         e.ignoreArmorInDamage.delete(player.id);

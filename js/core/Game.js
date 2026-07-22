@@ -102,9 +102,10 @@ class Game {
         this.skillManager = new SkillManager(this);
         this.cardEffectHandler = new CardEffectHandler(this);
         this.heroSelectManager = new HeroSelectManager(this);
-        // 新增：操作按钮统一管理器 + 手牌框模式管理器
+        // 新增：操作按钮统一管理器 + 手牌框模式管理器 + 持久操作提示条
         this.actionButtonManager = new ActionButtonManager(this);
         this.handAreaModeManager = new HandAreaModeManager(this);
+        this.operationContextBar = new OperationContextBar();
     }
     
     async triggerTiming(timing, context = {}) {
@@ -1048,6 +1049,19 @@ class Game {
             default:
                 return true;
         }
+    }
+
+    /**
+     * 判断当前是否处于"手牌框选牌/响应流程"中
+     * 覆盖两个统一入口：
+     *   - askForResponseHandSelect（响应选牌，如 sha/shan/tao/wuxie）→ 设置 _responseHandSelect
+     *   - askForHandSelect（通用选牌，如 鬼道/制衡/悲歌弃牌）→ 进入 handAreaModeManager 选牌模式
+     * 用于在线模式下判断是否豁免 canPerformAction 回合检查（回合外响应场景）
+     * 提取为公共辅助函数避免散落判断（符合"提取公共辅助函数"原则）
+     */
+    _isInHandAreaResponseFlow() {
+        return !!(this._responseHandSelect ||
+            (this.handAreaModeManager && this.handAreaModeManager.isSelectMode()));
     }
 
     isSkillOnCooldown(player, skill) {
@@ -4380,7 +4394,8 @@ class Game {
             const shouldReveal = this.aiShouldRevealSecondaryHero(player);
             if (shouldReveal) {
                 // 统一走 revealHeroBySlot，确保亮将动画/首亮奖励/分队检查完整
-                this.revealHeroBySlot(player.id, HERO_SLOT.SECONDARY);
+                // await 确保亮将动画播放完毕后再进入回合主流程
+                await this.revealHeroBySlot(player.id, HERO_SLOT.SECONDARY);
             }
         }
         
@@ -5378,6 +5393,41 @@ class Game {
             playerId = parseInt(playerId);
         }
 
+        // 响应手牌选牌模式下，技能按钮点击 → 切换 filter 或进入待亮将转化牌选择
+        if (this._responseHandSelect) {
+            const player = this.players.find(p => p.id === playerId) || this.humanPlayer;
+            const skill = player && player.skills ? player.skills[skillIndex] : null;
+            if (!skill) {
+                this.showTip('响应阶段无法发动此技能');
+                return;
+            }
+            // 已亮将的转化技且有转化牌 → 切换 filter（现有逻辑）
+            if (skill.activatable && skill.isConvert
+                && !skill.hidden
+                && this._responseHandSelect.convertGroups[skill.id]) {
+                this.switchResponseConvertFilter(skill.id);
+                return;
+            }
+            // 未亮将的转化技但当前响应类型有对应转化规则 → 进入待亮将转化牌选择模式
+            // 流程：点击技能按钮 → 选转化牌 → 确认 → 此时才触发亮将 + 卡牌使用
+            // 如果取消选择，则不亮将（符合用户需求：未使用转化牌则不亮将）
+            // toggle 逻辑：再次点击同一技能 → 切回正常牌（取消待亮将状态）
+            if (skill.isConvert && skill.hidden
+                && this._responseHandSelect.revealableConverts?.[skill.id]) {
+                // 如果该技能已激活（待亮将状态），再次点击 → 取消，切回正常牌
+                if (this._responseHandSelect.activeSkillId === skill.id
+                    && this._responseHandSelect._pendingRevealSkill) {
+                    this._cancelRevealableConvertSelectMode();
+                    return;
+                }
+                this._enterRevealableConvertSelectMode(player, skill);
+                return;
+            }
+            // 响应模式下非转化技能不可发动
+            this.showTip('响应阶段无法发动此技能');
+            return;
+        }
+
         if (this.isOnlineMode && !this.canPerformAction('activateSkill')) {
             this.showTip('不是你的回合，无法发动技能！');
             return;
@@ -5407,6 +5457,9 @@ class Game {
             return;
         }
 
+        // 出牌阶段：未亮将技能统一走亮将询问流程
+        // 亮将成功后继续发动技能；亮将失败/拒绝则不发动
+        // 覆盖所有可主动发动的技能（转化技 + phaseUse 主动技）
         if (player.isDualHeroMode && !player.canUseSkill(skill)) {
             const heroInfo = player.heroes.find(h => h.key === skill.heroKey);
             if (heroInfo && heroInfo.status === HERO_STATUS.HIDDEN) {
@@ -5428,11 +5481,150 @@ class Game {
 
         this.continueActivateSkill(player, skill, skillIndex);
     }
+
+    /**
+     * 取消未亮将转化技的待亮将选择模式（toggle off）
+     * 清除临时转化标记 + 切回正常牌 filter + 清除 _pendingRevealSkill/activeSkillId
+     * 不触发亮将（符合用户需求：未使用转化牌则不亮将）
+     */
+    _cancelRevealableConvertSelectMode() {
+        const ctx = this._responseHandSelect;
+        if (!ctx) return;
+
+        // 清除临时转化标记
+        const player = ctx._config?.player;
+        if (player) {
+            const hand = player.handCards || player.hand || [];
+            for (const c of hand) {
+                if (c._convertedBy) {
+                    delete c._convertedBy;
+                    delete c._convertTo;
+                }
+            }
+        }
+
+        ctx._pendingRevealSkill = null;
+        ctx.activeSkillId = null;
+        this.handAreaModeManager.clearSelection();
+        this.handAreaModeManager.updateSelectableFilter((card) => ctx.normalIds.has(card.id));
+
+        const subtext = '选择手牌进行响应，或点击技能按钮切换';
+        this.updateOperationTip(`${ctx.responseType === 'shan' ? '需要打出【闪】' : ctx.responseType === 'sha' ? '需要打出【杀】' : '需要响应'}（剩余 ${ctx.timeLeft} 秒）`, { subtext, icon: '🛡️', tone: 'warn' });
+        this.updateUI();
+    }
+
+    /**
+     * 响应阶段：未亮将转化技的"选牌后确认才亮将"流程
+     * 用户需求：未亮将转化牌必须通过技能按钮点击后才能选择，选牌并确认后才触发亮将+卡牌使用；
+     *           如果未使用转化牌技能（取消选择），则不亮将。
+     *
+     * 流程：
+     *   1. 点击技能按钮 → 临时收集该技能可转化的源牌（不计入 convertGroups，避免绕过亮将机制）
+     *   2. 切换 filter 显示这些源牌为可选（mode-convert-selectable 样式）
+     *   3. 玩家选牌并确认 → 此时时点才触发亮将：
+     *      a. 调用 askRevealForSkill 询问玩家是否亮将
+     *      b. 确认 → revealHeroBySlot 亮将 → 完成 onResponseComplete（带 convertInfo）
+     *      c. 拒绝 → 取消选择，回到原状态（不亮将，转化牌仍灰显）
+     *   4. 玩家取消选择 → 回到原状态（不亮将）
+     */
+    async _enterRevealableConvertSelectMode(player, skill) {
+        const ctx = this._responseHandSelect;
+        if (!ctx || !skill) return;
+
+        // 1. 临时收集该技能可转化的源牌（不修改 ctx.convertGroups，避免绕过亮将机制）
+        //    数据驱动：从 SKILL_CONVERT_MAP 读取规则，按 rule.from 过滤手牌
+        const rule = ctx.revealableConverts?.[skill.id]?.rule;
+        if (!rule) {
+            this.showTip('未找到转化规则');
+            return;
+        }
+
+        const hand = player.handCards || player.hand || [];
+        const isRed = (c) => (typeof c.isRed === 'function' ? c.isRed() : (c.color === 'red' || (c.suit && (typeof c.suit === 'object' ? c.suit.color === 'red' : (c.suit === 'heart' || c.suit === 'diamond')))));
+        const SHA_KEYS_SET = (typeof window !== 'undefined' && window.SHA_KEYS_SET) || new Set(['sha', 'huosha', 'leisha', 'bing_sha']);
+        const isShaCard = (c) => SHA_KEYS_SET.has(c.key);
+
+        // 临时源牌（带 _convertedBy/_convertTo 标记，用于 UI 渲染和后续 convertInfo 构造）
+        // 清理上次临时标记
+        for (const c of hand) {
+            if (c._convertedBy === skill.id) {
+                delete c._convertedBy;
+                delete c._convertTo;
+            }
+        }
+        const tempConvertCards = [];
+        const responseType = ctx.responseType;
+        if (rule.from === 'red_non_sha' && responseType === 'sha') {
+            for (const c of hand) {
+                if (isRed(c) && !isShaCard(c)) {
+                    c._convertedBy = skill.id;
+                    c._convertTo = 'sha';
+                    tempConvertCards.push(c);
+                }
+            }
+        } else if (rule.from === 'shan' && responseType === 'sha') {
+            for (const c of hand) {
+                if (c.key === 'shan') {
+                    c._convertedBy = skill.id;
+                    c._convertTo = 'sha';
+                    tempConvertCards.push(c);
+                }
+            }
+        } else if (rule.from === 'sha' && responseType === 'shan') {
+            for (const c of hand) {
+                if (isShaCard(c)) {
+                    c._convertedBy = skill.id;
+                    c._convertTo = 'shan';
+                    tempConvertCards.push(c);
+                }
+            }
+        } else if (rule.from === 'red_non_tao' && responseType === 'tao') {
+            const sourceCards = rule.includeEquips
+                ? [...hand, ...(player.equips ? Object.values(player.equips).filter(e => e) : [])]
+                : hand;
+            for (const c of sourceCards) {
+                if (isRed(c) && c.key !== 'tao') {
+                    c._convertedBy = skill.id;
+                    c._convertTo = 'tao';
+                    tempConvertCards.push(c);
+                }
+            }
+        }
+
+        if (tempConvertCards.length === 0) {
+            this.showTip(`没有可发动【${skill.name}】的牌`);
+            return;
+        }
+
+        // 2. 切换 filter 显示临时源牌为可选
+        ctx.activeSkillId = skill.id;
+        ctx._pendingRevealSkill = skill;  // 标记待亮将状态，供 onComplete 检测
+        const convertIds = new Set(tempConvertCards.map(c => c.id));
+        this.handAreaModeManager.clearSelection();
+        this.handAreaModeManager.updateSelectableFilter((card) => convertIds.has(card.id));
+
+        const skillName = skill.name;
+        const convertToName = ctx.revealableConverts[skill.id].convertTo
+            ? (this._getCardName ? this._getCardName(ctx.revealableConverts[skill.id].convertTo) : ctx.revealableConverts[skill.id].convertTo)
+            : '';
+        const subtext = `【${skillName}】选择一张牌当作【${convertToName}】使用（确认后将亮将）`;
+        this.updateOperationTip(`【${skillName}】（剩余 ${ctx.timeLeft} 秒）`, { subtext, icon: '✨', tone: 'skill' });
+
+        this.updateUI();
+    }
     
     continueActivateSkill(player, skill, skillIndex) {
         this.clearTargetSelection();
         this.selectedCard = null;
         document.querySelectorAll('.hand-card').forEach(el => el.classList.remove('selected'));
+
+        // 转化牌技能统一入口（武圣/龙胆/奇袭/连环等）
+        // 由元数据驱动：skill.activatable && skill.isConvert → 走 activateConvertSkill
+        // 避免每个转化牌技能都写一个 case（不硬编码）
+        if (skill.activatable && skill.isConvert) {
+            this.activateConvertSkill(player, skill);
+            return;
+        }
 
         switch (skill.name) {
             case '仁德':
@@ -5594,7 +5786,8 @@ class Game {
 
     async askForTargetSelect(validTargets, tipMessage = '请选择目标') {
         return new Promise((resolve) => {
-            this.showTip(tipMessage);
+            // 公共选目标入口：改用持久提示，避免瞬时 showTip 2s 后消失
+            this.setOperationTip(tipMessage, { icon: '🎯', tone: 'skill' });
             this.showSkillTargets(validTargets, (target) => {
                 this.clearTargetSelection();
                 resolve(target);
@@ -5611,6 +5804,36 @@ class Game {
             this.handAreaModeManager.exitMode();
         }
         this.clearTargetSelection();
+        // 清理持久操作提示（技能流程结束时一并清空，避免残留）
+        this.clearOperationTip();
+    }
+
+    // ========== 持久操作提示（OperationContextBar）统一入口 ==========
+    // 设计目的：替代散落在技能发动流程中的瞬时 showTip（"请选择目标"等），
+    //          改为在手牌框上方持续显示，直到操作流程结束。
+    // 责权划分：
+    //   - showTip（瞬时，2s 淡出）：用于错误/拒绝类提示（"不是你的回合"等）
+    //   - setOperationTip（持久）：用于流程进行中提示（"请选择目标"等）
+    // 入口统一：业务代码统一调本方法，不直接接触 OperationContextBar DOM。
+
+    setOperationTip(text, options = {}) {
+        if (this.operationContextBar) {
+            this.operationContextBar.show(text, options);
+        }
+    }
+
+    updateOperationTip(text, options = {}) {
+        if (this.operationContextBar && this.operationContextBar.isVisible()) {
+            this.operationContextBar.update(text, options);
+        } else if (this.operationContextBar) {
+            this.operationContextBar.show(text, options);
+        }
+    }
+
+    clearOperationTip() {
+        if (this.operationContextBar) {
+            this.operationContextBar.hide();
+        }
     }
 
     async activateGuose(player, skill) {
@@ -5640,7 +5863,8 @@ class Game {
         this.activeSkill.selectedCard = result.card;
         this.skillStep = 2;
 
-        this.showTip('请选择【乐不思蜀】的目标');
+        // 持久提示：引导玩家选择乐不思蜀的目标
+        this.setOperationTip('请选择【乐不思蜀】的目标', { icon: '🎯', tone: 'skill' });
         const validTargets = this.players.filter(p => {
             if (p === player || p.isDead) return false;
             if (p.judging.some(j => j.key === 'lebusishu')) return false;
@@ -5726,7 +5950,8 @@ class Game {
         this.activeSkill = { skill, player, type: 'rende' };
         this.skillStep = 1;
 
-        this.showTip('请选择要交给手牌的目标角色');
+        // 流程进行中：改用持久提示，避免瞬时 showTip 2s 后消失导致用户不知当前在做什么
+        this.setOperationTip('请选择要交给手牌的目标角色', { icon: '🤝', tone: 'skill' });
 
         const validTargets = this.players.filter(p => p !== player && !p.isDead);
         console.log(`[activateRende] validTargets: ${validTargets.map(p => p.name).join(', ')}`);
@@ -5759,7 +5984,12 @@ class Game {
                 this.updateUI();
             }
         });
-        this.showTip(`请在手牌区选择要交给 ${target.name} 的牌，选完点击"确定"`);
+        // 进入选牌后，更新持久提示为更具体的下一步指引
+        this.setOperationTip(`选择要交给 ${target.name} 的牌`, {
+            subtext: '选完点击"确定"',
+            icon: '🤝',
+            tone: 'skill'
+        });
         this.updateUI();
     }
     
@@ -6099,7 +6329,12 @@ class Game {
                 this.updateUI();
             }
         });
-        this.showTip('请在手牌区选择要制衡的牌，选完点击"确定"');
+        // 进入选牌后显示持久提示（手牌+装备皆可选）
+        this.setOperationTip('选择要制衡的牌', {
+            subtext: '可选手牌与装备，选完点击"确定"',
+            icon: '♻',
+            tone: 'skill'
+        });
         this.updateUI();
     }
     
@@ -6239,7 +6474,8 @@ class Game {
             const result = await this.askForCardSelect(
                 '反间',
                 '请选择周瑜的一张手牌',
-                player.hand
+                player.hand,
+                player.hand  // hiddenCards: 所有手牌显示为牌背，与顺手牵羊选对方手牌时一致
             );
 
             if (!result.confirmed || !result.card) {
@@ -6500,6 +6736,134 @@ class Game {
         } else {
             this.clearSkillState();
         }
+    }
+
+    /**
+     * 转化牌技能统一处理器（武圣/龙胆/奇袭/连环等）
+     * 由 continueActivateSkill 中 skill.activatable && skill.isConvert 条件路由到此
+     * 流程：获取可转化手牌 → askForHandSelect 选源牌 → [连环: 使用/重铸选择] → 构造 effectiveCard → 单机/联机分支
+     *
+     * 设计原则：
+     *   1. 元数据驱动：转化条件/目标/过滤由 SKILL_DATABASE 的 convertTo/convertFilter 字段驱动
+     *   2. 复用基础设施：复用 askForHandSelect、processNormalCardSelect、showSkillTargets、broadcastAction
+     *   3. 责权清晰：本方法只负责"主动发动流程编排"，转化逻辑由 SkillConvertHelper 提供
+     *   4. 入口统一：所有转化牌技能走同一个处理器，避免 switch-case 硬编码
+     */
+    async activateConvertSkill(player, skill) {
+        // 从 SkillConvertHelper 获取公共辅助函数（元数据驱动的转化协议）
+        const { getConvertibleCards, createEffectiveCard, getValidConvertTargets, getMaxTargetsFor } = window.SkillConvertHelper || {};
+
+        // 1. 获取技能元数据（优先从 SKILL_DATABASE 获取完整元数据）
+        const skillMeta = (typeof SKILL_DATABASE !== 'undefined' && SKILL_DATABASE[skill.id]) || skill;
+        if (!skillMeta.isConvert || !skillMeta.convertTo) {
+            this.showTip(`【${skill.name}】不是转化牌技能`);
+            return;
+        }
+
+        // 2. 过滤可转化的手牌（由 SkillConvertHelper 基于元数据驱动）
+        const convertibleCards = getConvertibleCards ? getConvertibleCards(player, skillMeta) : [];
+        if (convertibleCards.length === 0) {
+            const label = skillMeta.convertSourceLabel || '符合条件的牌';
+            this.showTip(`没有${label}可发动【${skill.name}】`);
+            return;
+        }
+
+        this.activeSkill = { skill, player, type: 'convert' };
+
+        // 3. 选 1 张源牌（复用 askForHandSelect 进入手牌区选牌模式）
+        const result = await this.askForHandSelect({
+            title: skill.name,
+            minCount: 1,
+            maxCount: 1,
+            cardFilter: c => convertibleCards.some(cc => cc.id === c.id)
+        });
+
+        if (!result.confirmed || !result.card) {
+            this.clearSkillState();
+            return;
+        }
+
+        const sourceCard = result.card;
+
+        // 4. 连环特殊处理：选牌后弹出"使用/重铸"选择
+        if (skillMeta.convertRecastable) {
+            const choice = await this.askForLianhuanChoice(sourceCard);
+            if (choice === 'recast') {
+                // 重铸：复用现有 executeLianhuanRecast（已处理联机）
+                await this.executeLianhuanRecast(player, sourceCard, this._findCardEl(sourceCard));
+                return;
+            }
+            if (choice !== 'use') {
+                // 取消
+                this.clearSkillState();
+                return;
+            }
+            // choice === 'use'：继续走转化使用流程
+        }
+
+        // 5. 构造转化后的 effectiveCard（由 SkillConvertHelper 基于元数据驱动）
+        const effectiveCard = createEffectiveCard ? createEffectiveCard(sourceCard, skillMeta) : sourceCard;
+        const skillName = skill.name;
+        const targetCardName = effectiveCard.name;
+        this.log(`${player.name} 发动【${skillName}】，将${sourceCard.getFullName ? sourceCard.getFullName() : `【${sourceCard.name}】`}当作【${targetCardName}】使用`, 'skill');
+        this.showSkillEffect(player, skillName);
+        // 改用持久提示：玩家可清晰看到转化效果，直到选完目标或取消
+        this.setOperationTip(`【${skillName}】将 ${sourceCard.name} 当作【${targetCardName}】使用`, {
+            subtext: '请选择目标',
+            icon: '⚡',
+            tone: 'skill'
+        });
+
+        // 6. 分支：单机 / 联机
+        if (this.isOnlineMode) {
+            // 联机模式：选目标 → broadcastAction({type:'useSkill'}) → 服务端 onActivateSkill 执行
+            const validTargets = getValidConvertTargets ? getValidConvertTargets(effectiveCard, player, this) : [];
+            if (validTargets.length === 0) {
+                this.showTip('没有可选的目标');
+                this.clearSkillState();
+                return;
+            }
+            const maxTargets = getMaxTargetsFor ? getMaxTargetsFor(skillMeta.convertTo) : 1;
+            this.showSkillTargets(validTargets, async (selectedTargets) => {
+                const targetIds = Array.isArray(selectedTargets)
+                    ? selectedTargets.map(p => p.id)
+                    : [selectedTargets.id];
+                this.broadcastAction({
+                    type: 'useSkill',
+                    skillId: skillMeta.id,
+                    skillName: skillName,
+                    targetIds: targetIds,
+                    cardIds: [sourceCard.id],
+                    additionalData: {
+                        confirmed: true,
+                        cardId: sourceCard.id,
+                        actionType: 'use'
+                    }
+                });
+                this.clearSkillState();
+                this.updateUI();
+            }, { maxTargets });
+        } else {
+            // 单机模式：构造 effectiveCard → processNormalCardSelect 复用现有出牌流程
+            // （选目标/校验/执行/消耗/弃置全复用，零新增执行代码）
+            // 进入标准出牌流程前清除 activeSkill：此后流程与正常出牌完全一致（正常出牌 activeSkill 恒为 null）。
+            // 若不清除，取消/确认出牌后 activeSkill 残留 → isConfirmingSkill 恒真 → 取消按钮常显、结束回合按钮被遮挡。
+            // （activeSkill 的提示条清理由 clearTargetSelection → clearOperationTip 负责，此处不重复处理）
+            this.activeSkill = null;
+            const cardEl = this._findCardEl(sourceCard);
+            this.processNormalCardSelect(sourceCard, cardEl, effectiveCard, true);
+        }
+    }
+
+    /**
+     * 根据卡牌 id 查找手牌区的 DOM 元素
+     * 用于从技能按钮发动时（非手牌点击）获取 cardElement
+     * @param {Object} card - 卡牌对象
+     * @returns {HTMLElement|null} 手牌元素，查不到返回 null
+     */
+    _findCardEl(card) {
+        if (!card || !card.id) return null;
+        return document.querySelector(`.hand-card[data-card-id="${card.id}"]`);
     }
 
     async executeLuanji(player, skill, cards) {
@@ -8592,13 +8956,13 @@ class Game {
         return this.ui._buildRoleBadgeHtml(player, isSelf);
     }
     
-    revealSecondaryHero(playerId, force = false) {
+    async revealSecondaryHero(playerId, force = false) {
         if (typeof playerId === 'string' && !isNaN(Number(playerId))) {
             playerId = parseInt(playerId);
         }
         const player = this.players.find(p => p.id === playerId);
         if (!player || !player.isDualHeroMode) return false;
-        
+
         if (!force) {
             const currentPlayer = this.players[this.currentPlayerIndex];
             if (currentPlayer !== player) {
@@ -8613,42 +8977,42 @@ class Game {
             }
             return true;
         }
-        
+
         // 单机模式：统一走 revealHeroBySlot，确保亮将动画/首亮奖励/分队检查完整
         // 避免直接调用 player.revealHero 绕过统一入口导致动画缺失
-        return this.revealHeroBySlot(playerId, HERO_SLOT.SECONDARY);
+        return await this.revealHeroBySlot(playerId, HERO_SLOT.SECONDARY);
     }
-    
-    requestRevealHero(playerId, slot) {
+
+    async requestRevealHero(playerId, slot) {
         const player = this.players.find(p => p.id === playerId);
         if (!player || !player.isDualHeroMode) return;
-        
+
         if (this.isOnlineMode) {
             if (this.networkAdapter) {
                 this.networkAdapter.sendRevealHero(slot);
             }
             return;
         }
-        
-        this.revealHeroBySlot(playerId, slot);
+
+        await this.revealHeroBySlot(playerId, slot);
     }
     
-    revealHeroBySlot(playerId, slot) {
+    async revealHeroBySlot(playerId, slot) {
         const player = this.players.find(p => p.id === playerId);
         if (!player || !player.isDualHeroMode) return false;
-        
+
         const heroInfo = player.heroes.find(h => h.slot === slot);
         if (!heroInfo || heroInfo.status !== HERO_STATUS.HIDDEN) {
             return false;
         }
-        
+
         // 暗双将模式：检查首亮奖励
         if (player.dualHeroSubMode === 'an') {
             // 检查是否是全场第一个亮将
-            const anyHeroRevealed = this.players.some(p => 
+            const anyHeroRevealed = this.players.some(p =>
                 p.heroes.some(h => h.status === HERO_STATUS.REVEALED)
             );
-            
+
             if (!anyHeroRevealed) {
                 // 首亮奖励：摸三张牌
                 const handBefore = player.hand.length;
@@ -8656,25 +9020,27 @@ class Game {
                 this.log(`${player.name} 成为第一个亮将的玩家，获得摸三张牌的奖励！${Utils.formatStateChange(player, { handBefore })}`, 'skill');
             }
         }
-        
+
         if (player.revealHero(slot, this)) {
             const heroName = heroInfo.data ? heroInfo.data.name : (slot === HERO_SLOT.PRIMARY ? '主将' : '副将');
             this.log(`${player.name} 的${heroName}登场！`, 'skill');
             this.showSkillEffect(player, '登场', { heroKey: heroInfo.key });
-            
-            // 播放亮将动画
+
+            // 播放亮将动画（await 确保动画播放期间不进行后续动作）
             const heroType = slot === HERO_SLOT.PRIMARY ? 'primary' : 'secondary';
             if (heroInfo.data) {
-                this.playRevealHeroAnimation(player, heroInfo.data, heroType).catch(err => {
+                try {
+                    await this.playRevealHeroAnimation(player, heroInfo.data, heroType);
+                } catch (err) {
                     console.warn('[Game] 亮将动画播放失败:', err);
-                });
+                }
             }
-            
+
             // 2V2暗双将模式：检查是否需要动态分队
             if (this.gameMode === 'team' && player.dualHeroSubMode === 'an') {
                 this.checkDynamicTeamDivision();
             }
-            
+
             this.updateUI();
             return true;
         }
@@ -8699,17 +9065,17 @@ class Game {
         
         if (hiddenHeroes.length === 1) {
             // 只有一个未亮将，直接亮将
-            this.requestRevealHero(playerId, hiddenHeroes[0].slot);
+            await this.requestRevealHero(playerId, hiddenHeroes[0].slot);
             return;
         }
-        
+
         // 两个都未亮将，弹出选择
         const primaryHero = hiddenHeroes.find(h => h.slot === HERO_SLOT.PRIMARY);
         const secondaryHero = hiddenHeroes.find(h => h.slot === HERO_SLOT.SECONDARY);
-        
+
         const primaryName = primaryHero && primaryHero.data ? primaryHero.data.name : '主将';
         const secondaryName = secondaryHero && secondaryHero.data ? secondaryHero.data.name : '副将';
-        
+
         const choice = await this.askForChoice(
             '选择亮将',
             '请选择要亮出的武将：',
@@ -8718,11 +9084,11 @@ class Game {
                 { value: 'secondary', label: `亮出副将：${secondaryName}` }
             ]
         );
-        
+
         if (choice === 'primary' && primaryHero) {
-            this.requestRevealHero(playerId, HERO_SLOT.PRIMARY);
+            await this.requestRevealHero(playerId, HERO_SLOT.PRIMARY);
         } else if (choice === 'secondary' && secondaryHero) {
-            this.requestRevealHero(playerId, HERO_SLOT.SECONDARY);
+            await this.requestRevealHero(playerId, HERO_SLOT.SECONDARY);
         }
     }
     
@@ -8952,6 +9318,18 @@ class Game {
                 hasRecastableCard = true;
             }
         }
+        // 选中的牌是否无需选择目标即可确定使用（AOE：南蛮/万箭/桃园/五谷）
+        // 与 handleCardSelection 的 AOE 分支保持一致：仅在无多目标配置时成立
+        // （铁索连环等多目标牌走 multiTargets 流程，其确定按钮由 hasSelectedTarget 驱动）
+        let selectedCardNoTargetNeeded = false;
+        if (this.selectedCard) {
+            const effCard = this.selectedEffectiveCard || this.selectedCard;
+            const cardData = effCard.data || (typeof CARD_DATABASE !== 'undefined' && CARD_DATABASE[effCard.key]) || {};
+            if (cardData.usageType === CARD_USAGE_TYPES.AOE &&
+                !(this.getMultiTargetConfig && this.getMultiTargetConfig(this.players[this.currentPlayerIndex], effCard))) {
+                selectedCardNoTargetNeeded = true;
+            }
+        }
         // 技能选目标流程中
         const isSelectingSkillTarget = !!(this.skillTargetIds && this.skillTargetIds.length > 0 && this.skillTargetCallback);
         // 已选技能目标数（多选模式从 skillTargetSelectedIds 取，单选模式从 selectedTarget 取）
@@ -8978,6 +9356,7 @@ class Game {
             hasSelectedTarget,
             hasZhangbaFull,
             hasRecastableCard,
+            selectedCardNoTargetNeeded,
             isConfirmingSkill: !!(this.activeSkill),
             isSelectingSkillTarget,
             skillTargetCount,
@@ -9427,14 +9806,22 @@ class Game {
     }
     
     async nextTurn() {
-        do {
+        // do-while 中无法 await，改为 while 循环
+        this.currentPlayerIndex = (this.currentPlayerIndex + 1) % this.players.length;
+        if (this.currentPlayerIndex === this.roundStartIndex) {
+            this.turnCount++;
+        }
+        while (this.players[this.currentPlayerIndex].isDead) {
+            const ended = await this.checkGameEnd();
+            if (ended) return;
             this.currentPlayerIndex = (this.currentPlayerIndex + 1) % this.players.length;
             if (this.currentPlayerIndex === this.roundStartIndex) {
                 this.turnCount++;
             }
-        } while (this.players[this.currentPlayerIndex].isDead && !this.checkGameEnd());
-        
-        if (!this.checkGameEnd()) {
+        }
+
+        const ended = await this.checkGameEnd();
+        if (!ended) {
             this.updateUI();
             if (this.isOnlineMode) {
                 this.waitingForRemote = true;
@@ -9469,70 +9856,101 @@ class Game {
         }
     }
     
-    checkGameEnd() {
+    /**
+     * 游戏结束前展示所有未亮将的武将（双将模式）
+     * 遍历所有玩家（含已死亡），将未亮的武将 status 设置为 REVEALED
+     * 不播放亮将动画（用户要求：游戏结束时不用展示亮将动画，在结算界面显示头像即可）
+     * 不调用 player.revealHero：避免触发 _handleSecondaryHeroReveal 的血量计算副作用
+     *   （联机模式下其他玩家 heroes[i].data 可能为 null，血量计算会失败或产生错误结果）
+     * 仅设置 status 字段，让 UI 在结算界面能读取到 status='revealed' 渲染头像
+     */
+    _revealAllHiddenHeroesBeforeGameOver() {
+        for (const player of this.players) {
+            if (!player || !player.isDualHeroMode) continue;
+            const hiddenHeroes = player.heroes.filter(h => h.status === HERO_STATUS.HIDDEN);
+            for (const heroInfo of hiddenHeroes) {
+                heroInfo.status = HERO_STATUS.REVEALED;
+                // 同步更新 heroStatuses
+                const statusInfo = player.heroStatuses && player.heroStatuses.find(s => s.key === heroInfo.key);
+                if (statusInfo) statusInfo.status = HERO_STATUS.REVEALED;
+                // 同步更新 skills 的 hidden 标记
+                if (player.skills) {
+                    player.skills.forEach(s => {
+                        if (s.heroKey === heroInfo.key) s.hidden = false;
+                    });
+                }
+                const heroName = heroInfo.data ? heroInfo.data.name : (heroInfo.slot === HERO_SLOT.PRIMARY ? '主将' : '副将');
+                const slotLabel = heroInfo.slot === HERO_SLOT.PRIMARY ? '主将' : '副将';
+                this.log(`${player.name} 的${slotLabel}展示：${heroName}`, 'skill');
+            }
+        }
+        this._forceRefreshAllPlayerPanels();
+        this.updateUI();
+    }
+
+    async checkGameEnd() {
+        // 防止游戏结束后重复触发（如死亡结算链中多次调用）
+        if (this.gameState === 'ended') return true;
+
         const alivePlayers = this.players.filter(p => !p.isDead);
-        
+        let shouldEnd = false;
+        let endHandler = null;
+
         if (this.gameMode === 'identity') {
             const aliveLord = alivePlayers.find(p => p.role === 'lord');
             const aliveLoyalists = alivePlayers.filter(p => p.role === 'loyalist');
             const aliveRebels = alivePlayers.filter(p => p.role === 'rebel');
             const aliveTraitors = alivePlayers.filter(p => p.role === 'traitor');
-            
+
             if (!aliveLord) {
                 if (aliveTraitors.length === 1 && alivePlayers.length === 1) {
-                    this.gameState = 'ended';
-                    this.showGameOverIdentity('traitor', aliveTraitors[0]);
-                    return true;
+                    shouldEnd = true;
+                    endHandler = () => this.showGameOverIdentity('traitor', aliveTraitors[0]);
                 } else {
-                    this.gameState = 'ended';
-                    this.showGameOverIdentity('rebel', null);
-                    return true;
+                    shouldEnd = true;
+                    endHandler = () => this.showGameOverIdentity('rebel', null);
                 }
+            } else if (aliveRebels.length === 0 && aliveTraitors.length === 0) {
+                shouldEnd = true;
+                endHandler = () => this.showGameOverIdentity('lord', null);
+            } else if (alivePlayers.length === 1 && alivePlayers[0].role === 'traitor') {
+                shouldEnd = true;
+                endHandler = () => this.showGameOverIdentity('traitor', alivePlayers[0]);
             }
-            
-            if (aliveRebels.length === 0 && aliveTraitors.length === 0) {
-                this.gameState = 'ended';
-                this.showGameOverIdentity('lord', null);
-                return true;
-            }
-            
-            if (alivePlayers.length === 1 && alivePlayers[0].role === 'traitor') {
-                this.gameState = 'ended';
-                this.showGameOverIdentity('traitor', alivePlayers[0]);
-                return true;
-            }
-            
-            return false;
         } else if (this.gameMode === '2v2') {
             const aliveRoles = new Set(alivePlayers.map(p => p.role));
-            
+
             if (aliveRoles.size === 1 && alivePlayers.length > 0) {
                 const winningRole = aliveRoles.values().next().value;
-                this.gameState = 'ended';
-                this.showGameOver(alivePlayers, null, winningRole);
-                return true;
+                shouldEnd = true;
+                endHandler = () => this.showGameOver(alivePlayers, null, winningRole);
             } else if (alivePlayers.length === 0) {
-                this.gameState = 'ended';
-                this.showGameOver(null);
-                return true;
+                shouldEnd = true;
+                endHandler = () => this.showGameOver(null);
             }
-            return false;
         } else {
             if (alivePlayers.length <= 1) {
-                this.gameState = 'ended';
-                this.showGameOver(alivePlayers[0] || null);
-                return true;
+                shouldEnd = true;
+                endHandler = () => this.showGameOver(alivePlayers[0] || null);
+            } else {
+                const factions = new Set(alivePlayers.map(p => p.faction));
+                if (factions.size === 1 && alivePlayers.length > 1) {
+                    shouldEnd = true;
+                    endHandler = () => this.showGameOver(alivePlayers);
+                }
             }
-            
-            const factions = new Set(alivePlayers.map(p => p.faction));
-            if (factions.size === 1 && alivePlayers.length > 1) {
-                this.gameState = 'ended';
-                this.showGameOver(alivePlayers);
-                return true;
-            }
-            
-            return false;
         }
+
+        if (shouldEnd) {
+            this.gameState = 'ended';
+            // 先展示所有暗将（双将模式），让玩家看到对手身份
+            // 方法已改为同步（不播放动画），无需 await
+            this._revealAllHiddenHeroesBeforeGameOver();
+            // 再弹出游戏结束画面
+            endHandler();
+            return true;
+        }
+        return false;
     }
     
     showGameOverIdentity(winningSide, traitorWinner = null) {
@@ -9651,7 +10069,7 @@ class Game {
             return;
         }
 
-        if (this.isOnlineMode && !this.canPerformAction('selectCard')) {
+        if (this.isOnlineMode && !this._isInHandAreaResponseFlow() && !this.canPerformAction('selectCard')) {
             this.showTip('不是你的回合，无法操作！');
             return;
         }
@@ -9713,37 +10131,12 @@ class Game {
             return;
         }
 
-        const wushengSkill = this.skillManager ? this.skillManager.getPlayerSkill(currentPlayer, 'wusheng') : null;
-        const longdanSkill = this.skillManager ? this.skillManager.getPlayerSkill(currentPlayer, 'longdan') : null;
-        const qixiSkill = this.skillManager ? this.skillManager.getPlayerSkill(currentPlayer, 'qixi') : null;
-        const lianhuanSkill = this.skillManager ? this.skillManager.getPlayerSkill(currentPlayer, 'lianhuan') : null;
+        // 朱雀羽扇转化：装备卡，保持"点击杀时提示转火杀"的现有行为
+        // （朱雀羽扇不是武将技能，不走技能按钮路径）
+        // 武圣/龙胆/奇袭/连环的转化已改为"技能按钮主动发动"，不再在此处检测
         const hasZhuque = currentPlayer.equips.weapon && currentPlayer.equips.weapon.key === 'zhuque';
-
-        let canConvert = false;
-        let convertOption = null;
-
-        if (wushengSkill && (typeof card.isRed === 'function' ? card.isRed() : card.suit?.color === 'red') && card.key !== 'sha') {
-            canConvert = true;
-            convertOption = 'wusheng';
-        } else if (longdanSkill && card.key === 'shan') {
-            canConvert = true;
-            convertOption = 'longdan';
-        } else if (qixiSkill && (typeof card.isBlack === 'function' ? card.isBlack() : card.suit?.color === 'black') && card.key !== 'guohe') {
-            canConvert = true;
-            convertOption = 'qixi';
-        } else if (hasZhuque && card.key === 'sha') {
-            canConvert = true;
-            convertOption = 'zhuque';
-        }
-
-        // 连环技能：梅花牌可以主动触发连环技能
-        if (lianhuanSkill && card.suit === SUITS.CLUB) {
-            this.askForLianhuanConversion(card, cardElement);
-            return;
-        }
-
-        if (canConvert) {
-            this.askForConversion(card, cardElement, convertOption).catch(err => console.error('[Game] askForConversion error:', err));
+        if (hasZhuque && card.key === 'sha') {
+            this.askForConversion(card, cardElement, 'zhuque').catch(err => console.error('[Game] askForConversion error:', err));
             return;
         }
 
@@ -10122,6 +10515,7 @@ class Game {
             this.selectedCardIsConverted = false;
             this.clearTargetSelection();
             document.querySelectorAll('.hand-card').forEach(el => el.classList.remove('selected'));
+            this.updateUI();
             return;
         }
         
@@ -10134,6 +10528,8 @@ class Game {
         cardElement.classList.add('selected');
         
         this.handleCardSelection(effectiveCard);
+        // 统一更新按钮状态（确定/取消由 ActionButtonManager 状态驱动，不再散落 style.display 操作）
+        this.updateUI();
     }
     
     handleZhangbaCardSelect(cardElement, card) {
@@ -10174,7 +10570,6 @@ class Game {
         if (card.key === 'shandian') {
             this.selectedTarget = this.players[this.currentPlayerIndex];
             this.showTip(`点击"确定"使用【闪电】`);
-            document.getElementById('btn-confirm').style.display = 'inline-block';
             return;
         }
         
@@ -10211,7 +10606,6 @@ class Game {
             this.selectedTarget = currentPlayer;
             const label = isConvertedEquip && card.type === 'equip' ? '装备' : '使用';
             this.showTip(`点击"确定"对自己${label}【${card.name}】`);
-            document.getElementById('btn-confirm').style.display = 'inline-block';
             return;
         }
         
@@ -10219,7 +10613,6 @@ class Game {
             case CARD_USAGE_TYPES.SELF:
                 this.selectedTarget = currentPlayer;
                 this.showTip(`点击"确定"对自己使用【${card.name}】`);
-                document.getElementById('btn-confirm').style.display = 'inline-block';
                 break;
                 
             case CARD_USAGE_TYPES.TARGET:
@@ -10229,7 +10622,6 @@ class Game {
                 
             case CARD_USAGE_TYPES.AOE:
                 this.showTip(`点击"确定"使用【${card.name}】（影响所有角色）`);
-                document.getElementById('btn-confirm').style.display = 'inline-block';
                 break;
                 
             case CARD_USAGE_TYPES.DELAY:
@@ -10557,6 +10949,9 @@ class Game {
         if (cancelBtn) {
             cancelBtn.remove();
         }
+        // 清理持久操作提示（选目标流程结束时一并清空）
+        // 注意：clearSkillState 也会调用本方法，因此放在这里能覆盖两种场景
+        this.clearOperationTip();
     }
     
     getShaTargetModifiers(player, card) {
@@ -10687,29 +11082,23 @@ class Game {
 
         // 技能选目标（多选模式）允许回合外响应，跳过回合检查
         const isSkillTargetMultiSelect = !!(this.skillTargetIds && this.skillTargetCallback && this.skillTargetMax > 1);
-        if (this.isOnlineMode && !isSkillTargetMultiSelect && !this.canPerformAction('confirmAction')) {
+        if (this.isOnlineMode && !isSkillTargetMultiSelect && !this._isInHandAreaResponseFlow() && !this.canPerformAction('confirmAction')) {
             this.showTip('不是你的回合，无法确认操作！');
             return;
         }
 
         // 手牌框选牌模式下的确定：触发模式完成回调
+        // 注意：triggerComplete 内部会自动 exitMode 并触发回调
+        // 不要在调用 triggerComplete 之前手动 exitMode，否则 _onComplete 会被清空导致回调丢失
         if (this.handAreaModeManager && this.handAreaModeManager.isSelectMode()) {
             if (!this.handAreaModeManager.meetsMinCount()) {
                 const params = this.handAreaModeManager.getParams();
                 this.showTip(`请至少选择 ${params.minCount} 张牌`);
                 return;
             }
-            // 退出模式并触发完成回调
-            const modeManager = this.handAreaModeManager;
-            const cards = modeManager.getSelectedCards();
-            modeManager.exitMode();
-            modeManager.triggerComplete();
-            // triggerComplete 已调用 onComplete，此处不再处理后续逻辑
-            if (cards && cards.length > 0) {
-                // onComplete 内部会执行技能逻辑
-            } else {
-                this.updateUI();
-            }
+            // triggerComplete 内部会：1) 获取已选 cards/items  2) exitMode 清空状态  3) 触发 onComplete 回调
+            // onComplete 内部（如 executeLuanji/executeRende/confirmZhangba）会负责 updateUI
+            this.handAreaModeManager.triggerComplete();
             return;
         }
 
@@ -11384,10 +11773,10 @@ class Game {
         }
 
         // 手牌框选牌模式下的取消：触发取消回调
+        // 注意：triggerCancel 内部会自动 exitMode 并触发回调
+        // 不要在调用 triggerCancel 之前手动 exitMode，否则 _onCancel 会被清空导致回调丢失
         if (this.handAreaModeManager && this.handAreaModeManager.isSelectMode()) {
-            const modeManager = this.handAreaModeManager;
-            modeManager.exitMode();
-            modeManager.triggerCancel();
+            this.handAreaModeManager.triggerCancel();
             return;
         }
 
@@ -11431,6 +11820,9 @@ class Game {
         this.selectedEffectiveCard = null;
         this.clearTargetSelection();
         document.querySelectorAll('.hand-card').forEach(el => el.classList.remove('selected'));
+        // 取消后同步刷新操作按钮：否则按钮停留在取消前状态（确定/取消常显、结束回合被隐藏）。
+        // 正常出牌流程取消后按钮本就处于空闲态不受影响；转化技能等经过手牌选牌模式的流程取消后必须重算。
+        this.updateUI();
     }
 
     updatePlayPhaseUI() {
@@ -11511,15 +11903,18 @@ class Game {
             if (player.hand.length > maxHand) {
                 this.phase = 'discard';
                 const needDiscard = player.hand.length - maxHand;
+                // 弃牌阶段提示由 askForDiscard → askForHandSelect 内部统一接管（持久显示）
+                // 这里保留瞬时 showTip 仅作为弃牌阶段开始的高亮通知
                 this.showTip(`需要弃置 ${needDiscard} 张牌`);
-                
+
                 await this.triggerTiming('discardOn', { player, needDiscard });
-                
+
                 if (!player.isAI) {
                     let result;
                     do {
                         result = await this.askForDiscard(player, needDiscard);
                         if (!result.confirmed) {
+                            // askForDiscard onCancel 会 clearOperationTip，下一轮循环重新进入会再次显示
                             this.showTip('必须弃置手牌才能继续！');
                         }
                     } while (!result.confirmed || result.cards.length !== needDiscard);
@@ -11557,6 +11952,9 @@ class Game {
      * @param {boolean} [options.includeEquips=false] - 是否包含装备区卡牌
      * @param {Function} [options.equipFilter] - 装备卡可选性判断 (equipCard, slot, player, game) => boolean
      * @param {string} [options.mode] - 模式（默认 CUSTOM，可传 DISCARD 等）
+     * @param {string} [options.tipSubtext] - 自定义副提示文案（覆盖默认推导的"选 N 张牌"）
+     * @param {string} [options.tipIcon] - 自定义提示图标
+     * @param {string} [options.tipTone] - 自定义提示语调：'info'|'warn'|'skill'
      * @returns {Promise<{confirmed: boolean, card?: Object, cards?: Array, items?: Array}>}
      *   单选(maxCount=1): {confirmed, card, item}
      *   多选(maxCount>1或minCount>1): {confirmed, cards, items}
@@ -11570,11 +11968,18 @@ class Game {
             cardFilter = null,
             includeEquips = false,
             equipFilter = null,
-            mode = null
+            mode = null,
+            tipSubtext = null,
+            tipIcon = '✋',
+            tipTone = 'skill'
         } = options;
 
         const selectMode = mode || HAND_AREA_MODES.CUSTOM;
         const isMulti = maxCount > 1 || minCount > 1;
+
+        // 推导默认提示文案（调用方可通过 tipSubtext 覆盖）
+        const subtext = tipSubtext || this._buildHandSelectSubtext(minCount, maxCount);
+        this.setOperationTip(title, { subtext, icon: tipIcon, tone: tipTone });
 
         return new Promise((resolve) => {
             this.handAreaModeManager.enterMode(selectMode, {
@@ -11594,6 +11999,9 @@ class Game {
                     }
                     const cards = items.map(item => item.card);
 
+                    // 选牌完成，清理持久提示（调用方如需显示后续提示可自行 setOperationTip）
+                    this.clearOperationTip();
+
                     if (isMulti) {
                         resolve({ confirmed: true, cards, items });
                     } else {
@@ -11601,6 +12009,8 @@ class Game {
                     }
                 },
                 onCancel: () => {
+                    // 取消选牌，清理持久提示
+                    this.clearOperationTip();
                     if (isMulti) {
                         resolve({ confirmed: false, cards: [], items: [] });
                     } else {
@@ -11612,13 +12022,346 @@ class Game {
         });
     }
 
+    /**
+     * 根据选牌数量约束生成副提示文案
+     * 抽取为公共辅助函数，避免各技能重复拼接
+     * @param {number} minCount
+     * @param {number} maxCount - 0 表示不限上限
+     * @returns {string}
+     */
+    _buildHandSelectSubtext(minCount, maxCount) {
+        if (maxCount === 1 && minCount === 1) {
+            return '选 1 张牌';
+        }
+        if (maxCount > 0 && maxCount === minCount) {
+            return `选 ${maxCount} 张牌`;
+        }
+        if (maxCount === 0) {
+            return `至少选 ${minCount} 张牌`;
+        }
+        if (minCount <= 0) {
+            return `最多选 ${maxCount} 张牌`;
+        }
+        return `选 ${minCount}~${maxCount} 张牌`;
+    }
+
+    // ========== 响应手牌区选牌统一入口 ==========
+    // 设计目的：替代 showResponseDialog 弹窗，将卡牌响应（sha/shan/tao/wuxie）
+    //          统一为手牌区选牌模式 + 技能面板按钮切换可选牌池。
+    // 责权划分：
+    //   - 本方法：流程编排（收集牌、进入模式、启动计时器）
+    //   - HandAreaModeManager：选牌状态与可选性判断
+    //   - GameUI.renderSkillItem：技能按钮渲染（响应模式高亮）
+    //   - ActionButtonManager：确定/取消按钮显隐
+    //   - OperationContextBar：持久提示
+    // 入口统一：单机 askForResponse / 在线 NetworkGameMixin 均调本方法
+
+    /**
+     * 响应手牌区选牌（统一入口）
+     * @param {Object} config
+     * @param {string} config.responseType - 'sha'|'shan'|'tao'|'wuxie'
+     * @param {string} config.title - 提示标题
+     * @param {string} [config.message] - 提示副文本
+     * @param {number} [config.timeout] - 超时秒数
+     * @param {Object} config.player - 本地玩家
+     * @param {Function} [config.hasSkill] - 技能检查函数（支持双将）
+     * @param {Object} [config.context] - 额外上下文（isNotMyTurn, isSavingSelf 等）
+     * @param {Array} [config.extraCards] - 额外可选牌（如酒诗的酒牌）
+     * @param {Array} [config.extraButtons] - 特殊按钮 [{id, label, className}]
+     * @returns {Promise<{confirmed, card, convertInfo, extraAction, timeout}>}
+     */
+    askForResponseHandSelect(config) {
+        const {
+            responseType, title, message, timeout = 30,
+            player, hasSkill, context = {},
+            extraCards = [], extraButtons = [],
+            preCollectedCards = null
+        } = config;
+
+        // 1. 收集所有可用响应牌（复用统一接口，数据驱动）
+        // 支持调用方传入已收集的牌（避免重复收集）
+        const allCards = preCollectedCards || this.responseDialog._collectResponseCardsWithConverts(responseType, player, { hasSkill, ...context });
+        // 追加额外牌（如酒诗：酒当桃自救）
+        for (const c of extraCards) {
+            if (!allCards.includes(c)) allCards.push(c);
+        }
+
+        // 2. 分离正常牌 / 转化牌（按 _convertedBy 分组）
+        const normalCards = allCards.filter(c => !c._convertedBy);
+        const convertGroups = {};
+        for (const c of allCards) {
+            if (c._convertedBy) {
+                if (!convertGroups[c._convertedBy]) {
+                    convertGroups[c._convertedBy] = { convertTo: c._convertTo, cards: [] };
+                }
+                convertGroups[c._convertedBy].cards.push(c);
+            }
+        }
+
+        // 2.1 收集未亮将的转化技信息（revealableConverts）
+        // 这些技能按钮需显示为高亮可点击，点击后触发亮将询问
+        // 亮将成功后重新收集转化牌并更新 convertGroups
+        // 数据源：window.SKILL_CONVERT_MAP[responseType] 中玩家拥有但 hidden 的转化技
+        const revealableConverts = {};
+        if (player.isDualHeroMode && typeof window !== 'undefined' && window.SKILL_CONVERT_MAP) {
+            const rules = window.SKILL_CONVERT_MAP[responseType] || [];
+            for (const rule of rules) {
+                if (rule.combine) continue;  // 合牌技能单独处理
+                // 玩家拥有该技能但未亮将
+                const skill = player.skills.find(s =>
+                    (s.id === rule.skillId || s.name === rule.skillId) && s.hidden === true
+                );
+                if (!skill) continue;
+                // 检查 restrict（如急救 isNotMyTurn）
+                if (rule.restrict === 'isNotMyTurn' && !context.isNotMyTurn) continue;
+                // 记录转化规则，供 UI 渲染和亮将询问使用
+                revealableConverts[rule.skillId] = {
+                    convertTo: this._convertFromKey(rule, responseType),
+                    skillName: rule.name || skill.name,
+                    rule
+                };
+            }
+        }
+
+        // 3. 返回 Promise，与 askForHandSelect 风格一致
+        return new Promise((resolve) => {
+            // 无任何可用牌且无特殊按钮且无可亮将转化技 → auto-pass
+            if (allCards.length === 0 && extraButtons.length === 0 && Object.keys(revealableConverts).length === 0) {
+                resolve({ confirmed: false, card: null, convertInfo: null, timeout: false });
+                return;
+            }
+
+            const normalIds = new Set(normalCards.map(c => c.id));
+            const self = this;
+
+            // 4. 存储响应上下文（供 activateSkill / renderSkillItem / confirmAction 读取）
+            this._responseHandSelect = {
+                responseType,
+                normalCards,
+                normalIds,
+                convertGroups,
+                revealableConverts,  // 未亮将的转化技（点击触发亮将询问）
+                activeSkillId: null,
+                allCards,
+                extraButtons,
+                timer: null,
+                timeLeft: timeout,
+                // 保留 config 供亮将后重新收集转化牌使用
+                _config: { responseType, title, message, player, hasSkill, context, extraCards, extraButtons }
+            };
+
+            // 5. 清理完成方法（内部复用）
+            const cleanup = () => {
+                this.endResponseHandSelect();
+            };
+
+            // 6. 进入 CUSTOM 模式，初始 filter = 正常牌
+            //    转化牌不进入初始 filter：
+            //    - 已亮将转化牌：需点击技能按钮切换 filter（区分转化牌/原牌意图）
+            //    - 未亮将转化牌：保持灰显，需点击技能按钮触发亮将询问
+            const initialFilter = (card) => normalIds.has(card.id);
+
+            this.handAreaModeManager.enterMode(HAND_AREA_MODES.CUSTOM, {
+                title,
+                minCount: 1,
+                maxCount: 1,
+                selectableFilter: initialFilter,
+                onComplete: async (items) => {
+                    const card = Array.isArray(items) && items[0] ? (items[0].card || items[0]) : null;
+                    if (card) {
+                        const convertInfo = card._convertedBy
+                            ? { convertedBy: card._convertedBy, convertTo: card._convertTo }
+                            : null;
+
+                        // 未亮将转化技的"确认后才亮将"流程
+                        // 如果当前是待亮将转化技选择模式（_pendingRevealSkill），需先询问亮将
+                        // 亮将成功 → 完成响应；拒绝/失败 → 不亮将，回到选择状态
+                        if (ctx._pendingRevealSkill && convertInfo) {
+                            const revealSkill = ctx._pendingRevealSkill;
+                            ctx._pendingRevealSkill = null;  // 清除标记
+                            const canUse = await self.skillManager.askRevealForSkill(player, revealSkill, self);
+                            if (!canUse) {
+                                // 拒绝亮将：清除临时转化标记，回到选择状态
+                                delete card._convertedBy;
+                                delete card._convertTo;
+                                ctx.activeSkillId = null;
+                                self.handAreaModeManager.clearSelection();
+                                self.handAreaModeManager.updateSelectableFilter((c) => ctx.normalIds.has(c.id));
+                                self.updateUI();
+                                self.showTip('未亮将，无法发动该转化技');
+                                return;
+                            }
+                            // 亮将成功：清除待亮将标记，移除 revealableConverts 中的该技能
+                            if (ctx.revealableConverts) {
+                                delete ctx.revealableConverts[revealSkill.id];
+                            }
+                        }
+
+                        cleanup();
+                        resolve({ confirmed: true, card, convertInfo, timeout: false });
+                    } else {
+                        cleanup();
+                        resolve({ confirmed: false, card: null, convertInfo: null, timeout: false });
+                    }
+                },
+                onCancel: () => {
+                    // 取消选择时清除待亮将标记（未使用转化牌，不亮将）
+                    if (ctx._pendingRevealSkill) {
+                        ctx._pendingRevealSkill = null;
+                        ctx.activeSkillId = null;
+                        // 清除临时转化标记
+                        const hand = player.handCards || player.hand || [];
+                        for (const c of hand) {
+                            if (c._convertedBy) {
+                                delete c._convertedBy;
+                                delete c._convertTo;
+                            }
+                        }
+                    }
+                    cleanup();
+                    resolve({ confirmed: false, card: null, convertInfo: null, timeout: false });
+                }
+            });
+
+            // 7. 显示 OperationContextBar（含倒计时）
+            const subtext = message || '选择手牌进行响应，或点击技能按钮切换';
+            this.setOperationTip(`${title}（剩余 ${timeout} 秒）`, { subtext, icon: '🛡️', tone: 'warn' });
+
+            // 8. 启动超时计时器
+            this._responseHandSelect.timer = setInterval(() => {
+                this._responseHandSelect.timeLeft--;
+                const tl = this._responseHandSelect.timeLeft;
+                if (tl > 0) {
+                    this.updateOperationTip(`${title}（剩余 ${tl} 秒）`, { subtext, icon: '🛡️', tone: 'warn' });
+                } else {
+                    clearInterval(this._responseHandSelect.timer);
+                    this._responseHandSelect.timer = null;
+                    this.endResponseHandSelect();
+                    resolve({ confirmed: false, card: null, convertInfo: null, timeout: true });
+                }
+            }, 1000);
+
+            // 9. 渲染特殊按钮（酒诗/涅槃等）
+            if (extraButtons.length > 0) {
+                this._renderResponseExtraButtons(extraButtons, (actionId) => {
+                    cleanup();
+                    resolve({ confirmed: false, card: null, convertInfo: null, extraAction: actionId, timeout: false });
+                });
+            }
+
+            // 10. 刷新 UI（技能面板按钮状态 + 手牌区 + 操作按钮）
+            this.updateUI();
+        });
+    }
+
+    /**
+     * 根据 SKILL_CONVERT_MAP 规则推导转化目标 key
+     * 用于 revealableConverts 的 convertTo 字段（未亮将转化技无实际转化牌，需从规则推导）
+     */
+    _convertFromKey(rule, responseType) {
+        // responseType 即为转化目标（sha/shan/tao）
+        // 规则中的 from 描述源牌，responseType 描述目标牌
+        return responseType;
+    }
+
+    /**
+     * 响应模式下切换转化牌 filter（技能按钮点击时调用）
+     * toggle 逻辑：再次点击同一技能 → 切回正常牌
+     * @param {string} skillId
+     */
+    switchResponseConvertFilter(skillId) {
+        const ctx = this._responseHandSelect;
+        if (!ctx) return;
+
+        const group = ctx.convertGroups[skillId];
+        if (!group) return;
+
+        // 清空已选（避免残留不可选的牌）
+        this.handAreaModeManager.clearSelection();
+
+        if (ctx.activeSkillId === skillId) {
+            // 取消激活 → 切回正常牌
+            ctx.activeSkillId = null;
+            this.handAreaModeManager.updateSelectableFilter((card) => ctx.normalIds.has(card.id));
+            const subtext = '选择手牌进行响应，或点击技能按钮切换';
+            this.updateOperationTip(`${ctx.responseType === 'shan' ? '需要打出【闪】' : ctx.responseType === 'sha' ? '需要打出【杀】' : '需要响应'}（剩余 ${ctx.timeLeft} 秒）`, { subtext, icon: '🛡️', tone: 'warn' });
+        } else {
+            // 激活技能 → 显示该技能的转化牌
+            ctx.activeSkillId = skillId;
+            const convertIds = new Set(group.cards.map(c => c.id));
+            this.handAreaModeManager.updateSelectableFilter((card) => convertIds.has(card.id));
+            const skillName = this._getSkillName ? this._getSkillName(skillId) : skillId;
+            const convertToName = group.convertTo ? (this._getCardName ? this._getCardName(group.convertTo) : group.convertTo) : '';
+            const subtext = `已发动【${skillName}】，选择一张牌当作【${convertToName}】使用`;
+            this.updateOperationTip(`【${skillName}】（剩余 ${ctx.timeLeft} 秒）`, { subtext, icon: '✨', tone: 'skill' });
+        }
+
+        this.updateUI();
+    }
+
+    /**
+     * 结束响应手牌选牌模式（清理所有状态）
+     */
+    endResponseHandSelect() {
+        const ctx = this._responseHandSelect;
+        if (!ctx) return;
+
+        if (ctx.timer) {
+            clearInterval(ctx.timer);
+            ctx.timer = null;
+        }
+
+        this._responseHandSelect = null;
+
+        // 退出手牌区模式（如果仍在 CUSTOM 模式）
+        if (this.handAreaModeManager && this.handAreaModeManager.isSelectMode()) {
+            this.handAreaModeManager.exitMode();
+        }
+
+        this.clearOperationTip();
+        this._removeResponseExtraButtons();
+        this.updateUI();
+    }
+
+    /**
+     * 渲染响应特殊按钮（酒诗/涅槃等）
+     * @param {Array} buttons - [{id, label, className}]
+     * @param {Function} onAction - 点击回调 (actionId) => void
+     */
+    _renderResponseExtraButtons(buttons, onAction) {
+        this._removeResponseExtraButtons();
+        const container = document.createElement('div');
+        container.id = 'response-extra-buttons';
+        container.style.cssText = 'position:fixed;bottom:calc(var(--hand-area-bottom, 10px) + var(--hand-area-min-height, 120px) + 60px);left:50%;transform:translateX(-50%);display:flex;gap:10px;z-index:185;';
+        for (const btn of buttons) {
+            const el = document.createElement('button');
+            el.className = `response-extra-btn ${btn.className || ''}`;
+            el.textContent = btn.label;
+            el.onclick = () => onAction(btn.id);
+            container.appendChild(el);
+        }
+        document.body.appendChild(container);
+    }
+
+    /**
+     * 移除响应特殊按钮
+     */
+    _removeResponseExtraButtons() {
+        const el = document.getElementById('response-extra-buttons');
+        if (el) el.remove();
+    }
+
     async askForDiscard(player, count) {
         // 弃牌阶段迁入手牌框模式（仅手牌，不含装备）
+        // 使用定制副提示，更精确表达"需弃置 N 张"
         return this.askForHandSelect({
             title: '弃牌阶段',
             minCount: count,
             maxCount: count,
-            mode: HAND_AREA_MODES.DISCARD
+            mode: HAND_AREA_MODES.DISCARD,
+            tipSubtext: `需弃置 ${count} 张手牌`,
+            tipIcon: '🗑',
+            tipTone: 'warn'
         });
     }
 
@@ -12631,7 +13374,7 @@ class Game {
         });
     }
 
-    handleHeroRevealed(data) {
+    async handleHeroRevealed(data) {
         console.log('[Game] Hero revealed:', data);
         const { playerId, heroKey, slot, heroName, isFirstReveal, reason } = data;
 
@@ -12646,21 +13389,14 @@ class Game {
 
             if (player.isDualHeroMode && player.dualHeroSubMode === 'an') {
                 const heroSlot = slot === 'primary' ? HERO_SLOT.PRIMARY : HERO_SLOT.SECONDARY;
-                let heroInfo = player.heroes.find(h => h.slot === heroSlot);
+                const heroInfo = player.heroes.find(h => h.slot === heroSlot);
 
-                if (isFirstReveal && heroInfo && heroInfo.key !== heroKey) {
-                    const otherHero = player.heroes.find(h => h.key === heroKey);
-                    if (otherHero) {
-                        otherHero.slot = heroSlot;
-                        heroInfo.slot = heroSlot === HERO_SLOT.PRIMARY ? HERO_SLOT.SECONDARY : HERO_SLOT.PRIMARY;
-                        player.heroKeys = [otherHero.key, heroInfo.key];
-                        player.skills.forEach(s => {
-                            if (s.heroKey === otherHero.key) s.slot = heroSlot;
-                            if (s.heroKey === heroInfo.key) s.slot = heroSlot === HERO_SLOT.PRIMARY ? HERO_SLOT.SECONDARY : HERO_SLOT.PRIMARY;
-                        });
-                        heroInfo = otherHero;
-                    }
-                }
+                // 修复（2026-07-21）：删除客户端 SWAP 兜底死代码
+                //   根因：syncPlayersFromState 已用 heroKeys 重建 heroes 数组为新顺序，
+                //   heroInfo.key === heroKey 永远成立，兜底 SWAP 永不触发。
+                //   且客户端无 _hasSwappedHeroes 字段，条件与服务端不一致。
+                //   SWAP 完全归服务端职责（revealHeroForPlayer），客户端不应重复实现。
+                //   符合"责权明确"硬约束 + "死代码直接删不修"客户端修复原则。
 
                 if (heroInfo && heroInfo.status === HERO_STATUS.HIDDEN) {
                     if (heroInfo.data) {
@@ -12719,14 +13455,16 @@ class Game {
                         }
                     }
                 }
-                // 播放亮将动画（与普通双将模式分支保持一致，与单机 revealHeroBySlot 对齐）
+                // 播放亮将动画（await 确保动画播放期间不进行后续动作）
                 // 当 HERO_DATABASE 未命中导致 heroInfo.data 缺失时，用服务端传来的 heroName 构造 fallback
                 const heroDataForAnim = heroInfo.data || (heroName ? { name: heroName, id: heroKey } : null);
                 if (heroDataForAnim) {
                     this.showSkillEffect(player, '登场', { heroKey: heroInfo.key });
-                    this.playRevealHeroAnimation(player, heroDataForAnim, slot === 'primary' ? 'primary' : 'secondary').catch(err => {
+                    try {
+                        await this.playRevealHeroAnimation(player, heroDataForAnim, slot === 'primary' ? 'primary' : 'secondary');
+                    } catch (err) {
                         console.warn('[Game] 亮将动画播放失败:', err);
-                    });
+                    }
                 }
             } else if (player.isDualHeroMode) {
                 const heroSlot = slot === 'primary' ? HERO_SLOT.PRIMARY : HERO_SLOT.SECONDARY;
@@ -12737,9 +13475,11 @@ class Game {
                 const heroDataForAnim = (heroInfo && heroInfo.data) || (heroName ? { name: heroName, id: heroKey } : null);
                 if (heroDataForAnim) {
                     this.showSkillEffect(player, '登场', { heroKey: heroInfo.key });
-                    this.playRevealHeroAnimation(player, heroDataForAnim, slot === 'primary' ? 'primary' : 'secondary').catch(err => {
+                    try {
+                        await this.playRevealHeroAnimation(player, heroDataForAnim, slot === 'primary' ? 'primary' : 'secondary');
+                    } catch (err) {
                         console.warn('[Game] 亮将动画播放失败:', err);
-                    });
+                    }
                 }
             }
         }

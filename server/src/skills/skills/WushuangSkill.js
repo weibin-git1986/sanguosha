@@ -163,7 +163,9 @@ export class WushuangSkill extends LockedSkill {
             targets: target ? [target.id] : [],
             message
         });
-        this.engine.log(`${this.engine.getPlayerLogName(owner)} 发动【无双】`, 'skill', { playerId: owner.id, skill: 'wushuang' });
+        // Bug 17 修复（2026-07-21）：锁定技使用"生效"而非"发动"
+        // 复用 LockedSkill.logLockedSkillActivation 公共方法（避免重复字符串拼接）
+        this.logLockedSkillActivation(owner);
     }
 }
 

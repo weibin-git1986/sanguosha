@@ -1,0 +1,8 @@
+===== Game 2 [ID_5P] =====
+Result: "no_winner"
+Turns: unknown
+======================================================================
+
+[FATAL] TypeError: runner.runGame is not a function
+    at runOneGame (file:///E:/WB/CODE/kimi_sanguosha/server/tests/run_debug_games.js:57:35)
+    at main (file:///E:/WB/CODE/kimi_sanguosha/server/tests/run_debug_games.js:81:30)

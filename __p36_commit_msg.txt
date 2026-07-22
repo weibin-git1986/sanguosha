@@ -1,0 +1,81 @@
+P36 客户端修复对齐 — Card.ensureMethods 抽取 + Token 自动重新认证 + 移动端美化（2026-06-15）
+
+== 触发 ==
+清理 git status 里之前未提交的 14 个 modified + 2 个 untracked 客户端文件，
+按用户"客户端修复对齐工作原则"处理：
+  1. 死代码 → 直接删（不修）
+  2. 实代码且确实错 → 才改
+  3. 通信字段必须对齐
+
+== A. Card.ensureMethods 抽取重构（净减约 84 行）==
+- 旧实现：Game.js 3 处内联（手牌同步 + 装备同步 + 牌堆同步）每个都重复写
+  suitMap 转换 + isRed/isBlack/getFullName/data 注入（约 30 行 × 3 = 90 行）
+- 新实现：js/core/Card.js 新增 static ensureMethods(cardObj) 统一入口（49 行）
+- 收益：
+  - 消除 3 处内联重复代码（净减约 84 行）
+  - 统一卡牌对象补丁逻辑（一致性）
+  - 修复 Card 实例 vs plain object 不一致问题
+
+== B. 防御性 isRed/isBlack 调用（18 处） ==
+- 旧：c.isRed() 直接调用
+- 新：typeof c.isRed === 'function' ? c.isRed() : c.suit?.color === 'red'
+- 文件：GameResponseDialog.js (3) + Game_check.js (6) + Player.js (9)
+- 原因：服务端反序列化 → 客户端 plain object 偶尔缺方法（防御性兜底）
+
+== C. Token 过期自动重新认证（新功能 + 通信字段已对齐） ==
+解决问题：游戏中 token 过期会触发 UNAUTHENTICATED，客户端此前只 console.warn，
+         现在会：
+         1. 自动调 NetworkClient.reauth(serverUrl) 重新注册 guest
+         2. 通过 reauth 事件在现有 socket 上刷新认证（不断开，避免 AI 接管）
+         3. 重试因 UNAUTHENTICATED 而被拒绝的最近一条操作
+
+通信字段对齐审计（14/14 全部对齐 ✓）：
+  服务端 requireAuth 门控 14 个事件 ↔ 客户端 AUTH_REQUIRED_EVENTS 14 个事件
+  use_card / use_skill / respond / discard / end_turn / select_option / select_target
+  reveal_hero / debug_add_card / debug_set_identity / debug_set_hero
+  debug_set_dual_hero / debug_set_primary_hero / debug_set_secondary_hero
+
+新增服务端 reauth 事件 ↔ 客户端 reauth_result 事件（已对齐 ✓）
+
+文件：
+  - js/network/ClientEventRouter.js (87 行) — _onGameError + _handleUnauthenticated
+  - js/network/NetworkClient.js (35 行) — reauth_result + AUTH_REQUIRED_EVENTS + reauth
+  - js/network/GameNetworkAdapter.js (16 行) — ensureAuth 失败时 localStorage 兜底
+  - js/network/OnlineGameProxy.js (20 行) — reauth_result 事件 + localStorage 兜底
+  - server/src/index.js (32 行) — reauth 事件 handler + 鉴权日志
+
+== D. 移动端美化（实代码） ==
+- TouchEnhancer.js (260 行) — 长按卡牌放大、触屏武将详情弹窗、禁用触屏 hover
+- mobile-beautify.css — 移动端/平板深度美化
+- index.html (+3) — 引用 mobile-beautify.css + TouchEnhancer.js
+- js/main.js (+5) — TouchEnhancer 初始化
+
+== 修改文件清单（16 files +580 -290） ==
+modified:
+  - index.html                       +3
+  - js/main.js                       +5
+  - js/core/Card.js                  +49
+  - js/core/Game.js                  +50 -134
+  - js/core/GameResponseDialog.js    +5 -3
+  - js/core/Game_check.js            +9 -9
+  - js/core/Player.js                +16 -16
+  - js/network/ClientEventRouter.js  +87
+  - js/network/GameNetworkAdapter.js +18 -2
+  - js/network/NetworkClient.js      +35
+  - js/network/OnlineGameProxy.js    +21 -1
+  - server/src/index.js              +32
+
+new:
+  - js/ui/TouchEnhancer.js           +260
+  - css/mobile-beautify.css          (新增)
+
+== 临时脚本 ==
+按用户决策"保留临时脚本(不动)"：
+  - __p29a_commit.py / __p35_commit_msg.txt / __p35c_commit_msg.txt
+  - server/check_convert2.py / server/check_convert_protocol.py
+  - count_lines.ps1 (已 deleted，不提交)
+均保留在本地 untracked 区，不影响 git 仓库。
+
+== 测试 ==
+本次为客户端改动，不影响服务端 vitest。
+E2E 客户端冒烟按现有 2/2 通过。

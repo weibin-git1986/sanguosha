@@ -1012,16 +1012,14 @@ class NetworkGameMixin {
                 const { availableTargets, lostHp } = data;
                 this._handleFangzhuResponse(reason, availableTargets, lostHp, responseTimeout);
             } else if (responseType === 'shan') {
-                this.game.showOnlineResponseDialog(buildDialogOptions());
+                // 闪响应：统一走手牌区选牌模式（复用技能面板按钮 + HandAreaModeManager）
+                this._handleResponseHandSelect('shan', responseTimeout, reason);
             } else if (responseType === 'sha') {
-                this.game.showOnlineResponseDialog(buildDialogOptions());
+                // 杀响应：统一走手牌区选牌模式
+                this._handleResponseHandSelect('sha', responseTimeout, reason);
             } else if (responseType === 'tao') {
-                this.game.showOnlineResponseDialog(buildDialogOptions({
-                    title: reason ? reason.split('，')[0] : '是否使用桃',
-                    hasNiepanOption: data.hasNiepanOption,
-                    hasJiushiOption: data.hasJiushiOption,
-                    hasJijiuOption: data.hasJijiuOption
-                }));
+                // 桃响应：手牌区选牌 + 酒诗/涅槃特殊按钮
+                this._handleTaoResponseHandSelect(responseTimeout, reason, data, dyingPlayerId);
             } else if (responseType === 'jijiu') {
                 // 急救：手牌框选牌，按服务端 availableCards 过滤可选红色牌
                 const enrichedCards = (data.availableCards || []).map(ac => GameNetworkAdapter.enrichCard(ac)).filter(c => c);
@@ -1134,29 +1132,10 @@ class NetworkGameMixin {
                     availableCards: enrichedCards
                 }));
             } else if (responseType === 'wuxie') {
-                // 2026-07-07 流程对齐：过河拆桥/顺手牵羊携带目标卡牌信息
-                // targetCardZone='hand' 时只展示"一张手牌"，不暴露内容
-                // targetCardZone='equip'/'judge' 时展示具体卡牌（targetCard 字段由服务端下发）
-                const wuxieOptions = {
-                    title: '是否使用【无懈可击】',
-                    reason: reason || '是否使用【无懈可击】？',
-                    message: reason || '是否使用【无懈可击】？',
-                    cardName: data.cardName,
-                    sourcePlayerId: data.sourcePlayerId,
-                    sourcePlayerName: data.sourcePlayerName,
-                    targetPlayerId: data.targetPlayerId,
-                    targetPlayerName: data.targetPlayerName,
-                    timeout: data.timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.WUXIE : 16)
-                };
-                if (data.targetCardZone) {
-                    wuxieOptions.targetCardZone = data.targetCardZone;
-                    wuxieOptions.targetCardName = data.targetCardName || null;
-                    if (data.targetCard && data.targetCardZone !== 'hand') {
-                        // 装备/判定区：enrich 后展示具体卡牌
-                        wuxieOptions.targetCard = GameNetworkAdapter.enrichCard(data.targetCard);
-                    }
-                }
-                this.game.showOnlineResponseDialog(buildDialogOptions(wuxieOptions));
+                // 无懈可击：统一走手牌框选牌入口（与 sha/shan/tao 一致）
+                // 将原弹窗中的 source/target/cardName 等上下文合并到 message，由 OperationContextBar 持久展示
+                const wuxieTimeout = data.timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.WUXIE : 16);
+                this._handleWuxieResponseHandSelect(wuxieTimeout, reason, data);
             } else if (responseType === 'guanshi_activate') {
                 this.showYesNoDialog({
                     responseType: 'guanshi_activate',
@@ -1693,99 +1672,35 @@ class NetworkGameMixin {
         const sourceName = sourcePlayer ? sourcePlayer.name : '周瑜';
         const cardCount = sourceHandCardCount || (sourcePlayer ? sourcePlayer.handCards?.length : 0) || 1;
 
-        this.closeCardSelectDialog();
+        // 统一使用 showCardSelectDialog 渲染卡牌展示框（与顺手牵羊/过河拆桥一致）
+        // 联机模式只传了 sourceHandCardCount（数量），构造虚拟卡牌数组让 renderCardBack() 统一渲染牌背
+        // 虚拟卡牌 id 设为索引值（0~cardCount-1），onSelect 回调收到的 cardId 即为 cardIndex
+        const virtualCards = Array.from({ length: cardCount }, (_, i) => ({
+            card: { id: i, name: '', suit: null, rank: '' },
+            zone: 'hand'
+        }));
 
-        const overlay = document.getElementById('modal-overlay');
-        const dialog = document.getElementById('card-select-dialog');
-        const titleEl = document.getElementById('card-select-title');
-        const messageEl = document.getElementById('card-select-message');
-        const cardsContainer = document.getElementById('card-select-cards');
-        const confirmBtn = document.getElementById('card-select-confirm');
-        const cancelBtn = document.getElementById('card-select-cancel');
-
-        if (!dialog || !titleEl || !messageEl || !cardsContainer || !confirmBtn || !cancelBtn) {
-            console.warn('[NetworkGameMixin] card-select-dialog elements missing for fanjian_card, recreating...');
-            this.game._ensureCardSelectDialogExists();
-            return this._handleFanjianCardResponse(reason, sourcePlayerId, sourceHandCardCount, timeout);
-        }
-
-        titleEl.textContent = '反间 - 选择手牌';
-        messageEl.textContent = reason || `请选择获取${sourceName}的哪张手牌`;
-
-        cardsContainer.innerHTML = '';
-
-        let selectedCardIndex = null;
-
-        for (let i = 0; i < cardCount; i++) {
-            const cardEl = document.createElement('div');
-            cardEl.className = 'response-card-option';
-            cardEl.style.background = 'linear-gradient(145deg, #8B4513, #A0522D)';
-            cardEl.style.cursor = 'pointer';
-            cardEl.style.display = 'flex';
-            cardEl.style.alignItems = 'center';
-            cardEl.style.justifyContent = 'center';
-            cardEl.innerHTML = `
-                <div style="font-size: 28px; color: #ffd700;">?</div>
-                <div style="position: absolute; bottom: 8px; font-size: 12px; color: #f5f5dc;">第${i + 1}张</div>
-            `;
-            const cardIndex = i;
-            cardEl.onclick = () => {
-                cardsContainer.querySelectorAll('.response-card-option').forEach(el => el.classList.remove('selected'));
-                cardEl.classList.add('selected');
-                selectedCardIndex = cardIndex;
-            };
-            cardsContainer.appendChild(cardEl);
-        }
-
-        confirmBtn.onclick = () => {
-            if (selectedCardIndex === null) {
-                this.game.showTip('请先选择一张手牌！');
-                return;
-            }
-            this.closeCardSelectDialog();
-            if (this.game.networkAdapter) {
-                this.game.networkAdapter.sendResponse('fanjian_card', null, { cardIndex: selectedCardIndex });
-            }
-        };
-
-        cancelBtn.style.display = 'none';
-
-        // 正确显示弹窗：移除 hidden class + 重置 style.display
-        // 与 showCardSelectDialog/showYesNoDialog 保持一致的显示方式
-        if (overlay) {
-            overlay.classList.remove('hidden');
-            overlay.style.display = '';
-        }
-        if (dialog) {
-            dialog.classList.remove('hidden');
-            dialog.style.display = '';
-        }
-
-        if (timeout) {
-            let timeLeft = timeout;
-            let timerEl = document.getElementById('card-select-timer');
-            if (!timerEl) {
-                timerEl = document.createElement('div');
-                timerEl.id = 'card-select-timer';
-                timerEl.style.cssText = 'text-align:center;font-size:14px;color:#ffd700;margin-bottom:8px;';
-                titleEl.parentNode.insertBefore(timerEl, titleEl.nextSibling);
-            }
-            timerEl.style.display = '';
-            timerEl.textContent = `剩余时间: ${timeLeft}s`;
-            this._cardSelectTimer = setInterval(() => {
-                timeLeft--;
-                if (timerEl) timerEl.textContent = `剩余时间: ${timeLeft}s`;
-                if (timeLeft <= 0) {
-                    clearInterval(this._cardSelectTimer);
-                    this._cardSelectTimer = null;
-                    this.closeCardSelectDialog();
-                    const randomIndex = Math.floor(Math.random() * cardCount);
-                    if (this.game.networkAdapter) {
-                        this.game.networkAdapter.sendResponse('fanjian_card', null, { cardIndex: randomIndex });
-                    }
+        this.showCardSelectDialog({
+            responseType: 'fanjian_card',
+            title: '反间 - 选择手牌',
+            message: reason || `请选择获取${sourceName}的哪张手牌`,
+            availableCards: virtualCards,
+            showCardsFaceUp: false,
+            hideCancel: true,
+            timeout: timeout,
+            onSelect: (cardId) => {
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.sendResponse('fanjian_card', null, { cardIndex: cardId });
                 }
-            }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.FLOAT_REMOVE_DELAY) || 1000);
-        }
+            },
+            onCancel: () => {
+                // 超时自动随机选一张（反间不可取消，超时必须响应）
+                const randomIndex = Math.floor(Math.random() * cardCount);
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.sendResponse('fanjian_card', null, { cardIndex: randomIndex });
+                }
+            }
+        });
     }
 
     _handleTuxiTargetResponse(reason, availableTargets, maxTargets, timeout) {
@@ -1809,6 +1724,252 @@ class NetworkGameMixin {
                 }
             }
         });
+    }
+
+    /**
+     * 在线响应手牌区选牌统一处理器（sha/shan）
+     * 复用 askForResponseHandSelect 统一入口，与单机模式一致
+     * @param {string} responseType - 'sha'|'shan'
+     * @param {number} timeout - 超时秒数
+     * @param {string} reason - 响应原因描述
+     */
+    _handleResponseHandSelect(responseType, timeout, reason) {
+        const g = this.game;
+        const localPlayer = g.humanPlayer;
+        if (!localPlayer) {
+            if (g.networkAdapter) g.networkAdapter.sendResponse('pass', null);
+            return;
+        }
+
+        // 启动在线倒计时 UI（纯视觉，服务端另有超时逻辑）
+        if (g.onlineUI) g.onlineUI.startResponseTimer(timeout);
+
+        const title = responseType === 'shan' ? '需要打出【闪】' : '需要打出【杀】';
+
+        g.askForResponseHandSelect({
+            responseType,
+            title,
+            message: reason || title,
+            timeout,
+            player: localPlayer
+        }).then(result => {
+            if (g.onlineUI) g.onlineUI.stopResponseTimer();
+
+            if (result.confirmed && result.card) {
+                const convertInfo = result.convertInfo;
+                const extraData = {};
+                if (convertInfo) {
+                    extraData.convertedBy = convertInfo.convertedBy;
+                    extraData.useAs = convertInfo.convertTo;
+                }
+                const sendType = convertInfo ? convertInfo.convertTo : responseType;
+                if (convertInfo) {
+                    g.log(`你发动【${g._getSkillName(convertInfo.convertedBy)}】将【${result.card.name}】当【${g._getCardName(convertInfo.convertTo)}】使用`, 'skill');
+                } else {
+                    g.log(`你打出了【${result.card.name}】`, 'card');
+                }
+                if (g.networkAdapter) {
+                    g.networkAdapter.sendResponse(sendType, result.card.id, Object.keys(extraData).length > 0 ? extraData : null);
+                }
+                // 播放响应卡牌动画
+                let animCard = result.card;
+                if (convertInfo) animCard = { ...result.card, key: convertInfo.convertTo };
+                g.animateResponseCard(animCard, localPlayer);
+            } else {
+                g.log('你选择不响应', 'system');
+                if (g.networkAdapter) g.networkAdapter.sendResponse('pass', null);
+            }
+        });
+    }
+
+    /**
+     * 在线桃响应手牌区选牌处理器（含酒诗/涅槃特殊按钮）
+     * @param {number} timeout - 超时秒数
+     * @param {string} reason - 响应原因描述
+     * @param {Object} data - 服务端原始数据
+     * @param {string} dyingPlayerId - 濒死玩家 ID
+     */
+    _handleTaoResponseHandSelect(timeout, reason, data, dyingPlayerId) {
+        const g = this.game;
+        const localPlayer = g.humanPlayer;
+        if (!localPlayer) {
+            if (g.networkAdapter) g.networkAdapter.sendResponse('pass', null);
+            return;
+        }
+
+        if (g.onlineUI) g.onlineUI.startResponseTimer(timeout);
+
+        const isDyingSelf = dyingPlayerId === localPlayer.id;
+        const title = isDyingSelf ? '是否使用【桃】或【酒】' : '是否使用【桃】';
+
+        // 收集可用牌：真桃 + 急救转化
+        const isNotMyTurn = g.players[g.currentPlayerIndex] !== localPlayer;
+        const cards = g.responseDialog._collectResponseCardsWithConverts('tao', localPlayer, { isNotMyTurn });
+
+        // 酒当桃自救（酒诗特殊虚拟牌逻辑，不走 SKILL_CONVERT_MAP）
+        const extraCards = [];
+        if (isDyingSelf) {
+            const hand = localPlayer.handCards || localPlayer.hand || [];
+            for (const c of hand) {
+                if (c.key === 'jiu' && !cards.includes(c)) extraCards.push(c);
+            }
+        }
+
+        // 特殊按钮：酒诗/涅槃
+        const extraButtons = [];
+        if (data.hasJiushiOption) {
+            extraButtons.push({ id: 'jiushi', label: '发动【酒诗】', className: 'extra-btn-jiushi' });
+        }
+        if (data.hasNiepanOption) {
+            extraButtons.push({ id: 'niepan', label: '发动【涅槃】', className: 'extra-btn-niepan' });
+        }
+
+        g.askForResponseHandSelect({
+            responseType: 'tao',
+            title,
+            message: reason || title,
+            timeout,
+            player: localPlayer,
+            preCollectedCards: cards,
+            extraCards,
+            extraButtons
+        }).then(result => {
+            if (g.onlineUI) g.onlineUI.stopResponseTimer();
+
+            if (result.extraAction === 'niepan') {
+                g.log('你发动【涅槃】，弃置所有牌，回复体力至3点，摸3张牌', 'skill');
+                if (g.networkAdapter) g.networkAdapter.sendResponse('niepan', null);
+            } else if (result.extraAction === 'jiushi') {
+                g.log('你发动【酒诗】，将武将牌翻面，视为使用一张【酒】', 'skill');
+                if (g.networkAdapter) {
+                    const jiuVirtual = (window.VIRTUAL_CARDS && window.VIRTUAL_CARDS.jiu) || { key: 'jiu', name: '酒' };
+                    g.networkAdapter.sendResponse(jiuVirtual.key, null, {
+                        virtual: { key: jiuVirtual.key, name: jiuVirtual.name },
+                        viaSkill: '酒诗',
+                        useAs: jiuVirtual.key
+                    });
+                }
+            } else if (result.confirmed && result.card) {
+                const convertInfo = result.convertInfo;
+                const extraData = {};
+                if (convertInfo) {
+                    extraData.convertedBy = convertInfo.convertedBy;
+                    extraData.useAs = convertInfo.convertTo;
+                }
+                const sendType = convertInfo ? convertInfo.convertTo : 'tao';
+                if (convertInfo) {
+                    g.log(`你发动【${g._getSkillName(convertInfo.convertedBy)}】将【${result.card.name}】当【桃】使用`, 'skill');
+                } else {
+                    g.log(`你使用了【桃】`, 'card');
+                }
+                if (g.networkAdapter) {
+                    g.networkAdapter.sendResponse(sendType, result.card.id, Object.keys(extraData).length > 0 ? extraData : null);
+                }
+                g.animateResponseCard(result.card, localPlayer);
+            } else {
+                g.log('你选择不响应', 'system');
+                if (g.networkAdapter) g.networkAdapter.sendResponse('pass', null);
+            }
+        });
+    }
+
+    /**
+     * 在线无懈可击响应手牌区选牌处理器
+     * 与 _handleResponseHandSelect(sha/shan) / _handleTaoResponseHandSelect(tao) 一致，
+     * 统一走 askForResponseHandSelect 入口（替代原 showOnlineResponseDialog 弹窗路径）
+     *
+     * 提示信息合并：将原弹窗中的 reason + sourcePlayerName + targetPlayerName + cardName + targetCardZone
+     * 等上下文合并为完整 message，由 OperationContextBar 持久展示，避免丢失原有提示
+     *
+     * @param {number} timeout - 超时秒数
+     * @param {string} reason - 服务端下发的响应原因描述
+     * @param {Object} data - 服务端原始数据（含 sourcePlayerName/targetPlayerName/cardName/targetCardZone/targetCardName 等）
+     */
+    _handleWuxieResponseHandSelect(timeout, reason, data) {
+        const g = this.game;
+        const localPlayer = g.humanPlayer;
+        if (!localPlayer) {
+            if (g.networkAdapter) g.networkAdapter.sendResponse('pass', null);
+            return;
+        }
+
+        if (g.onlineUI) g.onlineUI.startResponseTimer(timeout);
+
+        const title = '是否使用【无懈可击】';
+
+        // 合并上下文信息到 message（避免丢失原有提示）
+        // 复用 _buildWuxieMessage 辅助函数，避免散落拼接逻辑
+        const message = this._buildWuxieMessage(reason, data);
+
+        // 收集可用无懈可击牌（仅手牌，无转化）
+        const cards = (localPlayer.handCards || localPlayer.hand || []).filter(c => c.key === 'wuxie');
+
+        g.askForResponseHandSelect({
+            responseType: 'wuxie',
+            title,
+            message,
+            timeout,
+            player: localPlayer,
+            preCollectedCards: cards
+        }).then(result => {
+            if (g.onlineUI) g.onlineUI.stopResponseTimer();
+
+            if (result.confirmed && result.card) {
+                g.log(`你打出了【无懈可击】`, 'card');
+                if (g.networkAdapter) {
+                    g.networkAdapter.sendResponse('wuxie', result.card.id);
+                }
+                g.animateResponseCard(result.card, localPlayer);
+            } else if (result.timeout) {
+                g.log('【无懈可击】响应超时，自动跳过', 'system');
+                if (g.networkAdapter) g.networkAdapter.sendResponse('pass', null);
+            } else {
+                g.log('你选择不响应', 'system');
+                if (g.networkAdapter) g.networkAdapter.sendResponse('pass', null);
+            }
+        });
+    }
+
+    /**
+     * 构建无懈可击响应的完整提示文案
+     * 将服务端下发的 reason + source/target/cardName/targetCardZone 等上下文合并为完整描述
+     * 提取为公共辅助函数，避免 _handleWuxieResponseHandSelect 中散落拼接（符合"提取公共辅助函数"原则）
+     *
+     * @param {string} reason - 服务端下发的响应原因（可能为空）
+     * @param {Object} data - 服务端原始数据
+     * @returns {string} 合并后的完整提示文案
+     */
+    _buildWuxieMessage(reason, data) {
+        // 优先使用服务端下发的 reason（通常已包含完整描述）
+        const parts = [];
+        if (reason) {
+            parts.push(reason);
+        } else {
+            // 兜底：根据上下文拼接基础描述
+            const sourceName = data?.sourcePlayerName || '有人';
+            const cardName = data?.cardName;
+            if (cardName) {
+                parts.push(`${sourceName} 使用【${cardName}】，是否使用【无懈可击】抵消？`);
+            } else {
+                parts.push('是否使用【无懈可击】？');
+            }
+        }
+
+        // 追加目标信息（如有）
+        const targetName = data?.targetPlayerName;
+        const targetCardZone = data?.targetCardZone;
+        const targetCardName = data?.targetCardName;
+        if (targetName && targetCardZone) {
+            const zoneLabels = { hand: '手牌', equip: '装备区', judge: '判定区' };
+            const zoneLabel = zoneLabels[targetCardZone] || targetCardZone;
+            if (targetCardName && targetCardZone !== 'hand') {
+                parts.push(`目标：${targetName} 的 ${zoneLabel}【${targetCardName}】`);
+            } else {
+                parts.push(`目标：${targetName} 的 ${zoneLabel}`);
+            }
+        }
+
+        return parts.join('；');
     }
 
     _handleFangzhuResponse(reason, availableTargets, lostHp, timeout) {
@@ -2412,7 +2573,7 @@ class NetworkGameMixin {
         this.game._isProcessing = false;
     }
 
-    onOnlineGameEnd(data) {
+    async onOnlineGameEnd(data) {
         console.log('[Game] Online game end:', data);
         const { winner, reason, players: serverPlayers, gameMode, turnCount } = data;
 
@@ -2422,6 +2583,8 @@ class NetworkGameMixin {
             return;
         }
         this.game._gameEndHandled = true;
+        // 提前标记 gameState='ended'，防止 checkGameEnd 重复触发暗将展示
+        this.game.gameState = 'ended';
 
         // 同步服务端玩家统计到本地
         if (serverPlayers && Array.isArray(serverPlayers)) {
@@ -2435,6 +2598,34 @@ class NetworkGameMixin {
                     // 同步角色信息
                     if (sp.role) localPlayer.role = sp.role;
                     if (sp.isDead !== undefined) localPlayer.isDead = sp.isDead;
+                    // 同步武将信息（游戏结束时服务端暴露所有武将的真实 key/name/avatar/hp/faction/gender）
+                    // 用于结算界面渲染未亮将的武将头像（用户硬约束：不播亮将动画，仅在结算界面展示头像）
+                    if (sp.heroes && localPlayer.heroes) {
+                        for (let i = 0; i < sp.heroes.length && i < localPlayer.heroes.length; i++) {
+                            const serverHero = sp.heroes[i];
+                            const localHero = localPlayer.heroes[i];
+                            if (serverHero && localHero) {
+                                // 若本地 heroInfo.data 缺失（联机隐藏），用服务端数据构造简化对象
+                                // 服务端 getGameState 在 isGameOver 时已暴露 name/avatar/hp/faction/gender
+                                if (!localHero.data && serverHero.name) {
+                                    localHero.data = {
+                                        key: serverHero.key,
+                                        name: serverHero.name,
+                                        avatar: serverHero.avatar,
+                                        hp: serverHero.hp || 4,
+                                        faction: serverHero.faction || 'qun',
+                                        gender: serverHero.gender || 'male'
+                                    };
+                                }
+                                // 同步 key（联机隐藏时本地 key 可能是 null）
+                                if (serverHero.key && !localHero.key) {
+                                    localHero.key = serverHero.key;
+                                }
+                                // 同步 status（服务端游戏结束时未亮将的 status 仍为 hidden，
+                                //   但客户端 _revealAllHiddenHeroesBeforeGameOver 已将其设为 revealed）
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -2452,6 +2643,10 @@ class NetworkGameMixin {
         const remoteIndicator = document.getElementById('remote-waiting-indicator');
         if (remoteIndicator) remoteIndicator.style.display = 'none';
 
+        // 先展示所有暗将（双将模式），让玩家看到对手身份，再弹出结束画面
+        // 方法已改为同步（不播放动画），无需 await
+        this.game._revealAllHiddenHeroesBeforeGameOver();
+
         // 确定游戏模式
         const effectiveGameMode = gameMode || this.game.gameMode;
 
@@ -2465,7 +2660,6 @@ class NetworkGameMixin {
             this._handleOnlineFreeGameEnd(winner, reason);
         }
 
-        this.game.gameState = 'ended';
         this.game.log(`游戏结束！${reason || ''}`, 'system');
     }
 
@@ -2589,7 +2783,7 @@ class NetworkGameMixin {
     }
 
     showCardSelectDialog(options) {
-        const { responseType, title, message, availableCards, onSelect, onCancel, timeout, showCardsFaceUp } = options;
+        const { responseType, title, message, availableCards, onSelect, onCancel, timeout, showCardsFaceUp, hideCancel } = options;
 
         this.closeCardSelectDialog();
 
@@ -2637,6 +2831,12 @@ class NetworkGameMixin {
         messageEl.textContent = message || '';
 
         cardsContainer.innerHTML = '';
+
+        // 按钮显隐控制：showCardSelectDialog 为点击即确认模式（点卡牌直接选中并关闭）
+        // confirm 按钮在所有场景下均不使用（无 onclick 绑定），统一隐藏避免误导
+        // cancel 按钮仅在 hideCancel=true 时隐藏（如反间不可取消）
+        confirmBtn.style.display = 'none';
+        cancelBtn.style.display = hideCancel ? 'none' : '';
 
         if (this._cardSelectTimer) {
             clearInterval(this._cardSelectTimer);

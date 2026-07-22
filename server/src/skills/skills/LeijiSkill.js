@@ -234,7 +234,7 @@ export class LeijiSkill extends ActiveSkill {
         const HIT_PROBABILITY = 0.25;   // 黑桃判定命中概率约25%（54张牌中黑桃13张）
 
         // 防具修正后的实际雷电伤害
-        // 雷电伤害：白银狮子 -1（最低0），藤甲不修正（藤甲只对火伤 +1）
+        // 雷电伤害：白银狮子伤害上限1，藤甲不修正（藤甲只对火伤 +1）
         const effectiveDamage = skillRegistry?.getEffectiveElementalDamage
             ? skillRegistry.getEffectiveElementalDamage(target, BASE_THUNDER_DAMAGE, 'thunder')
             : BASE_THUNDER_DAMAGE;
@@ -246,12 +246,14 @@ export class LeijiSkill extends ActiveSkill {
         let netValue = isEnemy ? directLoss : -directLoss;
 
         // 铁索连环传导净收益（目标横置时，传导到其他横置角色）
+        // 用户要求（2026-07-22）：不用特别检测自身，players 需含自身以友方/敌方对比
         if (target.chained && skillRegistry?.evaluateChainDamageNetValue) {
             const isEnemyFn = (src, tgt) => aiBrain.isEnemy(src, tgt);
+            const allPlayers = (this.engine?.players || []).filter(p => !p.isDead);
             netValue += skillRegistry.evaluateChainDamageNetValue({
                 source: source,
                 originTarget: target,
-                players: candidates,
+                players: allPlayers,
                 baseDamage: effectiveDamage,
                 damageType: 'thunder',
                 isEnemyFn: isEnemyFn,

@@ -74,7 +74,9 @@ export class KongchengSkill extends LockedSkill {
         const e = this.engine;
         const cardName = SHA_KEYS.includes(cardKey) ? '杀' : '决斗';
         await e.revealHiddenSkillIfNeeded(player, '空城');
-        e.log(`${e.getPlayerLogName(player)} 发动【空城】，手牌为空时不可成为【${cardName}】的目标`, 'skill', { playerId: player.id, skill: 'kongcheng' });
+        // Bug 17 修复（2026-07-21）：锁定技使用"生效"而非"发动"
+        // 复用 LockedSkill.logLockedSkillActivation 公共方法（避免重复字符串拼接）
+        this.logLockedSkillActivation(player, `手牌为空时不可成为【${cardName}】的目标`);
         e.emit('skill_activated', { playerId: player.id, skillId: 'kongcheng', message: `空城：不可被${cardName}` });
         context.cancelled = true;
         context.cancelReason = `目标空城，不可被${cardName}`;

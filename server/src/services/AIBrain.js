@@ -231,8 +231,18 @@ export class AIBrain {
         }
 
         const taoCards = handCards.filter(c => c.key === 'tao');
-        if (taoCards.length > 0 && player.hp < player.maxHp) {
-            return { action: 'useCard', cardId: taoCards[0].id, targetIds: [player.id] };
+        if (taoCards.length > 0) {
+            // 修复（2026-07-21 Bug 12）：移除硬编码 `player.hp < player.maxHp` 检查
+            //   原实现违反硬约束"AI 决策禁止硬编码"
+            //   修复：复用 GameEngine.canUseCard 统一入口做数据驱动检查
+            //   责权明确：hp 阈值检查归属于 card_values.js 的 requiresHpLtMax 配置
+            //     + GameEngine.canUseCard 的统一执行；AIBrain 只负责选牌策略，不重复规则检查
+            //   注意：审计脚本 analyze_tmp.py 误报"满血自用桃"是因为只跟踪回合开始 hp，
+            //     不跟踪回合内 hp 变化（铁索传导/苦肉/闪电等），AI 实际用桃时 hp < maxHp
+            const usable = this.gameEngine.canUseCard(player, taoCards[0]);
+            if (usable.ok) {
+                return { action: 'useCard', cardId: taoCards[0].id, targetIds: [player.id] };
+            }
         }
 
         return null;
@@ -312,7 +322,15 @@ export class AIBrain {
             return { action: 'useCard', cardId: jiuCards[0].id, targetIds: [player.id] };
         }
 
-        const equipCards = handCards.filter(c => c.type === 'equip');
+        const equipCards = handCards.filter(c => {
+            if (c.type !== 'equip') return false;
+            // B10 修复1（2026-07-22）：回退路径装备前检查槽位是否已占用
+            //   原实现：无脑装备第一张装备牌，可能用差装备替换好装备
+            //   修复：槽位已占用时跳过（替换决策交给智能引擎路径的 context_rule 处理）
+            //   复用 player.equipments 槽位结构（weapon/armor/horseMinus/horsePlus）
+            const slot = c.subtype;
+            return slot && !player.equipments?.[slot];
+        });
         if (equipCards.length > 0) {
             return { action: 'useCard', cardId: equipCards[0].id, targetIds: [player.id] };
         }
@@ -596,6 +614,14 @@ export class AIBrain {
         const targets = [];
         for (const other of this.gameEngine.players) {
             if (other.id === player.id || other.isDead) continue;
+            // P0-1 修复（2026-07-22）：回退路径用 isAlly 过滤队友和自己，避免忠臣杀主公
+            //   根因：智能路径（ActionDecisionEngine）已由 target_rules.js 的
+            //   direct_attack_ban_ally 规则拦截队友目标，但回退路径 tryUseOtherCard →
+            //   getValidShaTargets → selectBestAttackTarget 完全绕过 ActionDecisionEngine，
+            //   selectBestAttackTarget 仅按 isEnemy 排序（队友排后）不过滤，导致队友仍可能被选中。
+            //   修复：在 getValidShaTargets 源头用 isAlly 过滤，使队友和自己不会成为杀的目标。
+            //   复用 AIBrain.isAlly（已处理内奸动态阵营），不硬编码身份判断。
+            if (this.isAlly(player, other)) continue;
             if (this.gameEngine.isInAttackRange(player, other)) {
                 if (!this._canBeTargetedByCard(player, other, card)) continue;  // 空城等技能过滤
                 targets.push(other);
@@ -945,7 +971,11 @@ export class AIBrain {
 
     /**
      * 无懈可击决策回退（评估基础设施不可用时使用）
-     * 保留原敌我判断逻辑，确保向后兼容
+     * P0-4 修复（2026-07-22）：修正阵营判断逻辑
+     *   原第二个条件 !isTargetAlly && !isSourceEnemy（敌方被友方/自己针对）返回 true，
+     *   导致主公对指向反贼的锦囊出无懈保护敌方。
+     *   修复：回退路径仅保护友方（友方被敌方针对时阻止），不保护敌方。
+     *   原因：回退路径无法判断 buff/debuff，保守策略是仅保护友方，避免错误保护敌方。
      * @private
      */
     _shouldUseWuxieFallback(player, context) {
@@ -953,8 +983,8 @@ export class AIBrain {
         if (!target) return false;
         const isTargetAlly = this.isAlly(player, target);
         const isSourceEnemy = this.isEnemy(player, source);
+        // 仅友方被敌方针对时阻止（保护友方）
         if (isTargetAlly && isSourceEnemy) return true;
-        if (!isTargetAlly && !isSourceEnemy) return true;
         return false;
     }
 }

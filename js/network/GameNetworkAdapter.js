@@ -630,8 +630,16 @@ class GameNetworkAdapter {
                     ];
 
                     if (playerState.heroes) {
-                        for (let i = 0; i < playerState.heroes.length && i < existingPlayer.heroes.length; i++) {
-                            existingPlayer.heroes[i].status = playerState.heroes[i].status;
+                        // 修复（2026-07-21）：改为按 slot 匹配，对齐服务端权威状态
+                        //   根因：服务端 revealHeroForPlayer 的 SWAP 逻辑只更新 heroes[i].slot 字段
+                        //   和 heroKeys 顺序，未重排 heroes 数组本身。SWAP 后 heroes[i] 与 heroKeys[i]
+                        //   不对应，按索引匹配会导致 status 错位，引发"无法亮出/亮出后卡死"
+                        //   改为按 slot 匹配（slot 字段始终可靠，不受 SWAP 影响）
+                        for (const serverHero of playerState.heroes) {
+                            const clientHero = existingPlayer.heroes.find(h => h.slot === serverHero.slot);
+                            if (clientHero) {
+                                clientHero.status = serverHero.status;
+                            }
                         }
                         if (playerState.heroStatuses) {
                             existingPlayer.heroStatuses = playerState.heroStatuses;

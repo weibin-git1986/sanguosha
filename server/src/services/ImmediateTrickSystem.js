@@ -236,8 +236,8 @@ export class ImmediateTrickSystem {
 
         const shownCard = revealResult.cards[0];
         const shownSuit = typeof shownCard.suit === 'object' ? shownCard.suit.name : shownCard.suit;
-        const suitIcon = SUIT_NAMES[shownSuit] || shownSuit;
-        const suitNameCN = SUIT_NAMES_CN[shownSuit] || shownSuit;
+        const suitIcon = SUIT_NAMES[shownSuit] || '?';
+        const suitNameCN = SUIT_NAMES_CN[shownSuit] || '未知';
         const shownCardData = shownCard.toJSON ? shownCard.toJSON() : shownCard;
 
         let matchCard = null;
@@ -487,7 +487,9 @@ export class ImmediateTrickSystem {
             if (player.isAI) {
                 // isTeammate 接收 ID（GameEngine.isTeammate(player1Id, player2Id)）
                 // 无非队友 targetB 时返回失败，不强制选队友（避免误伤）
-                const nonTeammates = validTargets.filter(p => !e.isTeammate(player.id, p.id));
+                // 修复（2026-07-22 B05）：增加 p.id !== player.id 排除自己
+                //   根因：isTeammate(traitorId, traitorId) 对内奸返回 false，导致内奸自己通过过滤被选为 targetB
+                const nonTeammates = validTargets.filter(p => p.id !== player.id && !e.isTeammate(player.id, p.id));
                 if (nonTeammates.length === 0) {
                     return { success: false, error: '无可选的非队友攻击目标' };
                 }

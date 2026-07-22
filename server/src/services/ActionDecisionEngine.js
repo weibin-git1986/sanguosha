@@ -24,6 +24,7 @@
 import { ActionWeightCalculator, ACTION_WEIGHT_CONFIG } from './ActionWeightCalculator.js';
 import { CARD_TABLE, CLAMP_PRESETS } from '../../../shared/card_values.js';
 import { isShaCard } from '../skills/BaseSkill.js';
+import { isTargetHardBanned } from '../../../shared/target_rules.js';
 
 // 卡牌使用阈值：weight/effectValue ≥ 1.0 才进入候选（低于1.0的卡牌如闪电/闪/被身份规则压制的桃将自然过滤）
 const MIN_CARD_PLAY_FIT = 1.0;
@@ -185,6 +186,18 @@ export class ActionDecisionEngine {
                 || (card.type === 'equip' && card.subtype ? CARD_TABLE[card.subtype] : undefined);
             const isAoe = entry?.isAoe === true;
 
+            // B10 修复4（2026-07-22）：杀类卡牌注入 ignoreArmor 到评估 ctx
+            //   复用 getMultiTargetConfig 统一入口，天义/青钢剑等通过 modifier 传递 ignoreArmor
+            //   用户硬约束：所有无视防具效果最终通过 context.ignoreArmor 标志生效
+            let multiConfig = null;
+            let cardCtx = ctx;
+            if (isShaCard(card)) {
+                multiConfig = this.engine.getMultiTargetConfig?.(player, card);
+                if (multiConfig?.ignoreArmor) {
+                    cardCtx = { ...ctx, ignoreArmor: true };
+                }
+            }
+
             // 修复（2026-07-09）：跳过 onlyAsPrePlay 卡牌（如酒）
             //   酒的唯一作用是 buff 下一张杀，应通过 prePlay 机制在选杀时自动先出，
             //   不应作为独立卡牌被选中（否则可能选中酒后不使用杀，浪费酒 buff）
@@ -209,7 +222,7 @@ export class ActionDecisionEngine {
                 // 危险血量感知：队友 hp ≤ 2 时损失放大 ×1.5（防止误杀低血队友）
                 weight = 0;
                 for (const t of validTargets) {
-                    let v = this._evaluateCardNetValue(card, player, t, ctx);
+                    let v = this._evaluateCardNetValue(card, player, t, cardCtx);
                     if (aiBrain && v < 0 && t.hp <= 2 && aiBrain.isAlly(player, t)) {
                         v *= 1.5;
                     }
@@ -217,7 +230,7 @@ export class ActionDecisionEngine {
                 }
             } else if (card.needTarget === false || card.type === 'equip') {
                 // 无目标卡牌：目标是自己（validTargets = [player]），取 sourceView(自己)
-                weight = this._evaluateCardNetValue(card, player, player, ctx);
+                weight = this._evaluateCardNetValue(card, player, player, cardCtx);
             } else {
                 // 单目标卡牌：在合法目标中选 sourceView 最大的
                 if (card.key === 'tiesuo') {
@@ -227,9 +240,9 @@ export class ActionDecisionEngine {
                     if (!tiesuoResult) continue;
                     target = tiesuoResult.primary;
                     extraTargetB = tiesuoResult.secondary || null;
-                    weight = this._evaluateCardNetValue(card, player, target, ctx);
+                    weight = this._evaluateCardNetValue(card, player, target, cardCtx);
                     if (extraTargetB) {
-                        weight += this._evaluateCardNetValue(card, player, extraTargetB, ctx);
+                        weight += this._evaluateCardNetValue(card, player, extraTargetB, cardCtx);
                     }
                 } else if (card.key === 'jiedao') {
                     // 借刀杀人：遍历所有有武器的目标，过滤掉无非队友 targetB 的（避免误伤队友）
@@ -238,8 +251,13 @@ export class ActionDecisionEngine {
                     let jiedaoTargetB = null;
                     for (const t of validTargets) {
                         // 查找 targetA 攻击范围内的非队友，选血量最低的作为 targetB
+                        // 修复（2026-07-22 B05）：增加 p.id !== player.id 排除自己
+                        //   根因：isTeammate(traitorId, traitorId) 对内奸返回 false（GameEngine.isTeammate
+                        //         L3034 traitor 分支 fallthrough 返回 false），导致内奸玩家自己通过
+                        //         !isTeammate 过滤，被选为 targetB（借刀杀人目标含自己）。
+                        //   修复：显式排除 player.id，不依赖 isTeammate 对自身的判断。
                         const validTargetBs = this.engine.players.filter(p =>
-                            !p.isDead && p.id !== t.id &&
+                            !p.isDead && p.id !== t.id && p.id !== player.id &&
                             this.engine.isInAttackRange(t, p) &&
                             !this.engine.isTeammate(player.id, p.id)
                         );
@@ -259,7 +277,7 @@ export class ActionDecisionEngine {
                     // 通用单目标：遍历合法目标取 sourceView 最大值
                     let bestValue = -Infinity;
                     for (const t of validTargets) {
-                        const v = this._evaluateCardNetValue(card, player, t, ctx);
+                        const v = this._evaluateCardNetValue(card, player, t, cardCtx);
                         if (v > bestValue) {
                             bestValue = v;
                             target = t;
@@ -272,20 +290,18 @@ export class ActionDecisionEngine {
                     // 天义胜利：extraTargets=1（最多 2 目标）；方天画戟：extraTargets=2（最多 3 目标）。
                     // 仅追加 sourceView > 0 的目标（净收益为正），避免为凑数而误伤队友；
                     // 追加目标的权重累加到总权重，反映多目标的总收益。
-                    if (isShaCard(card)) {
-                        const multiConfig = this.engine.getMultiTargetConfig?.(player, card);
-                        if (multiConfig && multiConfig.maxTargets > 1) {
-                            const extraCount = multiConfig.maxTargets - 1;
-                            const selectedId = target?.id;
-                            const ranked = validTargets
-                                .filter(t => t.id !== selectedId)
-                                .map(t => ({ t, v: this._evaluateCardNetValue(card, player, t, ctx) }))
-                                .filter(x => x.v > 0)
-                                .sort((a, b) => b.v - a.v);
-                            for (let i = 0; i < extraCount && i < ranked.length; i++) {
-                                extraShaTargets.push(ranked[i].t);
-                                weight += ranked[i].v;
-                            }
+                    // B10 修复4：复用循环顶部已获取的 multiConfig，避免重复调用 getMultiTargetConfig
+                    if (isShaCard(card) && multiConfig && multiConfig.maxTargets > 1) {
+                        const extraCount = multiConfig.maxTargets - 1;
+                        const selectedId = target?.id;
+                        const ranked = validTargets
+                            .filter(t => t.id !== selectedId)
+                            .map(t => ({ t, v: this._evaluateCardNetValue(card, player, t, cardCtx) }))
+                            .filter(x => x.v > 0)
+                            .sort((a, b) => b.v - a.v);
+                        for (let i = 0; i < extraCount && i < ranked.length; i++) {
+                            extraShaTargets.push(ranked[i].t);
+                            weight += ranked[i].v;
                         }
                     }
                 }
@@ -433,6 +449,14 @@ export class ActionDecisionEngine {
                 }
             });
         }
+
+        // ===== 3. 阵营安全硬过滤（P0-2 修复 2026-07-22）=====
+        // 根因：target_rules 的 direct_attack_ban_ally 规则原仅用 clampMax=0.1 软钳制，
+        //   当所有敌人目标都是负收益时，对队友的负值仍可能被选为"最优"。
+        //   修复：复用 isTargetHardBanned 公共辅助函数，在候选收集阶段直接排除被
+        //   filter:true 标记的目标（队友被杀/铁索竖置等场景），与 AIBrain.getValidShaTargets
+        //   的 isAlly 硬过滤保持一致，实现"入口统一"。
+        candidates = candidates.filter(t => !isTargetHardBanned(player, t, card, this.engine.players));
 
         // 修复（2026-07-13）：移除 requiresTargetHandCards 硬性过滤
         //   用户硬约束：其他卡牌未设此标志，火攻目标无手牌时由净收益权重自然反映（无收益则不选）

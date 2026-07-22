@@ -230,6 +230,7 @@ export class ZhangbaSkill extends EquipmentSkill {
         });
 
         // 5. 移除手牌 + 进弃牌堆（走统一入口 loseCardsFromHandAsync）
+        //    必须在 useCard 之前执行，因为 useCard 虚拟牌分支不会消耗手牌
         await e.loseCardsFromHandAsync(player, cardsToRemove, {
             reason: 'use',
             destination: 'discard',
@@ -237,7 +238,9 @@ export class ZhangbaSkill extends EquipmentSkill {
         });
         ctx.result = { success: true, usedAsSha: true };
 
-        // 6. 构造 zhangbaCard（虚拟杀，保留 2 张原卡信息）
+        // 6. 构造虚拟杀（保留 2 张原卡信息 + 转化标识）
+        //    丈八蛇矛是合牌技，2 张源牌合 1 张虚拟杀，无单一花色点数（按规则 suit='special'/rank=0）
+        //    2 张原牌信息保存在 convertedCards 中（供日志/事件溯源）
         const zhangbaCard = {
             key: 'sha',
             name: '杀',
@@ -249,31 +252,43 @@ export class ZhangbaSkill extends EquipmentSkill {
             convertedBy: 'zhangba',
             convertedCards: cardsToRemove.map(c => ({
                 id: c.id, key: c.key, name: c.name, suit: c.suit, rank: c.rank
-            }))
+            })),
+            // 丈八蛇矛的虚拟杀默认无色（合牌规则）
+            color: 'colorless',
+            toJSON() {
+                return {
+                    id: this.id, key: this.key, name: this.name, type: this.type,
+                    suit: this.suit, rank: this.rank, color: this.color,
+                    isConvertedCard: true, convertedBy: this.convertedBy,
+                    convertedCards: this.convertedCards
+                };
+            }
         };
 
-        // 7. emit card_played + 执行杀
-        e.emit('card_played', {
-            playerId: player.id,
-            cardId: null,
-            card: zhangbaCard,
-            targets: [target.id],
-            gameState: e.getGameState()
+        // 7. 复用 useCard 统一入口完成完整流程（与酒诗虚拟牌模式一致）
+        //    useCard 虚拟牌分支内部完成：
+        //      - 跳过 useCardFromHand（虚拟牌不消耗手牌，源牌已在步骤 5 消耗）
+        //      - beforeUseCard 时点 → executeCardEffect('sha') → executeSha
+        //      - card_played/card_use 事件（统一事件格式，含 useAs/convertedBy 字段）
+        //      - afterUseCard 时点
+        //    原实现绕过 useCard 直接 emit card_played + executeSha + card_use，导致：
+        //      (a) 缺失 beforeUseCard/afterUseCard 时点（影响部分技能联动）
+        //      (b) card_played/card_use 事件缺失 useAs/convertedBy/effectiveCardName 字段
+        //      (c) 无懈可击/卡牌效果失败回滚等流程缺失
+        const useResult = await e.useCard(player.id, zhangbaCard.id, [target.id], {
+            virtualCard: zhangbaCard,
+            convertedBy: 'zhangba',
+            actionType: 'use'
         });
 
-        const shaResult = await e.executeSha(player, target, { convertedBy: 'zhangba' }, zhangbaCard);
+        if (!useResult || useResult.success === false) {
+            // useCard 失败时，2 张源牌已消耗无法回滚（与原实现一致：失败也消耗源牌）
+            ctx.cancelled = true;
+            ctx.cancelReason = useResult?.error || 'useCard_failed';
+            return { success: false, error: useResult?.error || '丈八蛇矛使用失败' };
+        }
 
-        // 8. emit card_use
-        e.emit('card_use', {
-            playerId: player.id,
-            cardId: null,
-            card: zhangbaCard,
-            targets: [target.id],
-            result: shaResult,
-            gameState: e.getGameState()
-        });
-
-        return shaResult;
+        return useResult.result;
     }
 
     /**

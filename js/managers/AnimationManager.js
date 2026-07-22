@@ -10,7 +10,8 @@ class AnimationManager {
         this.isPaused = false;
         this.pauseCallbacks = [];
         this.defaultDelay = 300;
-        this.aiActionDelay = 800;
+        // 从 ANIMATION_CONFIG 读取 AI 动作延时（单一真相源，避免硬编码）
+        this.aiActionDelay = (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.AI_ACTION_DELAY) || 800;
         this.lastActionTime = 0;
     }
 

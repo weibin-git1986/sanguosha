@@ -164,7 +164,7 @@ describe('AI 决策集成 - 乱武 customEvaluate + 风险阈值', () => {
 
 // ==================== 2. 乱击 customEvaluate 集成 ====================
 describe('AI 决策集成 - 乱击 customEvaluate（低风险无阈值）', () => {
-    it('3 敌人(1人1牌/2人空手) + 2同花色牌 → 净收益 3.85 > 0 → 入选', async () => {
+    it('3 敌人(1人1牌/2人空手) + 2同花色杀牌 → 净收益 4.45 > 0 → 入选', async () => {
         const player = makePlayer('p1', {
             faction: 'wei',
             skills: ['乱击'],
@@ -188,14 +188,15 @@ describe('AI 决策集成 - 乱击 customEvaluate（低风险无阈值）', () =
 
         expect(result).not.toBeNull();
         expect(result.skillId).toBe('luanji');
+        // P1-6 修复（2026-07-22）：消耗成本改为实际 keepFit（杀 keepFit=0.7×2=1.4），非固定 2.0
         // 概率估算：enemy1(1牌) P=0.15 → loss=0.15*1.0+0.85*2.0=1.85
         //          enemy2(0牌) P=0    → loss=2.0
         //          enemy3(0牌) P=0    → loss=2.0
-        // 净收益 = -2.0(自身消耗) + 1.85 + 2.0 + 2.0 = 3.85
-        expect(result.weight).toBeCloseTo(3.85, 5);
+        // 净收益 = -1.4(自身消耗2张杀 keepFit=0.7+0.7) + 1.85 + 2.0 + 2.0 = 4.45
+        expect(result.weight).toBeCloseTo(4.45, 5);
     });
 
-    it('2 敌人1牌 + 1 友军空手 → 净收益为负 → 被过滤', async () => {
+    it('2 敌人1牌 + 1 友军空手 + 2张低价值杀牌 → 净收益 0.3 > 0 → 入选', async () => {
         const player = makePlayer('p1', {
             faction: 'wei',
             skills: ['乱击'],
@@ -215,8 +216,12 @@ describe('AI 决策集成 - 乱击 customEvaluate（低风险无阈值）', () =
         const decider = new ActionDecisionEngine(engine);
         const result = await decider.selectBestSkill(player, {});
 
-        // 概率估算：-2.0(自身消耗) + 2*1.85(敌人1牌估算) - 2.0(友军空手失血) = -0.3 → customEvaluate 返回 0
-        expect(result).toBeNull();
+        // P1-6 修复（2026-07-22）：消耗2张杀（keepFit=0.7+0.7=1.4）比旧固定2.0便宜
+        // 概率估算：-1.4(自身消耗) + 2*1.85(敌人1牌估算) - 2.0(友军空手失血) = 0.3 → 正收益 → 入选
+        // 旧固定成本2.0时净收益=-0.3会被过滤，改为实际keepFit后低价值杀牌消耗成本更低
+        expect(result).not.toBeNull();
+        expect(result.skillId).toBe('luanji');
+        expect(result.weight).toBeCloseTo(0.3, 5);
     });
 });
 

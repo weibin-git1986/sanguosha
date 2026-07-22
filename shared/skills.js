@@ -99,7 +99,13 @@ const SKILL_DATABASE = {
         identityMultipliers: { lord: 1.0, loyalist: 1.0, rebel: 1.0, traitor: 1.0 },
         revealBehavior: 'prompt',
         description: '你可以将红色牌当【杀】使用或打出',
-        isLordSkill: false
+        isLordSkill: false,
+        // 转化牌技能主动发动协议（trigger 保持 cardConvert 不变，不影响被动响应路径）
+        activatable: true,
+        isConvert: true,
+        convertTo: 'sha',
+        convertFilter: 'red',
+        convertSourceLabel: '红色牌'
     },
     'paoxiao': {
         id: 'paoxiao',
@@ -137,7 +143,14 @@ const SKILL_DATABASE = {
         identityMultipliers: { lord: 1.0, loyalist: 1.0, rebel: 1.0, traitor: 1.0 },
         revealBehavior: 'prompt',
         description: '你可以将【杀】当【闪】，【闪】当【杀】使用或打出',
-        isLordSkill: false
+        isLordSkill: false,
+        // 转化牌技能主动发动协议
+        // 注：出牌阶段仅"闪→杀"可主动发动；"杀→闪"走被动响应路径（SkillManager.handleLongdan）
+        activatable: true,
+        isConvert: true,
+        convertTo: 'sha',
+        convertFilter: 'shan',
+        convertSourceLabel: '闪'
     },
     'jianxiong': {
         id: 'jianxiong',
@@ -612,7 +625,13 @@ const SKILL_DATABASE = {
         identityMultipliers: { lord: 1.0, loyalist: 1.1, rebel: 1.2, traitor: 1.1 },
         revealBehavior: 'prompt',
         description: '你可以将一张黑色牌当【过河拆桥】使用',
-        isLordSkill: false
+        isLordSkill: false,
+        // 转化牌技能主动发动协议
+        activatable: true,
+        isConvert: true,
+        convertTo: 'guohe',
+        convertFilter: 'black',
+        convertSourceLabel: '黑色牌'
     },
     'kurou': {
         id: 'kurou',
@@ -651,7 +670,16 @@ const SKILL_DATABASE = {
         identityMultipliers: { lord: 1.0, loyalist: 1.1, rebel: 1.2, traitor: 1.1 },
         revealBehavior: 'prompt',
         description: '出牌阶段，你可以将一张方块牌当【乐不思蜀】使用',
-        isLordSkill: false
+        isLordSkill: false,
+        // 转化牌技能协议
+        // activatable=false：国色支持装备区方块牌+谦逊目标过滤，走 case '国色' 特殊处理
+        //                    而非通用 activateConvertSkill（仅支持手牌）
+        // isConvert=true：仍标记为转化技，供 SkillRegistry 数据驱动路径识别
+        activatable: false,
+        isConvert: true,
+        convertTo: 'lebusishu',
+        convertFilter: 'diamond',
+        convertSourceLabel: '方块牌'
     },
     'liuli': {
         id: 'liuli',
@@ -708,7 +736,13 @@ const SKILL_DATABASE = {
         identityMultipliers: { lord: 1.0, loyalist: 1.4, rebel: 0.8, traitor: 1.0 },
         revealBehavior: 'prompt',
         description: '你的回合外，你可以将一张红色牌当【桃】使用',
-        isLordSkill: false
+        isLordSkill: false,
+        // 转化牌技能主动发动协议（急救是被动响应型转化：回合外将红色牌当桃）
+        activatable: false,
+        isConvert: true,
+        convertTo: 'tao',
+        convertFilter: 'red_non_tao',
+        convertSourceLabel: '红色牌（非桃）'
     },
     'leiji': {
         id: 'leiji',
@@ -784,7 +818,17 @@ const SKILL_DATABASE = {
         identityMultipliers: { lord: 1.0, loyalist: 1.0, rebel: 1.4, traitor: 1.0 },
         revealBehavior: 'prompt',
         description: '出牌阶段，你可以将两张花色相同的手牌当【万箭齐发】使用',
-        isLordSkill: false
+        isLordSkill: false,
+        // 转化牌技能协议（乱击是双牌转化：2 张同花色手牌当万箭齐发）
+        // activatable=false：乱击需要选 2 张同花色手牌，走 case '乱击' → activateLuanji 特殊处理
+        //                    而非通用 activateConvertSkill（仅支持单卡选择）
+        // isConvert=true：仍标记为转化技，供 SkillRegistry 数据驱动路径识别
+        activatable: false,
+        isConvert: true,
+        convertTo: 'wanjian',
+        convertFilter: 'same_suit_pair',
+        convertSourceLabel: '两张花色相同的手牌',
+        convertCardCount: 2
     },
     'beige': {
         id: 'beige',
@@ -917,7 +961,16 @@ const SKILL_DATABASE = {
         identityMultipliers: { lord: 1.0, loyalist: 1.0, rebel: 1.0, traitor: 1.0 },
         revealBehavior: 'prompt',
         description: '当你需要使用【酒】时，若你的武将牌正面朝上，你可以将武将牌翻面，视为使用一张【酒】；当你受到伤害后，若你的武将牌背面朝上，你可以将武将牌翻面',
-        isLordSkill: false
+        isLordSkill: false,
+        // 转化牌技能协议（酒诗是无源牌虚拟牌转化：翻面视为使用酒，不消耗手牌）
+        // activatable=false：酒诗不走通用 activateConvertSkill 流程（无源牌可选），
+        //                    走 continueActivateSkill 的 case '酒诗' → activateJiushi 特殊处理
+        // isConvert=true：仍标记为转化技，供 SkillRegistry 数据驱动路径识别
+        activatable: false,
+        isConvert: true,
+        convertTo: 'jiu',
+        convertFilter: 'unflipped',
+        convertSourceLabel: '武将牌正面朝上'
     },
     'tianyi': {
         id: 'tianyi',
@@ -983,7 +1036,7 @@ const SKILL_DATABASE = {
         type: SKILL_TYPES.ACTIVE,
         effectCategory: SKILL_EFFECT_CATEGORIES.DEBUFF_HP,
         targetType: SKILL_TARGET_TYPES.ENEMY,
-        trigger: 'beforeDamage',
+        trigger: 'beforeShaHit',
         needTarget: false,
         maxUses: null,
         limit: null,
@@ -1073,7 +1126,14 @@ const SKILL_DATABASE = {
         identityMultipliers: { lord: 1.0, loyalist: 1.1, rebel: 1.2, traitor: 1.0 },
         revealBehavior: 'prompt',
         description: '你可以将一张梅花手牌当【铁索连环】使用或重铸',
-        isLordSkill: false
+        isLordSkill: false,
+        // 转化牌技能主动发动协议（连环额外支持重铸）
+        activatable: true,
+        isConvert: true,
+        convertTo: 'tiesuo',
+        convertFilter: 'club',
+        convertSourceLabel: '梅花牌',
+        convertRecastable: true
     },
     'niepan': {
         id: 'niepan',

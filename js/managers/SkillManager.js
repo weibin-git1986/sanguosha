@@ -498,10 +498,9 @@ class SkillManager {
         }
         
         if (shouldReveal) {
-            const revealed = game.revealHeroBySlot(player.id, heroInfo.slot);
+            const revealed = await game.revealHeroBySlot(player.id, heroInfo.slot);
             if (revealed) {
-                // 等待登场动画播放完成
-                await Utils.delay((typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.PASSIVE_SKILL_DURATION) || 1500);
+                // 亮将动画已在 revealHeroBySlot 内 await 完成，无需额外 delay
                 return player.canUseSkill(skill);
             }
         }

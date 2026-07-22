@@ -1,0 +1,21 @@
+docs: MIGRATION_CLIENT_TODO.md 追加 P41 + P42 章节（2026-06-18）
+
+按用户硬约束"所有审核结果在 MIGRATION_CLIENT_TODO.md 追加记录"，追加两个批次的完整记录。
+
+P41（commit 68219ee）：
+- 41.1 客户端 isYesNoType 白名单 30→50 扩容
+- 41.2 客户端 NetworkGameMixin 新增 tianyi_target / jieyin_target cases
+- 41.3-41.5 服务端 GameEngine 多处 bug 修复（tiesuo 多目标 / requestPlayerChoice 2 参数 / takeCardFromXxx 重构）
+- 41.6 命名一致性（handleDyingAsync → rescueDyingAsync 等）
+- 41.7 测试基线 89/1846
+- 41.8 客户端待修点：P41 未解决的白名单硬编码（→ P42 解决）
+
+P42（commit 42c276d）：
+- 42.1 新增 shared/skill_response_helpers.js（双端共享 helper）
+- 42.2 客户端改造（GameResponseDialog / Game / index.html）
+- 42.3 P42c 修复（lianhuan / beige 从黑名单移除）
+- 42.4 新增 51 个单元测试
+- 42.5 测试基线 90/1897（+51）
+- 42.6 客户端无新待修点
+- 42.7 防错建议（已落实）
+- 42.8 关联

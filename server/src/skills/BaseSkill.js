@@ -11,7 +11,7 @@
  * 边界规则（参考 project_memory）：
  * - 简单 boolean/string/number → player.markers.技能名 = { field: value }（嵌套）
  * - 复杂 per-target/per-key Map → 技能类内部 this.xxx: Map<playerId, Map<targetId, X>>
- * - 跨玩家共享 Set → 保留在 GameEngine 顶层（engine.luoyiPlayers 等）
+ * - 跨玩家共享 Set → 保留在 GameEngine 顶层（如 shaCount/jiuUsedPlayers 等通用设施）
  *
  * 时点机制：
  * - 子类声明 triggers = ['canRespondShan', 'afterDamage', ...]
@@ -55,6 +55,7 @@ export { CLAMP_PRESETS };
 
 // ===== 加载 shared/card_keys.js（卡牌 key 常量，IIFE 格式）=====
 // 统一"杀"合集定义，避免 86+ 处硬编码 ['sha', 'huosha', 'leisha', 'bing_sha']
+// 统一"锦囊"合集定义，避免在 WeimuSkill/QicaiSkill 等多处硬编码锦囊 key 清单
 const __sharedCardKeys = __loadCardValuesData('../../../shared/card_keys.js');
 const SHA_KEYS = Object.freeze(__sharedCardKeys.SHA_KEYS || ['sha', 'huosha', 'leisha', 'bing_sha']);
 const SHA_KEYS_SET = __sharedCardKeys.SHA_KEYS_SET || new Set(SHA_KEYS);
@@ -63,8 +64,25 @@ const isShaCard = __sharedCardKeys.isShaCard || function (card) {
     const key = typeof card === 'string' ? card : card.key;
     return SHA_KEYS_SET.has(key);
 };
-// 导出供所有服务端模块复用（禁止再硬编码杀清单）
-export { SHA_KEYS, SHA_KEYS_SET, isShaCard };
+// 锦囊牌合集（普通锦囊 + 延时锦囊，共 15 种）— 修复 Bug 2 时提取到 shared 层
+const TRICK_KEYS = Object.freeze(__sharedCardKeys.TRICK_KEYS || []);
+const TRICK_KEYS_SET = __sharedCardKeys.TRICK_KEYS_SET || new Set(TRICK_KEYS);
+const isTrickCard = __sharedCardKeys.isTrickCard || function (card, cardKey) {
+    if (card?.type === 'trick' || card?.type === 'delayTrick') return true;
+    const key = cardKey || (card && card.key);
+    return key ? TRICK_KEYS_SET.has(key) : false;
+};
+// 红色牌判断（红桃/方块）— 修复 Bug 11 时提取到 shared 层
+// 供 DeathSystem（canSave 红色牌前置过滤）和 JijiuSkill（canConvert 转换条件）共用
+// P0-2 修复（2026-07-22）：兜底实现也移除 card.color 检查，只按花色判断（与 shared 层一致）
+const RED_SUITS = __sharedCardKeys.RED_SUITS || new Set(['heart', 'diamond']);
+const isRedCard = __sharedCardKeys.isRedCard || function (card) {
+    if (!card) return false;
+    const suit = typeof card.suit === 'object' ? card.suit?.name : card.suit;
+    return RED_SUITS.has(suit);
+};
+// 导出供所有服务端模块复用（禁止再硬编码杀/锦囊清单/红色花色判断）
+export { SHA_KEYS, SHA_KEYS_SET, isShaCard, TRICK_KEYS, TRICK_KEYS_SET, isTrickCard, RED_SUITS, isRedCard };
 
 // ===== 加载 shared/card_flow_reasons.js（卡牌流转 reason 分类，IIFE 格式）=====
 // 统一"弃置"vs"使用/转化"的 reason 语义判断，供落英等"弃置触发"类技能复用
@@ -627,11 +645,17 @@ export class BaseSkill {
             !p.isDead && p.id !== player.id && engine.isInAttackRange(player, p)
         );
         if (candidates.length === 0) return [];
+        // P0-2 修复（2026-07-22）：增加 isAlly 硬过滤，与 AIBrain.getValidShaTargets 对齐
+        //   根因：BaseSkill.getValidShaTargets 被丈八蛇矛/武圣/龙胆等技能共用，
+        //   原实现缺少阵营过滤，忠臣可能对主公出杀。
+        //   复用 BaseSkill.isAlly（包装 aiBrain.isTeammate），不硬编码身份判断。
+        const filtered = candidates.filter(p => !this.isAlly(player, p));
+        if (filtered.length === 0) return [];
         // 通过锁定技聚合接口过滤（空城/帷幕等）
         if (!registry || typeof registry.canBeTargetedByCard !== 'function') {
-            return candidates;
+            return filtered;
         }
-        return candidates.filter(p =>
+        return filtered.filter(p =>
             registry.canBeTargetedByCard(p, 'sha', null, { source: player, useCardType: 'basic' })
         );
     }
@@ -1471,6 +1495,35 @@ export class LockedSkill extends BaseSkill {
 
     aiShouldActivate(player, context, gameState) {
         return { activate: true, reason: 'locked' };
+    }
+
+    /**
+     * 锁定技日志统一入口（Bug 17 修复，2026-07-21）
+     *
+     * 设计目的：锁定技自动触发，应使用"生效"而非"发动"术语
+     *   - "发动"用于主动技（玩家主动选择释放，如急救/酒诗/苦肉等）
+     *   - "生效"用于锁定技（满足条件自动触发，如空城/帷幕/谦逊等）
+     *   - 官方规则对齐：锁定技术语规范
+     *
+     * 复用原则（硬性规则 5）：5 个锁定技（无双/空城/谦逊/帷幕/断肠）日志模式相同，
+     *   提取为公共辅助方法，避免各处重复 `${getPlayerLogName(owner)} 发动【XXX】` 字符串拼接
+     *
+     * 责权划分（硬性规则 3）：日志规范由锁定技基类统一管理，技能子类只提供效果描述
+     *
+     * @param {object} owner - 技能拥有者（玩家对象）
+     * @param {string} [effectDesc] - 效果描述（可空，如"不能成为黑色锦囊的目标"）
+     * @param {object} [extraMeta] - 额外的 log meta 字段（如 targetId 等）
+     */
+    logLockedSkillActivation(owner, effectDesc = '', extraMeta = {}) {
+        const e = this.engine;
+        if (!e || !owner) return;
+        const prefix = `${e.getPlayerLogName(owner)} 的【${this.name}】生效`;
+        const message = effectDesc ? `${prefix}，${effectDesc}` : prefix;
+        e.log(message, 'skill', {
+            playerId: owner.id,
+            skill: this.id,
+            ...extraMeta
+        });
     }
 }
 

@@ -45,6 +45,12 @@
         ? require('./chain_damage_evaluator.js')
         : (typeof window !== 'undefined' && window.CHAIN_DAMAGE_EVALUATOR) || {};
 
+    // B10 修复2/3（2026-07-22）：注入卡牌价值表，用于装备替换成本计算
+    // 复用 target_rules.js 同款注入模式（避免硬编码装备价值）
+    const __CARD_TABLE = (typeof window !== 'undefined' && window.CARD_TABLE)
+        || (typeof module !== 'undefined' && module.exports && require('./card_values.js').CARD_TABLE)
+        || {};
+
     /**
      * 统计场上横置角色按阵营分布（复用公共函数）
      * 友方横置包含使用者自身（自身横置时同样被属性杀传导）。
@@ -139,6 +145,23 @@
             modifier: () => ({ playBonus: -0.8, reason: 'jiu_full_hp_devalue' })
         },
 
+        // ===== 桃满血降权（与 jiu_full_hp_devalue 对称，修复 Bug 12 时新增）=====
+        // 官方规则：桃仅在 HP < maxHp 时可使用（满体力时无效果）
+        // 防御性双保险：
+        //   - 主拦截：GameEngine.canUseCard 通过 CARD_TABLE.tao.requiresHpLtMax 硬性拦截
+        //   - 辅助规则：本规则在 AI 评估阶段再次降权，确保即使拦截被绕过也不会选中满血用桃
+        //   - 规则对称：与 jiu_full_hp_devalue 保持配置对称（酒/桃同属回血类基本牌）
+        {
+            id: 'tao_full_hp_devalue',
+            cardKey: 'tao',
+            priority: 3,
+            condition: (gameState, owner, context) => {
+                if (!owner) return false;
+                return owner.hp >= owner.maxHp;
+            },
+            modifier: () => ({ playBonus: -2.0, reason: 'tao_full_hp_no_effect' })
+        },
+
         // ===== AOE 伤害类锦囊（考虑友军误伤）=====
         // 敌方低血目标多于友军低血目标时，AOE 伤害锦囊提权
         // 净收益 = 敌方低血(≤2)数 - 友军低血(≤2)数，>0 时按净收益提权
@@ -197,6 +220,25 @@
                 return owner.hp === 2;
             },
             modifier: () => ({ keepBonus: 1.0, reason: 'tao_low_hp_keep' })
+        },
+
+        // B20（2026-07-22）：低血量桃自补提权（playBonus）
+        // 原问题：低血量时仅有 keepBonus（留存），缺少 playBonus（使用）
+        //   → AI 在 hp=1-2 时可能留桃不用，错过自补时机
+        // 修复：hp≤2 且非满血时增加 playBonus，让 AI 更积极自补
+        //   hp=1 时 +2.0（紧急自补），hp=2 时 +1.0（适度自补）
+        {
+            id: 'tao_low_hp_self_heal',
+            cardKey: 'tao',
+            priority: 5,
+            condition: (gameState, owner, context) => {
+                if (!owner) return false;
+                return owner.hp <= 2 && owner.hp < owner.maxHp;
+            },
+            modifier: (gameState, owner) => {
+                const bonus = owner.hp <= 1 ? 2.0 : 1.0;
+                return { playBonus: bonus, reason: 'tao_low_hp_self_heal' };
+            }
         },
 
         // ===== 闪的留存价值（分档）=====
@@ -487,6 +529,135 @@
                 return allyChained >= enemyChained && allyChained > 0;
             },
             modifier: () => ({ playBonus: -0.8, reason: 'aoe_chain_risk' })
+        },
+
+        // ===== P0-3+P1-7 修复（2026-07-22）：AOE 友方击杀保护 =====
+        // 问题：主公使用 AOE 击杀忠臣（弃所有牌惩罚）、忠臣 AOE 伤主公、反贼 AOE 伤队友
+        // 根因：AOE 净收益评估累加正负值，当敌方收益 > 友方损失时仍会使用 AOE，即使可能击杀友方
+        // 修复策略：通过 CONTEXT_RULES 添加泛化的友方保护规则（不限于主公）
+        //   - 友方濒危（hp≤1）→ clampMax=BAN（AOE 1点伤害可能直接击杀）
+        //   - 友方低血（hp≤2）→ playBonus=-1.0（AOE 后友方进入危险血量）
+        // 复用：context.allies（由 AIBrain.getAllies 注入，不含自己），不硬编码身份
+        // 与 aoe_lord_safety_ban/devalue 的关系：新规则更泛化（保护所有友方），
+        //   现有规则仅保护主公（忠臣视角），两者方向一致可叠加
+        {
+            id: 'aoe_ally_critical_ban',
+            cardKey: '*',
+            priority: 10,
+            condition: (gameState, owner, context) => {
+                if (!owner || !context?.card) return false;
+                const cardKey = context.card.key;
+                // 仅 AOE 伤害类锦囊（南蛮入侵/万箭齐发）
+                if (cardKey !== 'nanman' && cardKey !== 'wanjian') return false;
+                const allies = context?.allies;
+                if (!allies || !Array.isArray(allies)) return false;
+                // 检查是否有友方（不含自己）hp ≤ 1，AOE 1点伤害可能直接击杀
+                return allies.some(a => !a.isDead && a.hp <= 1);
+            },
+            modifier: () => ({ clampMax: CLAMP_PRESETS.BAN, reason: 'aoe_ally_critical_ban' })
+        },
+        {
+            id: 'aoe_ally_low_hp_devalue',
+            cardKey: '*',
+            priority: 8,
+            condition: (gameState, owner, context) => {
+                if (!owner || !context?.card) return false;
+                const cardKey = context.card.key;
+                if (cardKey !== 'nanman' && cardKey !== 'wanjian') return false;
+                const allies = context?.allies;
+                if (!allies || !Array.isArray(allies)) return false;
+                // 检查是否有友方（不含自己）hp ≤ 2，AOE 后进入 1 血危险区
+                return allies.some(a => !a.isDead && a.hp <= 2);
+            },
+            modifier: () => ({ playBonus: -1.0, reason: 'aoe_ally_low_hp_devalue' })
+        },
+
+        // ===== B10 修复2（2026-07-22）：装备替换成本规则 =====
+        // 问题：原评估体系不考虑装备槽已占用的情况，AI 可能用差装备替换好装备
+        // 修复：当装备槽已占用时，新装备 playBonus 扣减旧装备的 effectValue（替换成本）
+        // 复用：__CARD_TABLE 查询旧装备价值，不硬编码装备价值数值
+        // 设计：仅在出牌场景生效（self_play），弃牌/留存场景不影响
+        {
+            id: 'equip_slot_occupied_penalty',
+            cardKey: '*',
+            priority: 7,
+            condition: (gameState, owner, context) => {
+                if (!owner || !context?.card) return false;
+                if (context.card.type !== 'equip') return false;
+                // 仅出牌场景生效
+                if (context?.scenario === 'self_discard' || context?.scenario === 'self_keep') return false;
+                const slot = context.card.subtype;
+                return slot && owner.equipments?.[slot]; // 槽位已占用才触发
+            },
+            modifier: (gameState, owner, context) => {
+                const slot = context.card.subtype;
+                const oldEquip = owner.equipments?.[slot];
+                if (!oldEquip) return {};
+                // 复用 __CARD_TABLE 查询旧装备价值（马匹按 subtype 查，与 BaseSkill.evaluateCardValue 一致）
+                const oldEntry = __CARD_TABLE[oldEquip.key] || __CARD_TABLE[oldEquip.subtype];
+                const oldValue = oldEntry?.effectValue || 1.5;
+                return { playBonus: -oldValue, reason: 'equip_slot_occupied_penalty' };
+            }
+        },
+
+        // ===== B10 修复3（2026-07-22）：3 条关键装备局势规则 =====
+
+        // 修复3-1：泛化武器无杀降权（参考 zhuge_no_sha_in_hand，扩展到所有武器）
+        // 问题：仅诸葛连弩有无杀降权规则，其他武器无此规则
+        // 修复：手牌无杀时，所有武器降权（但幅度小于连弩，因普通武器还有攻击距离价值）
+        {
+            id: 'weapon_no_sha_devalue',
+            cardKey: '*',
+            priority: 6,
+            condition: (gameState, owner, context) => {
+                if (!owner?.handCards || !context?.card) return false;
+                if (context.card.type !== 'equip' || context.card.subtype !== 'weapon') return false;
+                // 仅出牌场景生效
+                if (context?.scenario === 'self_discard' || context?.scenario === 'self_keep') return false;
+                // 诸葛连弩已有专用规则 zhuge_no_sha_in_hand，此处跳过避免叠加
+                if (context.card.key === 'zhuge') return false;
+                const hasSha = owner.handCards.some(c =>
+                    c.key === 'sha' || c.key === 'huosha' || c.key === 'leisha'
+                );
+                return !hasSha;
+            },
+            modifier: () => ({ playBonus: -0.8, reason: 'weapon_no_sha_devalue' })
+        },
+
+        // 修复3-2：低血量防具提权
+        // 问题：防具价值不随血量变化，低血时防具价值更高
+        // 修复：hp≤2 时装备防具 playBonus +1.0（低血时防具价值更高）
+        {
+            id: 'armor_low_hp_boost',
+            cardKey: '*',
+            priority: 5,
+            condition: (gameState, owner, context) => {
+                if (!owner || !context?.card) return false;
+                if (context.card.type !== 'equip' || context.card.subtype !== 'armor') return false;
+                // 仅出牌场景生效
+                if (context?.scenario === 'self_discard' || context?.scenario === 'self_keep') return false;
+                return owner.hp <= 2 && owner.hp < owner.maxHp;
+            },
+            modifier: () => ({ playBonus: 1.0, reason: 'armor_low_hp_boost' })
+        },
+
+        // 修复3-3：-1马无攻击目标时降权
+        // 问题：-1马价值不随攻击目标变化，无攻击意图时价值降低
+        // 修复：攻击距离内无敌人时，-1马降权（参考 zhuge_no_enemy_in_range 的 hasEnemyInEquipRange 注入）
+        {
+            id: 'horse_minus_no_enemy_in_range',
+            cardKey: '*',
+            priority: 5,
+            condition: (gameState, owner, context) => {
+                if (!owner || !context?.card) return false;
+                if (context.card.type !== 'equip' || context.card.subtype !== 'horseMinus') return false;
+                // 仅出牌场景生效
+                if (context?.scenario === 'self_discard' || context?.scenario === 'self_keep') return false;
+                // 复用 hasEnemyInEquipRange 注入字段（与 zhuge_no_enemy_in_range 一致）
+                if (context?.hasEnemyInEquipRange === undefined) return false;
+                return context.hasEnemyInEquipRange === false;
+            },
+            modifier: () => ({ playBonus: -1.0, reason: 'horse_minus_no_enemy_in_range' })
         }
     ];
 

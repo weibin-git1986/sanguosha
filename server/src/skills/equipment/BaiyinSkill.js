@@ -2,7 +2,7 @@
  * BaiyinSkill - 白银狮子（防具装备技能）
  *
  * 技能描述：
- * 1. 装备后，每次受到伤害时若伤害 > 1，则伤害 -1。
+ * 1. 装备后，每次受到的伤害至多为 1 点。
  * 2. 失去该装备时若未满血则回复 1 点体力。
  *
  * 技能类型：装备技能（被动）
@@ -10,10 +10,12 @@
  * - onReceivingDamage（受到伤害时，减伤 1）
  * - afterEquipLost（装备被丢失后时点，回血 1）
  *
- * 设计说明（P1 装备技能类化迁移 + 2026-07-15 减伤效果补全）：
+ * 设计说明（P1 装备技能类化迁移 + 2026-07-15 减伤效果补全 + 2026-07-22 规则对齐）：
  * - 减伤效果原先缺失（BaiyinSkill 未重写任何减伤钩子），现已通过 onReceivingDamage 时点补全
  * - 与藤甲（TengjiaSkill）保持一致，均走 onReceivingDamage 时点修改 ctx.amount
  * - 青釭剑无视防具：通过 e.ignoreArmorInDamage.has(source.id) 检查
+ * - 2026-07-22 规则对齐：官方规则"每次受到的伤害至多为1点"，原实现"减1"不符合规则，
+ *   现改为 cap at 1（ctx.amount = 1）
  *
  * AI 决策：装备技能，自动触发，无需 aiShouldActivate
  */
@@ -41,14 +43,14 @@ export class BaiyinSkill extends EquipmentSkill {
     }
 
     /**
-     * onReceivingDamage 时点（伤害结算路径）：装备白银狮子 → 伤害 > 1 时减 1
+     * onReceivingDamage 时点（伤害结算路径）：装备白银狮子 → 伤害至多为 1 点
      * @param {object} ctx - onReceivingDamage 上下文
      *   关键字段：target, source, amount, type, card
      * @param {Player} player - 白银狮子装备者（受到伤害的目标）
      *
-     * 官方规则（用户确认 2026-07-15）：
-     * - 伤害 > 1 时，伤害 -1（不是"减到1"，是"减1"）
-     * - 伤害 = 1 时不减
+     * 官方规则（2026-07-22 规则对齐）：
+     * - 每次受到的伤害至多为 1 点（cap at 1，不是"减1"）
+     * - 伤害 ≤ 1 时不处理
      *
      * 青釭剑无视防具：
      * - ignoreArmorInDamage 含 source.id 时跳过（与 TengjiaSkill 保持一致）
@@ -57,7 +59,7 @@ export class BaiyinSkill extends EquipmentSkill {
         if (!ctx || !player || player.isDead) return;
         // 仅对白银狮子装备者受到伤害时生效
         if (ctx.target !== player) return;
-        // 官方规则：伤害 > 1 时才减 1
+        // 官方规则：伤害至多为 1 点，伤害 ≤ 1 时不处理
         if (ctx.amount <= 1) return;
 
         const e = this.engine;
@@ -66,7 +68,7 @@ export class BaiyinSkill extends EquipmentSkill {
         if (e.ignoreArmorInDamage?.has(ctx.source?.id)) return;
 
         const originalAmount = ctx.amount;
-        ctx.amount -= 1;
+        ctx.amount = 1;
         e.emit('equip_effect', {
             playerId: player.id,
             equip: '白银狮子',
@@ -118,5 +120,5 @@ export const BAIYIN_META = {
     targetType: null,
     triggers: ['onReceivingDamage', 'afterEquipLost'],
     revealBehavior: 'auto',
-    description: '装备后，每次受到伤害时若伤害 > 1 则伤害 -1；失去该装备时若未满血则回复 1 点体力。'
+    description: '装备后，每次受到的伤害至多为 1 点；失去该装备时若未满血则回复 1 点体力。'
 };

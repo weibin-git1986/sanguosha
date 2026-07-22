@@ -59,6 +59,8 @@ function makeEngine({
         phase: 'play',
         shaCount: new Map(players.map(p => [p.id, 0])),
         jiuUsedPlayers: new Map(),
+        // Bug 3 修复：jiuBuffPlayers 表示"酒 buff 待消耗"，与 jiuUsedPlayers 限次标记分离
+        jiuBuffPlayers: new Map(),
         jiuBuffMap: new Map(),
         ignoreArmorInDamage: new Set(),
         emit: (event, data) => emitted.push({ event, data }),
@@ -840,8 +842,8 @@ describe('ShaUseSystem', () => {
             const attacker = makePlayer({ id: 'a1', name: 'A' });
             const target = makePlayer({ id: 't1', name: 'T' });
             const { gameEngine, damageCalls } = makeEngine({ players: [attacker, target] });
-            // 设置酒 buff
-            gameEngine.jiuUsedPlayers.set(attacker.id, true);
+            // 设置酒 buff（Bug 3 修复：jiuBuffPlayers 表示"酒 buff 待消耗"，与 jiuUsedPlayers 限次标记分离）
+            gameEngine.jiuBuffPlayers.set(attacker.id, true);
             const shaUseSystem = new ShaUseSystem(gameEngine);
             gameEngine.registerTimingHandler('beforeShaResolve', (ctx) => shaUseSystem.handleTimingBeforeShaResolve(ctx));
             gameEngine.registerTimingHandler('afterShaDodged', (ctx) => shaUseSystem.handleTimingAfterShaDodged(ctx));

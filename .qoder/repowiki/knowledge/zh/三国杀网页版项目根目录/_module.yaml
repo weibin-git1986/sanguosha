@@ -1,0 +1,45 @@
+schema_version: 1
+module_path: ""
+title: 三国杀网页版项目根目录
+scope:
+    - index.html
+    - .gitignore
+    - package-lock.json
+    - start-server.bat
+    - start-server.ps1
+    - 启动服务器.bat
+    - 启动服务器 （不重启）.bat
+    - 启动卡牌价值编辑器.bat
+    - 启动卡牌价值编辑器.vbs
+    - overview.md
+    - SPEC.md
+    - DEVELOPMENT_GUIDELINES.md
+    - BUGFIX_REPORT_HAND_AREA_MODE.md
+    - CONVERT_SKILL_ACTIVATABLE_REPORT.md
+    - CREATE_ROOM_FIX_SUMMARY.md
+    - LOG_ISSUES_TODO.md
+    - __diff_skill_db.js
+    - __diff_skill_responses.js
+    - __list_ask_skill_use.js
+    - __list_response_required.js
+    - __list_response_types.js
+    - __list_show_dialog.js
+    - __list_skill_ids.js
+    - __list_skills_step.js
+    - __list_title.js
+    - __p29a_commit.py
+    - __p35_commit_msg.txt
+    - __p35c_commit_msg.txt
+    - __p36_commit_msg.txt
+    - __p41_commit_msg.txt
+    - __p42_commit_msg.txt
+    - __p42_docs_commit_msg.txt
+    - e2e_40game_result.txt
+    - e2e_result.txt
+    - test_result.txt
+    - test_result_4.txt
+    - test_voice.py
+    - 三国杀官方牌堆完整数据.md
+source_files: []
+depends_on: []
+related_to: []

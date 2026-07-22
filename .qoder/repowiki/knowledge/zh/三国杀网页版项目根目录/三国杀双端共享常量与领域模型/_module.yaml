@@ -1,0 +1,8 @@
+schema_version: 1
+module_path: shared
+title: 三国杀双端共享常量与领域模型
+scope:
+    - shared/
+source_files: []
+depends_on: []
+related_to: []

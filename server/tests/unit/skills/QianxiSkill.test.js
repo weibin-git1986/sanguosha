@@ -3,7 +3,7 @@
  *
  * 测试 QianxiSkill（潜袭）的完整功能：
  * 1. 构造与元数据
- * 2. onBeforeDamage 时点逻辑
+ * 2. onBeforeShaHit 时点逻辑
  *    - 触发条件（距离 1 + 有潜袭）
  *    - 询问发动
  *    - 判定：红桃 → 不触发
@@ -11,7 +11,11 @@
  *    - maxHp 最低 1 保护
  * 3. AI 决策
  * 4. 与 SkillRegistry 集成
- * 5. 端到端：通过 beforeDamage 时点触发
+ * 5. 端到端：通过 beforeShaHit 时点触发
+ *
+ * 2026-07-20 修复：触发时点从 beforeDamage 迁移到 beforeShaHit（与寒冰剑对齐）
+ *   - ctx 字段从 { target, source } 变为 { attacker, target }
+ *   - 防伤标志从 ctx.skipDamage（被 DamageSystem 忽略）变为 ctx.skipDamage（被 ShaUseSystem 正确识别）
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -71,97 +75,97 @@ function makeEngine(opts = {}) {
 
 // ==================== 1. 构造与元数据 ====================
 describe('QianxiSkill - 构造与元数据', () => {
-    it('元数据应正确（beforeDamage 时点）', () => {
+    it('元数据应正确（beforeShaHit 时点）', () => {
         expect(QIANXI_META.id).toBe('qianxi');
         expect(QIANXI_META.name).toBe('潜袭');
         expect(QIANXI_META.source).toBe(SKILL_SOURCES.HERO);
         expect(QIANXI_META.type).toBe('active');
-        expect(QIANXI_META.triggers).toEqual(['beforeDamage']);
+        expect(QIANXI_META.triggers).toEqual(['beforeShaHit']);
         expect(QIANXI_META.revealBehavior).toBe('prompt');
     });
 
-    it('应继承 ActiveSkill，triggers 包含 beforeDamage', () => {
+    it('应继承 ActiveSkill，triggers 包含 beforeShaHit', () => {
         const e = makeEngine();
         const skill = new QianxiSkill(QIANXI_META, e);
         expect(skill.id).toBe('qianxi');
         expect(skill.name).toBe('潜袭');
-        expect(skill.triggers).toEqual(['beforeDamage']);
+        expect(skill.triggers).toEqual(['beforeShaHit']);
     });
 
-    it('应注册到 beforeDamage 时点', () => {
+    it('应注册到 beforeShaHit 时点', () => {
         const e = makeEngine();
         e.skillRegistry.attachToPlayer(makePlayer('p1', { skills: ['潜袭'] }), ['qianxi']);
-        expect(e.skillRegistry.getSubscribedSkillIds('beforeDamage')).toContain('qianxi');
+        expect(e.skillRegistry.getSubscribedSkillIds('beforeShaHit')).toContain('qianxi');
     });
 });
 
-// ==================== 2. onBeforeDamage 触发条件 ====================
-describe('QianxiSkill - onBeforeDamage 触发条件', () => {
-    let e, source, target;
+// ==================== 2. onBeforeShaHit 触发条件 ====================
+describe('QianxiSkill - onBeforeShaHit 触发条件', () => {
+    let e, attacker, target;
     beforeEach(() => {
-        source = makePlayer('p1', { name: '马岱' });
+        attacker = makePlayer('p1', { name: '马岱' });
         target = makePlayer('p2', { name: '对手' });
-        e = makeEngine({ players: [source, target] });
+        e = makeEngine({ players: [attacker, target] });
     });
 
-    it('source 死亡 → 跳过', async () => {
-        source.isDead = true;
-        await new QianxiSkill(QIANXI_META, e).onBeforeDamage({ target, source }, source);
+    it('attacker 死亡 → 跳过', async () => {
+        attacker.isDead = true;
+        await new QianxiSkill(QIANXI_META, e).onBeforeShaHit({ attacker, target }, attacker);
         expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('target 死亡 → 跳过', async () => {
         target.isDead = true;
-        await new QianxiSkill(QIANXI_META, e).onBeforeDamage({ target, source }, source);
+        await new QianxiSkill(QIANXI_META, e).onBeforeShaHit({ attacker, target }, attacker);
         expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('target 缺失 → 跳过', async () => {
-        await new QianxiSkill(QIANXI_META, e).onBeforeDamage({ source }, source);
+        await new QianxiSkill(QIANXI_META, e).onBeforeShaHit({ attacker }, attacker);
         expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('距离 !== 1 → 跳过', async () => {
         e.calculateDistance = vi.fn(() => 2);
-        await new QianxiSkill(QIANXI_META, e).onBeforeDamage({ target, source }, source);
+        await new QianxiSkill(QIANXI_META, e).onBeforeShaHit({ attacker, target }, attacker);
         expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('距离 === 1 + 都存活 → 询问发动', async () => {
         e.calculateDistance = vi.fn(() => 1);
-        await new QianxiSkill(QIANXI_META, e).onBeforeDamage({ target, source }, source);
+        await new QianxiSkill(QIANXI_META, e).onBeforeShaHit({ attacker, target }, attacker);
         expect(e.askSkillUse).toHaveBeenCalled();
     });
 });
 
-// ==================== 3. onBeforeDamage 发动 + 判定结果 ====================
-describe('QianxiSkill - onBeforeDamage 发动 + 判定结果', () => {
-    let e, source, target;
+// ==================== 3. onBeforeShaHit 发动 + 判定结果 ====================
+describe('QianxiSkill - onBeforeShaHit 发动 + 判定结果', () => {
+    let e, attacker, target;
     beforeEach(() => {
-        source = makePlayer('p1', { name: '马岱' });
+        attacker = makePlayer('p1', { name: '马岱' });
         target = makePlayer('p2', { name: '对手', hp: 3, maxHp: 4 });
-        e = makeEngine({ players: [source, target] });
+        e = makeEngine({ players: [attacker, target] });
         e.calculateDistance = vi.fn(() => 1);
     });
 
     it('玩家取消发动 → 不调 performJudge', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(false);
-        await new QianxiSkill(QIANXI_META, e).onBeforeDamage({ target, source }, source);
+        await new QianxiSkill(QIANXI_META, e).onBeforeShaHit({ attacker, target }, attacker);
         expect(e.performJudge).not.toHaveBeenCalled();
     });
 
     it('判定红桃 → 效果不触发，不减 maxHp，不设 skipDamage', async () => {
         e.performJudge = vi.fn().mockResolvedValue(makeCard({ suit: 'heart' }));
-        const ctx = { target, source, skipDamage: false };
-        await new QianxiSkill(QIANXI_META, e).onBeforeDamage(ctx, source);
+        const ctx = { attacker, target, skipDamage: false };
+        await new QianxiSkill(QIANXI_META, e).onBeforeShaHit(ctx, attacker);
         expect(target.maxHp).toBe(4);
         expect(ctx.skipDamage).toBe(false);
     });
 
     it('判定非红桃 → 减 1 maxHp + 设 ctx.skipDamage=true', async () => {
         e.performJudge = vi.fn().mockResolvedValue(makeCard({ suit: 'spade' }));
-        const ctx = { target, source, skipDamage: false };
-        await new QianxiSkill(QIANXI_META, e).onBeforeDamage(ctx, source);
+        const ctx = { attacker, target, skipDamage: false };
+        await new QianxiSkill(QIANXI_META, e).onBeforeShaHit(ctx, attacker);
         expect(target.maxHp).toBe(3);
         expect(ctx.skipDamage).toBe(true);
         expect(e.emit).toHaveBeenCalledWith('max_hp_change', expect.objectContaining({ reason: 'qianxi' }));
@@ -170,8 +174,8 @@ describe('QianxiSkill - onBeforeDamage 发动 + 判定结果', () => {
     it('maxHp 最低 1 保护', async () => {
         target.maxHp = 1;
         e.performJudge = vi.fn().mockResolvedValue(makeCard({ suit: 'spade' }));
-        const ctx = { target, source, skipDamage: false };
-        await new QianxiSkill(QIANXI_META, e).onBeforeDamage(ctx, source);
+        const ctx = { attacker, target, skipDamage: false };
+        await new QianxiSkill(QIANXI_META, e).onBeforeShaHit(ctx, attacker);
         expect(target.maxHp).toBe(1);
         expect(ctx.skipDamage).toBe(true);
     });
@@ -180,16 +184,16 @@ describe('QianxiSkill - onBeforeDamage 发动 + 判定结果', () => {
         target.maxHp = 4;
         target.hp = 4;
         e.performJudge = vi.fn().mockResolvedValue(makeCard({ suit: 'spade' }));
-        const ctx = { target, source, skipDamage: false };
-        await new QianxiSkill(QIANXI_META, e).onBeforeDamage(ctx, source);
+        const ctx = { attacker, target, skipDamage: false };
+        await new QianxiSkill(QIANXI_META, e).onBeforeShaHit(ctx, attacker);
         expect(target.maxHp).toBe(3);
         expect(target.hp).toBe(3);
     });
 
     it('判定 suit 为对象 {name:"heart"} → 识别为红桃', async () => {
         e.performJudge = vi.fn().mockResolvedValue(makeCard({ suit: { name: 'heart' } }));
-        const ctx = { target, source, skipDamage: false };
-        await new QianxiSkill(QIANXI_META, e).onBeforeDamage(ctx, source);
+        const ctx = { attacker, target, skipDamage: false };
+        await new QianxiSkill(QIANXI_META, e).onBeforeShaHit(ctx, attacker);
         expect(target.maxHp).toBe(4);
         expect(ctx.skipDamage).toBe(false);
     });
@@ -197,51 +201,51 @@ describe('QianxiSkill - onBeforeDamage 发动 + 判定结果', () => {
 
 // ==================== 4. AI 决策 ====================
 describe('QianxiSkill - AI 决策', () => {
-    let e, source, target;
+    let e, attacker, target;
     beforeEach(() => {
-        source = makePlayer('p1', { name: '马岱' });
+        attacker = makePlayer('p1', { name: '马岱' });
         target = makePlayer('p2', { name: '对手' });
-        e = makeEngine({ players: [source, target] });
+        e = makeEngine({ players: [attacker, target] });
     });
 
     it('无 target → 不发动', () => {
-        const result = new QianxiSkill(QIANXI_META, e).aiShouldActivate(source, {});
+        const result = new QianxiSkill(QIANXI_META, e).aiShouldActivate(attacker, {});
         expect(result.activate).toBe(false);
         expect(result.reason).toBe('no_target');
     });
 
     it('target.maxHp <= 1 → 不发动', () => {
         target.maxHp = 1;
-        const result = new QianxiSkill(QIANXI_META, e).aiShouldActivate(source, { target });
+        const result = new QianxiSkill(QIANXI_META, e).aiShouldActivate(attacker, { target });
         expect(result.activate).toBe(false);
         expect(result.reason).toBe('target_already_min_hp');
     });
 
     it('target.maxHp > 2 → 发动', () => {
         target.maxHp = 4;
-        const result = new QianxiSkill(QIANXI_META, e).aiShouldActivate(source, { target });
+        const result = new QianxiSkill(QIANXI_META, e).aiShouldActivate(attacker, { target });
         expect(result.activate).toBe(true);
         expect(result.reason).toBe('high_max_hp_target');
     });
 
     it('target.maxHp === 2 → 按概率', () => {
         target.maxHp = 2;
-        const result = new QianxiSkill(QIANXI_META, e).aiShouldActivate(source, { target });
+        const result = new QianxiSkill(QIANXI_META, e).aiShouldActivate(attacker, { target });
         expect(['medium_max_hp_target']).toContain(result.reason);
     });
 });
 
 // ==================== 5. SkillRegistry 集成 ====================
 describe('QianxiSkill - SkillRegistry 集成', () => {
-    it('通过 dispatchTiming("beforeDamage") 触发', async () => {
-        const source = makePlayer('p1', { name: '马岱' });
+    it('通过 dispatchTiming("beforeShaHit") 触发', async () => {
+        const attacker = makePlayer('p1', { name: '马岱' });
         const target = makePlayer('p2', { name: '对手' });
-        const e = makeEngine({ players: [source, target] });
+        const e = makeEngine({ players: [attacker, target] });
         e.skillMigration.qianxi = true;
-        e.skillRegistry.attachToPlayer(source, ['qianxi']);
+        e.skillRegistry.attachToPlayer(attacker, ['qianxi']);
         e.calculateDistance = vi.fn(() => 1);
         e.askSkillUse = vi.fn().mockResolvedValue(false);
-        await e.skillRegistry.dispatchTiming('beforeDamage', { target, source, skipDamage: false }, source);
+        await e.skillRegistry.dispatchTiming('beforeShaHit', { attacker, target, skipDamage: false }, attacker);
         expect(e.askSkillUse).toHaveBeenCalled();
     });
 });

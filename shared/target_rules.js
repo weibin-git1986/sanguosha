@@ -87,17 +87,16 @@
         return target?.equipments?.armor?.key === armorKey;
     }
 
-    // 判断使用者是否装备了无视防具的武器（青钢剑等）
-    // 复用通用"无视防具"标志：ctx.ignoreArmor 已在 ShaUseSystem/QinggangSkill 中设置
-    // 同时兼容硬装备检查作为兜底
-    const IGNORE_ARMOR_WEAPON_KEYS = ['qinggang'];
+    // B10 修复4（2026-07-22）：判断使用者是否无视防具（统一标志检查）
+    // 原实现：硬编码 IGNORE_ARMOR_WEAPON_KEYS = ['qinggang']，违反"不硬编码"规则
+    // 修复：只检查通用标志 context.ignoreArmor
+    //   用户硬约束：ignoreArmor 是玩家身上的标志，所有无视防具的技能（天义/青钢剑等）
+    //   最终都要落实到 context.ignoreArmor 这个标志来才能生效
+    //   评估阶段：ActionDecisionEngine 通过 getMultiTargetConfig 收集 modifier 中的
+    //   ignoreArmor（天义/青钢剑通过 onSelectTargets_Filter 注入），设置到 context
+    //   运行时：ShaUseSystem/QinggangSkill 通过 onBeforeShaResolve 设置 ctx.ignoreArmor
     function ownerIgnoresArmor(context) {
-        const owner = context?.owner;
-        if (!owner) return false;
-        if (context?.ignoreArmor === true) return true;
-        const weaponKey = owner.equipments?.weapon?.key;
-        if (weaponKey && IGNORE_ARMOR_WEAPON_KEYS.includes(weaponKey)) return true;
-        return false;
+        return context?.ignoreArmor === true;
     }
 
     // 判断卡牌是否为黑色（spade/club）
@@ -719,13 +718,83 @@
                 return owner.hp <= 1;
             },
             modifier: () => ({ playBonus: 15.0, reason: 'taoyuan_traitor_self_critical' })
+        },
+
+        // ============================================
+        // ===== 阵营保护规则（B03/B04/B09，2026-07-22）=====
+        // ============================================
+        // 用户需求：避免 AI 用攻击性卡牌误伤队友 + 避免铁索连环连接竖置队友
+        // 设计原则：通过 clampMax=BAN（0.1）钳制目标价值，使 AI 几乎不会选择盟友作为攻击目标
+        // 复用已有基础设施：__CARD_TABLE（卡牌属性表）、isAlly（阵营判定）、isDelayTrickCard（延时锦囊判定）
+
+        // 规则 1：直接攻击类卡牌禁盟友
+        // 覆盖范围：杀类(sha/huosha/leisha)、决斗(juedou)、火攻(huogong)、借刀杀人(jiedao)
+        //   — 这些卡牌 effectType='debuff' 且无 isAoe/isDelayTrick/filterSide='any' 标记
+        // 排除范围：
+        //   - AOE（nanman/wanjian）：已有 nanman/wanjian_target_low_hp_ally 降权规则
+        //   - 延时锦囊（lebusishu/bingliang/shandian）：可对敌人使用，不应禁盟友（内奸场景）
+        //   - 铁索连环（tiesuo）：filterSide='any'，有单独的 tiesuo_ban_vertical_ally 规则
+        //   - 顺手牵羊(shunshou)/过河拆桥(guohe)：可拆盟友判定区负面锦囊，已有 _target_ally_judge 正向规则
+        // 自身也包括在盟友内（isAlly 对 owner.id===target.id 返回 true），禁自己攻击自己
+        {
+            id: 'direct_attack_ban_ally',
+            cardKey: '*',
+            priority: 10,
+            condition: (target, gameState, context) => {
+                if (!isAlly(context?.owner, target, gameState?.players)) return false;
+                const card = context?.card;
+                if (!card) return false;
+                const entry = __CARD_TABLE[card.key];
+                if (!entry || entry.effectType !== 'debuff') return false;
+                if (entry.isAoe) return false;
+                if (isDelayTrickCard(card)) return false;
+                if (entry.filterSide === 'any') return false;
+                // 顺手牵羊/过河拆桥可拆盟友判定区负面锦囊（已有正向规则 _target_ally_judge）
+                if (card.key === 'shunshou' || card.key === 'guohe') return false;
+                return true;
+            },
+            modifier: () => ({ filter: true, clampMax: CLAMP_PRESETS.BAN, reason: 'direct_attack_ban_ally' })
+        },
+
+        // 规则 2：铁索连环禁竖置盟友
+        // 官方规则：铁索连环可横置/解除横置目标。对竖置盟友使用 = 横置盟友（负面，使其受传导伤害）
+        // 对横置盟友使用 = 解除横置（正面，已有 tiesuo_target_chained_ally playBonus:1.2 提权）
+        // 本规则仅禁"竖置盟友"（target.chained===false），不影响"横置盟友"解除操作
+        {
+            id: 'tiesuo_ban_vertical_ally',
+            cardKey: 'tiesuo',
+            priority: 10,
+            condition: (target, gameState, context) => {
+                if (!isAlly(context?.owner, target, gameState?.players)) return false;
+                return target && target.chained === false;
+            },
+            modifier: () => ({ filter: true, clampMax: CLAMP_PRESETS.BAN, reason: 'tiesuo_ban_vertical_ally' })
         }
     ];
 
+    // ===== 公共辅助函数：硬过滤判定 =====
+    // 检查目标是否被任何 target_rule 标记为 filter:true（硬过滤）
+    // 与 clampMax 软钳制不同，filter:true 表示目标完全不合法，应在候选收集阶段直接排除
+    // 复用场景：ActionDecisionEngine._getValidCardTargets 候选过滤、BaseSkill 目标选择等
+    function isTargetHardBanned(owner, target, card, players) {
+        if (!owner || !target || !card) return false;
+        const gameState = { players: players || [] };
+        const context = { owner, card };
+        for (const rule of TARGET_RULES) {
+            if (rule.cardKey !== '*' && rule.cardKey !== card.key) continue;
+            if (rule.condition && rule.condition(target, gameState, context)) {
+                const mod = rule.modifier ? rule.modifier(target, gameState, context) : {};
+                if (mod.filter === true) return true;
+            }
+        }
+        return false;
+    }
+
     if (typeof module !== 'undefined' && module.exports) {
-        module.exports = { TARGET_RULES, CLAMP_PRESETS };
+        module.exports = { TARGET_RULES, CLAMP_PRESETS, isTargetHardBanned };
     } else {
         window.TARGET_RULES = TARGET_RULES;
         window.CLAMP_PRESETS = CLAMP_PRESETS;
+        window.isTargetHardBanned = isTargetHardBanned;
     }
 })();

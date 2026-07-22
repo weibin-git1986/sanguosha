@@ -68,7 +68,14 @@ function buildServerHeroes() {
                     type: skillData.type,
                     isLordSkill: skillData.isLordSkill || false,
                     limit: skillData.limit || skillData.maxUses || null,
-                    revealBehavior: skillData.revealBehavior || 'prompt'
+                    revealBehavior: skillData.revealBehavior || 'prompt',
+                    // 转化牌技能主动发动相关字段（与客户端 js/config/heroes.js 同步）
+                    activatable: skillData.activatable || false,
+                    isConvert: skillData.isConvert || false,
+                    convertTo: skillData.convertTo || null,
+                    convertFilter: skillData.convertFilter || null,
+                    convertSourceLabel: skillData.convertSourceLabel || null,
+                    convertRecastable: skillData.convertRecastable || false
                 };
             }).filter(s => s !== null)
         };

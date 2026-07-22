@@ -94,7 +94,128 @@ function makeEngine(opts = {}) {
             const slot = Object.entries(player.equipments || {}).find(([_, v]) => v && v.id === card.id)?.[0];
             if (slot && player.equipments[slot]) player.equipments[slot] = null;
         }),
-        triggerTiming: vi.fn().mockResolvedValue(undefined)
+        triggerTiming: vi.fn().mockResolvedValue(undefined),
+        // 修复（2026-07-21 B3）：GuoseSkill.onActivateSkill 改为走 useCard 统一入口
+        //   原实现：手牌走 useCard，装备区走独立处理（discardEquip + 构造虚拟牌 + executeDelayTrick）
+        //   修复后：两路径统一走 useCard，通过 fromEquip 标志区分消耗方式
+        //   useCard mock 模拟真实 useCard 关键行为：
+        //     - 转化分支 emit 'skill_activated'（与真实 useCard 行 1714 一致，不 emit 'card_conversion'）
+        //     - 设置 card.isConvertedCard/convertedBy/effectiveName（不修改 card.key/card.name，与真实 useCard 一致）
+        //     - 消耗源牌（手牌走 discardCard，装备走 discardEquip，reason='use'）
+        //     - emit 'card_played'
+        //     - 执行效果：lebusishu → 放判定区（与 DelayTrickSystem.executeDelayTrick B0 修复一致，
+        //       push 时以 cardKey 为准构造判定区牌，覆盖源牌 key）
+        //     - 触发 beforeUseCard/afterUseCard 时点
+        useCard: opts.useCard || vi.fn().mockImplementation(async (playerId, cardId, targetIds = [], options = {}) => {
+            const player = e.players.find(p => p.id === playerId);
+            if (!player) return { success: false, error: '玩家不存在' };
+
+            const fromEquip = options.fromEquip === true;
+            let card;
+            if (options.virtualCard) {
+                card = options.virtualCard;
+            } else if (fromEquip) {
+                card = Object.values(player.equipments || {}).find(c => c && c.id === cardId);
+            } else {
+                card = (player.handCards || []).find(c => c.id === cardId);
+            }
+            if (!card) return { success: false, error: '卡牌不存在' };
+
+            const useAs = options.useAs || null;
+            const convertedBy = options.convertedBy || null;
+            let cardKey = useAs || card.key;
+
+            // 转化分支：emit 'skill_activated'（与真实 useCard 行 1714 一致，不 emit 'card_conversion'）
+            // 设置转化标记（不修改 card.key/card.name，与真实 useCard 一致）
+            if (useAs && useAs !== card.key) {
+                cardKey = useAs;
+                card.isConvertedCard = true;
+                card.convertedBy = convertedBy;
+                card.effectiveName = '乐不思蜀';
+                // 转化日志（与真实 useCard 行 1708 一致）
+                e.log(`${e.getPlayerLogName(player)} 发动【${convertedBy}】，将${card.name || card.key}当【乐不思蜀】使用`, 'skill', {
+                    playerId,
+                    skillId: convertedBy,
+                    originalCardKey: card.key,
+                    useAs: useAs
+                });
+                e.emit('skill_activated', {
+                    playerId,
+                    skillId: convertedBy,
+                    skillName: convertedBy,
+                    cardId: card.id,
+                    originalCardKey: card.key,
+                    useAs: useAs,
+                    targets: targetIds
+                });
+            }
+
+            // 触发 beforeUseCard 时点
+            if (e.triggerTiming) {
+                await e.triggerTiming('beforeUseCard', { player, card, targets: [], useAs, convertedBy, cardKey });
+            }
+
+            // 消耗源牌（手牌走 discardCard，装备走 discardEquip，reason='use'，与真实 useCard 行 1774-1778 一致）
+            if (!options.virtualCard && !fromEquip) {
+                await e.discardCard(player, card, { reason: 'use', destination: 'discard' });
+            } else if (fromEquip) {
+                await e.discardEquip(player, card, 'use');
+            }
+
+            // emit 'card_played'
+            e.emit('card_played', {
+                playerId,
+                cardId,
+                card: card.toJSON ? card.toJSON() : card,
+                targets: targetIds,
+                useAs: useAs,
+                convertedBy: convertedBy
+            });
+
+            // 执行卡牌效果：lebusishu → 放判定区（与 DelayTrickSystem.executeDelayTrick B0 修复一致）
+            if (cardKey === 'lebusishu') {
+                const target = e.players.find(p => p.id === targetIds[0]);
+                if (target) {
+                    // 同步 target.judgeCards 与 e.judgeCards（兼容测试直接设置 target.judgeCards 的场景）
+                    let existingList = e.judgeCards.get(target.id);
+                    if (!existingList) {
+                        existingList = target.judgeCards ? [...target.judgeCards] : [];
+                        e.judgeCards.set(target.id, existingList);
+                    }
+                    // 重复检查（与 DelayTrickSystem 行 36 一致）
+                    if (existingList.some(c => c.key === 'lebusishu')) {
+                        return { success: false, error: '目标判定区已有相同延时锦囊，无法叠加' };
+                    }
+                    // push 判定区牌（以 cardKey 为准，与 B0 修复一致）
+                    const isConverted = card.isConvertedCard === true || card.key !== cardKey;
+                    const judgeCard = {
+                        ...card,
+                        key: 'lebusishu',
+                        name: '乐不思蜀',
+                        ownerId: target.id,
+                        isConvertedCard: isConverted,
+                        convertedBy: convertedBy,
+                        originalKey: isConverted ? card.key : undefined
+                    };
+                    existingList.push(judgeCard);
+                    e.judgeCards.set(target.id, existingList);
+                    target.judgeCards = existingList;
+                    e.emit('judge_placed', {
+                        playerId,
+                        targetId: target.id,
+                        cardKey: 'lebusishu',
+                        card: card.toJSON ? card.toJSON() : card
+                    });
+                }
+            }
+
+            // 触发 afterUseCard 时点
+            if (e.triggerTiming) {
+                await e.triggerTiming('afterUseCard', { player, card, targets: [], useAs });
+            }
+
+            return { success: true };
+        })
     };
     e.skillRegistry = new SkillRegistry(e);
     e.skillRegistry.bootstrap((registry) => {
@@ -233,12 +354,12 @@ describe('GuoseSkill - onActivateSkill 时点逻辑', () => {
         e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new GuoseSkill(GUOSE_META, e).onActivateSkill(ctx, player);
         expect(e.askSkillUse).toHaveBeenCalled();
-        // 源牌 key 被改成 lebusishu
-        expect(ctx.sourceCard.key).toBe('lebusishu');
-        expect(ctx.sourceCard.name).toBe('乐不思蜀');
+        // 修复（2026-07-21 B3）：useCard 不修改源牌 key/name（与真实 useCard 一致），
+        //   仅设置转化标记 isConvertedCard/convertedBy/effectiveName
+        //   判定区牌的 key 由 DelayTrickSystem 以 cardKey 为准构造（B0 修复）
         expect(ctx.sourceCard.isConvertedCard).toBe(true);
         expect(ctx.sourceCard.convertedBy).toBe('guose');
-        // 放目标判定区
+        // 放目标判定区（判定区牌 key='lebusishu'，由 B0 修复保证）
         expect(target.judgeCards.some(c => c.key === 'lebusishu')).toBe(true);
     });
 
@@ -263,7 +384,8 @@ describe('GuoseSkill - onActivateSkill 时点逻辑', () => {
         ctx.sourceCard = equipDiamond;
         ctx.additionalData = { cardId: 'e1' };
         await new GuoseSkill(GUOSE_META, e).onActivateSkill(ctx, player);
-        expect(e.discardEquip).toHaveBeenCalledWith(player, equipDiamond, 'guose');
+        // 修复（2026-07-21 B3）：useCard 内部调用 discardEquip，reason='use'（与真实 useCard 行 1777 一致）
+        expect(e.discardEquip).toHaveBeenCalledWith(player, equipDiamond, 'use');
         // 装备被清空
         expect(player.equipments.weapon).toBeNull();
     });
@@ -271,7 +393,9 @@ describe('GuoseSkill - onActivateSkill 时点逻辑', () => {
     it('目标已有乐不思蜀 → 不重复放', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(true);
         target.judgeCards = [makeCard({ key: 'lebusishu', name: '乐不思蜀' })];
-        const beforeCount = target.judgeCards.length;
+        // 修复（2026-07-21 B3）：useCard mock 通过 e.judgeCards 检查重复，
+        //   需同步 e.judgeCards 与 target.judgeCards（与真实 DelayTrickSystem 行 35 一致）
+        e.judgeCards.set(target.id, [...target.judgeCards]);
         await new GuoseSkill(GUOSE_META, e).onActivateSkill(ctx, player);
         // 仍只 1 个乐不思蜀
         expect(target.judgeCards.filter(c => c.key === 'lebusishu').length).toBe(1);
@@ -289,7 +413,7 @@ describe('GuoseSkill - onActivateSkill 时点逻辑', () => {
         expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
-    it('发动时输出 log + 设置 ctx.result + emit card_placed', async () => {
+    it('发动时输出 log + 设置 ctx.result + emit judge_placed', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(true);
         await new GuoseSkill(GUOSE_META, e).onActivateSkill(ctx, player);
         expect(e.log).toHaveBeenCalled();
@@ -298,10 +422,11 @@ describe('GuoseSkill - onActivateSkill 时点逻辑', () => {
             success: true,
             targetId: 'p2'
         }));
-        expect(e.emit).toHaveBeenCalledWith('card_placed', expect.objectContaining({
+        // 修复（2026-07-21 B3）：useCard → DelayTrickSystem.executeDelayTrick emit 'judge_placed'
+        //   原 'card_placed' 事件是旧实现直接 emit 的，B3 后改为统一走 useCard → DelayTrickSystem
+        expect(e.emit).toHaveBeenCalledWith('judge_placed', expect.objectContaining({
             targetId: 'p2',
-            area: 'judging',
-            reason: 'guose'
+            cardKey: 'lebusishu'
         }));
     });
 });
@@ -394,7 +519,11 @@ describe('GuoseSkill - 与 SkillRegistry 集成', () => {
         await e.skillRegistry.dispatchTiming('onActivateSkill', ctx, player);
 
         expect(e.askSkillUse).toHaveBeenCalled();
-        expect(diamondCard.key).toBe('lebusishu');
+        // 修复（2026-07-21 B3）：useCard 不修改源牌 key（与真实 useCard 一致），
+        //   源牌 diamondCard.key 保持不变，仅设置 isConvertedCard/convertedBy 标记
+        //   判定区牌的 key 由 DelayTrickSystem 以 cardKey 为准构造（B0 修复）
+        expect(diamondCard.isConvertedCard).toBe(true);
+        expect(diamondCard.convertedBy).toBe('guose');
         expect(target.judgeCards.some(c => c.key === 'lebusishu')).toBe(true);
         // P47：checkAndRevealForSkill 已由 activateSkill 入口统一处理，skill 类内不再调用
         expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();

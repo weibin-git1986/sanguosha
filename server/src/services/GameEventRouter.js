@@ -202,7 +202,7 @@ export class GameEventRouter {
                 console.log(`[AIBrain] AI player ${currentPlayer.name} turn detected, running AI turn`);
                 this.ctx.runAITurnsForRoom(this.ctx.roomId);
             }
-        }, 1500);
+        }, this.ctx.engine.fastMode ? 0 : 1500);
     }
 
     onPhaseChange(data) {
@@ -329,7 +329,7 @@ export class GameEventRouter {
             this.ctx.io.to(this.ctx.roomId).emit('room_closed', { roomId: this.ctx.roomId, reason: 'game_ended_cleanup' });
             this.ctx.roomManager.removeRoom(this.ctx.roomId);
             console.log(`[Server] Cleaned up game engine and room for room ${this.ctx.roomId}`);
-        }, 5000);
+        }, this.ctx.engine.fastMode ? 0 : 5000);
     }
 
     onPlayerDisconnected(data) {

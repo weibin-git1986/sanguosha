@@ -83,7 +83,82 @@ function makeEngine(opts = {}) {
         }),
         // 保留旧引用（向下兼容）
         executeGuohe: opts.executeGuohe || vi.fn().mockResolvedValue({ success: true, discarded: [] }),
-        waitForResponse: vi.fn().mockResolvedValue({})
+        waitForResponse: vi.fn().mockResolvedValue({}),
+        // 修复（2026-07-21）：QixiSkill.onActivateSkill 已迁移到 useCard 统一入口
+        //   useCard mock 模拟真实 useCard 关键行为：
+        //     - 转化分支设置 isConvertedCard/convertedBy + emit 'skill_activated' + log
+        //     - 消耗源牌（走 useCardFromHand）
+        //     - 执行效果：guohe → trickSystem.executeGuohe
+        //     - 触发 beforeUseCard/afterUseCard 时点 + emit card_played
+        useCard: opts.useCard || vi.fn().mockImplementation(async (playerId, cardId, targetIds = [], options = {}) => {
+            const player = e.players.find(p => p.id === playerId);
+            if (!player) return { success: false, error: '玩家不存在' };
+
+            const card = (player.handCards || []).find(c => c.id === cardId);
+            if (!card) return { success: false, error: '卡牌不存在' };
+
+            const useAs = options.useAs || null;
+            const convertedBy = options.convertedBy || null;
+            let cardKey = useAs || card.key;
+
+            // 转化分支：设置转化标记 + emit 'skill_activated' + log（与真实 useCard 行 1708-1722 一致）
+            if (useAs && useAs !== card.key) {
+                cardKey = useAs;
+                card.isConvertedCard = true;
+                card.convertedBy = convertedBy;
+                card.effectiveName = '过河拆桥';
+                e.log(`${e.getPlayerLogName(player)} 发动【${convertedBy}】，将${card.name || card.key}当【过河拆桥】使用`, 'skill', {
+                    playerId,
+                    skillId: convertedBy,
+                    originalCardKey: card.key,
+                    useAs: useAs
+                });
+                e.emit('skill_activated', {
+                    playerId,
+                    skillId: convertedBy,
+                    skillName: convertedBy,
+                    cardId: card.id,
+                    originalCardKey: card.key,
+                    useAs: useAs,
+                    targets: targetIds
+                });
+            }
+
+            // 触发 beforeUseCard 时点
+            if (e.triggerTiming) {
+                await e.triggerTiming('beforeUseCard', { player, card, targets: [], useAs, convertedBy, cardKey });
+            }
+
+            // 消耗源牌（走 useCardFromHand）
+            await e.useCardFromHand(player, card);
+
+            // emit 'card_played'
+            e.emit('card_played', {
+                playerId,
+                cardId,
+                card: card.toJSON ? card.toJSON() : card,
+                targets: targetIds,
+                useAs: useAs,
+                convertedBy: convertedBy
+            });
+
+            // 执行卡牌效果：guohe → trickSystem.executeGuohe
+            let result;
+            if (cardKey === 'guohe') {
+                const target = e.players.find(p => p.id === targetIds[0]);
+                if (target) {
+                    result = await e.trickSystem.executeGuohe(player, target, card);
+                }
+            }
+
+            // 触发 afterUseCard 时点
+            if (e.triggerTiming) {
+                await e.triggerTiming('afterUseCard', { player, card, targets: [], useAs });
+            }
+
+            return { success: true, result };
+        }),
+        triggerTiming: vi.fn().mockResolvedValue(undefined)
     };
     e.skillRegistry = new SkillRegistry(e);
     e.skillRegistry.bootstrap((registry) => {

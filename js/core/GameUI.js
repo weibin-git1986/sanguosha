@@ -284,7 +284,18 @@ class GameUI {
 
     _buildSkillsHtml(player, isSelf) {
         const g = this.game;
-        const displaySkills = player.isDualHeroMode ? player.getRevealedSkills() : player.skills;
+        // 双将模式下显示已亮将的技能 + 未亮将的可主动发动技能（转化技/主动技）
+        // 未亮将的可发动技能按钮显示为 skill-revealable 样式，点击触发亮将询问（不绕过亮将机制）
+        // 转化技：isConvert && activatable（武圣/龙胆/奇袭/连环）
+        // 主动技：trigger === 'phaseUse'（仁德/制衡/反间/苦肉等）
+        // 被动技/锁定技未亮将时不显示（无法主动发动，无需亮将询问）
+        const displaySkills = player.isDualHeroMode
+            ? player.skills.filter(s => {
+                if (!s.hidden) return true;  // 已亮将：全部显示
+                // 未亮将：只显示可主动发动的技能（转化技 + 主动技）
+                return (s.isConvert && s.activatable) || s.trigger === 'phaseUse';
+            })
+            : player.skills;
         if (displaySkills.length === 0) return '';
         
         let primarySkills = [];
@@ -309,40 +320,87 @@ class GameUI {
             if (!skill) return '';
             const skillType = skill.type || 'passive';
             const skillTrigger = skill.trigger || '';
-            
-            const canActivate = skillTrigger === 'phaseUse' && !player.isAI;
+
+            // 技能按钮可用性判定（责权：UI 只负责按状态渲染，具体发动校验仍在 Game.activateSkill）
+            // 1. 响应模式转化技能：_responseHandSelect 上下文中该技能可转化 → 高亮可点击（切换手牌区可选牌池）
+            //    - 已亮将的转化技：convertGroups[skill.id] 存在 → skill-response-active 高亮
+            //    - 未亮将的转化技：revealableConverts[skill.id] 存在 → skill-response-active + skill-revealable 高亮（点击触发亮将询问）
+            // 2. 主动发动类技能（phaseUse 传统主动技 / activatable 转化技）：仅在自己的出牌阶段且不在响应流程中才可点击
+            //    - 已亮将：skill-activatable 绿色高亮
+            //    - 未亮将：skill-activatable + skill-revealable 绿色高亮 + "亮将"角标（点击触发亮将询问）
+            // 3. 其余情况（他人回合 / 非出牌阶段 / 响应中）：渲染为禁用态，不可点击、点击无效果
+            const SkillConvertHelper = (typeof window !== 'undefined' && window.SkillConvertHelper) || {};
+            const isRevealable = !!(SkillConvertHelper.isConvertSkillRevealable
+                ? SkillConvertHelper.isConvertSkillRevealable(player, skill)
+                : (player.isDualHeroMode && skill.hidden && skill.isConvert && skill.activatable));
+            // 未亮将的主动技（非转化技）也需高亮显示，点击触发亮将询问
+            const isRevealableActive = !!(player.isDualHeroMode && skill.hidden && skillTrigger === 'phaseUse' && !player.isAI);
+
+            const responseCtx = g._responseHandSelect;
+            const isResponseConvertAvailable = !!(responseCtx
+                && skill.activatable && skill.isConvert
+                && (responseCtx.convertGroups[skill.id] || (isRevealable && responseCtx.revealableConverts?.[skill.id])));
+            const currentPlayer = g.players[g.currentPlayerIndex];
+            const isMyPlayPhase = isSelf && currentPlayer === player && g.phase === 'play' && !responseCtx;
+            const isActiveSkill = (skillTrigger === 'phaseUse' || skill.activatable) && !player.isAI;
             const isUsed = skill.used >= (skill.limit || Infinity);
             const isLimited = skillType === 'limited';
-            
+            // 未亮将的可发动技能在自己的出牌阶段也需高亮可点击（触发亮将询问）
+            const canActivateNow = isActiveSkill && isMyPlayPhase && !isUsed;
+
             let btnText = isLimited ? '限定' : '发动';
             let usedLabel = '';
             if (isUsed) {
                 usedLabel = `<span class="used-label">已使用</span>`;
             }
-            
+
             let skillHiddenClass = '';
             if (player.isDualHeroMode && skill.hidden) {
                 skillHiddenClass = ' skill-hidden';
             }
-            
+            // 未亮将的可发动技能（转化技/主动技）添加 skill-revealable 类（显示"亮将"角标）
+            let skillRevealableClass = (isRevealable || isRevealableActive) ? ' skill-revealable' : '';
+
             let skillUsedClass = isUsed ? ' skill-used' : '';
             let skillLimitedClass = isLimited ? ' skill-limited' : '';
-            
-            if (canActivate && !isUsed) {
+
+            // 响应模式下转化技能按钮：高亮可点击（复用技能面板已有按钮）
+            if (isResponseConvertAvailable) {
+                const isActivated = responseCtx.activeSkillId === skill.id;
+                const activeClass = isActivated ? ' skill-response-activated' : ' skill-response-active';
+                const actionLabel = isActivated ? '取消' : '发动';
                 return `
-                    <div class="skill-item ${skillType} skill-activatable${skillLimitedClass}${skillHiddenClass}" title="${skill.description}" onclick="event.stopPropagation(); game.activateSkill('${player.id}', ${skillIndex})">
+                    <div class="skill-item ${skillType} skill-activatable${activeClass}${skillRevealableClass}${skillHiddenClass}" title="${skill.description}" onclick="event.stopPropagation(); game.activateSkill('${player.id}', ${skillIndex})">
                         <span class="skill-name">${skill.name}</span>
-                        <span class="skill-action">${btnText}</span>
-                    </div>
-                `;
-            } else {
-                return `
-                    <div class="skill-item ${skillType}${skillUsedClass}${skillLimitedClass}${skillHiddenClass}" title="${skill.description}">
-                        <span class="skill-name">${skill.name}${usedLabel}</span>
-                        ${canActivate ? `<span class="skill-action used">${isUsed ? (isLimited ? '已用' : '已用') : btnText}</span>` : ''}
+                        <span class="skill-action">${actionLabel}</span>
                     </div>
                 `;
             }
+
+            // 主动发动类技能：渲染为按钮；可用时可点击，不可用时禁用态（不可点击、点击无效果）
+            if (isActiveSkill) {
+                if (canActivateNow) {
+                    return `
+                        <div class="skill-item ${skillType} skill-activatable${skillLimitedClass}${skillRevealableClass}${skillHiddenClass}" title="${skill.description}" onclick="event.stopPropagation(); game.activateSkill('${player.id}', ${skillIndex})">
+                            <span class="skill-name">${skill.name}</span>
+                            <span class="skill-action">${btnText}</span>
+                        </div>
+                    `;
+                }
+                return `
+                    <div class="skill-item ${skillType} skill-disabled${skillLimitedClass}${skillHiddenClass}${skillUsedClass}" title="${skill.description}">
+                        <span class="skill-name">${skill.name}${usedLabel}</span>
+                        <span class="skill-action">${isUsed ? '已用' : btnText}</span>
+                    </div>
+                `;
+            }
+
+            // 被动 / 锁定 / 其他技能：仅展示
+            return `
+                <div class="skill-item ${skillType}${skillUsedClass}${skillLimitedClass}${skillHiddenClass}" title="${skill.description}">
+                    <span class="skill-name">${skill.name}${usedLabel}</span>
+                </div>
+            `;
         };
         
         let skillsHtml = '';
@@ -1143,7 +1201,13 @@ class GameUI {
                         stateClasses.push('disabled');
                         canClick = false;
                     } else {
-                        stateClasses.push('mode-selectable');
+                        // 响应阶段转化牌（已激活转化技 filter）：使用 mode-convert-selectable 样式
+                        // 区分真牌（mode-selectable）与转化牌（mode-convert-selectable），视觉提示更清晰
+                        if (card._convertedBy) {
+                            stateClasses.push('mode-convert-selectable');
+                        } else {
+                            stateClasses.push('mode-selectable');
+                        }
                     }
                 }
             } else {
@@ -1518,40 +1582,8 @@ class GameUI {
         }
         
         // 11. 更新头像区域（heroKey变化时重建头像）
-        const lastHeroKey = container._lastRenderedHeroKey || '';
-        const currentHeroKey = player.heroKey || '';
-        const lastDualHeroState = container._lastRenderedDualHeroState || '';
-        const currentDualHeroState = player.isDualHeroMode
-            ? (player.heroes || []).map(h => `${h.key}:${h.status}`).join(',')
-            : '';
-        if (lastHeroKey !== currentHeroKey || lastDualHeroState !== currentDualHeroState) {
-            const headerEl = panel.querySelector('.player-header');
-            if (headerEl) {
-                const oldRevealBtns = headerEl.querySelectorAll('.reveal-hero-btn');
-                oldRevealBtns.forEach(btn => btn.remove());
-
-                if (player.isDualHeroMode && isSelf) {
-                    let revealHtml = '';
-                    if (player.dualHeroSubMode === 'an') {
-                        const hiddenHeroes = player.heroes.filter(h => h.status === HERO_STATUS.HIDDEN);
-                        for (const hh of hiddenHeroes) {
-                            const slotLabel = hh.slot === HERO_SLOT.PRIMARY ? '主将' : '副将';
-                            const heroName = hh.data ? hh.data.name : slotLabel;
-                            revealHtml += `<button class="reveal-hero-btn" onclick="event.stopPropagation(); game.requestRevealHero('${player.id}', '${hh.slot}')">亮出${slotLabel}：${heroName}</button>`;
-                        }
-                    } else {
-                        const heroInfo = player.getHeroInfoForDisplay(isSelf);
-                        const secondaryHero = heroInfo.secondary;
-                        if (!secondaryHero.revealed) {
-                            revealHtml += `<button class="reveal-hero-btn" onclick="event.stopPropagation(); game.revealSecondaryHero('${player.id}')">登场副将</button>`;
-                        }
-                    }
-                    if (revealHtml) {
-                        headerEl.insertAdjacentHTML('afterbegin', revealHtml);
-                    }
-                }
-            }
-        }
+        // 注：主动亮将按钮已移除（用户需求：亮将仅通过技能触发或主动发动技能两种方式实现）
+        //     亮将询问统一走 SkillManager.askRevealForSkill → Game.revealHeroBySlot 入口
         
         // 每次增量更新都刷新武将背景层 - 确保与当前player状态完全一致
         const oldBgLayers = panel.querySelectorAll('.hero-background-layer, .faction-gradient-layer, .hero-vignette-layer');
@@ -1582,8 +1614,6 @@ class GameUI {
         container._lastRenderedJudgingKey = currentJudgingKey;
         container._lastRenderedSkillsKey = currentSkillsKey;
         container._lastRenderedRoleKey = currentRoleKey;
-        container._lastRenderedHeroKey = currentHeroKey;
-        container._lastRenderedDualHeroState = currentDualHeroState;
     }
 
     _buildPlayerPanelFull(container, player, isActive, isSelf) {
@@ -1645,39 +1675,10 @@ class GameUI {
             const secondaryName = (secondaryHero.revealed || isSelf) && secondaryHero.data ? secondaryHero.data.name : '?';
             
             avatarHtml = `<div class="dual-hero-avatar-container"><div class="dual-hero-avatar primary" style="background-image:url('${primaryImg}');background-size:cover;background-position:center;cursor:pointer;" onclick="game.showHeroInfo('${player.id}', '${HERO_SLOT.PRIMARY}')"><span style="display:none;">${primaryName[0]}</span></div><div class="dual-hero-avatar secondary" style="background-image:url('${secondaryImg}');background-size:cover;background-position:center;cursor:pointer;" onclick="game.showHeroInfo('${player.id}', '${HERO_SLOT.SECONDARY}')"><span style="display:none;">${secondaryName[0]}</span></div></div>`;
-            
-            if (isSelf && player.dualHeroSubMode === 'an') {
-                const hiddenHeroes = player.heroes.filter(h => h.status === HERO_STATUS.HIDDEN);
-                if (hiddenHeroes.length > 0) {
-                    if (hiddenHeroes.length === 2) {
-                        // 两个武将都未亮将，显示一个按钮弹出选择
-                        avatarHtml += `
-                            <button class="reveal-hero-btn" onclick="event.stopPropagation(); game.showRevealHeroChoice('${player.id}')">
-                                亮出武将
-                            </button>
-                        `;
-                    } else {
-                        // 只有一个武将未亮将，直接显示该按钮
-                        for (const hh of hiddenHeroes) {
-                            const slotLabel = hh.slot === HERO_SLOT.PRIMARY ? '主将' : '副将';
-                            const heroName = hh.data ? hh.data.name : slotLabel;
-                            avatarHtml += `
-                                <button class="reveal-hero-btn" onclick="event.stopPropagation(); game.requestRevealHero('${player.id}', '${hh.slot}')">
-                                    亮出${slotLabel}：${heroName}
-                                </button>
-                            `;
-                        }
-                    }
-                }
-            } else if (isSelf) {
-                if (!secondaryHero.revealed) {
-                    avatarHtml += `
-                        <button class="reveal-hero-btn" onclick="event.stopPropagation(); game.revealSecondaryHero('${player.id}')">
-                            登场副将
-                        </button>
-                    `;
-                }
-            }
+
+            // 注：主动亮将按钮已移除（用户需求：亮将仅通过技能触发或主动发动技能两种方式实现）
+            //     未亮将的武将在出牌阶段可通过技能按钮点击触发亮将询问（Game.activateSkill → askRevealForSkill）
+            //     响应阶段可通过转化技按钮触发（_enterRevealableConvertSelectMode → askRevealForSkill）
         } else {
             // 单武将模式
             const heroAvatar = g._normalizePath(player.hero && player.hero.avatar ? player.hero.avatar : 'images/heroes/wujiangbeimian.jpg');
@@ -1746,17 +1747,13 @@ class GameUI {
         container._lastRenderedJudgingKey = g._getJudgingKey(player);
         container._lastRenderedSkillsKey = g._getSkillsKey(player);
         container._lastRenderedRoleKey = g._getRoleKey(player, isSelf);
-        container._lastRenderedHeroKey = player.heroKey || '';
-        container._lastRenderedDualHeroState = player.isDualHeroMode
-            ? (player.heroes || []).map(h => `${h.key}:${h.status}`).join(',')
-            : '';
-        
+
         if (g.testMode && player.isAI && !player.isDead) {
             const panelEl = container.querySelector('.player-panel');
             if (panelEl) {
                 panelEl.style.cursor = 'pointer';
                 panelEl.addEventListener('click', (e) => {
-                    if (e.target.closest('.skill-btn') || e.target.closest('.equip-slot') || e.target.closest('.role-badge') || e.target.closest('.reveal-hero-btn')) {
+                    if (e.target.closest('.skill-btn') || e.target.closest('.equip-slot') || e.target.closest('.role-badge')) {
                         return;
                     }
                     g.outputAIStrategy(player);
@@ -1836,7 +1833,15 @@ class GameUI {
         const g = this.game;
         const displaySkills = player.isDualHeroMode ? player.getRevealedSkills() : player.skills;
         if (displaySkills.length === 0) return 'none';
-        return displaySkills.map(s => `${s.name}:${s.type}:${s.used || 0}:${s.hidden ? 'h' : 'v'}`).join('|');
+        let key = displaySkills.map(s => `${s.name}:${s.type}:${s.used || 0}:${s.hidden ? 'h' : 'v'}`).join('|');
+        // 技能按钮可用性随回合阶段 / 响应上下文动态变化，需纳入缓存键以触发按钮重渲染；
+        // 仅人类玩家的按钮存在可用/禁用态差异（AI 按钮恒为展示态），故只对人类玩家追加后缀
+        if (g.humanPlayer && player.id === g.humanPlayer.id) {
+            const resp = g._responseHandSelect;
+            const isMyTurn = g.players[g.currentPlayerIndex] === player;
+            key += `@${g.phase}:${isMyTurn ? 1 : 0}:${resp ? (resp.activeSkillId || 'resp') : '-'}`;
+        }
+        return key;
     }
 
     _getPlayerDisplayName(player, isSelf) {

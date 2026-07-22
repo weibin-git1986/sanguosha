@@ -1,0 +1,230 @@
+﻿
+ RUN  v4.1.8 E:/WB/CODE/kimi_sanguosha/server
+
+ ✓ tests/phase6_anim_refactor_smoke.test.mjs (30 tests) 169ms
+ ✓ tests/phase7_pindian_chain_migration.test.mjs (13 tests) 134ms
+ ✓ tests/unit/skills/WushuangSkill.test.js (24 tests) 307ms
+ ✓ tests/phase11_shared_constants_extension.test.mjs (60 tests) 135ms
+ ✓ tests/unit/i18n.test.js (18 tests) 144ms
+ ✓ tests/unit/skills/QixiSkill.test.js (35 tests) 261ms
+ ✓ tests/unit/Deck.test.js (18 tests) 116ms
+vitest.cmd : stderr | tests/unit/InMemoryUserStore.test.js
+At line:1 char:135
++ ... sha\server; & .\node_modules\.bin\vitest.cmd run --exclude '**/__smok ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (stderr | tests/...erStore.test.js:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+[安全警告] JWT_SECRET 未设置，使用开发默认密钥。生产环境务必配置 JWT_SECRET 环境变量。
+
+ ✓ tests/unit/skills/LordSkills.test.js (57 tests) 119ms
+ ✓ tests/unit/skills/Phase14Skills.test.js (61 tests) 181ms
+ ❯ tests/unit/services/AIDecisionIntegration.test.js (17 tests | 4 failed) 558ms
+     × 3 敌人(1有杀/2无杀) → 净收益 5.0 > 阈值 5.0 → 入选 53ms
+     ✓ 3 友军(1有杀/2无杀) → 净收益 -5.0 → 被过滤 2ms
+     × 2 敌人无杀 + 1 友军有杀 → 净收益 2*2.0 - 1.0 = 3.0 > 阈值 1.5 → 入选 3ms
+     × 3 敌人(1有闪/2无闪) + 2同花色牌 → 净收益 > 0 → 入选 5ms
+     ✓ 2 敌人有闪 + 1 友军无闪 → 净收益 -2.0 + 2*1.0 - 2.0 = -2.0 → 被过滤 2ms
+     ✓ 优先竖置敌人（chained=false） 3ms
+     ✓ 无竖置敌人 + 自己横置 → 解除自己横置 2ms
+     ✓ 无竖置敌人 + 无横置队友 → 返回 null 1ms
+     ✓ 优先非队友（敌人）中 hp 最低的 3ms
+     ✓ 无敌人 → 次选队友中 hp 最高的 2ms
+     ✓ 增益技能（buff_hp）目标筛选 → 只选己方 6ms
+     ✓ 减益技能（debuff_hp）目标筛选 → 只选敌人 3ms
+     × 乱武 riskLevel=4：净收益=5.0 刚好等于阈值 → 入选 4ms
+     ✓ 乱武 riskLevel=4：净收益=4.0 > 阈值 1.5 → 入选（新阈值设计） 1ms
+     ✓ 黑色顺手牵羊 → 帷幕贾诩被过滤（AIBrain 硬编码回退路径）  455ms
+     ✓ 红色顺手牵羊 → 帷幕不生效，贾诩可选（验证过滤条件正确） 2ms
+     ✓ _canBeTargetedByCard 无 card 参数时不拦截（兼容旧调用） 1ms
+ ✓ tests/unit/skills/SkillRegistry.test.js (60 tests) 118ms
+stdout | tests/unit/InMemoryUserStore.test.js > InMemoryUserStore persistence > new instance loads existing users with nextId continued
+[Auth] 已从 C:\Users\Administrator\AppData\Local\Temp\sgs-shared-q1Sioo\users.json 加载 2 个用户
+
+ ✓ tests/phase13_remaining_animations.test.mjs (16 tests) 125ms
+ ✓ tests/unit/InMemoryUserStore.test.js (13 tests) 1547ms
+     ✓ assigns user_N id and stores in both id and username keys  575ms
+ ✓ tests/phase8_judge_animation_migration.test.mjs (13 tests) 144ms
+ ✓ tests/unit/skills/LianhuanSkill.test.js (27 tests) 83ms
+ ✓ tests/unit/skills/LijianSkill.test.js (34 tests) 98ms
+ ✓ tests/unit/skills/ZhihengSkill.test.js (27 tests) 104ms
+ ✓ tests/unit/skills/GuoseSkill.test.js (37 tests) 120ms
+ ✓ tests/unit/skills/FanjianSkill.test.js (27 tests) 92ms
+ ✓ tests/unit/skills/GroupG_GroupH_Skills.test.js (53 tests) 122ms
+ ✓ tests/unit/skills/DingpinSkill.test.js (33 tests) 89ms
+ ✓ tests/unit/skills/JijiuSkill.test.js (25 tests) 92ms
+ ✓ tests/unit/skills/QingnangSkill.test.js (27 tests) 86ms
+ ✓ tests/unit/skills/LuoyiSkill.test.js (40 tests) 88ms
+ ✓ tests/unit/skills/NiepanSkill.test.js (16 tests) 78ms
+ ✓ tests/unit/skills/FenchengSkill.test.js (19 tests) 72ms
+ ✓ tests/unit/skills/KurouSkill.test.js (24 tests) 85ms
+ ✓ tests/unit/skills/FangzhuSkill.test.js (18 tests) 76ms
+ ✓ tests/unit/skills/BaseSkill.test.js (60 tests) 72ms
+ ✓ tests/unit/skills/QianxiSkill.test.js (19 tests) 71ms
+ ✓ tests/unit/skills/TuxiSkill.test.js (21 tests) 62ms
+ ✓ tests/unit/skills/JianxiongSkill.test.js (14 tests) 74ms
+ ✓ tests/unit/skills/FaenSkill.test.js (23 tests) 75ms
+ ✓ tests/unit/skills/JiushiSkill.test.js (22 tests) 87ms
+ ✓ tests/unit/skills/YijiSkill.test.js (14 tests) 57ms
+ ✓ tests/unit/skills/JingceSkill.test.js (20 tests) 62ms
+ ✓ tests/unit/SecureRandom.test.js (15 tests) 72ms
+ ✓ tests/unit/CardFlowSystem.test.js (29 tests) 73ms
+ ✓ tests/unit/skills/TianduSkill.test.js (15 tests) 74ms
+ ✓ tests/unit/skills/GuicaiSkill.test.js (14 tests) 76ms
+ ✓ tests/unit/skills/BaguaSkill.test.js (15 tests) 49ms
+ ✓ tests/unit/skills/RendeSkill.test.js (26 tests) 88ms
+ ✓ tests/unit/skills/YingziSkill.test.js (17 tests) 69ms
+ ✓ tests/unit/skills/GuidaoSkill.test.js (16 tests) 78ms
+ ✓ tests/unit/skills/BiyueSkill.test.js (9 tests) 50ms
+ ✓ tests/unit/skills/TianyiSkill.test.js (21 tests) 83ms
+ ✓ tests/unit/skills/LockedSkills.test.js (41 tests) 55ms
+ ✓ tests/unit/DrawPhaseSystem.test.js (19 tests) 54ms
+ ✓ tests/unit/skills/WushengSkill.test.js (21 tests) 77ms
+ ✓ tests/unit/skills/LianyingSkill.test.js (13 tests) 56ms
+ ✓ tests/unit/services/ChainStateSystem.test.js (28 tests) 58ms
+ ✓ tests/unit/skills/LongdanSkill.test.js (21 tests) 61ms
+stderr | tests/unit/GuoheShunshouFlowAlignment.test.js > 2026-07-07 流程对齐：过河拆桥/顺手牵羊目标卡牌预选 > 客户端预选路径（additionalData.targe
+tCardId） > 传入非法的 targetCardId → 落入兜底决策（AI/人类）
+[GameEngine] targetCardId=invalid_card_id 不在目标的可拆牌范围内，落入兜底决策
+
+ ✓ tests/unit/skills/TiejiSkill.test.js (19 tests) 69ms
+ ✓ tests/unit/ImmediateTrickSystem.test.js (9 tests) 43ms
+ ✓ tests/unit/GuoheShunshouFlowAlignment.test.js (9 tests) 58ms
+ ✓ tests/unit/skills/LuoyingSkill.test.js (17 tests) 42ms
+ ✓ tests/unit/LoseCardsFromHandAsync.test.js (32 tests) 54ms
+ ✓ tests/unit/skills/TengjiaSkill.test.js (16 tests) 66ms
+ ✓ tests/unit/FlipStateSystem.test.js (18 tests) 58ms
+ ✓ tests/unit/skills/JizhiSkill.test.js (15 tests) 61ms
+ ✓ tests/unit/ShaUseSystem.test.js (22 tests | 1 skipped) 71ms
+ ✓ tests/unit/skills/MengjinSkill.test.js (16 tests) 70ms
+ ✓ tests/unit/skills/HangshangSkill.test.js (14 tests) 65ms
+ ✓ tests/phase11_remaining_animation_migration.test.mjs (28 tests) 40ms
+ ✓ tests/unit/services/ActionDecisionEngine.test.js (22 tests) 50ms
+ ✓ tests/unit/skills/GuanxingSkill.test.js (14 tests) 82ms
+ ✓ tests/unit/CardSelectionScenarios.test.js (10 tests) 53ms
+ ✓ tests/phase10_gameui_animation_migration.test.mjs (41 tests) 46ms
+ ✓ tests/unit/services/ActionWeightCalculator.test.js (33 tests) 56ms
+ ✓ tests/unit/shared/skill_response_helpers.test.js (51 tests) 49ms
+ ✓ tests/unit/skills/DuanchangSkill.test.js (10 tests) 56ms
+ ✓ tests/unit/GameEngine基础接口.test.js (51 tests) 50ms
+ ✓ tests/unit/askAndPick.test.js (19 tests) 45ms
+ ✓ tests/phase4_task3_dialog_smoke.test.mjs (16 tests) 38ms
+ ✓ tests/unit/DeathSystem.test.js (15 tests) 39ms
+ ✓ tests/unit/GainCardsToHandAsync.test.js (17 tests) 48ms
+ ✓ tests/unit/skills/XiaojiSkill.test.js (13 tests) 66ms
+ ✓ tests/phase9_shared_constants.test.mjs (24 tests) 41ms
+ ✓ tests/phase4_task5_convert_map_smoke.test.mjs (11 tests) 37ms
+ ✓ tests/unit/services/TrickSystem.test.js (8 tests) 45ms
+ ✓ tests/unit/skills/MashuSkill.test.js (12 tests) 40ms
+ ✓ tests/phase12_online_ui_animation_migration.test.mjs (28 tests) 37ms
+ ✓ tests/unit/ShanResponseSystem.test.js (9 tests) 35ms
+ ✓ tests/phase9_fly_jitter_fix.test.mjs (10 tests) 33ms
+ ✓ tests/unit/WuxieDecisionScenarios.test.js (9 tests) 26ms
+ ✓ tests/phase4_client_sync_smoke.test.mjs (9 tests) 24ms
+ ✓ tests/unit/ShaResponseSystem.test.js (8 tests) 32ms
+ ✓ tests/zhuque_unknown_skill_fix.test.js (6 tests) 18ms
+ ✓ tests/phase4_client_sendresponse_smoke.test.mjs (7 tests) 22ms
+ ✓ tests/unit/WuxieSystem.test.js (8 tests) 28ms
+stdout | tests/unit/GameEngine.test.js > GameEngine.nextPlayer (S-6 修复) > 全死局下 gameState 变为 ended，且调用在 100ms 内完成（不死循环）
+[Game system] 所有玩家已阵亡，游戏结束
+
+stdout | tests/unit/GameEngine.test.js > GameEngine.nextPlayer (S-6 修复) > S-6 修复后所有玩家都死亡时 round_end / round_start 事件不会发出
+[Game system] 所有玩家已阵亡，游戏结束
+
+ ✓ tests/unit/GameEngine.test.js (8 tests) 25ms
+ ✓ tests/unit/skills/JueceSkill.test.js (2 tests) 13ms
+ ✓ tests/unit/skills/GanglieSkill.test.js (2 tests) 16ms
+ ✓ tests/unit/skills/SongweiSkill.test.js (2 tests) 16ms
+ ✓ tests/unit/skills/JieyinSkill.test.js (2 tests) 14ms
+ ✓ tests/unit/skills/FankuiSkill.test.js (2 tests) 10ms
+ ✓ tests/unit/skills/BeigeSkill.test.js (2 tests) 10ms
+ ✓ tests/unit/skills/LeijiSkill.test.js (2 tests) 17ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 4 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/unit/services/AIDecisionIntegration.test.js > AI 决策集成 - 乱武 customEvaluate + 风险阈值 > 3 敌人(1有杀/2无杀) → 净收益 5.0
+ > 阈值 5.0 → 入选
+AssertionError: expected 5.78 to be 5 // Object.is equality
+
+- Expected
++ Received
+
+- 5
++ 5.78
+
+ ❯ tests/unit/services/AIDecisionIntegration.test.js:119:31
+    117|         expect(result.skillId).toBe('luanwu');
+    118|         // 净收益：有杀者消耗1牌(1.0) + 无杀者2人失1血(2*2.0=4.0) = 5.0（敌人均为正收益）
+    119|         expect(result.weight).toBe(5.0);
+       |                               ^
+    120|     });
+    121|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/4]⎯
+
+ FAIL  tests/unit/services/AIDecisionIntegration.test.js > AI 决策集成 - 乱武 customEvaluate + 风险阈值 > 2 敌人无杀 + 1 友军有杀 → 净收益 2
+*2.0 - 1.0 = 3.0 > 阈值 1.5 → 入选
+AssertionError: expected 2.2199999999999998 to be 3 // Object.is equality
+
+- Expected
++ Received
+
+- 3
++ 2.2199999999999998
+
+ ❯ tests/unit/services/AIDecisionIntegration.test.js:156:31
+    154|         expect(result).not.toBeNull();
+    155|         expect(result.skillId).toBe('luanwu');
+    156|         expect(result.weight).toBe(3.0);
+       |                               ^
+    157|     });
+    158| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/4]⎯
+
+ FAIL  tests/unit/services/AIDecisionIntegration.test.js > AI 决策集成 - 乱击 customEvaluate（低风险无阈值） > 3 敌人(1有闪/2无闪) + 2同花色牌 
+→ 净收益 > 0 → 入选
+AssertionError: expected 3.85 to be 3 // Object.is equality
+
+- Expected
++ Received
+
+- 3
++ 3.85
+
+ ❯ tests/unit/services/AIDecisionIntegration.test.js:185:31
+    183|         expect(result.skillId).toBe('luanji');
+    184|         // 净收益：-2.0(自身消耗2牌) + 1.0(有闪者消耗) + 2*2.0(无闪者失血) = 3.0
+    185|         expect(result.weight).toBe(3.0);
+       |                               ^
+    186|     });
+    187|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/4]⎯
+
+ FAIL  tests/unit/services/AIDecisionIntegration.test.js > AI 决策集成 - customEvaluate 与风险阈值协调 > 乱武 riskLevel=4：净收益=5.0 刚好
+等于阈值 → 入选
+AssertionError: expected 5.78 to be 5 // Object.is equality
+
+- Expected
++ Received
+
+- 5
++ 5.78
+
+ ❯ tests/unit/services/AIDecisionIntegration.test.js:379:31
+    377|         // 净收益 5.0 >= 阈值 5.0 → 入选
+    378|         expect(result).not.toBeNull();
+    379|         expect(result.weight).toBe(5.0);
+       |                               ^
+    380|     });
+    381|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯
+
+
+ Test Files  1 failed | 97 passed (98)
+      Tests  4 failed | 2048 passed | 1 skipped (2053)
+   Start at  00:35:29
+   Duration  19.03s (transform 17.63s, setup 0ms, import 48.42s, tests 8.89s, environment 42ms)
+

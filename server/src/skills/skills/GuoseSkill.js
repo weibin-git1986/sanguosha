@@ -36,7 +36,6 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
-import { Utils } from '../../utils/Utils.js';
 import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 
 export class GuoseSkill extends ActiveSkill {
@@ -184,7 +183,21 @@ export class GuoseSkill extends ActiveSkill {
             return;
         }
 
-        // 5. 弃源牌前的准备工作：记录原始卡牌信息用于日志
+        // 5. 走 useCard 统一入口（2026-07-21 修复 B3，对齐转化技统一模式）
+        //    原实现：手牌走 useCard，装备区走独立处理（discardEquip + 构造虚拟牌 + executeDelayTrick）
+        //      装备分支缺失 beforeUseCard/afterUseCard 时点、card_played/card_use 事件、无懈可击询问
+        //    修复：两路径统一走 useCard，通过 fromEquip 标志区分消耗方式
+        //      - 手牌源牌：useCard 内部走 useCardFromHand 消耗
+        //      - 装备源牌：useCard 内部走 discardEquip 消耗（fromEquip=true）
+        //      - useCard 转化分支输出"发动【国色】，将XX当【乐不思蜀】使用"日志 + emit skill_activated
+        //      - useCard 触发 beforeUseCard/afterUseCard 时点 + card_played/card_use 事件
+        //      - useCard 内部询问无懈可击（乐不思蜀是 needWuxie 卡牌）
+        //      - useCard → executeCardEffect('lebusishu') → executeDelayTrick 放判定区
+        //        DelayTrickSystem.executeDelayTrick 已修复（2026-07-21）：push 时以 cardKey 为准构造判定区牌
+        //        确保判定区牌 key='lebusishu'，判定逻辑正确
+        const fromEquip = !(player.handCards || []).includes(selectedCard);
+
+        // 6. 记录原始卡牌信息用于日志
         const originalCardInfo = {
             id: selectedCard.id,
             key: selectedCard.key,
@@ -193,75 +206,29 @@ export class GuoseSkill extends ActiveSkill {
             rank: selectedCard.rank
         };
 
-        // 6. 技能声明日志（在弃牌之前输出）
-        //    第 35 批修复（2026-07-10）：日志移到 discardEquip 之前，保证 afterCardDiscarded 时点触发的日志在弃牌日志之后
-        e.log(`${e.getPlayerLogName(player)} 发动【国色】，将${Utils.formatCard(originalCardInfo)}当【乐不思蜀】对 ${e.getPlayerLogName(target)} 使用`, 'skill', {
-            playerId: player.id,
-            skill: 'guose',
-            targetId: target.id,
-            sourceCard: originalCardInfo
+        const useResult = await e.useCard(player.id, selectedCard.id, [target.id], {
+            useAs: 'lebusishu',
+            convertedBy: 'guose',
+            fromEquip
         });
 
-        // 7. 弃源牌（手牌 → removeCard，装备 → discardEquip）
-        // P47 修复：暗双将亮将已由 activateSkill 入口统一处理，此处不再调用 checkAndRevealForSkill
-        const fromEquip = !(player.handCards || []).includes(selectedCard);
-        if (fromEquip) {
-            await e.discardEquip(player, selectedCard, 'guose');
-        } else {
-            const handBefore = player.handCards.length;
-            player.removeCard(selectedCard.id);
-            if (player.handCards.length === 0 && handBefore > 0) {
-                await e.triggerTiming('afterHandCardLost', { playerId: player.id, lostCount: 1 });
-            }
+        if (!useResult || useResult.success === false) {
+            ctx.cancelled = true;
+            ctx.cancelReason = useResult?.error || 'useCard_failed';
+            return;
         }
 
-        // 8. 转换卡牌（修改 key/name/标识）
-        selectedCard.key = 'lebusishu';
-        selectedCard.name = '乐不思蜀';
-        selectedCard.isConvertedCard = true;
-        selectedCard.convertedBy = 'guose';
-        selectedCard.convertedCards = [originalCardInfo];
-        selectedCard.originalKey = originalCardInfo.key;
-
-        // 9. 放到目标判定区（去重：已有乐不思蜀不重复放）
-        if (!e.judgeCards.has(target.id)) {
-            e.judgeCards.set(target.id, []);
-        }
-        const judgeList = e.judgeCards.get(target.id);
-        if (!judgeList.some(c => c.key === 'lebusishu')) {
-            judgeList.push(selectedCard);
-        }
-        if (!(target.judgeCards || []).some(c => c.key === 'lebusishu')) {
-            target.judgeCards = target.judgeCards || [];
-            target.judgeCards.push(selectedCard);
-        }
-
-        e.log(`${e.getPlayerLogName(target)} 判定区被放置了【乐不思蜀】`, 'card');
-
-        // 8. emit 事件
         ctx.result = {
             success: true,
             targetId: target.id,
             convertedCard: {
                 id: selectedCard.id,
-                key: selectedCard.key,
-                name: selectedCard.name,
+                key: 'lebusishu',
+                name: '乐不思蜀',
                 originalCard: originalCardInfo
-            }
-        };
-
-        e.emit('card_placed', {
-            targetId: target.id,
-            card: {
-                id: selectedCard.id,
-                key: selectedCard.key,
-                name: selectedCard.name,
-                suit: selectedCard.suit,
-                rank: selectedCard.rank
             },
-            area: 'judging',
-            reason: 'guose'
-        });
+            useCardResult: useResult
+        };
     }
 
     /**

@@ -170,6 +170,9 @@
     .hand-card { margin-left: 2px; }
     .hand-card:first-child { margin-left: 0; }
     #action-bar, #action-buttons { bottom: calc(var(--hand-area-bottom) + var(--hand-area-min-height) + 20px); padding: 8px 15px; gap: 10px; }
+    /* 持久提示条响应式：与手牌框等宽，按钮联动上移 */
+    #operation-context-bar { bottom: calc(var(--hand-area-bottom) + var(--hand-area-min-height) + var(--operation-bar-gap)); left: var(--hand-area-left); right: var(--hand-area-right); padding: 6px 12px; font-size: 13px; }
+    body.has-operation-tip #action-buttons { bottom: calc(var(--hand-area-bottom) + var(--hand-area-min-height) + var(--operation-bar-gap) + var(--operation-bar-height) + 8px); }
     .phase-indicator { top: var(--phase-indicator-top); padding: var(--phase-indicator-padding); }
     .phase-text { font-size: var(--phase-font-size); }
     .response-dialog { min-width: var(--dialog-min-width); padding: 25px 30px; }
@@ -267,6 +270,10 @@
     .card-suit { font-size: 12px; }
     .card-rank { font-size: 10px; }
     #action-bar, #action-buttons { bottom: calc(var(--hand-area-bottom) + var(--hand-area-min-height) + 20px); padding: 8px 12px !important; gap: 8px !important; border-radius: 20px; }
+    /* 持久提示条在移动端：缩小内边距与字号，与手牌框等宽 */
+    #operation-context-bar { left: 80px !important; right: 80px !important; padding: 5px 10px !important; font-size: 12px !important; min-height: 30px !important; }
+    #operation-context-bar .op-bar-subtext { font-size: 10px; }
+    body.has-operation-tip #action-buttons { bottom: calc(var(--hand-area-bottom) + var(--hand-area-min-height) + var(--operation-bar-gap) + 30px + 8px); }
     .action-btn { padding: 8px 16px !important; font-size: 13px !important; border-radius: 18px; }
     .btn-end { display: none; }
     .phase-indicator { top: var(--phase-indicator-top); padding: var(--phase-indicator-padding); border-radius: 20px; }
@@ -416,6 +423,9 @@
     .card-suit { font-size: 10px; }
     .card-rank { font-size: 8px; }
     #action-bar, #action-buttons { bottom: 5px !important; padding: 6px 8px !important; gap: 5px !important; border-radius: 15px; }
+    /* 小屏下提示条仍在手牌框上方（按钮在手牌框下方，无需联动上移） */
+    #operation-context-bar { bottom: calc(60px + 75px + 8px) !important; left: 10px !important; right: 10px !important; padding: 4px 8px !important; font-size: 11px !important; min-height: 26px !important; }
+    #operation-context-bar .op-bar-subtext { font-size: 9px; }
     .action-btn { padding: 6px 12px !important; font-size: 12px !important; border-radius: 15px !important; }
     .btn-end { display: none; }
     .btn-confirm, .btn-cancel, .btn-skill { min-width: 50px; }
@@ -781,6 +791,11 @@
         padding: 3px 6px !important;
         gap: 4px !important;
     }
+
+    /* 超小屏持久提示条：在手牌框上方，按钮联动上移 */
+    #operation-context-bar { bottom: calc(4px + 60px + 6px) !important; left: 8px !important; right: 8px !important; padding: 3px 6px !important; font-size: 10px !important; min-height: 22px !important; }
+    #operation-context-bar .op-bar-subtext { font-size: 8px; }
+    body.has-operation-tip #action-buttons { bottom: calc(4px + 60px + 6px + 22px + 6px) !important; }
     
     .action-btn {
         padding: 4px 10px !important;
@@ -1300,6 +1315,11 @@
         border-radius: 12px !important;
         position: fixed !important;
     }
+
+    /* 持久提示条：手牌框上方，按钮联动上移 */
+    #operation-context-bar { bottom: calc(5px + 65px + 6px) !important; left: 10px !important; right: 10px !important; padding: 4px 8px !important; font-size: 11px !important; min-height: 26px !important; }
+    #operation-context-bar .op-bar-subtext { font-size: 9px; }
+    body.has-operation-tip #action-buttons { bottom: calc(5px + 65px + 6px + 26px + 6px) !important; }
     
     .action-btn {
         padding: 5px 12px !important;

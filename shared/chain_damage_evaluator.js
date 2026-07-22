@@ -39,23 +39,22 @@
     /**
      * 统计场上横置角色按阵营分布
      *
-     * 友方横置包含使用者自身（自身横置时也会被属性杀传导）。
-     * 阵营判断通过回调函数传入，兼容 AIBrain.isEnemy 和 identity_utils 两种来源。
+     * 用户要求（2026-07-22）：不用特别检测自身，只要以友方跟敌方进行对比分析。
+     * 自身作为 players 列表中的一员自然参与友方计数，不再单独 if (source.chained) ally++。
+     * 调用方需确保 players 列表包含 source 自身（参见 FenchengSkill/LeijiSkill 调用处）。
      *
      * @param {Player} source - 发动者/评估者
-     * @param {Player[]} players - 所有存活玩家列表（含友军和敌人）
+     * @param {Player[]} players - 所有存活玩家列表（需含 source 自身）
      * @param {Function} isEnemyFn - (source, target) => boolean 阵营判断回调
      * @returns {{ ally: number, enemy: number }} 友方横置数（含自身）和敌方横置数
      */
     function countChainedBySide(source, players, isEnemyFn) {
         if (!source) return { ally: 0, enemy: 0 };
         var ally = 0, enemy = 0;
-        // 使用者自身横置也算友方横置
-        if (source.chained) ally++;
         var list = players || [];
         for (var i = 0; i < list.length; i++) {
             var p = list[i];
-            if (!p || p.isDead || p.id === source.id || !p.chained) continue;
+            if (!p || p.isDead || !p.chained) continue;
             if (isEnemyFn && isEnemyFn(source, p)) {
                 enemy++;
             } else {
@@ -89,7 +88,7 @@
      *
      * 官方规则对齐：
      * - 藤甲（tengjia）：受到火焰伤害时，伤害 +1
-     * - 白银狮子（bailishi）：每次受到伤害时，伤害 -1（最低 0）
+     * - 白银狮子（bailishi）：每次受到的伤害至多为 1 点（P0-1 修复 2026-07-22：cap at 1，非减1）
      * - 其他防具：不修正
      *
      * @param {Player} target - 受伤目标
@@ -106,9 +105,9 @@
         if (armor.key === 'tengjia' && damageType === 'fire') {
             damage += 1;
         }
-        // 白银狮子：受到伤害时，若伤害 > 1 则伤害 -1（官方规则 2026-07-15）
+        // 白银狮子：每次受到的伤害至多为 1 点（官方规则：cap at 1，P0-1 修复 2026-07-22）
         if (armor.key === 'baiyin') {
-            if (damage > 1) damage -= 1;
+            if (damage > 1) damage = 1;
         }
         return damage;
     }
@@ -129,7 +128,7 @@
      *   @param {number} [params.hpValue] - 1 HP 的 EVU 价值（默认 2.0）
      *   @param {number} [params.lowHpThreshold] - 低血阈值（默认 2）
      *   @param {number} [params.lowHpMult] - 低血倍率（默认 1.5）
-     * @returns {number} 传导伤害净收益（敌人正、友军负、自身负）
+     * @returns {number} 传导伤害净收益（敌人正、友军负——自身自然归入友方负值）
      */
     function evaluateChainDamageNetValue(params) {
         var source = params.source;
@@ -144,13 +143,14 @@
 
         var chainNetValue = 0;
 
-        // 遍历所有横置角色（不含原始目标，已计入主循环）
-        // 同时跳过 source —— 自身横置的传导自损在循环后单独处理，避免 players 含 source 时重复计算
+        // 用户要求（2026-07-22）：不用特别检测自身，只要以友方跟敌方进行对比分析。
+        // 自身作为 players 列表中的一员自然参与循环，isEnemyFn(source, source) 返回 false
+        // → 自身归入友方分支（负收益），与队友传导自损统一口径，不再单独 if (source.chained)。
+        // 调用方需确保 players 列表包含 source 自身。
         for (var i = 0; i < players.length; i++) {
             var p = players[i];
             if (!p || p.isDead) continue;
             if (originTarget && p.id === originTarget.id) continue;
-            if (p.id === source.id) continue;
             if (!p.chained) continue;
 
             // 传导伤害同样受防具修正
@@ -158,18 +158,9 @@
             var lowHpMult = p.hp <= lowHpThreshold ? lowHpMult : 1.0;
             var lossValue = effectiveDamage * hpValue * lowHpMult;
 
-            // 敌人损失为正收益，友军损失为负收益
+            // 敌人损失为正收益，友军损失为负收益（自身自然归入友方）
             var isEnemy = isEnemyFn ? isEnemyFn(source, p) : (p.id !== source.id);
             chainNetValue += isEnemy ? lossValue : -lossValue;
-        }
-
-        // 使用者自身横置时也会被传导（若自身不是直接受伤的原始目标）
-        if (source.chained && (!originTarget || source.id !== originTarget.id)) {
-            var selfDamage = getEffectiveElementalDamage(source, baseDamage, damageType);
-            var selfLowHpMult = source.hp <= lowHpThreshold ? lowHpMult : 1.0;
-            var selfLossValue = selfDamage * hpValue * selfLowHpMult;
-            // 自身受传导伤害为负收益（自损）
-            chainNetValue -= selfLossValue;
         }
 
         return chainNetValue;

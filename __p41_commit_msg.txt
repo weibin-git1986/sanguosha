@@ -1,0 +1,14 @@
+P41 客户端/服务端 bug 修复合集（2026-06-17）
+
+客户端：
+- GameResponseDialog：isYesNoType 列表从 30 扩展到 50，覆盖全部 askSkillUse responseType（kurou/tuxi/rende/qixi/jizhi/lianhuan/lijian/...），解决非暗双将模式下这些主动技能无弹窗 bug
+- GameResponseDialog：showResponseDialog 加 title 防御性 string 检查，避免 title 是 [object Object] 时 DOM 渲染异常
+- NetworkGameMixin：补 tianyi_target / jieyin_target 客户端 case 路由（联机模式选目标面板）
+
+服务端：
+- GameEngine：tiesuo（铁索连环）多目标改传整个 targets 数组而非 targets[0]
+- TianyiSkill：requestPlayerChoice 调用签名改 2 参版（responseType 提为第 2 参），并兼容客户端 _showPlayerPanelTargetSelect 发送的 { targetIds: [...] } 格式
+- FankuiSkill / GanglieSkill / LeijiSkill：e.gameEngine.takeCardFromXxx/dealDamageAsync/discardCard 改 e.takeCardFromXxx/dealDamageAsync/discardCard（gameEngine 透传到 this，无需前缀）
+- DamageSystem：handleDyingAsync → rescueDyingAsync（P35b 命名一致性统一）
+
+测试基线：89 文件 / 1846 tests passed / 1 skipped（含 Fankui/Ganglie/Leiji/Tianyi/Lianhuan/ChainState 回归测试 81 个）

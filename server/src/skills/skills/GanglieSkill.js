@@ -212,6 +212,11 @@ export class GanglieSkill extends ActiveSkill {
     aiShouldActivate(self, ctx, env) {
         const { source } = ctx;
         if (!source || source.isDead) return { activate: false, reason: 'no_source' };
+        // 用户要求（2026-07-22）：过滤掉友方和自己，不对队友/自身发动刚烈
+        //   复用 GameEngine.isAlly 统一入口（处理身份模式阵营判断，含 self===source）
+        if (this.engine.isAlly(self, source)) {
+            return { activate: false, reason: 'source_is_ally' };
+        }
         // 刚烈 50% 判定为非红桃（实际为 75%，但 AI 保守估计），source 弃 2 张 或 受 1 伤都是优势
         return { activate: true, reason: 'ganglie_smart' };
     }

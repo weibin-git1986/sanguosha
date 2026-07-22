@@ -1,7 +1,7 @@
 /**
  * ZhugeSkill - 诸葛连弩（武器装备技能）
  *
- * 技能描述：装备后，使用【杀】的次数上限提升至 999（实际无限制）。
+ * 技能描述：装备后，使用【杀】的次数无限制。
  * 技能类型：装备技能（被动，装备即生效）
  * 触发时点：modifyShaLimit（修改使用杀的次数上限时点）
  *
@@ -13,7 +13,7 @@
  *
  * 时点设计：
  * - modifyShaLimit 时点（已存在，咆哮/技能等都在该时点修改 shaLimit）
- * - 装备诸葛连弩 → 强制 shaLimit = 999
+ * - 装备诸葛连弩 → 强制 shaLimit = Infinity（无限制）
  *
  * AI 决策：装备技能，无主动选择，无需 aiShouldActivate
  *
@@ -45,13 +45,13 @@ export class ZhugeSkill extends EquipmentSkill {
     }
 
     /**
-     * modifyShaLimit 时点：装备诸葛连弩 → shaLimit = 999
+     * modifyShaLimit 时点：装备诸葛连弩 → shaLimit = Infinity（无限制）
      * @param {object} ctx - modifyShaLimit 上下文 { player, shaLimit, ... }
      * @param {Player} player - 使用杀的玩家
      */
     onModifyShaLimit(ctx, player) {
         if (!ctx || !player) return;
-        ctx.shaLimit = 999;
+        ctx.shaLimit = Infinity;
     }
 }
 
@@ -67,5 +67,5 @@ export const ZHUGE_META = {
     targetType: null,
     triggers: ['modifyShaLimit'],
     revealBehavior: 'auto',
-    description: '装备后，使用【杀】的次数上限提升至 999（实际无限制）。'
+    description: '装备后，使用【杀】的次数无限制。'
 };

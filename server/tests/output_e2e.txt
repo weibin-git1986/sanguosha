@@ -1,0 +1,397 @@
+﻿
+[1m[30m[46m RUN [49m[39m[22m [36mv4.1.8 [39m[90mE:/WB/CODE/kimi_sanguosha/server[39m
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[GameEngine.initGame] isDualHeroMode=false, dualHeroSubMode=null, heroesPerPlayer=1, room.options= {"gameMode":"identity","heroSelectCount":3,"isDualHeroMode":false,"dualHeroSubMode":null}
+[GameEngine.initGame] Set phase to: hero_select, roomId: test-room, mode: identity
+[handleHeroSelect] playerId=ai1, heroKey=guohuai, isDualHeroMode=false, heroesPerPlayer=1
+[Game system] AI1 选择了武将 guohuai
+[handleHeroSelect] playerId=ai2, heroKey=zhangjiao, isDualHeroMode=false, heroesPerPlayer=1
+[Game system] AI2 选择了武将 zhangjiao
+[completeHeroSelection] Starting completion. heroSelectResults.size: 2, players.length: 2
+[completeHeroSelection] Player: id=ai1, name=郭淮, isDualHeroMode=false, dualHeroSubMode=null, heroKey=guohuai, heroKeys= [] hp=5, maxHp=5
+[completeHeroSelection] Player: id=ai2, name=张角, isDualHeroMode=false, dualHeroSubMode=null, heroKey=zhangjiao, heroKeys= [] hp=3, maxHp=3
+[Game system] 所有玩家已完成选将
+[completeHeroSelection] Emitting hero_select_complete event
+[Game system] 郭淮 的回合开始
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game card] 郭淮 从牌堆顶摸了2张牌（手牌4->6）
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[AIGameRunner] AI 郭淮 in phase play
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game card] 郭淮 使用了（♥ 9）【无中生有】
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[无懈可击] 开始询问: cardName=无中生有, cardKey=wuzhong, sourcePlayer=郭淮, targetPlayer=null, index=0, total=0, targetCardId=null
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game card] 郭淮 从牌堆顶摸了2张牌（手牌5->7）
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game card] 郭淮 摸了2张牌（无中生有）
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game card] 郭淮 装备了（♣ A）【白银狮子】
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game card] 郭淮 使用了（♠ J）【顺手牵羊】，目标：张角
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[无懈可击] 开始询问: cardName=顺手牵羊, cardKey=shunshou, sourcePlayer=郭淮, targetPlayer=张角, index=0, total=0, targetCardId=card_47
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game card] 郭淮 对 张角 使用【顺手牵羊】获得了手牌（♠ 4）【过河拆桥】
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game card] 郭淮 使用了（♠ 4）【过河拆桥】，目标：张角
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[无懈可击] 开始询问: cardName=过河拆桥, cardKey=guohe, sourcePlayer=郭淮, targetPlayer=张角, index=0, total=0, targetCardId=card_110
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game card] 郭淮 对 张角 使用【过河拆桥】弃置了手牌（♦ 8）【闪】
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game card] 郭淮 使用了（♠ A）【决斗】，目标：张角
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[无懈可击] 开始询问: cardName=决斗, cardKey=juedou, sourcePlayer=郭淮, targetPlayer=张角, index=0, total=0, targetCardId=null
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game card] 张角 打出【杀】响应【决斗】
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game card] 郭淮 打出【杀】响应【决斗】
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game damage] 张角 未打出足够的【杀】（需要1张，打出0张），决斗失败
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game damage] 张角 受到来自郭淮的1点普通伤害，剩余体力2
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game card] 郭淮 使用了（♠ 7）【雷杀】，目标：张角
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game damage] 张角 受到来自郭淮的1点雷电伤害，剩余体力1
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game card] 郭淮 从牌堆顶摸了2张牌（手牌2->4）
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game skill] 郭淮 发动【精策】，摸2张牌（本回合使用5张牌，体力5）
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game system] 郭淮 的回合结束
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game system] 张角 的回合开始
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game card] 张角 从牌堆顶摸了2张牌（手牌1->3）
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[AIGameRunner] AI 张角 in phase play
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game card] 张角 装备了（♠ A）【古锭刀】
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game card] 张角 使用了（♠ Q）【铁索连环】，目标：郭淮
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[无懈可击] 开始询问: cardName=铁索连环, cardKey=tiesuo, sourcePlayer=张角, targetPlayer=郭淮, index=0, total=1, targetCardId=null
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game system] 郭淮 被横置
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game card] 张角 使用了（♠ 4）【雷杀】，目标：郭淮
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game card] 郭淮 打出【闪】响应【雷杀】
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game system] 张角 的回合结束
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game system] 郭淮 的回合开始
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game card] 郭淮 从牌堆顶摸了2张牌（手牌3->5）
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[AIGameRunner] AI 郭淮 in phase play
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game card] 郭淮 使用了（♣ 10）【杀】，目标：张角
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game damage] 张角 受到来自郭淮的1点普通伤害，剩余体力0
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game damage] 张角 进入濒死状态，当前体力0
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game system] 张角（反贼） 死亡，击杀者是郭淮
+[Game system] 张角 是反贼，郭淮 获得3张牌
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game card] 郭淮 从牌堆顶摸了3张牌（手牌4->7）
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m2 个 AI 玩家跑 5 个回合不应崩溃
+[22m[39m[Game system] 游戏结束！所有反贼和内奸被消灭，主公和忠臣获胜
+
+ [32m✓[39m tests/__smoke__/e2e_ai_crash.test.js[2m > [22mE2E AI 完整对局冒烟[2m > [22m2 个 AI 玩家跑 5 个回合不应崩溃[33m 2500[2mms[22m[39m
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[GameEngine.initGame] isDualHeroMode=false, dualHeroSubMode=null, heroesPerPlayer=1, room.options= {"gameMode":"identity","heroSelectCount":3,"isDualHeroMode":false,"dualHeroSubMode":null}
+[GameEngine.initGame] Set phase to: hero_select, roomId: test-room, mode: identity
+[handleHeroSelect] playerId=ai1, heroKey=sunshangxiang, isDualHeroMode=false, heroesPerPlayer=1
+[Game system] AI1 选择了武将 sunshangxiang
+[handleHeroSelect] playerId=ai2, heroKey=caopi, isDualHeroMode=false, heroesPerPlayer=1
+[Game system] AI2 选择了武将 caopi
+[handleHeroSelect] playerId=ai3, heroKey=zhangjiao, isDualHeroMode=false, heroesPerPlayer=1
+[Game system] AI3 选择了武将 zhangjiao
+[completeHeroSelection] Starting completion. heroSelectResults.size: 3, players.length: 3
+[completeHeroSelection] Player: id=ai1, name=孙尚香, isDualHeroMode=false, dualHeroSubMode=null, heroKey=sunshangxiang, heroKeys= [] hp=4, maxHp=4
+[completeHeroSelection] Player: id=ai2, name=曹丕, isDualHeroMode=false, dualHeroSubMode=null, heroKey=caopi, heroKeys= [] hp=3, maxHp=3
+[completeHeroSelection] Player: id=ai3, name=张角, isDualHeroMode=false, dualHeroSubMode=null, heroKey=zhangjiao, heroKeys= [] hp=3, maxHp=3
+[Game system] 所有玩家已完成选将
+[completeHeroSelection] Emitting hero_select_complete event
+[Game system] 孙尚香 的回合开始
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 孙尚香 从牌堆顶摸了2张牌（手牌4->6）
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[AIGameRunner] AI 孙尚香 in phase play
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 孙尚香 使用了（♥ 7）【无中生有】
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[无懈可击] 开始询问: cardName=无中生有, cardKey=wuzhong, sourcePlayer=孙尚香, targetPlayer=null, index=0, total=0, targetCardId=null
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 孙尚香 从牌堆顶摸了2张牌（手牌5->7）
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 孙尚香 摸了2张牌（无中生有）
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 孙尚香 使用了（♠ 9）【杀】，目标：曹丕
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game damage] 曹丕 受到来自孙尚香的1点普通伤害，剩余体力2
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 张角 从牌堆顶摸了1张牌（手牌4->5）
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game skill] 曹丕 发动【放逐】，张角翻面并摸1张牌
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 孙尚香 弃置了2张牌
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game system] 孙尚香 的回合结束
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game system] 曹丕 的回合开始
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 曹丕 从牌堆顶摸了2张牌（手牌4->6）
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[AIGameRunner] AI 曹丕 in phase play
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 曹丕 使用了（♥ 8）【桃】
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game heal] 曹丕 回复1点体力（血量2->3）
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 曹丕 使用了（♠ 4）【顺手牵羊】，目标：孙尚香
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[无懈可击] 开始询问: cardName=顺手牵羊, cardKey=shunshou, sourcePlayer=曹丕, targetPlayer=孙尚香, index=0, total=0, targetCardId=card_34
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 曹丕 对 孙尚香 使用【顺手牵羊】获得了手牌（♥ Q）【闪】
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 曹丕 使用了（♥ J）【杀】，目标：孙尚香
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 孙尚香 打出【闪】响应【杀】
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 曹丕 弃置了1张牌
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game system] 曹丕 的回合结束
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game system] 张角 翻面跳过本回合
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game system] 孙尚香 的回合开始
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 孙尚香 从牌堆顶摸了2张牌（手牌2->4）
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[AIGameRunner] AI 孙尚香 in phase play
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 孙尚香 使用了（♣ 4）【过河拆桥】，目标：曹丕
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[无懈可击] 开始询问: cardName=过河拆桥, cardKey=guohe, sourcePlayer=孙尚香, targetPlayer=曹丕, index=0, total=0, targetCardId=card_17
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 孙尚香 对 曹丕 使用【过河拆桥】弃置了手牌（♥ 7）【桃】
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 孙尚香 使用了（♣ 10）【杀】，目标：曹丕
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 曹丕 打出【闪】响应【杀】
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game system] 孙尚香 的回合结束
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game system] 曹丕 的回合开始
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 曹丕 从牌堆顶摸了2张牌（手牌1->3）
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[AIGameRunner] AI 曹丕 in phase play
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 曹丕 使用了（♣ 8）【杀】，目标：孙尚香
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 孙尚香 打出【闪】响应【杀】
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game system] 曹丕 的回合结束
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game system] 张角 的回合开始
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 张角 从牌堆顶摸了2张牌（手牌5->7）
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[AIGameRunner] AI 张角 in phase play
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 张角 使用了（♣ 4）【过河拆桥】，目标：孙尚香
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[无懈可击] 开始询问: cardName=过河拆桥, cardKey=guohe, sourcePlayer=张角, targetPlayer=孙尚香, index=0, total=0, targetCardId=card_10
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 张角 对 孙尚香 使用【过河拆桥】弃置了手牌（♥ 4）【五谷丰登】
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 张角 使用了（♣ 3）【酒】
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 张角 使用了（♠ 8）【杀】，目标：孙尚香
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game skill] 张角 的【酒】效果生效，伤害+1
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game damage] 孙尚香 受到来自张角的2点普通伤害，剩余体力2
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 张角 弃置了1张牌
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game system] 张角 的回合结束
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game system] 孙尚香 的回合开始
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 孙尚香 从牌堆顶摸了2张牌（手牌0->2）
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[AIGameRunner] AI 孙尚香 in phase play
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 孙尚香 装备了（♦ A）【诸葛连弩】
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 孙尚香 使用了（♠ 6）【雷杀】，目标：曹丕
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 曹丕 打出【闪】响应【雷杀】
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game system] 孙尚香 的回合结束
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game system] 曹丕 的回合开始
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 曹丕 从牌堆顶摸了2张牌（手牌1->3）
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[AIGameRunner] AI 曹丕 in phase play
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 曹丕 使用了（♣ 4）【兵粮寸断】，目标：孙尚香
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 曹丕 对 孙尚香 使用【兵粮寸断】
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 曹丕 使用了（♦ 5）【火杀】，目标：孙尚香
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game damage] 孙尚香 受到来自曹丕的1点火焰伤害，剩余体力1
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game system] 曹丕 的回合结束
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game system] 张角 的回合开始
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 张角 从牌堆顶摸了2张牌（手牌3->5）
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[AIGameRunner] AI 张角 in phase play
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game card] 张角 使用了（♦ 7）【杀】，目标：孙尚香
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game damage] 孙尚香 受到来自张角的1点普通伤害，剩余体力0
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game damage] 孙尚香 进入濒死状态，当前体力0
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game system] 孙尚香（主公） 死亡，击杀者是张角
+
+[90mstdout[2m | tests/__smoke__/e2e_ai_crash.test.js[2m > [22m[2mE2E AI 完整对局冒烟[2m > [22m[2m3 个 AI 玩家跑 3 个回合不应崩溃
+[22m[39m[Game system] 游戏结束！主公死亡，反贼获胜
+
+ [32m✓[39m tests/__smoke__/e2e_ai_crash.test.js[2m > [22mE2E AI 完整对局冒烟[2m > [22m3 个 AI 玩家跑 3 个回合不应崩溃[33m 7136[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m2 passed[39m[22m[90m (2)[39m
+[2m   Start at [22m 22:05:03
+[2m   Duration [22m 12.47s[2m (transform 1.79s, setup 0ms, import 2.29s, tests 9.64s, environment 0ms)[22m
+

@@ -1,0 +1,5141 @@
+﻿
+ RUN  v4.1.8 E:/WB/CODE/kimi_sanguosha/server
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[GameEngine.initGame] isDualHeroMode=false, dualHeroSubMode=null, heroesPerPlayer=1, room.options= {"gameMode":"identity","heroSelectCount":3,"isDualHeroMode":false,"dualHeroSubMode":null}
+[GameEngine.initGame] Set phase to: hero_select, roomId: test-room-full, mode: identity
+[handleHeroSelect] playerId=ai1, heroKey=guanyu, isDualHeroMode=false, heroesPerPlayer=1
+[Game system] AI1 选择了武将 guanyu
+[handleHeroSelect] playerId=ai2, heroKey=guohuai, isDualHeroMode=false, heroesPerPlayer=1
+[Game system] AI2 选择了武将 guohuai
+[handleHeroSelect] playerId=ai3, heroKey=caozhi, isDualHeroMode=false, heroesPerPlayer=1
+[Game system] AI3 选择了武将 caozhi
+[handleHeroSelect] playerId=ai4, heroKey=guojia, isDualHeroMode=false, heroesPerPlayer=1
+[Game system] AI4 选择了武将 guojia
+[handleHeroSelect] playerId=ai5, heroKey=pangde, isDualHeroMode=false, heroesPerPlayer=1
+[Game system] AI5 选择了武将 pangde
+[handleHeroSelect] playerId=ai6, heroKey=huanggai, isDualHeroMode=false, heroesPerPlayer=1
+[Game system] AI6 选择了武将 huanggai
+[handleHeroSelect] playerId=ai7, heroKey=sunshangxiang, isDualHeroMode=false, heroesPerPlayer=1
+[Game system] AI7 选择了武将 sunshangxiang
+[handleHeroSelect] playerId=ai8, heroKey=daqiao, isDualHeroMode=false, heroesPerPlayer=1
+[Game system] AI8 选择了武将 daqiao
+[completeHeroSelection] Starting completion. heroSelectResults.size: 8, players.length: 8
+[completeHeroSelection] Player: id=ai1, name=关羽, isDualHeroMode=false, dualHeroSubMode=null, heroKey=guanyu, heroKeys= [] hp=4, maxHp=4
+[completeHeroSelection] Player: id=ai2, name=郭淮, isDualHeroMode=false, dualHeroSubMode=null, heroKey=guohuai, heroKeys= [] hp=4, maxHp=4
+[completeHeroSelection] Player: id=ai3, name=曹植, isDualHeroMode=false, dualHeroSubMode=null, heroKey=caozhi, heroKeys= [] hp=4, maxHp=4
+[completeHeroSelection] Player: id=ai4, name=郭嘉, isDualHeroMode=false, dualHeroSubMode=null, heroKey=guojia, heroKeys= [] hp=3, maxHp=3
+[completeHeroSelection] Player: id=ai5, name=庞德, isDualHeroMode=false, dualHeroSubMode=null, heroKey=pangde, heroKeys= [] hp=4, maxHp=4
+[completeHeroSelection] Player: id=ai6, name=黄盖, isDualHeroMode=false, dualHeroSubMode=null, heroKey=huanggai, heroKeys= [] hp=4, maxHp=4
+[completeHeroSelection] Player: id=ai7, name=孙尚香, isDualHeroMode=false, dualHeroSubMode=null, heroKey=sunshangxiang, heroKeys= [] hp=3, maxHp=3
+[completeHeroSelection] Player: id=ai8, name=大乔, isDualHeroMode=false, dualHeroSubMode=null, heroKey=daqiao, heroKeys= [] hp=3, maxHp=3
+[Game system] 所有玩家已完成选将
+[completeHeroSelection] Emitting hero_select_complete event
+[Game system] 曹植 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 从牌堆顶摸了2张牌（手牌4->6）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 曹植 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 使用了（♥ 6）【乐不思蜀】，目标：关羽
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 装备了（♦ 5）【贯石斧】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 装备了（♣ 2）【藤甲】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 使用了（♠ Q）【过河拆桥】，目标：郭淮
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 过河拆桥, 来源=曹植, 目标=郭淮, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 郭淮: 有 3 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 郭淮 使用【无懈可击】抵消了【过河拆桥】对 郭淮 的效果
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 无懈可击, 来源=郭淮, 目标=null, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 郭淮: 有 2 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 从牌堆顶摸了2张牌（手牌4->6）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 郭嘉 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 装备了（♠ 5）【青龙偃月刀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 使用了（♣ 7）【南蛮入侵】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的【藤甲】使【南蛮入侵】无效
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 南蛮入侵, 来源=郭嘉, 目标=庞德, 序号=0/6
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 郭淮: 有 2 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 打出（♣ 10）【杀】响应【南蛮入侵】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 南蛮入侵, 来源=郭嘉, 目标=黄盖, 序号=1/6
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 郭淮: 有 2 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 打出（♣ 6）【杀】响应【南蛮入侵】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 南蛮入侵, 来源=郭嘉, 目标=孙尚香, 序号=2/6
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 郭淮: 有 2 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 孙尚香 打出（♠ 8）【杀】响应【南蛮入侵】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 南蛮入侵, 来源=郭嘉, 目标=大乔, 序号=3/6
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 郭淮: 有 2 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 打出（♣ 5）【杀】响应【南蛮入侵】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 南蛮入侵, 来源=郭嘉, 目标=关羽, 序号=4/6
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 郭淮: 有 2 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 关羽 发动【武圣】将【五谷丰登】当【杀】打出
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 南蛮入侵, 来源=郭嘉, 目标=郭淮, 序号=5/6
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 郭淮: 有 2 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 郭淮 使用【无懈可击】抵消了【南蛮入侵】对 郭淮 的效果
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 无懈可击, 来源=郭淮, 目标=null, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 郭淮: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 【南蛮入侵】对 郭淮 的效果被无懈可击抵消
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 使用了（♣ 4）【过河拆桥】，目标：郭淮
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 过河拆桥, 来源=郭嘉, 目标=郭淮, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 郭淮: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 曹植 发动【落英】，获得郭淮的 1 张梅花牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 对 郭淮 使用【过河拆桥】弃置了手牌（♣ A）【白银狮子】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 使用了（♠ 8）【杀】，目标：关羽
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 关羽 受到来自郭嘉的1点普通伤害，剩余体力3
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 庞德 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 从牌堆顶摸了2张牌（手牌3->5）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 庞德 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 装备了（♠ 6）【青釭剑】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 替换装备（♠ 6）【青釭剑】为（♠ 2）【雌雄双股剑】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 使用了（♠ 8）【雷杀】，目标：曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 打出（♥ 8）【闪】响应【雷杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 使用了（♥ 3）【火攻】，目标：曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 火攻, 来源=庞德, 目标=曹植, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 郭淮: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 展示了（♦ 9）【闪】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 未弃置方块花色手牌，火攻无效
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 庞德 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 从牌堆顶摸了2张牌（手牌3->5）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 黄盖 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 装备了（♠ Q）【丈八蛇矛】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♥ 10）【杀】，目标：关羽
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 关羽 受到来自黄盖的1点普通伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 孙尚香 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 孙尚香 从牌堆顶摸了2张牌（手牌3->5）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 孙尚香 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 孙尚香 弃置了【火杀、无中生有】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 孙尚香 发动【结姻】，回复1点体力
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 孙尚香 发动【结姻】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 孙尚香 使用了（♣ K）【铁索连环】，目标：曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 铁索连环, 来源=孙尚香, 目标=曹植, 序号=0/1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 郭淮: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 被横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 孙尚香 使用了（♦ A）【决斗】，目标：曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 决斗, 来源=孙尚香, 目标=曹植, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 郭淮: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 曹植 未打出足够的【杀】（需要1张，打出0张），决斗失败
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 曹植 受到来自孙尚香的1点普通伤害，剩余体力3
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 孙尚香 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 大乔 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 从牌堆顶摸了2张牌（手牌3->5）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 大乔 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 大乔 发动【国色】，将（♦ 8）【闪】当【乐不思蜀】对 郭淮 使用
+[Game card] 郭淮 判定区被放置了【乐不思蜀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 大乔 发动【国色】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 装备了（♥ 5）【麒麟弓】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 使用了（♣ 3）【酒】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 使用了（♠ 7）【雷杀】，目标：关羽
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 大乔 的【酒】效果生效，伤害+1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 关羽 受到来自大乔的2点雷电伤害，剩余体力1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 大乔 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 关羽 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 乐不思蜀, 来源=null, 目标=关羽, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 郭淮: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 郭淮 使用【无懈可击】抵消了【乐不思蜀】对 关羽 的效果
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 无懈可击, 来源=郭淮, 目标=null, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 【乐不思蜀】被无懈可击抵消
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 关羽 从牌堆顶摸了2张牌（手牌3->5）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 关羽 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 关羽 使用了（♥ 5）【桃】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game heal] 关羽 回复1点体力（体力1->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 关羽 使用了（♠ J）【铁索连环】，目标：郭嘉
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 铁索连环, 来源=关羽, 目标=郭嘉, 序号=0/1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 被横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 关羽 使用了（♣ A）【决斗】，目标：曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 决斗, 来源=关羽, 目标=曹植, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 曹植 未打出足够的【杀】（需要1张，打出0张），决斗失败
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 曹植 受到来自关羽的1点普通伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 关羽 使用了（♦ 7）【杀】，目标：大乔
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 曹植 发动【落英】，获得大乔的 1 张梅花牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 大乔 发动【流离】，弃置（♣ 7）【杀】，将杀转移给 孙尚香
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 孙尚香 受到来自关羽的1点普通伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 关羽 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭淮 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 乐不思蜀, 来源=null, 目标=郭淮, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭淮 进行【乐不思蜀】判定，判定牌为（♥ 8）【无中生有】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭淮 【乐不思蜀】判定结果：（♥ 8）【无中生有】，通过
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 【乐不思蜀】判定成功
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭淮 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 郭淮 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭淮 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 从牌堆顶摸了2张牌（手牌3->5）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 曹植 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 替换装备（♣ 2）【藤甲】为（♣ A）【白银狮子】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 使用了（♣ 7）【杀】，目标：关羽
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 关羽 打出（♦ 10）【闪】响应【杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 曹植 发动【贯石斧】，弃置（♣ 10）【杀】、（♣ 8）【雷杀】强制命中
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 关羽 受到来自曹植的1点普通伤害，剩余体力1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 郭嘉 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 使用了（♣ 4）【过河拆桥】，目标：庞德
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 过河拆桥, 来源=郭嘉, 目标=庞德, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 对 庞德 使用【过河拆桥】弃置了装备（♠ 2）【雌雄双股剑】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 庞德 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 庞德 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 使用了（♠ 3）【过河拆桥】，目标：曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 过河拆桥, 来源=庞德, 目标=曹植, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game heal] 曹植 失去【白银狮子】，回复1点体力
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 对 曹植 使用【过河拆桥】弃置了装备（♣ A）【白银狮子】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 使用了（♣ 5）【雷杀】，目标：曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 打出（♦ 9）【闪】响应【雷杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 庞德 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 从牌堆顶摸了2张牌（手牌3->5）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 黄盖 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♠ J）【顺手牵羊】，目标：庞德
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 顺手牵羊, 来源=黄盖, 目标=庞德, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 对 庞德 使用【顺手牵羊】获得了手牌（♥ 7）【桃】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♣ 7）【雷杀】，目标：关羽
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 关羽 受到来自黄盖的1点雷电伤害，剩余体力0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 关羽 进入濒死状态，当前体力0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game heal] 关羽 回复1点体力（体力0->1）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 孙尚香 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 孙尚香 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 孙尚香 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 孙尚香 弃置了【闪、无懈可击】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 孙尚香 发动【结姻】，双方各回复1点体力
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 孙尚香 发动【结姻】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 孙尚香 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 大乔 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 大乔 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 大乔 发动【国色】，将（♦ 2）【闪】当【乐不思蜀】对 关羽 使用
+[Game card] 关羽 判定区被放置了【乐不思蜀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 大乔 发动【国色】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 使用了（♠ 10）【杀】，目标：关羽
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 关羽 受到来自大乔的1点普通伤害，剩余体力1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 大乔 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 关羽 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 乐不思蜀, 来源=null, 目标=关羽, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 关羽 进行【乐不思蜀】判定，判定牌为（♦ 7）【闪】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 关羽 【乐不思蜀】判定结果：（♦ 7）【闪】，未通过
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 【乐不思蜀】判定失败，跳过出牌阶段
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 关羽 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 关羽 跳过出牌阶段
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 关羽 弃置了1张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 关羽 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭淮 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭淮 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 郭淮 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭淮 使用了（♣ Q）【借刀杀人】，目标：曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 借刀杀人, 来源=郭淮, 目标=曹植, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭淮 对 曹植 使用【借刀杀人】，指定 大乔 为攻击目标
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 未出杀，武器归 郭淮
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭淮 装备了（♦ 5）【贯石斧】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭淮 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 曹植 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 使用了（♥ J）【杀】，目标：郭淮
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭淮 打出（♦ 6）【闪】响应【杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 从牌堆顶摸了2张牌（手牌3->5）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 郭嘉 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 替换装备（♠ 5）【青龙偃月刀】为（♦ A）【诸葛连弩】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 使用了（♠ 9）【酒】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 庞德 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 庞德 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 庞德 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 从牌堆顶摸了2张牌（手牌4->6）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 黄盖 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♠ 6）【乐不思蜀】，目标：关羽
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♠ 6）【雷杀】，目标：关羽
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 关羽 打出（♦ 5）【闪】响应【雷杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 孙尚香 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 孙尚香 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 孙尚香 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 孙尚香 弃置了【酒、闪】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 孙尚香 发动【结姻】，回复1点体力
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 孙尚香 发动【结姻】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 孙尚香 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 大乔 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 大乔 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 大乔 发动【国色】，将（♦ J）【闪】当【乐不思蜀】对 郭淮 使用
+[Game card] 郭淮 判定区被放置了【乐不思蜀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 大乔 发动【国色】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 使用了（♣ J）【铁索连环】，目标：关羽
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 铁索连环, 来源=大乔, 目标=关羽, 序号=0/1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 关羽 被横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 大乔 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 关羽 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 乐不思蜀, 来源=null, 目标=关羽, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 关羽 进行【乐不思蜀】判定，判定牌为（♥ 4）【火杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 关羽 【乐不思蜀】判定结果：（♥ 4）【火杀】，通过
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 【乐不思蜀】判定成功
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 关羽 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 关羽 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 关羽 使用了（♥ 7）【无中生有】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 无中生有, 来源=关羽, 目标=null, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 关羽 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 关羽 使用了（♦ 3）【桃】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game heal] 关羽 回复1点体力（体力2->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 关羽 使用了（♠ 4）【雷杀】，目标：大乔
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 大乔 发动【流离】，弃置（♥ 5）【麒麟弓】，将杀转移给 孙尚香
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 孙尚香 受到来自关羽的1点雷电伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 关羽 使用了（♥ 2）【火攻】，目标：曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 火攻, 来源=关羽, 目标=曹植, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 展示了（♦ J）【闪】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 关羽 未弃置方块花色手牌，火攻无效
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 关羽 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭淮 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 乐不思蜀, 来源=null, 目标=郭淮, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭淮 进行【乐不思蜀】判定，判定牌为（♥ A）【万箭齐发】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭淮 【乐不思蜀】判定结果：（♥ A）【万箭齐发】，通过
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 【乐不思蜀】判定成功
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭淮 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 郭淮 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭淮 使用了（♥ 10）【火杀】，目标：曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 打出（♦ J）【闪】响应【火杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 郭淮 发动【贯石斧】，弃置（♦ 3）【闪】、（♥ 4）【桃】强制命中
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 曹植 受到来自郭淮的1点火焰伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 【铁索连环】传导伤害！
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 解除横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 关羽 解除横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 关羽 受到来自郭淮的1点火焰伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 解除横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 郭嘉 受到来自郭淮的1点火焰伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 从牌堆顶摸了2张牌（手牌3->5）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 郭嘉 发动【遗计】，摸2张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 郭嘉 将桃交给了曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 郭嘉 将雷杀交给了曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭淮 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 曹植 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 使用了（♦ 2）【桃】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game heal] 曹植 回复1点体力（体力2->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 使用了（♣ 8）【雷杀】，目标：郭淮
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 郭淮 受到来自曹植的1点雷电伤害，剩余体力3
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 从牌堆顶摸了2张牌（手牌3->5）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 郭嘉 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 使用了（♦ 4）【火杀】，目标：庞德
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 打出（♦ 2）【闪】响应【火杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 使用了（♣ 6）【杀】，目标：庞德
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 庞德 受到来自郭嘉的1点普通伤害，剩余体力3
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 弃置了1张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 庞德 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 庞德 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 使用了（♦ Q）【桃】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game heal] 庞德 回复1点体力（体力3->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 使用了（♦ 4）【火杀】，目标：曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 曹植 受到来自庞德的1点火焰伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 庞德 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 从牌堆顶摸了2张牌（手牌4->6）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 黄盖 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♣ 4）【兵粮寸断】，目标：庞德
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♦ Q）【火攻】，目标：关羽
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 火攻, 来源=黄盖, 目标=关羽, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 庞德: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 关羽 没有手牌，火攻无效
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 黄盖 发动【丈八蛇矛】，2 张手牌当杀使用
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 关羽 受到来自黄盖的1点普通伤害，剩余体力1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 黄盖 发动【丈八蛇矛】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 孙尚香 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 孙尚香 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 孙尚香 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 孙尚香 弃置了【雷杀、杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 孙尚香 发动【结姻】，双方各回复1点体力
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 孙尚香 发动【结姻】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 孙尚香 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 大乔 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 大乔 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 装备了（♠ 2）【藤甲】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 使用了（♠ 10）【杀】，目标：关羽
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 关羽 受到来自大乔的1点普通伤害，剩余体力1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 大乔 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 关羽 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 关羽 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 关羽 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 关羽 发动【武圣】，将（♥ 2）【闪】当【杀】使用
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 关羽 使用了【杀】，目标：大乔
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 大乔 发动【流离】，弃置（♠ 2）【藤甲】，将杀转移给 孙尚香
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 孙尚香 受到来自关羽的1点普通伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 关羽 发动【武圣】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 关羽 装备了（♣ 2）【八卦阵】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 关羽 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭淮 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭淮 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 郭淮 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭淮 使用了（♣ Q）【铁索连环】，目标：曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 铁索连环, 来源=郭淮, 目标=曹植, 序号=0/1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 庞德: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 被横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭淮 使用了（♦ 9）【酒】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭淮 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 曹植 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 使用了（♣ 9）【杀】，目标：郭淮
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 郭淮 受到来自曹植的1点普通伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 弃置了1张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 郭嘉 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 使用了（♠ 6）【雷杀】，目标：庞德
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 庞德 受到来自郭嘉的1点雷电伤害，剩余体力3
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 使用了（♣ J）【杀】，目标：庞德
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 庞德 受到来自郭嘉的1点普通伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 庞德 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 兵粮寸断, 来源=null, 目标=庞德, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 庞德: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 庞德 使用【无懈可击】抵消了【兵粮寸断】对 庞德 的效果
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 无懈可击, 来源=庞德, 目标=null, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 【兵粮寸断】被无懈可击抵消
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 庞德 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 使用了（♦ 3）【桃】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game heal] 庞德 回复1点体力（体力2->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 使用了（♠ K）【南蛮入侵】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 南蛮入侵, 来源=庞德, 目标=黄盖, 序号=0/7
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 黄盖 受到来自庞德的1点普通伤害，剩余体力3
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 南蛮入侵, 来源=庞德, 目标=孙尚香, 序号=1/7
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 孙尚香 受到来自庞德的1点普通伤害，剩余体力1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 南蛮入侵, 来源=庞德, 目标=大乔, 序号=2/7
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 大乔 受到来自庞德的1点普通伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 南蛮入侵, 来源=庞德, 目标=关羽, 序号=3/7
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 关羽 受到来自庞德的1点普通伤害，剩余体力0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 关羽 进入濒死状态，当前体力0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 关羽（反贼） 死亡，击杀者是庞德
+[Game system] 关羽 是反贼，庞德 获得3张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 从牌堆顶摸了3张牌（手牌0->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 曹植 发动【落英】，获得关羽的 1 张梅花牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 曹植 发动【落英】，获得关羽的 1 张梅花牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 南蛮入侵, 来源=庞德, 目标=郭淮, 序号=4/7
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 郭淮 受到来自庞德的1点普通伤害，剩余体力1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 南蛮入侵, 来源=庞德, 目标=曹植, 序号=5/7
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 打出（♠ 4）【雷杀】响应【南蛮入侵】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 南蛮入侵, 来源=庞德, 目标=郭嘉, 序号=6/7
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 郭嘉 受到来自庞德的1点普通伤害，剩余体力1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 郭嘉 发动【遗计】，摸2张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 郭嘉 将闪交给了曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 郭嘉 将杀交给了曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 使用了（♦ K）【杀】，目标：郭嘉
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 打出（♥ 2）【闪】响应【杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 使用了（♠ Q）【铁索连环】，目标：郭嘉
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 铁索连环, 来源=庞德, 目标=郭嘉, 序号=0/1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 被横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 庞德 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 黄盖 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♥ 3）【桃】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game heal] 黄盖 回复1点体力（体力3->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 黄盖 发动【丈八蛇矛】，2 张手牌当杀使用
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 郭淮 受到来自黄盖的1点普通伤害，剩余体力0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 郭淮 进入濒死状态，当前体力0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭淮（反贼） 死亡，击杀者是黄盖
+[Game system] 郭淮 是反贼，黄盖 获得3张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 从牌堆顶摸了3张牌（手牌1->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 黄盖 发动【丈八蛇矛】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 装备了（♠ 2）【八卦阵】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♥ 9）【无中生有】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 无中生有, 来源=黄盖, 目标=null, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 孙尚香 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 孙尚香 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 孙尚香 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 孙尚香 弃置了【闪、顺手牵羊】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 孙尚香 发动【结姻】，双方各回复1点体力
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 孙尚香 发动【结姻】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 孙尚香 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 大乔 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 大乔 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 大乔 发动【国色】，将（♦ 5）【火杀】当【乐不思蜀】对 曹植 使用
+[Game card] 曹植 判定区被放置了【乐不思蜀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 大乔 发动【国色】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 装备了（♠ A）【古锭刀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 大乔 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 乐不思蜀, 来源=null, 目标=曹植, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 进行【乐不思蜀】判定，判定牌为（♥ 3）【五谷丰登】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 【乐不思蜀】判定结果：（♥ 3）【五谷丰登】，通过
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 【乐不思蜀】判定成功
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 从牌堆顶摸了2张牌（手牌5->7）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 曹植 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 装备了（♣ 2）【八卦阵】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 替换装备（♣ 2）【八卦阵】为（♣ 2）【八卦阵】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 使用了（♣ K）【借刀杀人】，目标：黄盖
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 借刀杀人, 来源=曹植, 目标=黄盖, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 曹植: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 对 黄盖 使用【借刀杀人】，指定 孙尚香 为攻击目标
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 对 孙尚香 使用【杀】（借刀杀人）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 孙尚香 受到来自黄盖的1点普通伤害，剩余体力1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 弃置了2张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 郭嘉 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 使用了（♣ J）【杀】，目标：庞德
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 打出（♦ 6）【闪】响应【杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 弃置了1张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 庞德 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 庞德 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 使用了（♠ 3）【酒】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 庞德 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 从牌堆顶摸了2张牌（手牌3->5）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 黄盖 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 替换装备（♠ Q）【丈八蛇矛】为（♣ A）【诸葛连弩】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 孙尚香 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 孙尚香 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 孙尚香 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 孙尚香 使用了（♠ A）【决斗】，目标：大乔
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 决斗, 来源=孙尚香, 目标=大乔, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 曹植: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 曹植 使用【无懈可击】抵消了【决斗】对 大乔 的效果
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 无懈可击, 来源=曹植, 目标=null, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 孙尚香 弃置了1张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 孙尚香 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 大乔 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 大乔 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 大乔 发动【国色】，将（♦ 2）【桃】当【乐不思蜀】对 曹植 使用
+[Game card] 曹植 判定区被放置了【乐不思蜀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 大乔 发动【国色】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 使用了（♣ 9）【杀】，目标：孙尚香
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 孙尚香 受到来自大乔的1点普通伤害，剩余体力0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 孙尚香 进入濒死状态，当前体力0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 孙尚香（反贼） 死亡，击杀者是大乔
+[Game system] 孙尚香 是反贼，大乔 获得3张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 从牌堆顶摸了3张牌（手牌0->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 曹植 发动【落英】，获得孙尚香的 1 张梅花牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 使用了（♠ 4）【顺手牵羊】，目标：曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 顺手牵羊, 来源=大乔, 目标=曹植, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 对 曹植 使用【顺手牵羊】获得了判定牌（♦ 2）【乐不思蜀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 大乔 发动【国色】，将（♦ 2）【乐不思蜀】当【乐不思蜀】对 曹植 使用
+[Game card] 曹植 判定区被放置了【乐不思蜀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 大乔 发动【国色】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 大乔 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 乐不思蜀, 来源=null, 目标=曹植, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 进行【乐不思蜀】判定，判定牌为（♦ 4）【顺手牵羊】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 【乐不思蜀】判定结果：（♦ 4）【顺手牵羊】，未通过
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 【乐不思蜀】判定失败，跳过出牌阶段
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 跳过出牌阶段
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 弃置了2张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 郭嘉 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 使用了（♥ 8）【桃】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game heal] 郭嘉 回复1点体力（体力1->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 使用了（♣ 2）【杀】，目标：庞德
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 打出（♦ 8）【闪】响应【杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 庞德 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 庞德 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 庞德 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 从牌堆顶摸了2张牌（手牌4->6）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 黄盖 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♦ 9）【杀】，目标：大乔
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 大乔 发动【流离】，弃置（♠ 9）【杀】，将杀转移给 庞德
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 打出（♦ 7）【闪】响应【杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♣ 8）【杀】，目标：大乔
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 大乔 发动【流离】，弃置（♠ 8）【雷杀】，将杀转移给 庞德
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 打出（♦ 10）【闪】响应【杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♣ 6）【雷杀】，目标：庞德
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 庞德 受到来自黄盖的1点雷电伤害，剩余体力3
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 大乔 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 大乔 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 大乔 发动【国色】，将（♦ J）【闪】当【乐不思蜀】对 曹植 使用
+[Game card] 曹植 判定区被放置了【乐不思蜀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 大乔 发动【国色】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 使用了（♥ 6）【桃】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game heal] 大乔 回复1点体力（体力2->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 大乔 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 乐不思蜀, 来源=null, 目标=曹植, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 进行【乐不思蜀】判定，判定牌为（♣ 3）【过河拆桥】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 【乐不思蜀】判定结果：（♣ 3）【过河拆桥】，未通过
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 【乐不思蜀】判定失败，跳过出牌阶段
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 跳过出牌阶段
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 弃置了2张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 郭嘉 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 使用了（♣ 10）【铁索连环】，目标：庞德
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 铁索连环, 来源=郭嘉, 目标=庞德, 序号=0/1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 庞德 被横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 使用了（♣ 3）【过河拆桥】，目标：庞德
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 过河拆桥, 来源=郭嘉, 目标=庞德, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 庞德 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 庞德 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 使用了（♦ 8）【杀】，目标：大乔
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 大乔 发动【流离】，弃置（♠ A）【古锭刀】，将杀转移给 黄盖
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 打出（♦ 3）【闪】响应【杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 庞德 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 黄盖 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♠ 4）【过河拆桥】，目标：郭嘉
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 过河拆桥, 来源=黄盖, 目标=郭嘉, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 对 郭嘉 使用【过河拆桥】弃置了装备（♦ A）【诸葛连弩】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♣ 5）【雷杀】，目标：庞德
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 庞德 受到来自黄盖的1点雷电伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 【铁索连环】传导伤害！
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 庞德 解除横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 解除横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 郭嘉 受到来自黄盖的1点雷电伤害，剩余体力1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 郭嘉 发动【遗计】，摸2张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 郭嘉 将雷杀交给了曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 郭嘉 将南蛮入侵交给了曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 解除横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 曹植 受到来自黄盖的1点雷电伤害，剩余体力1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 大乔 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 大乔 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 大乔 发动【国色】，将（♦ 10）【闪】当【乐不思蜀】对 曹植 使用
+[Game card] 曹植 判定区被放置了【乐不思蜀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 大乔 发动【国色】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 使用了（♥ A）【桃园结义】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 桃园结义, 来源=大乔, 目标=曹植, 序号=0/5
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game heal] 曹植 回复1点体力（体力1->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 桃园结义, 来源=大乔, 目标=郭嘉, 序号=1/5
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game heal] 郭嘉 回复1点体力（体力1->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 桃园结义, 来源=大乔, 目标=庞德, 序号=2/5
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game heal] 庞德 回复1点体力（体力2->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 桃园结义, 来源=大乔, 目标=黄盖, 序号=3/5
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 桃园结义, 来源=大乔, 目标=大乔, 序号=4/5
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 大乔 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 乐不思蜀, 来源=null, 目标=曹植, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 进行【乐不思蜀】判定，判定牌为（♠ 10）【兵粮寸断】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 【乐不思蜀】判定结果：（♠ 10）【兵粮寸断】，未通过
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 【乐不思蜀】判定失败，跳过出牌阶段
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 从牌堆顶摸了2张牌（手牌4->6）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 跳过出牌阶段
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 弃置了4张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 郭嘉 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 使用了（♣ 7）【雷杀】，目标：庞德
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 庞德 受到来自郭嘉的1点雷电伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 庞德 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 庞德 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 使用了（♥ 9）【桃】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game heal] 庞德 回复1点体力（体力2->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 庞德 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 黄盖 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 曹植 发动【落英】，获得黄盖的 1 张梅花牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 替换装备（♣ A）【诸葛连弩】为（♠ 2）【雌雄双股剑】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♣ K）【铁索连环】，目标：曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 铁索连环, 来源=黄盖, 目标=曹植, 序号=0/1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 被横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 大乔 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 大乔 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 大乔 发动【国色】，将（♦ 4）【火杀】当【乐不思蜀】对 曹植 使用
+[Game card] 曹植 判定区被放置了【乐不思蜀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 大乔 发动【国色】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 大乔 发动【国色】，将（♦ 9）【杀】当【乐不思蜀】对 郭嘉 使用
+[Game card] 郭嘉 判定区被放置了【乐不思蜀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 大乔 发动【国色】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 大乔 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 乐不思蜀, 来源=null, 目标=曹植, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 进行【乐不思蜀】判定，判定牌为（♦ 8）【闪】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 【乐不思蜀】判定结果：（♦ 8）【闪】，未通过
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 【乐不思蜀】判定失败，跳过出牌阶段
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 从牌堆顶摸了2张牌（手牌3->5）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 跳过出牌阶段
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 弃置了3张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 乐不思蜀, 来源=null, 目标=郭嘉, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 进行【乐不思蜀】判定，判定牌为（♣ 2）【藤甲】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 【乐不思蜀】判定结果：（♣ 2）【藤甲】，未通过
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 曹植 发动【落英】，获得郭嘉的 1 张梅花牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 【乐不思蜀】判定失败，跳过出牌阶段
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 跳过出牌阶段
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 弃置了2张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 庞德 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 庞德 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 使用了（♠ A）【决斗】，目标：大乔
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 决斗, 来源=庞德, 目标=大乔, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 大乔 未打出足够的【杀】（需要1张，打出0张），决斗失败
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 大乔 受到来自庞德的1点普通伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 使用了（♠ 9）【酒】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 庞德 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 黄盖 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♠ 3）【酒】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♣ 7）【雷杀】，目标：郭嘉
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 黄盖 的【酒】效果生效，伤害+1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 打出（♥ 8）【闪】响应【雷杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 大乔 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 大乔 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 使用了（♠ Q）【过河拆桥】，目标：庞德
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 过河拆桥, 来源=大乔, 目标=庞德, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 对 庞德 使用【过河拆桥】弃置了手牌（♠ A）【闪电】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 使用了（♠ 4）【雷杀】，目标：黄盖
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 进行【八卦阵】判定，判定牌为（♠ K）【南蛮入侵】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 【八卦阵】判定结果：（♠ K）【南蛮入侵】，通过
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 八卦阵判定失败，需要打出【闪】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 黄盖 受到来自大乔的1点雷电伤害，剩余体力3
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 大乔 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 从牌堆顶摸了2张牌（手牌3->5）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 曹植 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 替换装备（♣ 2）【八卦阵】为（♣ 2）【藤甲】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 使用了（♥ 6）【桃】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game heal] 曹植 回复1点体力（体力2->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 使用了（♥ 5）【桃】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game heal] 曹植 回复1点体力（体力3->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 使用了（♥ 7）【无中生有】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 无中生有, 来源=曹植, 目标=null, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 装备了（♠ 6）【青釭剑】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 使用了（♣ 2）【杀】，目标：庞德
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 打出（♦ J）【闪】响应【杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 使用了（♥ 2）【火攻】，目标：庞德
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 火攻, 来源=曹植, 目标=庞德, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 庞德 没有手牌，火攻无效
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 郭嘉 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 装备了（♦ 5）【贯石斧】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 使用了（♥ 3）【五谷丰登】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 亮出 5 张牌（五谷丰登）
+[无懈可击] 开始询问: 五谷丰登, 来源=郭嘉, 目标=郭嘉, 序号=0/5
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 从五谷丰登中选择了【青龙偃月刀】
+[无懈可击] 开始询问: 五谷丰登, 来源=郭嘉, 目标=庞德, 序号=1/5
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 从五谷丰登中选择了【南蛮入侵】
+[无懈可击] 开始询问: 五谷丰登, 来源=郭嘉, 目标=黄盖, 序号=2/5
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 从五谷丰登中选择了【万箭齐发】
+[无懈可击] 开始询问: 五谷丰登, 来源=郭嘉, 目标=大乔, 序号=3/5
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 大乔 从五谷丰登中选择了【乐不思蜀】
+[无懈可击] 开始询问: 五谷丰登, 来源=郭嘉, 目标=曹植, 序号=4/5
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 从五谷丰登中选择了【杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 的回合结束
+[Game card] 郭嘉 替换装备（♦ 5）【贯石斧】为（♠ 5）【青龙偃月刀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 庞德 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 庞德 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 使用了（♣ 7）【南蛮入侵】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的【藤甲】使【南蛮入侵】无效
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 南蛮入侵, 来源=庞德, 目标=黄盖, 序号=0/3
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 黄盖 受到来自庞德的1点普通伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 南蛮入侵, 来源=庞德, 目标=大乔, 序号=1/3
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 大乔 受到来自庞德的1点普通伤害，剩余体力1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 南蛮入侵, 来源=庞德, 目标=郭嘉, 序号=2/3
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 郭嘉 受到来自庞德的1点普通伤害，剩余体力1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 郭嘉 发动【遗计】，摸2张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 郭嘉 将朱雀羽扇交给了大乔
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 郭嘉 将乐不思蜀交给了大乔
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 使用了（♥ 7）【火杀】，目标：曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 曹植 的【藤甲】受到火焰伤害，伤害+1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 曹植 受到来自庞德的2点火焰伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 【铁索连环】传导伤害！
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 解除横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 庞德 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 从牌堆顶摸了2张牌（手牌3->5）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 黄盖 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♥ A）【万箭齐发】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的【藤甲】使【万箭齐发】无效
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 万箭齐发, 来源=黄盖, 目标=大乔, 序号=0/3
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 黄盖: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 大乔 受到来自黄盖的1点普通伤害，剩余体力0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 大乔 进入濒死状态，当前体力0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 大乔（忠臣） 死亡，击杀者是黄盖
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 万箭齐发, 来源=黄盖, 目标=郭嘉, 序号=1/3
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 黄盖: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 打出（♥ J）【闪】响应【万箭齐发】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 万箭齐发, 来源=黄盖, 目标=庞德, 序号=2/3
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 黄盖: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 打出（♥ K）【闪】响应【万箭齐发】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♣ 4）【过河拆桥】，目标：曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 过河拆桥, 来源=黄盖, 目标=曹植, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 黄盖: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 对 曹植 使用【过河拆桥】弃置了装备（♠ 6）【青釭剑】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♥ 7）【桃】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game heal] 黄盖 回复1点体力（体力2->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 曹植 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 使用了（♠ 7）【雷杀】，目标：黄盖
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 进行【八卦阵】判定，判定牌为（♥ 2）【闪】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 【八卦阵】判定结果：（♥ 2）【闪】，通过
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 八卦阵判定成功，视为打出【闪】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 黄盖 通过【bagua】出闪成功
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 郭嘉 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 弃置了1张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 庞德 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 庞德 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 装备了（♥ 5）【麒麟弓】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 庞德 使用了（♠ 10）【杀】，目标：郭嘉
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 郭嘉 打出（♦ J）【闪】响应【杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 庞德 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 黄盖 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♠ 9）【杀】，目标：郭嘉
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 郭嘉 受到来自黄盖的1点普通伤害，剩余体力0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 郭嘉 进入濒死状态，当前体力0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 郭嘉（忠臣） 死亡，击杀者是黄盖
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 曹植 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 使用了（♣ 3）【酒】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 使用了（♥ 10）【杀】，目标：庞德
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 曹植 的【酒】效果生效，伤害+1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 庞德 受到来自曹植的2点普通伤害，剩余体力1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 使用了（♠ 7）【南蛮入侵】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 南蛮入侵, 来源=曹植, 目标=庞德, 序号=0/2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 黄盖: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 曹植: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 庞德 受到来自曹植的1点普通伤害，剩余体力0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 庞德 进入濒死状态，当前体力0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 庞德（反贼） 死亡，击杀者是曹植
+[Game system] 庞德 是反贼，曹植 获得3张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 从牌堆顶摸了3张牌（手牌1->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 南蛮入侵, 来源=曹植, 目标=黄盖, 序号=1/2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 黄盖: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 黄盖 使用【无懈可击】抵消了【南蛮入侵】对 黄盖 的效果
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 无懈可击, 来源=黄盖, 目标=null, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 曹植: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 曹植 使用【无懈可击】抵消了【无懈可击】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 无懈可击, 来源=曹植, 目标=null, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 【无懈可击】被抵消，【南蛮入侵】对 黄盖 的效果继续
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 打出（♣ 5）【杀】响应【南蛮入侵】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 替换装备（♣ 2）【藤甲】为（♣ A）【白银狮子】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 黄盖 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♠ 8）【雷杀】，目标：曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 打出（♦ 8）【闪】响应【雷杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 曹植 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game heal] 曹植 失去【白银狮子】，回复1点体力
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 替换装备（♣ A）【白银狮子】为（♣ 2）【八卦阵】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 使用了（♦ 8）【杀】，目标：黄盖
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 进行【八卦阵】判定，判定牌为（♦ 3）【桃】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 【八卦阵】判定结果：（♦ 3）【桃】，通过
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 八卦阵判定成功，视为打出【闪】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 黄盖 通过【bagua】出闪成功
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 黄盖 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♠ 8）【杀】，目标：曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 进行【八卦阵】判定，判定牌为（♦ 10）【闪】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 【八卦阵】判定结果：（♦ 10）【闪】，通过
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 八卦阵判定成功，视为打出【闪】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 曹植 通过【bagua】出闪成功
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 曹植 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 使用了（♥ 6）【桃】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game heal] 曹植 回复1点体力（体力3->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 使用了（♣ 7）【杀】，目标：黄盖
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 打出（♦ 3）【闪】响应【杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 黄盖 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♦ 5）【乐不思蜀】，目标：曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 乐不思蜀, 来源=null, 目标=曹植, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 黄盖: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 进行【乐不思蜀】判定，判定牌为（♣ 8）【雷杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 【乐不思蜀】判定结果：（♣ 8）【雷杀】，未通过
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 【乐不思蜀】判定失败，跳过出牌阶段
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 跳过出牌阶段
+[Game system] 曹植 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 从牌堆顶摸了2张牌（手牌3->5）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 黄盖 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♣ 5）【雷杀】，目标：曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 曹植 受到来自黄盖的1点雷电伤害，剩余体力3
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 弃置了1张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 从牌堆顶摸了2张牌（手牌3->5）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 曹植 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 使用了（♦ 2）【桃】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game heal] 曹植 回复1点体力（体力3->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 使用了（♠ 4）【过河拆桥】，目标：黄盖
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 过河拆桥, 来源=曹植, 目标=黄盖, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 检查 黄盖: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 黄盖 使用【无懈可击】抵消了【过河拆桥】对 黄盖 的效果
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 无懈可击, 来源=黄盖, 目标=null, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 使用了（♠ 8）【杀】，目标：黄盖
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 进行【八卦阵】判定，判定牌为（♦ K）【杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 【八卦阵】判定结果：（♦ K）【杀】，通过
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 八卦阵判定成功，视为打出【闪】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 黄盖 通过【bagua】出闪成功
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 黄盖 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♦ Q）【火攻】，目标：曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 火攻, 来源=黄盖, 目标=曹植, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 展示了（♦ J）【乐不思蜀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 弃置（♦ 10）【闪】，火攻生效
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 曹植 受到来自黄盖的1点火焰伤害，剩余体力3
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♣ 6）【雷杀】，目标：曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 进行【八卦阵】判定，判定牌为（♠ 6）【雷杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 【八卦阵】判定结果：（♠ 6）【雷杀】，通过
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 八卦阵判定失败，需要打出【闪】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 曹植 受到来自黄盖的1点雷电伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 曹植 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 使用了（♦ 4）【顺手牵羊】，目标：黄盖
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 顺手牵羊, 来源=曹植, 目标=黄盖, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 对 黄盖 使用【顺手牵羊】获得了装备（♠ 2）【八卦阵】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 替换装备（♣ 2）【八卦阵】为（♠ 2）【八卦阵】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 弃置了1张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 黄盖 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♣ 3）【过河拆桥】，目标：曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[无懈可击] 开始询问: 过河拆桥, 来源=黄盖, 目标=曹植, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 对 曹植 使用【过河拆桥】弃置了装备（♠ 2）【八卦阵】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♣ 10）【杀】，目标：曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 曹植 受到来自黄盖的1点普通伤害，剩余体力1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 曹植 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 装备了（♦ 5）【贯石斧】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 使用了（♥ 4）【火杀】，目标：黄盖
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 黄盖 受到来自曹植的1点火焰伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 弃置了1张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 黄盖 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 弃置了1张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 曹植 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 曹植 使用了（♥ 10）【杀】，目标：黄盖
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 打出（♦ 2）【闪】响应【杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game skill] 曹植 发动【贯石斧】，弃置（♣ Q）【铁索连环】、（♦ J）【乐不思蜀】强制命中
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 黄盖 受到来自曹植的1点普通伤害，剩余体力1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 黄盖 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[AIGameRunner] AI 黄盖 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game card] 黄盖 使用了（♣ 9）【杀】，目标：曹植
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 曹植 受到来自黄盖的1点普通伤害，剩余体力0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game damage] 曹植 进入濒死状态，当前体力0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 曹植（主公） 死亡，击杀者是黄盖
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+[Game system] 游戏结束！内奸存活到最后获胜
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 8 人身份局完整对局
+
+===== Game 1 [ID_8P] 完成 =====
+Turns: 87, Winner: traitor, Errors: 0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[GameEngine.initGame] isDualHeroMode=false, dualHeroSubMode=null, heroesPerPlayer=1, room.options= {"gameMode":"identity","heroSelectCount":3,"isDualHeroMode":false,"dualHeroSubMode":null}
+[GameEngine.initGame] Set phase to: hero_select, roomId: test-room-full, mode: identity
+[handleHeroSelect] playerId=ai1, heroKey=sunquan, isDualHeroMode=false, heroesPerPlayer=1
+[Game system] AI1 选择了武将 sunquan
+[handleHeroSelect] playerId=ai2, heroKey=caopi, isDualHeroMode=false, heroesPerPlayer=1
+[Game system] AI2 选择了武将 caopi
+[handleHeroSelect] playerId=ai3, heroKey=liubei, isDualHeroMode=false, heroesPerPlayer=1
+[Game system] AI3 选择了武将 liubei
+[handleHeroSelect] playerId=ai4, heroKey=pangtong, isDualHeroMode=false, heroesPerPlayer=1
+[Game system] AI4 选择了武将 pangtong
+[handleHeroSelect] playerId=ai5, heroKey=zhangfei, isDualHeroMode=false, heroesPerPlayer=1
+[Game system] AI5 选择了武将 zhangfei
+[completeHeroSelection] Starting completion. heroSelectResults.size: 5, players.length: 5
+[completeHeroSelection] Player: id=ai1, name=孙权, isDualHeroMode=false, dualHeroSubMode=null, heroKey=sunquan, heroKeys= [] hp=4, maxHp=4
+[completeHeroSelection] Player: id=ai2, name=曹丕, isDualHeroMode=false, dualHeroSubMode=null, heroKey=caopi, heroKeys= [] hp=3, maxHp=3
+[completeHeroSelection] Player: id=ai3, name=刘备, isDualHeroMode=false, dualHeroSubMode=null, heroKey=liubei, heroKeys= [] hp=5, maxHp=5
+[completeHeroSelection] Player: id=ai4, name=庞统, isDualHeroMode=false, dualHeroSubMode=null, heroKey=pangtong, heroKeys= [] hp=3, maxHp=3
+[completeHeroSelection] Player: id=ai5, name=张飞, isDualHeroMode=false, dualHeroSubMode=null, heroKey=zhangfei, heroKeys= [] hp=4, maxHp=4
+[Game system] 所有玩家已完成选将
+[completeHeroSelection] Emitting hero_select_complete event
+[Game system] 刘备 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 刘备 从牌堆顶摸了2张牌（手牌4->6）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 刘备 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】，交给 张飞 2张牌刘备 (手牌: 6→4)
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】，交给 张飞 2张牌刘备 (手牌: 4→2)
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】，交给 张飞 2张牌刘备 (手牌: 2→0)
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 从牌堆顶摸了2张牌（手牌4->6）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 庞统 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 庞统 发动【连环】，将（♣ J）【杀】当【铁索连环】对 刘备、张飞 使用
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 铁索连环, 来源=庞统, 目标=刘备, 序号=0/2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 检查 张飞: 有 2 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 张飞 使用【无懈可击】抵消了【铁索连环】对 刘备 的效果
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 无懈可击, 来源=张飞, 目标=null, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 检查 曹丕: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 曹丕 使用【无懈可击】抵消了【无懈可击】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 无懈可击, 来源=曹丕, 目标=null, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 检查 张飞: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 【无懈可击】被抵消，【铁索连环】对 刘备 的效果继续
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 被横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 铁索连环, 来源=庞统, 目标=张飞, 序号=1/2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 检查 张飞: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 张飞 使用【无懈可击】抵消了【铁索连环】对 张飞 的效果
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 无懈可击, 来源=张飞, 目标=null, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 【铁索连环】对 张飞 的效果被无懈可击抵消
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 庞统 发动【连环】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 使用了（♦ 9）【酒】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 使用了（♦ 6）【杀】，目标：刘备
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 庞统 的【酒】效果生效，伤害+1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 刘备 受到来自庞统的2点普通伤害，剩余体力3
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 张飞 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 从牌堆顶摸了2张牌（手牌8->10）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 张飞 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 装备了（♠ 6）【青釭剑】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♦ 4）【顺手牵羊】，目标：孙权
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 顺手牵羊, 来源=张飞, 目标=孙权, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 对 孙权 使用【顺手牵羊】获得了手牌（♠ 3）【顺手牵羊】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♠ 3）【顺手牵羊】，目标：孙权
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 顺手牵羊, 来源=张飞, 目标=孙权, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 对 孙权 使用【顺手牵羊】获得了手牌（♣ K）【铁索连环】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♠ 9）【酒】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♥ J）【无中生有】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 无中生有, 来源=张飞, 目标=null, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 从牌堆顶摸了2张牌（手牌7->9）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 装备了（♠ 2）【藤甲】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♣ 3）【过河拆桥】，目标：孙权
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 过河拆桥, 来源=张飞, 目标=孙权, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 对 孙权 使用【过河拆桥】弃置了手牌（♠ 4）【过河拆桥】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♣ 7）【南蛮入侵】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 南蛮入侵, 来源=张飞, 目标=孙权, 序号=0/4
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 孙权 打出（♦ 4）【火杀】响应【南蛮入侵】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 南蛮入侵, 来源=张飞, 目标=曹丕, 序号=1/4
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 曹丕 打出（♠ 8）【雷杀】响应【南蛮入侵】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 南蛮入侵, 来源=张飞, 目标=刘备, 序号=2/4
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【激将】，请求蜀国角色出杀
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] ??? 帮忙出【杀】，刘备 响应成功
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 南蛮入侵, 来源=张飞, 目标=庞统, 序号=3/4
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 庞统 受到来自张飞的1点普通伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♠ 7）【雷杀】，目标：孙权
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 张飞 的【酒】效果生效，伤害+1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 孙权 受到来自张飞的2点雷电伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♥ 2）【火攻】，目标：孙权
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 火攻, 来源=张飞, 目标=孙权, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 孙权 没有手牌，火攻无效
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♣ K）【铁索连环】，目标：孙权
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 铁索连环, 来源=张飞, 目标=孙权, 序号=0/1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 孙权 被横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 张飞 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 孙权 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 孙权 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 孙权 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 孙权 从牌堆顶摸了1张牌（手牌1->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 孙权 发动【制衡】，弃置 1张牌并摸 1张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 孙权 发动【制衡】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 孙权 使用了（♦ Q）【桃】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game heal] 孙权 回复1点体力（体力2->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 孙权 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 曹丕 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 曹丕 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 曹丕 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 曹丕 装备了（♦ 5）【贯石斧】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 曹丕 替换装备（♦ 5）【贯石斧】为（♠ 2）【雌雄双股剑】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 曹丕 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 刘备 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 刘备 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】，交给 张飞 2张牌刘备 (手牌: 2→0)
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 【仁德】给出的牌首次达到两张，回复1点体力
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 从牌堆顶摸了2张牌（手牌3->5）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 庞统 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 使用了（♦ 3）【桃】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game heal] 庞统 回复1点体力（体力2->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 使用了（♥ J）【杀】，目标：刘备
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 刘备 受到来自庞统的1点普通伤害，剩余体力3
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 张飞 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 从牌堆顶摸了2张牌（手牌5->7）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 张飞 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♦ 4）【顺手牵羊】，目标：孙权
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 顺手牵羊, 来源=张飞, 目标=孙权, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 对 孙权 使用【顺手牵羊】获得了手牌（♦ 5）【闪】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♥ 10）【杀】，目标：孙权
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 孙权 受到来自张飞的1点普通伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♠ 10）【兵粮寸断】，目标：孙权
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♣ Q）【借刀杀人】，目标：曹丕
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 借刀杀人, 来源=张飞, 目标=曹丕, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 对 曹丕 使用【借刀杀人】，指定 孙权 为攻击目标
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 曹丕 未出杀，武器归 张飞
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 替换装备（♠ 6）【青釭剑】为（♠ 2）【雌雄双股剑】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 张飞 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 孙权 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 兵粮寸断, 来源=null, 目标=孙权, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 孙权 进行【兵粮寸断】判定，判定牌为（♥ 6）【乐不思蜀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 孙权 【兵粮寸断】判定结果：（♥ 6）【乐不思蜀】，未通过
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 【兵粮寸断】判定失败，跳过摸牌阶段
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 孙权 跳过摸牌阶段
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 孙权 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 孙权 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 曹丕 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 曹丕 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 曹丕 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 曹丕 使用了（♠ 6）【雷杀】，目标：刘备
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 刘备 受到来自曹丕的1点雷电伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 【铁索连环】传导伤害！
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 解除横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 孙权 解除横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 孙权 受到来自曹丕的1点雷电伤害，剩余体力1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 曹丕 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 刘备 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 刘备 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】，交给 张飞 2张牌刘备 (手牌: 2→0)
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 【仁德】给出的牌首次达到两张，回复1点体力
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 从牌堆顶摸了2张牌（手牌3->5）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 庞统 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 庞统 发动【连环】，将（♣ 8）【雷杀】当【铁索连环】对 刘备、张飞 使用
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 铁索连环, 来源=庞统, 目标=刘备, 序号=0/2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 被横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 铁索连环, 来源=庞统, 目标=张飞, 序号=1/2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 张飞 被横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 庞统 发动【连环】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 弃置了1张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 张飞 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 从牌堆顶摸了2张牌（手牌6->8）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 张飞 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♠ 6）【乐不思蜀】，目标：曹丕
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♣ 6）【杀】，目标：孙权
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 孙权 受到来自张飞的1点普通伤害，剩余体力0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 孙权 进入濒死状态，当前体力0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 孙权（内奸） 死亡，击杀者是张飞
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♣ 4）【兵粮寸断】，目标：曹丕
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 弃置了1张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 张飞 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 曹丕 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 乐不思蜀, 来源=null, 目标=曹丕, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 曹丕 进行【乐不思蜀】判定，判定牌为（♦ 8）【闪】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 曹丕 【乐不思蜀】判定结果：（♦ 8）【闪】，未通过
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 【乐不思蜀】判定失败，跳过出牌阶段
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 兵粮寸断, 来源=null, 目标=曹丕, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 曹丕 进行【兵粮寸断】判定，判定牌为（♣ 10）【杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 曹丕 【兵粮寸断】判定结果：（♣ 10）【杀】，通过
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 【兵粮寸断】判定成功
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 曹丕 从牌堆顶摸了2张牌（手牌3->5）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 曹丕 跳过出牌阶段
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 曹丕 弃置了2张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 曹丕 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 刘备 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 刘备 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】，交给 张飞 2张牌刘备 (手牌: 2→0)
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 【仁德】给出的牌首次达到两张，回复1点体力
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 从牌堆顶摸了2张牌（手牌3->5）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 庞统 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 庞统 发动【连环】重铸（♣ 9）【酒】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 重铸了（♣ 9）【酒】，摸了一张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 庞统 发动【连环】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 使用了（♥ 10）【杀】，目标：刘备
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 刘备 受到来自庞统的1点普通伤害，剩余体力3
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 弃置了1张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 张飞 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 从牌堆顶摸了2张牌（手牌6->8）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 张飞 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♠ 3）【过河拆桥】，目标：曹丕
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 过河拆桥, 来源=张飞, 目标=曹丕, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 对 曹丕 使用【过河拆桥】弃置了手牌（♥ 8）【闪】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♦ A）【决斗】，目标：曹丕
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 决斗, 来源=张飞, 目标=曹丕, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 曹丕 未打出足够的【杀】（需要1张，打出0张），决斗失败
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 曹丕 受到来自张飞的1点普通伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 刘备 从牌堆顶摸了1张牌（手牌0->1）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 曹丕 发动【放逐】，刘备翻面并摸1张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♠ 5）【雷杀】，目标：曹丕
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 曹丕 打出（♥ 9）【闪】响应【雷杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 弃置了1张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 张飞 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 曹丕 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 曹丕 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 曹丕 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 曹丕 使用了（♥ 9）【无中生有】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 无中生有, 来源=曹丕, 目标=null, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 曹丕 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 曹丕 使用了（♠ 3）【酒】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 曹丕 使用了（♣ A）【决斗】，目标：刘备
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 决斗, 来源=曹丕, 目标=刘备, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【激将】，请求蜀国角色出杀
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] ??? 帮忙出【杀】，刘备 响应成功
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 曹丕 打出（♣ 7）【雷杀】响应【决斗】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【激将】，请求蜀国角色出杀
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] ??? 帮忙出【杀】，刘备 响应成功
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 曹丕 未打出足够的【杀】（需要1张，打出0张），决斗失败
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 曹丕 受到来自刘备的1点普通伤害，剩余体力1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 刘备 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 曹丕 发动【放逐】，刘备翻面并摸2张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 曹丕 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 刘备 从牌堆顶摸了2张牌（手牌3->5）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 刘备 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】，交给 张飞 2张牌刘备 (手牌: 5→3)
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 【仁德】给出的牌首次达到两张，回复1点体力
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】，交给 张飞 2张牌刘备 (手牌: 3→1)
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 刘备 使用了（♦ 5）【火杀】，目标：曹丕
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 曹丕 打出（♦ 6）【闪】响应【火杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 从牌堆顶摸了2张牌（手牌3->5）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 庞统 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 庞统 发动【连环】重铸（♣ 2）【藤甲】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 重铸了（♣ 2）【藤甲】，摸了一张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 庞统 发动【连环】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 装备了（♥ 5）【麒麟弓】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 使用了（♠ K）【南蛮入侵】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 张飞 的【藤甲】使【南蛮入侵】无效
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 南蛮入侵, 来源=庞统, 目标=曹丕, 序号=0/2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 曹丕 受到来自庞统的1点普通伤害，剩余体力0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 曹丕 进入濒死状态，当前体力0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 曹丕（反贼） 死亡，击杀者是庞统
+[Game system] 曹丕 是反贼，庞统 获得3张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 从牌堆顶摸了3张牌（手牌3->6）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 南蛮入侵, 来源=庞统, 目标=刘备, 序号=1/2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【激将】，请求蜀国角色出杀
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] ??? 帮忙出【杀】，刘备 响应成功
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 庞统 发动【连环】重铸（♣ 5）【雷杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 重铸了（♣ 5）【雷杀】，摸了一张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 庞统 发动【连环】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 庞统 发动【连环】重铸（♣ 3）【过河拆桥】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 重铸了（♣ 3）【过河拆桥】，摸了一张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 庞统 发动【连环】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 使用了（♦ 8）【杀】，目标：刘备
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 刘备 受到来自庞统的1点普通伤害，剩余体力3
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 使用了（♥ 7）【无中生有】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 无中生有, 来源=庞统, 目标=null, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 从牌堆顶摸了2张牌（手牌4->6）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 使用了（♠ A）【闪电】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 弃置了3张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 张飞 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 从牌堆顶摸了2张牌（手牌8->10）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 张飞 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♠ Q）【铁索连环】，目标：庞统
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 铁索连环, 来源=张飞, 目标=庞统, 序号=0/1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统 被横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♥ 7）【火杀】，目标：庞统
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 打出（♦ 10）【闪】响应【火杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 弃置了4张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 张飞 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 刘备 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 刘备 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】，交给 张飞 2张牌刘备 (手牌: 2→0)
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 【仁德】给出的牌首次达到两张，回复1点体力
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 庞统 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 使用了（♦ 7）【杀】，目标：刘备
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 刘备 受到来自庞统的1点普通伤害，剩余体力3
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 张飞 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 从牌堆顶摸了2张牌（手牌6->8）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 张飞 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 替换装备（♠ 2）【雌雄双股剑】为（♠ 5）【青龙偃月刀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 替换装备（♠ 2）【藤甲】为（♣ 2）【八卦阵】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♥ 3）【火攻】，目标：庞统
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 火攻, 来源=张飞, 目标=庞统, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 检查 庞统: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 庞统 使用【无懈可击】抵消了【火攻】对 庞统 的效果
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 无懈可击, 来源=庞统, 目标=null, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 弃置了1张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 张飞 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 刘备 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 刘备 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】，交给 张飞 2张牌刘备 (手牌: 2→0)
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 【仁德】给出的牌首次达到两张，回复1点体力
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 庞统 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 使用了（♠ 8）【雷杀】，目标：刘备
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 刘备 受到来自庞统的1点雷电伤害，剩余体力3
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 【铁索连环】传导伤害！
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 解除横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 张飞 解除横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 张飞 受到来自庞统的1点雷电伤害，剩余体力3
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统 解除横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 庞统 受到来自庞统的1点雷电伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 使用了（♥ 7）【桃】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game heal] 庞统 回复1点体力（体力2->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 张飞 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 从牌堆顶摸了2张牌（手牌6->8）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 张飞 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♠ Q）【过河拆桥】，目标：庞统
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 过河拆桥, 来源=张飞, 目标=庞统, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 对 庞统 使用【过河拆桥】弃置了装备（♥ 5）【麒麟弓】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♥ 9）【桃】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game heal] 张飞 回复1点体力（体力3->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♠ J）【铁索连环】，目标：庞统
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 铁索连环, 来源=张飞, 目标=庞统, 序号=0/1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统 被横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♠ 4）【雷杀】，目标：庞统
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 打出（♦ J）【闪】响应【雷杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 张飞 发动【青龙偃月刀】继续出杀！
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 打出（♦ 10）【闪】响应【杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 张飞 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 刘备 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 刘备 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】，交给 张飞 2张牌刘备 (手牌: 2→0)
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 【仁德】给出的牌首次达到两张，回复1点体力
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 庞统 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 使用了（♣ 10）【杀】，目标：刘备
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 刘备 受到来自庞统的1点普通伤害，剩余体力3
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 张飞 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 从牌堆顶摸了2张牌（手牌5->7）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 张飞 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♠ A）【决斗】，目标：庞统
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 决斗, 来源=张飞, 目标=庞统, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 打出（♠ 9）【杀】响应【决斗】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 打出（♦ K）【杀】响应【决斗】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 庞统 未打出足够的【杀】（需要1张，打出0张），决斗失败
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 庞统 受到来自张飞的1点普通伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 弃置了1张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 张飞 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 刘备 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 刘备 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】，交给 张飞 2张牌刘备 (手牌: 2→0)
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 【仁德】给出的牌首次达到两张，回复1点体力
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 庞统 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 庞统 发动【连环】，将（♣ 7）【雷杀】当【铁索连环】对 刘备、张飞 使用
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 铁索连环, 来源=庞统, 目标=刘备, 序号=0/2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 被横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 铁索连环, 来源=庞统, 目标=张飞, 序号=1/2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 张飞 被横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 庞统 发动【连环】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 使用了（♦ 3）【桃】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game heal] 庞统 回复1点体力（体力2->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 张飞 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 从牌堆顶摸了2张牌（手牌6->8）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 张飞 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♦ 10）【杀】，目标：庞统
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 庞统 受到来自张飞的1点普通伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♠ J）【顺手牵羊】，目标：庞统
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 顺手牵羊, 来源=张飞, 目标=庞统, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♦ Q）【火攻】，目标：庞统
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 火攻, 来源=张飞, 目标=庞统, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统 没有手牌，火攻无效
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 弃置了1张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 张飞 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 刘备 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 刘备 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】，交给 张飞 2张牌刘备 (手牌: 2→0)
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 【仁德】给出的牌首次达到两张，回复1点体力
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 庞统 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 庞统 发动【连环】重铸（♣ 6）【杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 重铸了（♣ 6）【杀】，摸了一张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 庞统 发动【连环】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 庞统 发动【连环】重铸（♣ 8）【杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 重铸了（♣ 8）【杀】，摸了一张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 庞统 发动【连环】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 使用了（♠ 4）【顺手牵羊】，目标：张飞
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 顺手牵羊, 来源=庞统, 目标=张飞, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 对 张飞 使用【顺手牵羊】获得了装备（♠ 5）【青龙偃月刀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 装备了（♠ 5）【青龙偃月刀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 张飞 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 从牌堆顶摸了2张牌（手牌6->8）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 张飞 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♣ 9）【杀】，目标：庞统
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 打出（♥ K）【闪】响应【杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 弃置了3张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 张飞 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 刘备 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 刘备 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】，交给 张飞 2张牌刘备 (手牌: 2→0)
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 从牌堆顶摸了2张牌（手牌0->2）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 庞统 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 庞统 发动【连环】重铸（♣ 5）【雷杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 重铸了（♣ 5）【雷杀】，摸了一张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 庞统 发动【连环】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 庞统 发动【连环】重铸（♣ 6）【雷杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 重铸了（♣ 6）【雷杀】，摸了一张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 庞统 发动【连环】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 使用了（♦ 9）【杀】，目标：刘备
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 刘备 受到来自庞统的1点普通伤害，剩余体力4
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 张飞 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 从牌堆顶摸了2张牌（手牌6->8）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 张飞 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♣ J）【铁索连环】，目标：刘备
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 铁索连环, 来源=张飞, 目标=刘备, 序号=0/1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 解除横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♣ 3）【酒】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♥ 4）【五谷丰登】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 亮出 3 张牌（五谷丰登）
+[无懈可击] 开始询问: 五谷丰登, 来源=张飞, 目标=张飞, 序号=0/3
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 从五谷丰登中选择了【桃】
+[无懈可击] 开始询问: 五谷丰登, 来源=张飞, 目标=刘备, 序号=1/3
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 刘备 从五谷丰登中选择了【雷杀】
+[无懈可击] 开始询问: 五谷丰登, 来源=张飞, 目标=庞统, 序号=2/3
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 从五谷丰登中选择了【杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 弃置了2张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 张飞 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 刘备 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 刘备 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】，交给 张飞 2张牌刘备 (手牌: 3→1)
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 【仁德】给出的牌首次达到两张，回复1点体力
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【仁德】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 刘备 使用了（♠ 9）【杀】，目标：庞统
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 庞统 受到来自刘备的1点普通伤害，剩余体力1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 刘备 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 庞统 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 庞统 发动【连环】重铸（♣ Q）【铁索连环】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 重铸了（♣ Q）【铁索连环】，摸了一张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 庞统 发动【连环】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 替换装备（♠ 5）【青龙偃月刀】为（♠ A）【古锭刀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 使用了（♠ 10）【杀】，目标：刘备
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 庞统 装备【古锭刀】，目标无手牌，伤害+1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 刘备 受到来自庞统的2点普通伤害，剩余体力3
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 庞统 使用了（♠ 7）【南蛮入侵】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 南蛮入侵, 来源=庞统, 目标=张飞, 序号=0/2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 打出（♠ 4）【雷杀】响应【南蛮入侵】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[无懈可击] 开始询问: 南蛮入侵, 来源=庞统, 目标=刘备, 序号=1/2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game skill] 刘备 发动【激将】，请求蜀国角色出杀
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] ??? 帮忙出【杀】，刘备 响应成功
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 张飞 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 从牌堆顶摸了2张牌（手牌5->7）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[AIGameRunner] AI 张飞 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 使用了（♠ 10）【杀】，目标：庞统
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 庞统 受到来自张飞的1点普通伤害，剩余体力0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game damage] 庞统 进入濒死状态，当前体力0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 庞统（反贼） 死亡，击杀者是张飞
+[Game system] 庞统 是反贼，张飞 获得3张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game card] 张飞 从牌堆顶摸了3张牌（手牌6->9）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+[Game system] 游戏结束！所有反贼和内奸被消灭，主公和忠臣获胜
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 5 人身份局完整对局
+
+===== Game 2 [ID_5P] 完成 =====
+Turns: 41, Winner: lord, Errors: 0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[GameEngine.initGame] isDualHeroMode=false, dualHeroSubMode=null, heroesPerPlayer=1, room.options= {"gameMode":"free","heroSelectCount":3,"isDualHeroMode":false,"dualHeroSubMode":null}
+[GameEngine.initGame] Set phase to: hero_select, roomId: test-room-full, mode: free
+[handleHeroSelect] playerId=ai1, heroKey=zhugeliang, isDualHeroMode=false, heroesPerPlayer=1
+[Game system] AI1 选择了武将 zhugeliang
+[handleHeroSelect] playerId=ai2, heroKey=huatuo, isDualHeroMode=false, heroesPerPlayer=1
+[Game system] AI2 选择了武将 huatuo
+[handleHeroSelect] playerId=ai3, heroKey=pangtong, isDualHeroMode=false, heroesPerPlayer=1
+[Game system] AI3 选择了武将 pangtong
+[completeHeroSelection] Starting completion. heroSelectResults.size: 3, players.length: 3
+[completeHeroSelection] Player: id=ai1, name=诸葛亮, isDualHeroMode=false, dualHeroSubMode=null, heroKey=zhugeliang, heroKeys= [] hp=3, maxHp=3
+[completeHeroSelection] Player: id=ai2, name=华佗, isDualHeroMode=false, dualHeroSubMode=null, heroKey=huatuo, heroKeys= [] hp=3, maxHp=3
+[completeHeroSelection] Player: id=ai3, name=庞统, isDualHeroMode=false, dualHeroSubMode=null, heroKey=pangtong, heroKeys= [] hp=3, maxHp=3
+[Game system] 所有玩家已完成选将
+[completeHeroSelection] Emitting hero_select_complete event
+[Game system] 庞统 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 从牌堆顶摸了2张牌（手牌4->6）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[AIGameRunner] AI 庞统 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 装备了（♠ 2）【八卦阵】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 使用了（♦ 4）【顺手牵羊】，目标：诸葛亮
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[无懈可击] 开始询问: 顺手牵羊, 来源=庞统, 目标=诸葛亮, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[无懈可击] 检查 华佗: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 对 诸葛亮 使用【顺手牵羊】获得了手牌（♦ Q）【桃】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 弃置了2张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 诸葛亮 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game skill] 诸葛亮 发动【观星】，查看牌堆顶3张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 诸葛亮 从牌堆顶摸了2张牌（手牌3->5）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[AIGameRunner] AI 诸葛亮 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 诸葛亮 使用了（♦ 4）【火杀】，目标：华佗
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 打出（♦ 8）【闪】响应【火杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 诸葛亮 使用了（♥ 2）【火攻】，目标：华佗
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[无懈可击] 开始询问: 火攻, 来源=诸葛亮, 目标=华佗, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[无懈可击] 检查 华佗: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game skill] 华佗 使用【无懈可击】抵消了【火攻】对 华佗 的效果
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[无懈可击] 开始询问: 无懈可击, 来源=华佗, 目标=null, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 诸葛亮 使用了（♣ K）【铁索连环】，目标：华佗
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[无懈可击] 开始询问: 铁索连环, 来源=诸葛亮, 目标=华佗, 序号=0/1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 华佗 被横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 诸葛亮 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 华佗 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[AIGameRunner] AI 华佗 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 使用了（♣ 3）【酒】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 使用了（♦ 4）【顺手牵羊】，目标：诸葛亮
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[无懈可击] 开始询问: 顺手牵羊, 来源=华佗, 目标=诸葛亮, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 对 诸葛亮 使用【顺手牵羊】获得了手牌（♥ K）【爪黄飞电】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 使用了（♦ 5）【火杀】，目标：诸葛亮
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game skill] 华佗 的【酒】效果生效，伤害+1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game damage] 诸葛亮 受到来自华佗的2点火焰伤害，剩余体力1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 华佗 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 从牌堆顶摸了2张牌（手牌3->5）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[AIGameRunner] AI 庞统 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game skill] 庞统 发动【连环】重铸（♣ Q）【铁索连环】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 重铸了（♣ Q）【铁索连环】，摸了一张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game skill] 庞统 发动【连环】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game skill] 庞统 发动【连环】重铸（♣ 4）【过河拆桥】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 重铸了（♣ 4）【过河拆桥】，摸了一张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game skill] 庞统 发动【连环】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game skill] 庞统 发动【连环】重铸（♣ 7）【雷杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 重铸了（♣ 7）【雷杀】，摸了一张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game skill] 庞统 发动【连环】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 使用了（♦ 6）【杀】，目标：诸葛亮
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game damage] 诸葛亮 受到来自庞统的1点普通伤害，剩余体力0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game damage] 诸葛亮 进入濒死状态，当前体力0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 诸葛亮 死亡，击杀者是庞统
+[Game system] 庞统 杀死了诸葛亮，获得1张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 从牌堆顶摸了1张牌（手牌4->5）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 弃置了2张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 华佗 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[AIGameRunner] AI 华佗 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 装备了（♠ 6）【青釭剑】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 使用了（♠ 9）【杀】，目标：庞统
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 打出（♥ J）【闪】响应【杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 华佗 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[AIGameRunner] AI 庞统 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game skill] 庞统 发动【连环】重铸（♣ 10）【杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 重铸了（♣ 10）【杀】，摸了一张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game skill] 庞统 发动【连环】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 使用了（♠ 3）【顺手牵羊】，目标：华佗
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[无懈可击] 开始询问: 顺手牵羊, 来源=庞统, 目标=华佗, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 对 华佗 使用【顺手牵羊】获得了装备（♠ 6）【青釭剑】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 装备了（♠ 6）【青釭剑】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 使用了（♠ A）【决斗】，目标：华佗
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[无懈可击] 开始询问: 决斗, 来源=庞统, 目标=华佗, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 打出（♠ 10）【杀】响应【决斗】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game damage] 庞统 未打出足够的【杀】（需要1张，打出0张），决斗失败
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game damage] 庞统 受到来自华佗的1点普通伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 使用了（♥ 6）【桃】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game heal] 庞统 回复1点体力（体力2->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 华佗 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[AIGameRunner] AI 华佗 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 使用了（♠ J）【铁索连环】，目标：庞统
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[无懈可击] 开始询问: 铁索连环, 来源=华佗, 目标=庞统, 序号=0/1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 被横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 华佗 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[AIGameRunner] AI 庞统 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 华佗 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[AIGameRunner] AI 华佗 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 使用了（♠ 10）【兵粮寸断】，目标：庞统
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 使用了（♦ A）【决斗】，目标：庞统
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[无懈可击] 开始询问: 决斗, 来源=华佗, 目标=庞统, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game damage] 庞统 未打出足够的【杀】（需要1张，打出0张），决斗失败
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game damage] 庞统 受到来自华佗的1点普通伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 华佗 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[无懈可击] 开始询问: 兵粮寸断, 来源=null, 目标=庞统, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 进行【兵粮寸断】判定，判定牌为（♠ Q）【铁索连环】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 【兵粮寸断】判定结果：（♠ Q）【铁索连环】，未通过
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 【兵粮寸断】判定失败，跳过摸牌阶段
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 跳过摸牌阶段
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[AIGameRunner] AI 庞统 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 使用了（♥ 6）【桃】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game heal] 庞统 回复1点体力（体力2->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 华佗 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[AIGameRunner] AI 华佗 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 装备了（♣ 2）【藤甲】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 使用了（♣ 5）【雷杀】，目标：庞统
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 进行【八卦阵】判定，判定牌为（♥ 8）【闪】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 【八卦阵】判定结果：（♥ 8）【闪】，通过
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 八卦阵判定成功，视为打出【闪】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game skill] 庞统 通过【bagua】出闪成功
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 华佗 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[AIGameRunner] AI 庞统 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 使用了（♥ J）【无中生有】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[无懈可击] 开始询问: 无中生有, 来源=庞统, 目标=null, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 从牌堆顶摸了2张牌（手牌3->5）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 替换装备（♠ 6）【青釭剑】为（♠ 5）【青龙偃月刀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 使用了（♥ 4）【火杀】，目标：华佗
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 打出（♦ 8）【闪】响应【火杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 使用了（♠ 4）【顺手牵羊】，目标：华佗
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[无懈可击] 开始询问: 顺手牵羊, 来源=庞统, 目标=华佗, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 对 华佗 使用【顺手牵羊】获得了装备（♣ 2）【藤甲】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game skill] 庞统 发动【连环】重铸（♣ 2）【藤甲】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 重铸了（♣ 2）【藤甲】，摸了一张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game skill] 庞统 发动【连环】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game skill] 庞统 发动【连环】重铸（♣ A）【白银狮子】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 重铸了（♣ A）【白银狮子】，摸了一张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game skill] 庞统 发动【连环】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game skill] 庞统 发动【连环】重铸（♣ 5）【的卢】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 重铸了（♣ 5）【的卢】，摸了一张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game skill] 庞统 发动【连环】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game skill] 庞统 发动【连环】重铸（♣ J）【杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 重铸了（♣ J）【杀】，摸了一张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game skill] 庞统 发动【连环】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 华佗 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[AIGameRunner] AI 华佗 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 使用了（♣ 4）【兵粮寸断】，目标：庞统
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 使用了（♠ 3）【酒】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 华佗 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[无懈可击] 开始询问: 兵粮寸断, 来源=null, 目标=庞统, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 进行【兵粮寸断】判定，判定牌为（♦ 5）【火杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 【兵粮寸断】判定结果：（♦ 5）【火杀】，未通过
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 【兵粮寸断】判定失败，跳过摸牌阶段
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 跳过摸牌阶段
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[AIGameRunner] AI 庞统 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 华佗 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[AIGameRunner] AI 华佗 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 使用了（♣ 6）【杀】，目标：庞统
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 打出（♦ 7）【闪】响应【杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 华佗 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[AIGameRunner] AI 庞统 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 使用了（♠ 9）【杀】，目标：华佗
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game damage] 华佗 受到来自庞统的1点普通伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 华佗 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[AIGameRunner] AI 华佗 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 使用了（♣ 9）【杀】，目标：庞统
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 打出（♦ 10）【闪】响应【杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 弃置了1张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 华佗 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[AIGameRunner] AI 庞统 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 使用了（♠ 10）【杀】，目标：华佗
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 打出（♦ 6）【闪】响应【杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 华佗 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[AIGameRunner] AI 华佗 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 使用了（♠ 6）【乐不思蜀】，目标：庞统
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 华佗 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[无懈可击] 开始询问: 乐不思蜀, 来源=null, 目标=庞统, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[无懈可击] 检查 华佗: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 进行【乐不思蜀】判定，判定牌为（♦ A）【朱雀羽扇】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 【乐不思蜀】判定结果：（♦ A）【朱雀羽扇】，未通过
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 【乐不思蜀】判定失败，跳过出牌阶段
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 从牌堆顶摸了2张牌（手牌3->5）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 跳过出牌阶段
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 弃置了2张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 华佗 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[AIGameRunner] AI 华佗 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 使用了（♦ 7）【杀】，目标：庞统
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 打出（♦ J）【闪】响应【杀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 弃置了1张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 华佗 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 从牌堆顶摸了2张牌（手牌2->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[AIGameRunner] AI 庞统 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 使用了（♠ Q）【过河拆桥】，目标：华佗
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[无懈可击] 开始询问: 过河拆桥, 来源=庞统, 目标=华佗, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[无懈可击] 检查 华佗: 有 2 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game skill] 华佗 使用【无懈可击】抵消了【过河拆桥】对 华佗 的效果
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[无懈可击] 开始询问: 无懈可击, 来源=华佗, 目标=null, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[无懈可击] 检查 华佗: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 华佗 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 从牌堆顶摸了2张牌（手牌1->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[AIGameRunner] AI 华佗 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 使用了（♠ J）【顺手牵羊】，目标：庞统
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[无懈可击] 开始询问: 顺手牵羊, 来源=华佗, 目标=庞统, 序号=0/0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[无懈可击] 检查 华佗: 有 1 张无懈可击, isAI=true
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 对 庞统 使用【顺手牵羊】获得了装备（♠ 5）【青龙偃月刀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 装备了（♠ 5）【青龙偃月刀】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 华佗 使用了（♠ 5）【雷杀】，目标：庞统
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game damage] 庞统 受到来自华佗的1点雷电伤害，剩余体力2
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game skill] 【铁索连环】传导伤害！
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 解除横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 华佗 解除横置
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game damage] 华佗 受到来自华佗的1点雷电伤害，剩余体力1
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 华佗 的回合结束
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 庞统 的回合开始
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 从牌堆顶摸了2张牌（手牌3->5）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[AIGameRunner] AI 庞统 in phase play
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 使用了（♦ 2）【桃】
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game heal] 庞统 回复1点体力（体力2->3）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 使用了（♠ 7）【雷杀】，目标：华佗
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game damage] 华佗 受到来自庞统的1点雷电伤害，剩余体力0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game damage] 华佗 进入濒死状态，当前体力0
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 华佗 死亡，击杀者是庞统
+[Game system] 庞统 杀死了华佗，获得1张牌
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game card] 庞统 从牌堆顶摸了1张牌（手牌3->4）
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+[Game system] 游戏结束！最后存活者获胜
+
+stdout | tests/__smoke__/e2e_full_game.test.js > E2E 完整对局日志分析 > 3 人自由局完整对局
+
+===== Game 3 [FREE_3P] 完成 =====
+Turns: 23, Winner: ai3, Errors: 0
+
+ ✓ tests/__smoke__/e2e_full_game.test.js (3 tests) 69907ms
+     ✓ 8 人身份局完整对局  25937ms
+     ✓ 5 人身份局完整对局  31663ms
+     ✓ 3 人自由局完整对局  12302ms
+
+ Test Files  1 passed (1)
+      Tests  3 passed (3)
+   Start at  23:59:51
+   Duration  74.74s (transform 3.41s, setup 0ms, import 3.94s, tests 69.91s, environment 0ms)
+

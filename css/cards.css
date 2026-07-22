@@ -466,6 +466,62 @@
     display: none;
 }
 
+/* ==================== 响应弹窗转化牌样式 ==================== */
+.response-card-convert {
+    position: relative;
+}
+
+.response-card-convert::after {
+    content: '转化';
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    background: rgba(142, 68, 173, 0.9);
+    color: #fff;
+    font-size: 10px;
+    padding: 1px 4px;
+    border-radius: 4px;
+    pointer-events: none;
+}
+
+.response-card-convert.convert-inactive {
+    opacity: 0.45;
+    filter: grayscale(60%);
+    cursor: not-allowed;
+}
+
+.response-card-convert.convert-inactive:hover {
+    transform: none;
+    box-shadow: 0 4px 8px rgba(0,0,0,0.3);
+}
+
+.response-card-convert.convert-active {
+    opacity: 1;
+    filter: none;
+    cursor: pointer;
+    border: 2px solid #8e44ad;
+    box-shadow: 0 0 12px rgba(142, 68, 173, 0.6);
+}
+
+.response-card-convert.convert-active:hover {
+    transform: translateY(-15px) scale(1.05);
+    z-index: 100;
+    box-shadow: 0 15px 30px rgba(142, 68, 173, 0.5);
+}
+
+.response-card-convert.convert-active.selected {
+    box-shadow: 0 0 20px rgba(142, 68, 173, 0.9), 0 10px 30px rgba(0,0,0,0.4);
+    transform: translateY(-20px) scale(1.1);
+    z-index: 100;
+}
+
+.convert-skill-btn .convert-hint {
+    font-size: 12px;
+    font-weight: normal;
+    opacity: 0.85;
+    margin-left: 4px;
+}
+
 /* ==================== 通用卡牌展示框 ==================== */
 .card-display-area {
     position: fixed;

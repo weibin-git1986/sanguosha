@@ -209,18 +209,95 @@ class GameResponseDialog {
                 cardsEl.style.display = '';
             }
             if (cards && cards.length > 0 && cardsEl) {
-                cards.forEach((card, index) => {
-                    const cardEl = document.createElement('div');
+                // 分离正常响应牌和转化牌（带 _convertedBy 标记的牌）
+                const normalCards = cards.filter(c => !c._convertedBy);
+                const convertedCards = cards.filter(c => c._convertedBy);
 
+                // 渲染正常响应牌（默认可选）
+                normalCards.forEach((card, index) => {
+                    const cardEl = document.createElement('div');
                     cardEl.className = 'response-card-option';
                     cardEl.dataset.index = index;
                     cardEl.dataset.key = card.key;
-
+                    cardEl.dataset.cardId = card.id || '';
                     cardEl.innerHTML = g.renderCardFront(card);
-
                     cardEl.onclick = () => this.selectResponseCard(cardEl, card);
                     cardsEl.appendChild(cardEl);
                 });
+
+                // 渲染转化牌（默认不可选，需点击技能按钮激活）
+                convertedCards.forEach((card, index) => {
+                    const cardEl = document.createElement('div');
+                    cardEl.className = 'response-card-option response-card-convert convert-inactive';
+                    cardEl.dataset.index = normalCards.length + index;
+                    cardEl.dataset.key = card.key;
+                    cardEl.dataset.cardId = card.id || '';
+                    cardEl.dataset.convertBy = card._convertedBy || '';
+                    cardEl.innerHTML = g.renderCardFront(card);
+                    cardEl.onclick = () => this.selectResponseCard(cardEl, card);
+                    cardsEl.appendChild(cardEl);
+                });
+
+                // 为每个转化技能添加切换按钮
+                if (convertedCards.length > 0) {
+                    const skillGroups = {};
+                    for (const card of convertedCards) {
+                        const skillId = card._convertedBy;
+                        if (!skillId) continue;
+                        if (!skillGroups[skillId]) {
+                            skillGroups[skillId] = { convertTo: card._convertTo, cards: [] };
+                        }
+                        skillGroups[skillId].cards.push(card);
+                    }
+
+                    for (const [skillId, group] of Object.entries(skillGroups)) {
+                        const skillName = (g._getSkillName) ? g._getSkillName(skillId) : skillId;
+                        const convertToName = group.convertTo ? ((g._getCardName) ? g._getCardName(group.convertTo) : group.convertTo) : '';
+
+                        const btn = document.createElement('button');
+                        btn.className = 'convert-skill-btn';
+                        btn.dataset.skillId = skillId;
+                        btn.innerHTML = `发动【${skillName}】${convertToName ? `<span class="convert-hint">（${convertToName}→响应）</span>` : ''}`;
+                        btn.style.cssText = `
+                            display: block;
+                            width: 100%;
+                            margin-top: 10px;
+                            padding: 8px 16px;
+                            background: linear-gradient(145deg, #8e44ad, #6c3483);
+                            color: #fff;
+                            border: 2px solid #ffd700;
+                            border-radius: 8px;
+                            cursor: pointer;
+                            font-size: 14px;
+                            font-weight: bold;
+                            transition: all 0.2s;
+                        `;
+
+                        btn.onclick = () => {
+                            const isActive = btn.classList.toggle('active');
+                            // 切换该技能对应的转化牌可选状态
+                            const skillCardEls = cardsEl.querySelectorAll(`[data-convert-by="${skillId}"]`);
+                            skillCardEls.forEach(el => {
+                                el.classList.toggle('convert-inactive', !isActive);
+                                el.classList.toggle('convert-active', isActive);
+                            });
+                            // 更新按钮文本
+                            btn.innerHTML = isActive
+                                ? `取消【${skillName}】${convertToName ? `<span class="convert-hint">（已激活）</span>` : ''}`
+                                : `发动【${skillName}】${convertToName ? `<span class="convert-hint">（${convertToName}→响应）</span>` : ''}`;
+                            btn.style.background = isActive
+                                ? 'linear-gradient(145deg, #c0392b, #96281b)'
+                                : 'linear-gradient(145deg, #8e44ad, #6c3483)';
+                            // 如果取消激活，且当前选中的牌属于该技能，清除选中
+                            if (!isActive && g.responseSelectedCard && g.responseSelectedCard._convertedBy === skillId) {
+                                g.responseSelectedCard = null;
+                                cardsEl.querySelectorAll('.response-card-option.selected').forEach(el => el.classList.remove('selected'));
+                            }
+                        };
+
+                        cardsEl.appendChild(btn);
+                    }
+                }
             }
 
             const existingJiushiBtn = document.getElementById('jiushi-btn');
@@ -317,7 +394,12 @@ class GameResponseDialog {
      */
     _collectResponseCardsWithConverts(responseType, player, context = {}) {
         const cards = [];
-        const hand = player.handCards || [];
+        const hand = player.handCards || player.hand || [];
+
+        // 清理上次调用残留的转化标记，避免跨响应场景污染
+        for (const c of hand) {
+            if (c._convertedBy) { delete c._convertedBy; delete c._convertTo; }
+        }
 
         // 1. 真牌
         if (responseType === 'sha') {
@@ -334,7 +416,7 @@ class GameResponseDialog {
             }
         }
 
-        // 2. 转换牌：直接读取 SKILL_CONVERT_MAP 单一事实源，使用内置 hasSkill 检查
+        // 2. 转换牌：直接读取 SKILL_CONVERT_MAP 单一事实源
         // 不依赖 window.getAvailableConverts（它要求 player.hasSkill 是函数，联机模式可能不满足）
         const hasMap = typeof window !== 'undefined' && !!window.SKILL_CONVERT_MAP;
 
@@ -343,14 +425,18 @@ class GameResponseDialog {
 
             const isRed = (c) => (typeof c.isRed === 'function' ? c.isRed() : (c.color === 'red' || (c.suit && (typeof c.suit === 'object' ? c.suit.color === 'red' : (c.suit === 'heart' || c.suit === 'diamond')))));
 
-            // 内置 hasSkill 检查：兼容 Player 实例和普通对象
-            const hasSkill = (skillId) => {
+            // hasSkill 检查：优先使用 context.hasSkill（如 skillManager.getPlayerSkill，支持双将模式）
+            // 回退到内置检查（兼容 Player 实例和普通对象）
+            // 重要：必须加入 !s.hidden 检查，未亮将的暗将技能不应被自动收集转化牌
+            //       否则玩家可绕过亮将机制直接使用未亮将的转化技（违反暗将规则）
+            //       亮将询问由技能按钮点击触发（Game.activateSkill → askRevealForSkill）
+            const hasSkill = context.hasSkill || ((skillId) => {
                 if (!player.skills || !skillId) return false;
                 return player.skills.some(s => {
                     if (typeof s === 'string') return s === skillId;
-                    return s.id === skillId || s.name === skillId;
+                    return (s.id === skillId || s.name === skillId) && !s.hidden;
                 });
-            };
+            });
 
             // restrict 检查：当前仅 isNotMyTurn（急救：回合外限制）
             const checkRestrict = (rule) => {
@@ -394,6 +480,7 @@ class GameResponseDialog {
                     }
                 } else if (rule.from === 'red_non_tao' && responseType === 'tao') {
                     // 急救：红色非桃牌当桃（含手牌 + 装备牌，由 includeEquips 标记控制）
+                    // 红色酒牌也可通过急救当桃使用（规则：任何红色牌均可）
                     const sourceCards = rule.includeEquips
                         ? [...hand, ...(player.equips ? Object.values(player.equips).filter(e => e) : [])]
                         : hand;
@@ -408,6 +495,44 @@ class GameResponseDialog {
         }
 
         return cards;
+    }
+
+    /**
+     * 从转化牌标记中生成提示文本（数据驱动，不硬编码技能名）
+     * 读取 SKILL_DATABASE 获取技能中文名，读取 SKILL_CONVERT_MAP 获取 from 描述
+     *
+     * @param {Array} cards - 收集到的响应牌（含 _convertedBy 标记）
+     * @param {string} responseType - 响应类型
+     * @returns {{ titleSuffix: string, messageSuffix: string } | null}
+     */
+    _buildConvertHints(cards, responseType) {
+        const convertedCards = cards.filter(c => c._convertedBy);
+        if (convertedCards.length === 0) return null;
+
+        // 按技能分组
+        const skillGroups = {};
+        for (const c of convertedCards) {
+            const sid = c._convertedBy;
+            if (!skillGroups[sid]) skillGroups[sid] = [];
+            skillGroups[sid].push(c);
+        }
+
+        const g = this.game;
+        const hints = [];
+        for (const [skillId, group] of Object.entries(skillGroups)) {
+            // 复用已有的 _getSkillName / _getCardName 基础设施
+            const skillName = (g._getSkillName) ? g._getSkillName(skillId) : skillId;
+            const convertTo = group[0]._convertTo || responseType;
+            const convertToName = (g._getCardName) ? g._getCardName(convertTo) : convertTo;
+            hints.push({ skillName, convertToName });
+        }
+
+        if (hints.length === 0) return null;
+
+        const titleSuffix = '（' + hints.map(h => `可用【${h.skillName}】`).join('、') + '）';
+        const messageSuffix = '（' + hints.map(h => `你可以发动【${h.skillName}】将牌当【${h.convertToName}】使用`).join('；') + '）';
+
+        return { titleSuffix, messageSuffix };
     }
 
     /**
@@ -470,6 +595,14 @@ class GameResponseDialog {
     }
 
     selectResponseCard(cardEl, card) {
+        // 未激活的转化牌不可选择
+        if (cardEl.classList.contains('convert-inactive')) {
+            const skillId = cardEl.dataset.convertBy;
+            const skillName = (this.game._getSkillName) ? this.game._getSkillName(skillId) : skillId;
+            this.game.showTip(`请先点击“发动【${skillName}】”按钮激活转化牌`);
+            return;
+        }
+
         if (typeof soundManager !== 'undefined') soundManager.playSelect();
 
         document.querySelectorAll('.response-card-option').forEach(el => {
@@ -1313,10 +1446,11 @@ class GameResponseDialog {
             return g.aiAutoResponse(player, responseType, reason, sourcePlayer, sourceCard, hasJiushi);
         }
 
-        const longdanSkill = g.skillManager.getPlayerSkill(player, 'longdan');
-        const wushengSkill = g.skillManager.getPlayerSkill(player, 'wusheng');
-        const jijiuSkill = g.skillManager.getPlayerSkill(player, 'jijiu');
         const isNotPlayerTurn = g.players[g.currentPlayerIndex] !== player;
+        // 统一使用 skillManager 作为权威技能检查（支持双将模式 canUseSkill 判定）
+        const skillCheckFn = g.skillManager
+            ? (skillId) => !!g.skillManager.getPlayerSkill(player, skillId)
+            : undefined;
 
         let cards = [];
         let title = '';
@@ -1324,85 +1458,53 @@ class GameResponseDialog {
 
         switch (responseType) {
             case 'shan':
-                if (longdanSkill) {
-                    cards = player.hand.filter(c => c.key === 'shan' || isShaCard(c));
-                } else {
-                    cards = player.hand.filter(c => c.key === 'shan');
-                }
+                // 复用统一接口，从 SKILL_CONVERT_MAP 读取转化规则（龙胆杀当闪等）
+                cards = this._collectResponseCardsWithConverts('shan', player, { hasSkill: skillCheckFn });
                 title = '需要打出【闪】';
-                if (longdanSkill) {
-                    title += '（可使用【杀】）';
-                }
                 if (customMessage) {
                     message = customMessage;
                 } else {
                     message = `${sourcePlayer ? sourcePlayer.name : '有人'} 对你使用【杀】，是否打出【闪】？`;
                 }
-                if (longdanSkill) {
-                    message += '（你可以用【杀】当【闪】打出）';
-                }
                 break;
 
             case 'sha':
-                if (longdanSkill) {
-                    cards = player.hand.filter(c => isShaCard(c) || c.key === 'shan');
-                } else if (wushengSkill) {
-                    cards = player.hand.filter(c => isShaCard(c) || (typeof c.isRed === 'function' ? c.isRed() : c.suit?.color === 'red'));
-                } else {
-                    cards = player.hand.filter(c => isShaCard(c));
-                }
+                // 复用统一接口，从 SKILL_CONVERT_MAP 读取转化规则（龙胆闪当杀、武圣红牌当杀等）
+                cards = this._collectResponseCardsWithConverts('sha', player, { hasSkill: skillCheckFn });
                 title = '需要打出【杀】';
-                if (longdanSkill) {
-                    title += '（可使用【闪】）';
-                } else if (wushengSkill) {
-                    title += '（可使用红色牌）';
-                }
                 if (customMessage) {
                     message = customMessage;
                 } else {
                     message = `【${reason}】效果，是否打出【杀】？`;
                 }
-                if (longdanSkill) {
-                    message += '（你可以用【闪】当【杀】使用）';
-                } else if (wushengSkill) {
-                    message += '（你可以用红色牌当【杀】使用）';
-                }
                 break;
                 
-            case 'tao':
+            case 'tao': {
                 const isSavingSelf = player.name === reason;
-
-                if (jijiuSkill && isNotPlayerTurn) {
-                    if (isSavingSelf) {
-                        cards = player.hand.filter(c => c.key === 'tao' || c.key === 'jiu' || (typeof c.isRed === 'function' ? c.isRed() : c.suit?.color === 'red'));
-                    } else {
-                        cards = player.hand.filter(c => c.key === 'tao' || (typeof c.isRed === 'function' ? c.isRed() : c.suit?.color === 'red'));
-                    }
-                    title = isSavingSelf ? '是否使用【桃】或【酒】（可使用红色牌）' : '是否使用【桃】（可使用红色牌）';
-                } else {
-                    if (isSavingSelf) {
-                        cards = player.hand.filter(c => c.key === 'tao' || c.key === 'jiu');
-                        title = '是否使用【桃】或【酒】';
-                    } else {
-                        cards = player.hand.filter(c => c.key === 'tao');
-                        title = '是否使用【桃】';
-                    }
+                // 复用统一接口，从 SKILL_CONVERT_MAP 读取转化规则（急救红牌当桃等）
+                cards = this._collectResponseCardsWithConverts('tao', player, {
+                    hasSkill: skillCheckFn,
+                    isNotMyTurn: isNotPlayerTurn
+                });
+                // 酒当桃自救：酒诗是特殊虚拟牌逻辑，不走 SKILL_CONVERT_MAP
+                if (isSavingSelf) {
+                    const hand = player.handCards || player.hand || [];
+                    const jiuCards = hand.filter(c => c.key === 'jiu' && !cards.includes(c));
+                    for (const c of jiuCards) cards.push(c);
                 }
+                title = isSavingSelf ? '是否使用【桃】或【酒】' : '是否使用【桃】';
 
                 const peachInfo = neededPeaches > 0 ? `（还需要${neededPeaches}个【桃】才能救活）` : '';
-
                 if (customMessage) {
                     message = customMessage + peachInfo;
                 } else {
                     message = `${reason} 处于濒死状态${peachInfo}，是否使用${isSavingSelf ? '【桃】或【酒】' : '【桃】'}救助？`;
                 }
-                if (jijiuSkill && isNotPlayerTurn) {
-                    message += '（你可以用红色牌当【桃】使用）';
-                }
                 break;
+            }
                 
             case 'wuxie':
-                cards = player.hand.filter(c => c.key === 'wuxie');
+                cards = (player.handCards || player.hand || []).filter(c => c.key === 'wuxie');
                 title = '是否使用【无懈可击】';
                 if (customMessage) {
                     message = customMessage;
@@ -1415,12 +1517,45 @@ class GameResponseDialog {
                 return { confirmed: false, card: null };
         }
 
+        // 从转化牌标记中生成提示文本（数据驱动，不硬编码技能名）
+        const convertHints = this._buildConvertHints(cards, responseType);
+        if (convertHints) {
+            title += convertHints.titleSuffix;
+            message += convertHints.messageSuffix;
+        }
+
         if (cards.length === 0 && !hasJiushi) {
             return { confirmed: false, card: null, noCard: true };
         }
 
-        const result = await this.showResponseDialog(title, message, cards, (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30), hasJiushi);
-        return result;
+        // 统一走手牌区选牌模式（替代弹窗，复用技能面板按钮 + HandAreaModeManager）
+        const extraButtons = [];
+        if (hasJiushi) {
+            extraButtons.push({ id: 'jiushi', label: '发动【酒诗】', className: 'extra-btn-jiushi' });
+        }
+
+        const responseResult = await g.askForResponseHandSelect({
+            responseType,
+            title,
+            message,
+            timeout: (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30),
+            player,
+            hasSkill: skillCheckFn,
+            preCollectedCards: cards,
+            extraButtons
+        });
+
+        // 映射结果格式（兼容已有调用方期望的返回结构）
+        if (responseResult.timeout) {
+            return { confirmed: false, card: null, timeout: true };
+        }
+        if (responseResult.extraAction === 'jiushi') {
+            return { confirmed: false, card: null, jiushi: true };
+        }
+        if (responseResult.confirmed && responseResult.card) {
+            return { confirmed: true, card: responseResult.card, convertInfo: responseResult.convertInfo };
+        }
+        return { confirmed: false, card: null };
     }
     }
 

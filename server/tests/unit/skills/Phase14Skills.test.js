@@ -83,6 +83,8 @@ function makeEngine(opts = {}) {
         },
         // 保留旧引用（向下兼容）
         executeAOE: opts.executeAOE || vi.fn().mockResolvedValue({ success: true }),
+        // 2026-07-17：LuanjiSkill 改为走 useCard 统一入口（替代 executeAOE）
+        useCard: opts.useCard || vi.fn().mockResolvedValue({ success: true }),
         executeSha: vi.fn().mockResolvedValue({ success: true }),
         loseHpAsync: vi.fn().mockResolvedValue({ success: true }),
         calculateDistance: vi.fn().mockReturnValue(1),
@@ -353,7 +355,7 @@ describe('乱击 (luanji) - 卡牌转换协议', () => {
 
 // ==================== 3. 乱击 - 发动流程 + v2:211 修复 ====================
 describe('乱击 (luanji) - 发动流程', () => {
-    let e, player, loseCardsFromHandAsync, executeAOE;
+    let e, player, loseCardsFromHandAsync, useCard;
     beforeEach(() => {
         player = makePlayer('p1', { name: '袁绍', faction: 'qun', heroKey: 'yuanshao', handCards: [
             makeCard({ key: 'sha', suit: 'spade', name: '杀' }),
@@ -361,8 +363,8 @@ describe('乱击 (luanji) - 发动流程', () => {
             makeCard({ key: 'tao', suit: 'heart', name: '桃' })
         ], skills: ['乱击'] });
         loseCardsFromHandAsync = vi.fn().mockResolvedValue({ success: true });
-        executeAOE = vi.fn().mockResolvedValue({ success: true });
-        e = makeEngine({ players: [player], loseCardsFromHandAsync, executeAOE });
+        useCard = vi.fn().mockResolvedValue({ success: true });
+        e = makeEngine({ players: [player], loseCardsFromHandAsync, useCard });
         e.skillRegistry.attachToPlayer(player, ['luanji']);
     });
 
@@ -372,7 +374,12 @@ describe('乱击 (luanji) - 发动流程', () => {
         const result = await s.onActivateSkill(ctx, player);
         expect(result.success).toBe(true);
         expect(loseCardsFromHandAsync).toHaveBeenCalledWith(player, expect.arrayContaining([player.handCards[0], player.handCards[1]]), expect.objectContaining({ reason: 'luanji', destination: 'discard' }));
-        expect(executeAOE).toHaveBeenCalledWith(player, [], 'wanjian', expect.objectContaining({ key: 'wanjian', isConvertedCard: true, convertedBy: 'luanji' }));
+        // 2026-07-17：LuanjiSkill 改为走 useCard 统一入口（替代 executeAOE）
+        expect(useCard).toHaveBeenCalledWith(player.id, null, [], expect.objectContaining({
+            virtualCard: expect.objectContaining({ key: 'wanjian', isConvertedCard: true, convertedBy: 'luanji' }),
+            convertedBy: 'luanji',
+            useAs: 'wanjian'
+        }));
     });
 
     it('v2:211 P0 修复 - ctx.cardIds 选了不同花色 → 拒绝发动', async () => {
@@ -384,7 +391,7 @@ describe('乱击 (luanji) - 发动流程', () => {
         // 修复:返回 null(取消发动)
         expect(result).toBeFalsy();
         expect(loseCardsFromHandAsync).not.toHaveBeenCalled();
-        expect(executeAOE).not.toHaveBeenCalled();
+        expect(useCard).not.toHaveBeenCalled();
     });
 
     it('手牌无同花色对子 → 不发动', async () => {
@@ -769,8 +776,8 @@ describe('第 14 批 - SkillRegistry 集成', () => {
         e.skillRegistry.attachToPlayer(player, ['luanji']);
         const ctx = { skillId: 'luanji', additionalData: { cardIds: [player.handCards[0].id, player.handCards[1].id] } };
         await e.skillRegistry.dispatchTiming('onActivateSkill', ctx, player);
-        // executeAOE 已被调用（LuanjiSkill 调 e.executeAOE，GameEngine 顶层薄委托）
-        expect(e.executeAOE).toHaveBeenCalled();
+        // 2026-07-17：LuanjiSkill 改为走 useCard 统一入口（替代 executeAOE）
+        expect(e.useCard).toHaveBeenCalled();
     });
 });
 

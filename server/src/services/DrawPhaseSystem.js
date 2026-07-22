@@ -36,8 +36,8 @@
 //
 // 设计不变量：
 //   - 阶段绑定技能（突袭/英姿/裸衣）**只**在摸牌阶段触发，不能影响其他非阶段摸牌（奖励/技能触发的）
-//   - 阶段绑定技能的标记（如裸衣的伤害+1）由技能自己负责设置（暂用 engine.luoyiPlayers Set，
-//     后续技能类化方案 E 落地后改用 skill class 内部状态）
+//   - 阶段绑定技能的标记（如裸衣的伤害+1）由技能自己负责设置（已迁移到 player.markers.luoyi.active，
+//     由 LuoyiSkill 自管状态/亮将/清理，不再使用 engine.luoyiPlayers 全局 Set）
 //   - 阶段内的实际摸牌操作完全委托给 CardFlowSystem
 
 export class DrawPhaseSystem {

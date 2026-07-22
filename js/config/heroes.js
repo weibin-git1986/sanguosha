@@ -24,7 +24,15 @@ function buildClientHeroes() {
                     type: skillData.type,
                     isLordSkill: skillData.isLordSkill || false,
                     limit: skillData.limit || skillData.maxUses || null,
-                    revealBehavior: skillData.revealBehavior || 'prompt'
+                    revealBehavior: skillData.revealBehavior || 'prompt',
+                    // 转化牌技能主动发动相关字段（仅转化牌技能有值，其他技能为默认值）
+                    // 用途：GameUI 据此显示"发动"按钮；Game.continueActivateSkill 据此路由到 activateConvertSkill
+                    activatable: skillData.activatable || false,
+                    isConvert: skillData.isConvert || false,
+                    convertTo: skillData.convertTo || null,
+                    convertFilter: skillData.convertFilter || null,
+                    convertSourceLabel: skillData.convertSourceLabel || null,
+                    convertRecastable: skillData.convertRecastable || false
                 };
             }).filter(s => s !== null)
         };

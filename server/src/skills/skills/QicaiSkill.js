@@ -27,7 +27,7 @@
  * - 元数据已统一为 LOCKED 类型
  */
 
-import { LockedSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { LockedSkill, SKILL_SOURCES, SKILL_BEHAVIORS, isTrickCard } from '../BaseSkill.js';
 
 export class QicaiSkill extends LockedSkill {
     constructor(meta, engine) {
@@ -55,7 +55,10 @@ export class QicaiSkill extends LockedSkill {
         if (!player || player.isDead) return;
         // 暗将守卫：未亮将时奇才不生效（符合"时点由技能类自行决定"设计原则）
         if (this.isHidden()) return;
-        if (!this._isTrickCard(ctx?.card, ctx?.cardKey)) return;
+        // 修复（2026-07-21 Bug 2）：复用 shared 层 isTrickCard 公共辅助函数
+        //   原实现：本类自有 _isTrickCard 方法，与 WeimuSkill 重复，违反硬性规则 5/6
+        //   修复：删除 _isTrickCard，直接用 isTrickCard，与 WeimuSkill 同源
+        if (!isTrickCard(ctx?.card, ctx?.cardKey)) return;
         ctx.noDistanceLimit = true;
     }
 
@@ -68,22 +71,7 @@ export class QicaiSkill extends LockedSkill {
      * @returns {boolean}
      */
     shouldRevealForCardUse(card, cardKey) {
-        return this._isTrickCard(card, cardKey);
-    }
-
-    /**
-     * 判断是否为锦囊牌（含延时锦囊）
-     * 供 onModifyCardRange 和 shouldRevealForCardUse 复用，避免重复判断逻辑
-     *
-     * @param {Object} card - 卡牌对象
-     * @param {string} cardKey - 卡牌 key
-     * @returns {boolean}
-     */
-    _isTrickCard(card, cardKey) {
-        if (card?.type === 'trick' || card?.type === 'delayTrick') return true;
-        return ['guohe', 'shunshou', 'juedou', 'wuzhong', 'huogong',
-                'jiedao', 'nanman', 'wanjian', 'lebusishu', 'bingliang',
-                'shandian', 'tiesuo', 'taoyuan', 'wuxie'].includes(cardKey);
+        return isTrickCard(card, cardKey);
     }
 }
 

@@ -7,6 +7,15 @@ export const Utils = {
     SUIT_TO_SYMBOL: { 'spade': '♠', 'heart': '♥', 'club': '♣', 'diamond': '♦' },
     SUIT_TO_CN: { 'heart': '红桃', 'spade': '黑桃', 'club': '梅花', 'diamond': '方块' },
 
+    // 装备槽中文名映射（修复 Bug 14 时提取，避免各处重复硬编码）
+    // 用途：死亡弃牌日志/装备区摘要等需要展示装备类型的场景
+    EQUIP_SLOT_TO_CN: {
+        'weapon': '武器',
+        'armor': '防具',
+        'horsePlus': '防御马',
+        'horseMinus': '进攻马'
+    },
+
     /**
      * 游戏活跃守卫（第 25 批 2026-07-09 新增）
      *
@@ -56,7 +65,7 @@ export const Utils = {
             if (typeof card.suit === 'object') {
                 suitSymbol = card.suit.name || '';
             } else if (typeof card.suit === 'string') {
-                suitSymbol = Utils.SUIT_TO_SYMBOL[card.suit.toLowerCase()] || card.suit;
+                suitSymbol = Utils.SUIT_TO_SYMBOL[card.suit.toLowerCase()] || '';
             }
         }
 
