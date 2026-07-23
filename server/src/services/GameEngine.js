@@ -1531,10 +1531,16 @@ export class GameEngine extends EventEmitter {
 
             if (SHA_KEYS.includes(cardKey)) {
                 if (!this.isInAttackRange(player, target) && !ignoreDistance) isValid = false;
-            } else if (cardKey === 'shunshou') {
-                if (!noDistanceLimit && distance !== 1) isValid = false;
-            } else if (cardKey === 'bingliang') {
-                if (!noDistanceLimit && distance !== 1) isValid = false;
+            } else {
+                // 数据驱动距离限制（Part A 改造 2026-07-23）
+                //   原实现：硬编码 if (cardKey === 'shunshou') / if (cardKey === 'bingliang')
+                //   新实现：复用 CARD_TABLE.range 字段，shunshou/bingliang 配置 range:1
+                //   其他锦囊默认无 range 字段 = 无距离限制
+                //   奇才技能通过 modifyCardRange 时点设置 noDistanceLimit=true 跳过限制
+                const cardRange = CARD_TABLE[cardKey]?.range;
+                if (typeof cardRange === 'number' && !noDistanceLimit && distance > cardRange) {
+                    isValid = false;
+                }
             }
 
             // 数据驱动目标前置条件（CARD_TABLE 声明）
@@ -3142,6 +3148,16 @@ export class GameEngine extends EventEmitter {
     handleResponse(playerId, response, cardId = null, responseType = null, extraData = null) {
         console.log(`[GameEngine] handleResponse: playerId=${playerId}, response=${response}, cardId=${cardId}, responseType=${responseType}, extraData=`, extraData);
         const resultData = { playerId, response, cardId, responseType, convertedBy: extraData?.convertedBy || null, useAs: extraData?.useAs || null, heroSlot: extraData?.heroSlot || null, targetId: extraData?.targetId || null, targetIds: extraData?.targetIds || null, cardIds: extraData?.cardIds || null, extraData };
+
+        // P47 补充：转化技响应亮将兜底
+        // 转化技响应（如武圣当杀/龙胆杀当闪）不走 activateSkill 路径，
+        // 需在 handleResponse 入口检查 convertedBy 字段并兜底亮将（与 activateSkill 入口 checkAndRevealForSkill 对齐）
+        if (extraData?.convertedBy && response !== 'pass') {
+            const revealPlayer = this.players.find(p => p.id === playerId);
+            if (revealPlayer) {
+                this.checkAndRevealForSkill(revealPlayer, extraData.convertedBy, 'skill_response');
+            }
+        }
 
         let callback = null;
         let matchedKey = null;

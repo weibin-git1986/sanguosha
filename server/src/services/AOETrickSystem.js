@@ -69,14 +69,14 @@ export class AOETrickSystem {
             }
 
             if (requireShan) {
-                // 万箭齐发：目标出闪
-                const shanResult = await e.executeShanResponse(target, player, card, { isAoe: true });
+                // 万箭齐发：目标出闪（isAoe 传 card.key 供响应系统生成正确提示文字）
+                const shanResult = await e.executeShanResponse(target, player, card, { isAoe: card.key });
                 if (!shanResult.dodged) {
                     await e.dealDamageAsync(target, player, 1, damageType, false, card);
                 }
             } else if (requireSha) {
-                // 南蛮入侵：目标出杀
-                const shaResult = await e.executeShaResponse(target, player, card, { isAoe: true });
+                // 南蛮入侵：目标出杀（isAoe 传 card.key 供响应系统生成正确提示文字）
+                const shaResult = await e.executeShaResponse(target, player, card, { isAoe: card.key });
                 if (!shaResult.dodged) {
                     await e.dealDamageAsync(target, player, 1, damageType, false, card);
                 }

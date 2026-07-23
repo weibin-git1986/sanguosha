@@ -123,7 +123,6 @@
 | `end_turn` | 结束回合 | - |
 | `select_option` | 选择选项 | `{optionId}` |
 | `select_target` | 选择目标 | `{targetIds}` |
-| `ai_decision_request` | AI决策请求 | `{decisionType, context}` |
 
 #### 服务器 → 客户端
 | 类型 | 说明 | payload |
@@ -174,12 +173,10 @@
 ## 5. AI系统
 
 ### 5.1 AIBrain模块
-负责AI玩家的决策逻辑：
-- `decideUseCard` - 卡牌使用决策
-- `decideUseSkill` - 技能使用决策
-- `decideRespond` - 响应决策（闪、杀等）
-- `decideSelectTarget` - 目标选择决策
-- `decideDiscard` - 弃牌决策
+负责AI玩家的决策逻辑（统一走 ActionDecisionEngine 卡牌权重决策系统）：
+- `runAITurnForPlayer` - AI 回合主循环（selectBestAction 统一卡牌+技能 EVU 池）
+- `executeAntiWasteStrategy` - 弃牌前防浪费策略（selectBestCard + scenario='self_anti_waste'）
+- `isEnemy`/`isAlly`/`getAllies`/`getEnemies` - 阵营判定
 
 ### 5.2 决策因素
 - 身份模式下的敌我判断

@@ -2,7 +2,6 @@ import { Player } from '../models/Player.js';
 import { Card } from '../models/Deck.js';
 import { ActionDecisionEngine } from './ActionDecisionEngine.js';
 import IDENTITY_UTILS from '../../../shared/identity_utils.js';
-import { isShaCard } from '../skills/BaseSkill.js';
 
 export class AIBrain {
     constructor(gameEngine) {
@@ -21,715 +20,28 @@ export class AIBrain {
         }
     }
 
-    async makeDecision(player, decisionType, context = {}) {
-        const startTime = Date.now();
-
-        switch (decisionType) {
-            case 'useCard':
-                return this.decideUseCard(player, context);
-            case 'useSkill':
-                return this.decideUseSkill(player, context);
-            case 'respond':
-                return this.decideRespond(player, context);
-            case 'selectTarget':
-                return this.decideSelectTarget(player, context);
-            case 'judge':
-                return this.decideJudge(player, context);
-            default:
-                return { action: 'pass' };
-        }
-    }
-
-    async decideUseCard(player, context) {
-        const handCards = player.handCards;
-        if (handCards.length === 0) {
-            return { action: 'pass' };
-        }
-
-        // v4: 优先调用智能决策引擎（统一权重）
-        try {
-            const smart = await this.actionDecisionEngine.selectBestCard(player, context);
-            if (smart && smart.action === 'useCard') {
-                return smart;
-            }
-        } catch (err) {
-            console.warn('[AIBrain] 智能卡牌决策失败，回退硬编码顺序:', err?.message || err);
-        }
-
-        // 回退：原硬编码顺序（向后兼容）
-        const pureProfitDecision = this.tryUsePureProfitCard(player);
-        if (pureProfitDecision) return pureProfitDecision;
-
-        const otherCardDecision = this.tryUseOtherCard(player);
-        if (otherCardDecision) return otherCardDecision;
-
-        return { action: 'pass' };
-    }
-
-    async decideUseSkill(player, context) {
-        // v4: 优先调用智能决策引擎（统一权重）
-        try {
-            const smart = await this.actionDecisionEngine.selectBestSkill(player, context);
-            if (smart && smart.action === 'useSkill') {
-                return smart;
-            }
-        } catch (err) {
-            console.warn('[AIBrain] 智能技能决策失败，回退表驱动:', err?.message || err);
-        }
-
-        // 回退：原表驱动 decide${SkillName}（向后兼容）
-        const skills = player.skills || [];
-        const skillNames = skills.map(s => typeof s === 'string' ? s : s.name);
-
-        // S-3 修复：表驱动替代 32 个重复 if 块。
-        // 表驱动后，原本每个 decide* 函数都 return null 的技能会被默默跳过。
-        // 这里在 handler 返回 null 时调用通用兜底 decideGenericSkill。
-        for (const skillName of skillNames) {
-            const handler = this[`decide${skillName[0].toUpperCase()}${skillName.slice(1)}`];
-            if (typeof handler !== 'function') continue;
-            let decision = handler.call(this, player);
-            if (decision) return decision;
-            // S-3 修复：原函数 return null 时尝试通用兜底（避免 AI 完全放弃该技能）
-            decision = this.decideGenericSkill(player, skillName);
-            if (decision) return decision;
-        }
-
-        return { action: 'pass' };
-    }
-
-    /**
-     * S-3 修复：通用技能决策兜底。
-     * 当特定 decide* 函数尚未实现（或内部 return null）时，根据技能类别给出
-     * 最小可用的决策（"是否有合法目标 + 简单概率"），让 AI 至少会触发技能。
-     *
-     * @param {object} player 当前 AI 玩家
-     * @param {string} skillName 技能名
-     * @returns {object|null} 决策对象或 null
-     */
-    decideGenericSkill(player, skillName) {
-        // 类别：纯被动/标记类技能，没有可执行动作，直接跳过
-        const passiveSkills = new Set([
-            'mashu', 'benghuai', 'jiuyuan', 'jiuyuan_active', 'jiuyuan_passive',
-            'jiuyuan_invoke', 'jiuyuan_invoke_active', 'jiuyuan_invoke_passive',
-            'jianxiong', 'hujia', 'jiuyuan_awake', 'jiuyuan_awake_active', 'jiuyuan_awake_passive'
-        ]);
-        if (passiveSkills.has(skillName)) return null;
-
-        // 类别：触发型技能（被动响应其他事件），AI 主动选择意义不大
-        const triggerOnlySkills = new Set([
-            'jianxiong_trigger', 'ganglie', 'fankui', 'luoyi_buf',
-            'siji', 'siji_active', 'siji_passive', 'yiji', 'yiji_active', 'yiji_passive',
-            'wuyuan', 'wuyuan_active', 'wuyuan_passive'
-        ]);
-        if (triggerOnlySkills.has(skillName)) return null;
-
-        // 默认兜底分两条路径：
-        // 1) 技能类实现了 aiShouldActivate 钩子 → 交由钩子精确决策
-        //    （避免条件型主动技如【结姻】被随机选中后又在 onActivateSkill 中被取消，
-        //     既浪费回合又产生"取消发动"噪音日志）
-        // 2) 无 aiShouldActivate 钩子 → 保持原"有手牌 + 50% 概率"随机兜底
-        const registry = this.gameEngine.skillRegistry;
-        const skillInstance = registry?.getPlayerSkill?.(player, skillName);
-        if (skillInstance && typeof skillInstance.aiShouldActivate === 'function') {
-            const activation = skillInstance.aiShouldActivate(player, {}, this.gameEngine.gameState);
-            if (!activation?.activate) return null;
-            return { action: 'useSkill', skillName };
-        }
-        if (player.handCards.length === 0) return null;
-        if (Math.random() > 0.5) return null;
-
-        return {
-            action: 'useSkill',
-            skillName
-        };
-    }
-
-    decideRespond(player, context) {
-        const { cardType, source } = context;
-
-        if (cardType === 'sha') {
-            const hasShan = player.handCards.some(c => c.key === 'shan');
-            if (hasShan && this.shouldRespondToSha(player, source)) {
-                return {
-                    action: 'respond',
-                    cardId: player.handCards.find(c => c.key === 'shan').id,
-                    respond: true
-                };
-            }
-        }
-
-        if (cardType === 'juedou') {
-            const hasSha = player.handCards.some(c => c.key === 'sha');
-            if (hasSha && this.shouldRespondToJuedou(player, source)) {
-                return {
-                    action: 'respond',
-                    cardId: player.handCards.find(c => c.key === 'sha').id,
-                    respond: true
-                };
-            }
-        }
-
-        if (cardType === 'trick') {
-            const hasWuxie = player.handCards.some(c => c.key === 'wuxie');
-            if (hasWuxie && this.shouldUseWuxie(player, context)) {
-                return {
-                    action: 'respond',
-                    cardId: player.handCards.find(c => c.key === 'wuxie').id,
-                    respond: true
-                };
-            }
-        }
-
-        return { action: 'respond', respond: false };
-    }
-
-    decideSelectTarget(player, context) {
-        const { skillId, availableTargets } = context;
-
-        if (!availableTargets || availableTargets.length === 0) {
-            return { targetIds: [] };
-        }
-
-        switch (skillId) {
-            case 'tuxi':
-                return this.selectTuxiTargets(availableTargets);
-            case 'shunshou':
-                return this.selectShunshouTarget(player, availableTargets);
-            case 'guohe':
-                return this.selectGuoheTarget(player, availableTargets);
-            default:
-                return { targetIds: [availableTargets[0].id] };
-        }
-    }
-
-    decideJudge(player, context) {
-        return { action: 'pass' };
-    }
-
-    tryUsePureProfitCard(player) {
-        const handCards = player.handCards;
-
-        const wuzhongCards = handCards.filter(c => c.key === 'wuzhong');
-        if (wuzhongCards.length > 0) {
-            return { action: 'useCard', cardId: wuzhongCards[0].id, targetIds: [] };
-        }
-
-        const shunshouCards = handCards.filter(c => c.key === 'shunshou');
-        if (shunshouCards.length > 0) {
-            const target = this.findBestShunshouTarget(player, shunshouCards[0]);
-            if (target) {
-                return { action: 'useCard', cardId: shunshouCards[0].id, targetIds: [target.id] };
-            }
-        }
-
-        const lebusishuCards = handCards.filter(c => c.key === 'lebusishu');
-        if (lebusishuCards.length > 0) {
-            const target = this.findBestLebusishuTarget(player, lebusishuCards[0]);
-            if (target) {
-                return { action: 'useCard', cardId: lebusishuCards[0].id, targetIds: [target.id] };
-            }
-        }
-
-        const taoCards = handCards.filter(c => c.key === 'tao');
-        if (taoCards.length > 0) {
-            // 修复（2026-07-21 Bug 12）：移除硬编码 `player.hp < player.maxHp` 检查
-            //   原实现违反硬约束"AI 决策禁止硬编码"
-            //   修复：复用 GameEngine.canUseCard 统一入口做数据驱动检查
-            //   责权明确：hp 阈值检查归属于 card_values.js 的 requiresHpLtMax 配置
-            //     + GameEngine.canUseCard 的统一执行；AIBrain 只负责选牌策略，不重复规则检查
-            //   注意：审计脚本 analyze_tmp.py 误报"满血自用桃"是因为只跟踪回合开始 hp，
-            //     不跟踪回合内 hp 变化（铁索传导/苦肉/闪电等），AI 实际用桃时 hp < maxHp
-            const usable = this.gameEngine.canUseCard(player, taoCards[0]);
-            if (usable.ok) {
-                return { action: 'useCard', cardId: taoCards[0].id, targetIds: [player.id] };
-            }
-        }
-
-        return null;
-    }
-
-    tryUseOtherCard(player) {
-        const handCards = player.handCards;
-
-        const shaCards = handCards.filter(c => c.key === 'sha');
-        const validTargets = this.getValidShaTargets(player, shaCards[0]);
-        const shaCount = this.gameEngine.shaCount.get(player.id) || 0;
-        const shaLimit = this.gameEngine.getShaLimit ? this.gameEngine.getShaLimit(player) : 1;
-        const canUseSha = shaCount < shaLimit;
-
-        if (shaCards.length > 0 && validTargets.length > 0 && canUseSha) {
-            const target = this.selectBestAttackTarget(player, validTargets);
-            if (target) {
-                return { action: 'useCard', cardId: shaCards[0].id, targetIds: [target.id] };
-            }
-        }
-
-        const juedouCards = handCards.filter(c => c.key === 'juedou');
-        if (juedouCards.length > 0) {
-            const juedouDecision = this.evaluateJuedou(player, juedouCards[0]);
-            if (juedouDecision) {
-                return { action: 'useCard', cardId: juedouCards[0].id, targetIds: [juedouDecision.targetId] };
-            }
-        }
-
-        const huogongCards = handCards.filter(c => c.key === 'huogong');
-        if (huogongCards.length > 0) {
-            const huogongDecision = this.evaluateHuogong(player, huogongCards[0]);
-            if (huogongDecision) {
-                return { action: 'useCard', cardId: huogongCards[0].id, targetIds: [huogongDecision.targetId] };
-            }
-        }
-
-        // AOE 卡牌（南蛮入侵/万箭齐发/五谷丰登/桃园结义）已由智能决策引擎
-        // ActionDecisionEngine._collectCardCandidates 统一处理（通过 _evaluateCardNetValue
-        // 累加所有目标的 source 视角净收益，正收益才加入候选）。
-        // 原 evaluateAOE/evaluateWugu/evaluateTaoyuan 硬编码评估函数已删除（硬约束：AI 决策禁止硬编码）。
-
-        const guoheCards = handCards.filter(c => c.key === 'guohe');
-        if (guoheCards.length > 0) {
-            const target = this.findBestGuoheTarget(player, guoheCards[0]);
-            if (target) {
-                return { action: 'useCard', cardId: guoheCards[0].id, targetIds: [target.id] };
-            }
-        }
-
-        const bingliangCards = handCards.filter(c => c.key === 'bingliang');
-        if (bingliangCards.length > 0) {
-            const target = this.findBestBingliangTarget(player, bingliangCards[0]);
-            if (target) {
-                return { action: 'useCard', cardId: bingliangCards[0].id, targetIds: [target.id] };
-            }
-        }
-
-        // 铁索连环已由智能决策引擎 selectBestCard 统一评估，此处不再重复（硬约束：禁硬编码）
-
-        const jiedaoCards = handCards.filter(c => c.key === 'jiedao');
-        if (jiedaoCards.length > 0) {
-            const jiedaoDecision = this.evaluateJiedao(player, jiedaoCards[0]);
-            if (jiedaoDecision) {
-                return { action: 'useCard', cardId: jiedaoCards[0].id, targetIds: [jiedaoDecision.weaponHolderId, jiedaoDecision.targetId] };
-            }
-        }
-
-        // 五谷丰登/桃园结义已由智能决策引擎统一处理（见上方 AOE 注释）
-
-        const jiuCards = handCards.filter(c => c.key === 'jiu');
-        // 修复（2026-07-09）：添加 canUseSha 检查
-        //   原实现仅检查 shaCards.length > 0 && validTargets.length > 0，
-        //   未检查 shaCount < shaLimit，导致 AI 在杀次数用尽时仍使用酒，酒 buff 被浪费。
-        //   酒的唯一作用是 buff 下一张杀，必须确保本回合还能出杀才使用酒。
-        if (jiuCards.length > 0 && shaCards.length > 0 && validTargets.length > 0 && canUseSha) {
-            return { action: 'useCard', cardId: jiuCards[0].id, targetIds: [player.id] };
-        }
-
-        const equipCards = handCards.filter(c => {
-            if (c.type !== 'equip') return false;
-            // B10 修复1（2026-07-22）：回退路径装备前检查槽位是否已占用
-            //   原实现：无脑装备第一张装备牌，可能用差装备替换好装备
-            //   修复：槽位已占用时跳过（替换决策交给智能引擎路径的 context_rule 处理）
-            //   复用 player.equipments 槽位结构（weapon/armor/horseMinus/horsePlus）
-            const slot = c.subtype;
-            return slot && !player.equipments?.[slot];
-        });
-        if (equipCards.length > 0) {
-            return { action: 'useCard', cardId: equipCards[0].id, targetIds: [player.id] };
-        }
-
-        return null;
-    }
-
-    findBestShunshouTarget(player, card) {
-        const enemies = this.getEnemies(player);
-        const validTargets = enemies.filter(p => {
-            if (this.gameEngine.calculateDistance(player, p) > 1) return false;
-            if (!this._canBeTargetedByCard(player, p, card)) return false;  // 帷幕/空城等技能过滤
-            return p.handCards.length > 0 || p.equipments?.weapon || p.equipments?.armor ||
-                p.equipments?.horseMinus || p.equipments?.horsePlus ||
-                (p.judgeCards && p.judgeCards.length > 0);
-        });
-        if (validTargets.length === 0) return null;
-
-        validTargets.sort((a, b) => {
-            const valueA = this.evaluateTargetValue(a);
-            const valueB = this.evaluateTargetValue(b);
-            return valueB - valueA;
-        });
-        return validTargets[0];
-    }
-
-    findBestGuoheTarget(player, card) {
-        const enemies = this.getEnemies(player);
-        const validTargets = enemies.filter(p => {
-            if (!this._canBeTargetedByCard(player, p, card)) return false;  // 帷幕/空城等技能过滤
-            return p.handCards.length > 0 || p.equipments?.weapon || p.equipments?.armor ||
-                p.equipments?.horseMinus || p.equipments?.horsePlus ||
-                (p.judgeCards && p.judgeCards.length > 0);
-        });
-        if (validTargets.length === 0) return null;
-
-        validTargets.sort((a, b) => {
-            const valueA = this.evaluateTargetValue(a);
-            const valueB = this.evaluateTargetValue(b);
-            return valueB - valueA;
-        });
-        return validTargets[0];
-    }
-
-    findBestLebusishuTarget(player, card) {
-        const enemies = this.getEnemies(player);
-        const validTargets = enemies.filter(p => {
-            if (!this._canBeTargetedByCard(player, p, card)) return false;  // 帷幕/空城等技能过滤
-            return !(p.judgeCards && p.judgeCards.some(j => j.key === 'lebusishu'));
-        });
-        if (validTargets.length === 0) return null;
-
-        validTargets.sort((a, b) => {
-            let scoreA = 0;
-            let scoreB = 0;
-            if (a.handCards.length >= 3) scoreA += 30;
-            if (b.handCards.length >= 3) scoreB += 30;
-            if (a.equipments?.weapon || a.equipments?.armor) scoreA += 25;
-            if (b.equipments?.weapon || b.equipments?.armor) scoreB += 25;
-            if (a.hp >= 3) scoreA += 15;
-            if (b.hp >= 3) scoreB += 15;
-            return scoreB - scoreA;
-        });
-        return validTargets[0];
-    }
-
-    findBestBingliangTarget(player, card) {
-        const enemies = this.getEnemies(player);
-        const validTargets = enemies.filter(p => {
-            if (this.gameEngine.calculateDistance(player, p) > 1) return false;
-            if (!this._canBeTargetedByCard(player, p, card)) return false;  // 帷幕/空城等技能过滤
-            return !(p.judgeCards && p.judgeCards.some(j => j.key === 'bingliang'));
-        });
-        if (validTargets.length === 0) return null;
-
-        validTargets.sort((a, b) => {
-            let scoreA = 0;
-            let scoreB = 0;
-            if (a.handCards.length <= 1) scoreA += 40;
-            if (b.handCards.length <= 1) scoreB += 40;
-            if (a.handCards.length <= 3) scoreA += 20;
-            if (b.handCards.length <= 3) scoreB += 20;
-            if (a.equipments?.weapon || a.equipments?.armor) scoreA += 25;
-            if (b.equipments?.weapon || b.equipments?.armor) scoreB += 25;
-            return scoreB - scoreA;
-        });
-        return validTargets[0];
-    }
-
-    evaluateTargetValue(target) {
-        let value = 0;
-        value += target.handCards.length * 5;
-        if (target.equipments?.weapon) value += 15;
-        if (target.equipments?.armor) value += 15;
-        if (target.equipments?.horseMinus) value += 10;
-        if (target.equipments?.horsePlus) value += 10;
-        value += (target.maxHp - target.hp) * 3;
-        if (target.judgeCards && target.judgeCards.length > 0) value += 8;
-        return value;
-    }
-
-    evaluateJuedou(player, card) {
-        const enemies = this.getEnemies(player).filter(e =>
-            this._canBeTargetedByCard(player, e, card)  // 帷幕/空城等技能过滤
-        );
-        if (enemies.length === 0) return null;
-
-        // 官方规则对齐（2026-07-14 用户纠正）：
-        //   AI 在自己无杀时也可以发动决斗，规则上允许。
-        //   只不过无杀时拼杀必败，应通过降低意愿（multiplier）来体现，而不是直接禁止。
-        //   决斗与杀的组合关系已由 card_synergy.js 的 juedou_synergy_sha 规则处理
-        //   （手牌有杀时决斗价值提升 playBonus: 0.3），此处不再重复定义。
-        let multiplier = 1.0;
-        // 修复（2026-07-14）：原 c.key === 'sha' 遗漏火杀/雷杀/冰杀等杀变种，
-        // 改用 isShaCard 公共设施统一判断所有杀类变体
-        const hasSha = player.handCards.some(c => isShaCard(c.key));
-        const hasJiu = player.handCards.some(c => c.key === 'jiu');
-        if (hasSha || hasJiu) {
-            multiplier *= 1.5;
-        }
-
-        const handDiff = player.handCards.length - enemies[0].handCards.length;
-        if (handDiff > 2) {
-            multiplier *= 1.2;
-        }
-
-        enemies.sort((a, b) => a.hp - b.hp);
-        if (enemies[0].hp <= 2) {
-            multiplier *= 1.4;
-        }
-
-        if (multiplier >= 1.0) {
-            return { targetId: enemies[0].id };
-        }
-        return null;
-    }
-
-    evaluateHuogong(player, card) {
-        const enemies = this.getEnemies(player);
-        if (enemies.length === 0) return null;
-
-        // 官方规则对齐（2026-07-14 用户纠正）：
-        //   AI 在自己手牌花色覆盖不足时也可以发动火攻，规则上允许。
-        //   火攻花色覆盖不足的风险已由 card_synergy.js 的 huogong_suit_coverage_low 规则
-        //   通过 playBonus: -0.5 软性降低适用度处理，此处不再硬性阻断。
-        let multiplier = 1.0;
-        const handCount = player.handCards.length;
-        if (handCount >= 6) multiplier *= 1.6;
-        else if (handCount >= 4) multiplier *= 1.3;
-        else if (handCount >= 3) multiplier *= 1.1;
-
-        const validTargets = enemies.filter(e => {
-            if (!this._canBeTargetedByCard(player, e, card)) return false;  // 帷幕/空城等技能过滤
-            return e.handCards.length > 0;
-        });
-        if (validTargets.length === 0) return null;
-
-        validTargets.sort((a, b) => a.hp - b.hp);
-        if (validTargets[0].hp <= 1) multiplier *= 1.8;
-        else if (validTargets[0].hp <= 2) multiplier *= 1.4;
-        else if (validTargets[0].hp <= 3) multiplier *= 1.1;
-
-        if (multiplier >= 1.0) {
-            return { targetId: validTargets[0].id };
-        }
-        return null;
-    }
-
-    // evaluateAOE/evaluateWugu/evaluateTaoyuan 已删除（硬约束：AI 决策禁止硬编码）
-    // AOE 卡牌使用完全由智能决策引擎 ActionDecisionEngine._collectCardCandidates 处理
-    // （通过 _evaluateCardNetValue 累加所有目标的 source 视角净收益，正收益才加入候选）
-    // 铁索连环已由智能决策引擎 ActionDecisionEngine._selectTiesuoTarget + _evaluateCardNetValue 统一处理
-    // 原 evaluateTiesuo 硬编码评估函数已删除（硬约束：AI 决策禁止硬编码）
-
-    evaluateJiedao(player, card) {
-        // 借刀杀人是锦囊：持武器者作为锦囊目标，需过滤帷幕/空城等技能保护
-        const potentialHolders = this.gameEngine.players.filter(p =>
-            !p.isDead && p.id !== player.id && p.equipments?.weapon &&
-            this._canBeTargetedByCard(player, p, card)
-        );
-
-        if (potentialHolders.length === 0) return null;
-
-        const enemies = this.getEnemies(player);
-        const allies = this.getAllies(player);
-
-        const validOptions = [];
-
-        for (const holder of potentialHolders) {
-            const isHolderEnemy = enemies.some(e => e.id === holder.id);
-            const isHolderAlly = allies.some(a => a.id === holder.id);
-
-            const attackTargets = [];
-
-            if (isHolderEnemy) {
-                for (const enemy of enemies) {
-                    if (enemy.id === holder.id) continue;
-                    if (this.gameEngine.isInAttackRange(holder, enemy)) {
-                        attackTargets.push({ target: enemy, isEnemy: true });
-                    }
-                }
-                for (const ally of allies) {
-                    if (this.gameEngine.isInAttackRange(holder, ally)) {
-                        attackTargets.push({ target: ally, isEnemy: false });
-                    }
-                }
-            } else if (isHolderAlly) {
-                for (const enemy of enemies) {
-                    if (this.gameEngine.isInAttackRange(holder, enemy)) {
-                        attackTargets.push({ target: enemy, isEnemy: true });
-                    }
-                }
-            }
-
-            if (attackTargets.length > 0) {
-                validOptions.push({
-                    holder: holder,
-                    isHolderEnemy: isHolderEnemy,
-                    isHolderAlly: isHolderAlly,
-                    attackTargets: attackTargets
-                });
-            }
-        }
-
-        if (validOptions.length === 0) return null;
-
-        validOptions.sort((a, b) => {
-            let scoreA = 0;
-            let scoreB = 0;
-
-            if (a.isHolderEnemy) scoreA += 100;
-            if (b.isHolderEnemy) scoreB += 100;
-
-            if (a.isHolderAlly) scoreA += 50;
-            if (b.isHolderAlly) scoreB += 50;
-
-            const aHasEnemyTarget = a.attackTargets.some(t => t.isEnemy);
-            const bHasEnemyTarget = b.attackTargets.some(t => t.isEnemy);
-            if (aHasEnemyTarget) scoreA += 80;
-            if (bHasEnemyTarget) scoreB += 80;
-
-            return scoreB - scoreA;
-        });
-
-        const bestOption = validOptions[0];
-
-        if (bestOption.isHolderAlly) {
-            if (bestOption.holder.handCards.length > 0) {
-                // ally with hand cards - good
-            } else {
-                return null;
-            }
-        }
-
-        const bestTarget = bestOption.attackTargets.find(t => t.isEnemy) || bestOption.attackTargets[0];
-
-        if (!bestTarget.isEnemy) {
-            bestOption.attackTargets.sort((a, b) => {
-                let scoreA = b.target.hp + b.target.handCards.length * 2;
-                let scoreB = a.target.hp + a.target.handCards.length * 2;
-                return scoreB - scoreA;
-            });
-            const safeTarget = bestOption.attackTargets[0];
-            return {
-                weaponHolderId: bestOption.holder.id,
-                targetId: safeTarget.target.id
-            };
-        }
-
-        return {
-            weaponHolderId: bestOption.holder.id,
-            targetId: bestTarget.target.id
-        };
-    }
-
+    // ==================== AI 回合主循环决策 ====================
+    // 注：原 makeDecision/decideUseCard/decideUseSkill/decideGenericSkill/decideRespond/
+    //     decideSelectTarget/decideJudge/tryUsePureProfitCard/tryUseOtherCard 系列方法
+    //     已于 2026-07-23 删除。
+    //     原因：整条链路仅服务于 socket 'ai_decision_request' 外部查询接口，
+    //     而该接口是死代码（客户端从未发送，handler 的 isAI 检查也永远跑不通）。
+    //     AI 回合主循环走 runAITurnForPlayer → selectBestAction（统一卡牌+技能 EVU 池），
+    //     所有响应场景走 ResponseSystem + getAIResponse，均不经过 makeDecision。
+    //     遵循硬约束：死代码直接删不修。
+
+    // ==================== 卡牌评估硬编码方法已删除（2026-07-23）====================
+    // 已删除：findBestShunshouTarget/findBestGuoheTarget/findBestLebusishuTarget/
+    //         findBestBingliangTarget/evaluateTargetValue/evaluateJuedou/evaluateHuogong/
+    //         evaluateJiedao/evaluateAOE/evaluateWugu/evaluateTaoyuan/evaluateTiesuo
+    // 原因：这些硬编码评估函数仅服务于已删除的 tryUsePureProfitCard/tryUseOtherCard 回退路径
+    //       及原 executeAntiWasteStrategy 硬编码分支。
+    //       现统一由 ActionDecisionEngine.selectBestCard/selectBestAction + 4 张规则表
+    //       （card_values/target_rules/context_rules/card_synergy）数据驱动评估。
+    //       硬约束：AI 决策禁止硬编码；死代码直接删不修。
     // 17 个 decide* 硬编码方法已迁移到对应技能类的 aiShouldActivate / aiSelectTarget / customEvaluate
     // 迁移清单：tuxi/luoyi/rende/zhiheng/fanjian/lijian/qingnang/guose/jieyin/jijiang/wusheng/longdan/qixi/lianhuan/leiji/guidao
     // 删除日期：2026-07-01
-
-    getValidShaTargets(player, card) {
-        const targets = [];
-        for (const other of this.gameEngine.players) {
-            if (other.id === player.id || other.isDead) continue;
-            // P0-1 修复（2026-07-22）：回退路径用 isAlly 过滤队友和自己，避免忠臣杀主公
-            //   根因：智能路径（ActionDecisionEngine）已由 target_rules.js 的
-            //   direct_attack_ban_ally 规则拦截队友目标，但回退路径 tryUseOtherCard →
-            //   getValidShaTargets → selectBestAttackTarget 完全绕过 ActionDecisionEngine，
-            //   selectBestAttackTarget 仅按 isEnemy 排序（队友排后）不过滤，导致队友仍可能被选中。
-            //   修复：在 getValidShaTargets 源头用 isAlly 过滤，使队友和自己不会成为杀的目标。
-            //   复用 AIBrain.isAlly（已处理内奸动态阵营），不硬编码身份判断。
-            if (this.isAlly(player, other)) continue;
-            if (this.gameEngine.isInAttackRange(player, other)) {
-                if (!this._canBeTargetedByCard(player, other, card)) continue;  // 空城等技能过滤
-                targets.push(other);
-            }
-        }
-        return targets;
-    }
-
-    getTuxiTargets(player) {
-        const targets = [];
-        for (const other of this.gameEngine.players) {
-            if (other.id === player.id || other.isDead) continue;
-            if (other.handCards.length > 0) {
-                targets.push(other);
-            }
-        }
-        return targets.sort((a, b) => {
-            const isEnemyA = this.isEnemy(player, a);
-            const isEnemyB = this.isEnemy(player, b);
-            if (isEnemyA && !isEnemyB) return -1;
-            if (!isEnemyA && isEnemyB) return 1;
-            return b.handCards.length - a.handCards.length;
-        });
-    }
-
-    selectBestAttackTarget(player, validTargets) {
-        const sortedTargets = validTargets.sort((a, b) => {
-            const isEnemyA = this.isEnemy(player, a);
-            const isEnemyB = this.isEnemy(player, b);
-            if (isEnemyA && !isEnemyB) return -1;
-            if (!isEnemyA && isEnemyB) return 1;
-            if (a.hp <= 1 && b.hp > 1) return -1;
-            if (b.hp <= 1 && a.hp > 1) return 1;
-            return a.hp - b.hp;
-        });
-        return sortedTargets[0];
-    }
-
-    /**
-     * 目标技能合法性过滤（AI 选目标时使用的基础设施工具）
-     *
-     * 复用 SkillRegistry.canBeTargetedByCard 统一查询接口，过滤掉被锁定技保护的目标
-     * （如帷幕：不能成为黑色锦囊的目标；空城：手牌为0时不能成为杀/决斗的目标），
-     * 避免 AI 决策层选出会被执行层 beforeTargeted 时点拒绝的目标。
-     *
-     * 设计原则（对齐用户硬约束）：
-     * - 不硬编码具体技能（不在 AIBrain 里 if hasSkill('帷幕')），
-     *   所有技能判定逻辑由对应技能类在 canBeTargetedByCard 中实现
-     * - 不重复造轮子，直接调用已有的 SkillRegistry 聚合接口
-     * - 异常兜底：钩子异常时保守保留目标（不因异常误杀合法目标）
-     *
-     * @param {Player} player - 使用卡牌的玩家（source，用于 ctx）
-     * @param {Player} target - 待判断的目标
-     * @param {object} card - 实际使用的卡牌对象（需含 key/type/suit 字段）
-     * @returns {boolean} true = 可成为目标，false = 被技能过滤
-     */
-    _canBeTargetedByCard(player, target, card) {
-        const registry = this.gameEngine.skillRegistry;
-        if (!registry || typeof registry.canBeTargetedByCard !== 'function') {
-            return true;  // 无 registry 时保守保留
-        }
-        if (!card) return true;  // 无卡牌上下文时不拦截（距离/价值过滤仍生效）
-        try {
-            return registry.canBeTargetedByCard(target, card.key, card, { source: player });
-        } catch (e) {
-            return true;  // 钩子异常保守保留
-        }
-    }
-
-    selectTuxiTargets(availableTargets) {
-        const targets = availableTargets.slice(0, Math.min(2, availableTargets.length));
-        return { targetIds: targets.map(t => t.id) };
-    }
-
-    selectShunshouTarget(player, availableTargets) {
-        const sortedTargets = availableTargets.sort((a, b) => {
-            const isEnemyA = this.isEnemy(player, a);
-            const isEnemyB = this.isEnemy(player, b);
-            if (isEnemyA && !isEnemyB) return -1;
-            if (!isEnemyA && isEnemyB) return 1;
-            return b.handCards.length - a.handCards.length;
-        });
-        return { targetIds: [sortedTargets[0].id] };
-    }
-
-    selectGuoheTarget(player, availableTargets) {
-        const sortedTargets = availableTargets.sort((a, b) => {
-            const isEnemyA = this.isEnemy(player, a);
-            const isEnemyB = this.isEnemy(player, b);
-            if (isEnemyA && !isEnemyB) return -1;
-            if (!isEnemyA && isEnemyB) return 1;
-            return b.handCards.length - a.handCards.length;
-        });
-        return { targetIds: [sortedTargets[0].id] };
-    }
-
-    shouldRespondToSha(player, source) {
-        if (!source) return Math.random() < this.riskTolerance;
-        if (this.isAlly(player, source)) return false;
-        return Math.random() < (1 - this.riskTolerance);
-    }
-
-    shouldRespondToJuedou(player, source) {
-        const hasSha = player.handCards.some(c => c.key === 'sha');
-        if (!hasSha) return false;
-        if (this.isAlly(player, source)) return false;
-        return Math.random() < this.aggressionLevel;
-    }
 
     isEnemy(player1, player2) {
         if (this.gameEngine.gameMode === '2v2') {
@@ -1085,7 +397,7 @@ export class AIGameRunner {
                                         }
                                     }
                                 }
-                                const result = await this.gameEngine.useCard(player.id, bestAction.cardId, bestAction.targetIds);
+                                const result = await this.gameEngine.useCard(player.id, bestAction.cardId, bestAction.targetIds, bestAction.additionalData);
                                 if (result?.success) {
                                     playCount++;
                                     await this.delay(this.cardDelay);
@@ -1140,96 +452,43 @@ export class AIGameRunner {
     }
 
     async executeAntiWasteStrategy(player, aiBrain) {
-        const handCards = player.handCards;
-        // 复用统一入口 GameEngine.getHandLimit（走 modifyHandLimit 时点，支持技能修改手牌上限）
+        // 改造（2026-07-23）：弃牌防浪费统一走 selectBestCard 卡牌权重决策系统
+        //   原实现：遍历 trick 牌 → 硬编码 if/else 分支调用 evaluateJiedao/evaluateJuedou/
+        //           evaluateHuogong/findBestGuoheTarget/findBestShunshouTarget/findBestLebusishuTarget/
+        //           findBestBingliangTarget，存在 bug（阈值恒真 `0.8 >= 0.7`）且违反硬约束
+        //           （AI 决策禁止硬编码）。
+        //   新实现：通过 scenario='self_anti_waste' 让 context_rules.js 软提升 playBonus，
+        //           复用统一入口 selectBestCard → _collectCardCandidates → _evaluateCardNetValue
+        //           → evaluateCardValueForTarget → collectContextRuleModifiers 全链。
+        //   责权划分：context_rules.js 负责防浪费阈值与排除规则；AIBrain 只负责循环驱动。
+        //   入口统一：所有卡牌出牌评估走 selectBestCard，不再分支硬编码。
         const handLimit = this.gameEngine?.getHandLimit?.(player) ?? player.hp;
-        const excess = handCards.length - handLimit;
-        if (excess <= 0) return;
+        const decisionEngine = aiBrain?.actionDecisionEngine;
+        if (!decisionEngine || typeof decisionEngine.selectBestCard !== 'function') return;
 
-        const trickCards = handCards.filter(c => c.type === 'trick');
-        for (const card of trickCards) {
-            if (player.handCards.length <= handLimit) break;
+        // 安全阀：最多循环"当前手牌数 + 2"次，防止异常无限循环
+        const maxIterations = player.handCards.length + 2;
+        for (let i = 0; i < maxIterations; i++) {
+            if (player.handCards.length <= handLimit) return;
 
-            // 复用统一基础设施 _isCardUsable 过滤不可用卡牌
-            // 避免重复造轮子：与 selectBestAction 走同一套可用性判断
-            const decisionEngine = aiBrain.actionDecisionEngine;
-            if (decisionEngine && typeof decisionEngine._isCardUsable === 'function') {
-                if (!decisionEngine._isCardUsable(player, card, {})) continue;
+            let bestAction = null;
+            try {
+                bestAction = await decisionEngine.selectBestCard(player, { scenario: 'self_anti_waste' });
+            } catch (err) {
+                console.warn('[AIGameRunner] anti-waste selectBestCard 失败:', err?.message || err);
+                return;
             }
 
-            // 使用统一卡牌价值评估系统获取基础价值（EVU 尺度）
-            // 走玩家自己的技能修饰器（self_use 场景）
-            const registry = this.gameEngine?.skillRegistry;
-            const ctx = { evaluator: player, scenario: 'self_use', gameState: this.gameEngine?.getGameState?.() };
-            const cardValue = registry && typeof registry.evaluateCardWithModifiers === 'function'
-                ? registry.evaluateCardWithModifiers(card, player, ctx)
-                : 1.0; // 兜底默认 1 EVU
-            let multiplier = 0.8;
+            // 无正收益可打牌或决策引擎返回 pass/null → 停止防浪费，交给后续弃牌阶段
+            if (!bestAction || bestAction.action !== 'useCard') return;
 
-            // AOE 卡牌（南蛮入侵/万箭齐发/五谷丰登/桃园结义）的使用由智能决策引擎
-            // ActionDecisionEngine._collectCardCandidates 在 decideUseCard 阶段统一处理，
-            // 此处（弃牌防浪费阶段）不再重复评估，直接跳过。
-            // 原 evaluateAOE/evaluateWugu/evaluateTaoyuan 硬编码评估函数已删除（硬约束：AI 决策禁止硬编码）。
-            if (card.key === 'nanman' || card.key === 'wanjian' || card.key === 'taoyuan' || card.key === 'wugu' || card.key === 'tiesuo') {
-                continue;
-            } else if (card.key === 'jiedao') {
-                const jiedaoDecision = aiBrain.evaluateJiedao(player, card);
-                if (jiedaoDecision) {
-                    const result = await this.gameEngine.useCard(player.id, card.id, [jiedaoDecision.weaponHolderId, jiedaoDecision.targetId]);
-                    if (result?.success) {
-                        await this.delay(this.cardDelay);
-                    }
-                }
-                continue;
-            } else if (card.key === 'juedou') {
-                const juedouDecision = aiBrain.evaluateJuedou(player, card);
-                if (juedouDecision) {
-                    const result = await this.gameEngine.useCard(player.id, card.id, [juedouDecision.targetId]);
-                    if (result?.success) {
-                        await this.delay(this.cardDelay);
-                    }
-                }
-                continue;
-            } else if (card.key === 'huogong') {
-                const huogongDecision = aiBrain.evaluateHuogong(player, card);
-                if (huogongDecision) {
-                    const result = await this.gameEngine.useCard(player.id, card.id, [huogongDecision.targetId]);
-                    if (result?.success) {
-                        await this.delay(this.cardDelay);
-                    }
-                }
-                continue;
-            }
-
-            // 反浪费阈值：multiplier >= 0.7 时打出（即收益不低于基础价值 70%）
-            const finalValue = cardValue * multiplier;
-            if (finalValue >= cardValue * 0.7) {
-                try {
-                    let targetIds = [];
-                    if (card.key === 'guohe' || card.key === 'shunshou') {
-                        const target = card.key === 'guohe' ? aiBrain.findBestGuoheTarget(player, card) : aiBrain.findBestShunshouTarget(player, card);
-                        if (target) targetIds = [target.id];
-                    } else if (card.key === 'lebusishu') {
-                        const target = aiBrain.findBestLebusishuTarget(player, card);
-                        if (target) targetIds = [target.id];
-                    } else if (card.key === 'bingliang') {
-                        const target = aiBrain.findBestBingliangTarget(player, card);
-                        if (target) targetIds = [target.id];
-                    }
-
-                    // 修复（2026-07-09）：需要目标的卡牌若无合法目标，跳过此牌
-                    // 原实现：targetIds 为空时仍调用 useCard，导致卡牌被消耗后失败回滚（日志"使用了...失败：需要目标"）
-                    if (targetIds.length === 0 && (card.key === 'guohe' || card.key === 'shunshou' || card.key === 'lebusishu' || card.key === 'bingliang')) {
-                        continue;
-                    }
-
-                    const result = await this.gameEngine.useCard(player.id, card.id, targetIds);
-                    if (result?.success) {
-                        await this.delay(this.cardDelay);
-                    }
-                } catch (error) {
-                    console.error(`[AIGameRunner] Anti-waste use card failed:`, error);
-                }
+            try {
+                const result = await this.gameEngine.useCard(player.id, bestAction.cardId, bestAction.targetIds || [], bestAction.additionalData);
+                if (!result?.success) return;  // 出牌失败则停止，避免卡牌被消耗后无限重试
+                await this.delay(this.cardDelay);
+            } catch (error) {
+                console.error('[AIGameRunner] Anti-waste use card failed:', error);
+                return;
             }
         }
     }

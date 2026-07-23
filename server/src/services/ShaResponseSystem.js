@@ -29,7 +29,7 @@ export class ShaResponseSystem {
      * @param {Object} sourcePlayer   决斗/南蛮入侵的使用者
      * @param {Object} card           决斗/南蛮入侵牌
      * @param {Object} options        扩展选项
-     *   - isAoe:         'nanman' | null（南蛮入侵时填）
+     *   - isAoe:         'nanman' | null（南蛮入侵时填 card.key，其余为 null）
      *   - shaNeeded:     需要的杀数量（默认 1，无双决斗时可 > 1）
      *   - extraReason:   额外说明（无双决斗："（无双效果：需打出两张杀）"）
      * @returns {Object} { dodged: boolean, reason?: string, shaCards?: Card[], helper?: Player, virtualSha?: Object }

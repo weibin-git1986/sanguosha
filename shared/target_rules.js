@@ -377,6 +377,22 @@
             modifier: () => ({ playBonus: 1.5, reason: 'juedou_target_no_hand' })
         },
 
+        // 决斗对手牌差优势提权（自己手牌比目标多 2+ 时，拼杀更可能获胜）
+        // 对齐 AIBrain.evaluateJuedou 的 handDiff>2 ×1.2 倍率逻辑（2026-07-23 移除回退路径后补充）
+        // 语义：手牌差≥2 时 source 视角净收益提升 0.5 EVU（约等于 1 张杀的博弈优势）
+        {
+            id: 'juedou_target_hand_diff',
+            cardKey: 'juedou',
+            priority: 7,
+            condition: (target, gameState, context) => {
+                if (!target || !context?.owner) return false;
+                const ownerHand = context.owner.handCards?.length || 0;
+                const targetHand = target.handCards?.length || 0;
+                return (ownerHand - targetHand) >= 2;
+            },
+            modifier: () => ({ playBonus: 0.5, reason: 'juedou_target_hand_diff' })
+        },
+
         // ============================================
         // ===== 乐不思蜀的目标价值 =====
         // ============================================
@@ -436,6 +452,16 @@
                 return hasArmor(target, 'tengjia');
             },
             modifier: () => ({ playBonus: 0.5, reason: 'tiesuo_target_tengjia_enemy' })
+        },
+        // 铁索连环对低血量目标提权（hp≤2，横置后受传导伤害更可能致命）
+        // 用户需求：针对所有目标（竖置敌人/横置队友）均有低血量加成
+        // 与 tiesuo_target_vertical_enemy / tiesuo_target_chained_ally 叠加
+        {
+            id: 'tiesuo_target_low_hp',
+            cardKey: 'tiesuo',
+            priority: 4,
+            condition: (target) => target && target.hp <= 2,
+            modifier: () => ({ playBonus: 0.3, reason: 'tiesuo_target_low_hp' })
         },
 
         // ============================================
@@ -769,6 +795,20 @@
                 return target && target.chained === false;
             },
             modifier: () => ({ filter: true, clampMax: CLAMP_PRESETS.BAN, reason: 'tiesuo_ban_vertical_ally' })
+        },
+        // 规则 3：铁索连环禁横置敌人
+        // 对横置敌人使用 = 解除横置（负面，帮敌人脱离传导链，对己方有害）
+        // 与 tiesuo_ban_vertical_ally 对称：竖置盟友禁、横置敌人禁
+        // 仅允许：横置盟友（解除）+ 竖置敌人（横置）两类正收益目标
+        {
+            id: 'tiesuo_ban_chained_enemy',
+            cardKey: 'tiesuo',
+            priority: 10,
+            condition: (target, gameState, context) => {
+                if (!isEnemy(context?.owner, target, gameState?.players)) return false;
+                return target && target.chained === true;
+            },
+            modifier: () => ({ filter: true, clampMax: CLAMP_PRESETS.BAN, reason: 'tiesuo_ban_chained_enemy' })
         }
     ];
 

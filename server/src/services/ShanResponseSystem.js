@@ -31,7 +31,7 @@ export class ShanResponseSystem {
      * @param {Object} sourcePlayer   杀/万箭齐发的使用者
      * @param {Object} card           杀/万箭齐发牌
      * @param {Object} options        扩展选项
-     *   - isAoe:         'nanman' | 'wanjian' | null（万箭齐发/南蛮入侵时填，其余为 null）
+     *   - isAoe:         'wanjian' | null（万箭齐发时填 card.key，其余为 null）
      *   - shanNeeded:    需要的闪数量（默认 1，豪勇之类可改写）
      *   - autoDodged:    boolean 是否自动闪避（步 1 短路）
      *   - cardColor:     杀的花色（用于八卦阵判定一致性）
@@ -269,9 +269,6 @@ export class ShanResponseSystem {
     }
 
     _buildReason(player, sourcePlayer, card, index, isAoe) {
-        if (isAoe === 'nanman') {
-            return `【${sourcePlayer?.name || ''}】使用了【南蛮入侵】，请出【杀】`;
-        }
         if (isAoe === 'wanjian') {
             return `【${sourcePlayer?.name || ''}】使用了【万箭齐发】，请出【闪】`;
         }

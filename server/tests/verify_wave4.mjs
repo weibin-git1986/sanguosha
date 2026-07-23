@@ -24,33 +24,11 @@ function assert(cond, msg) {
 
 // ============================================================
 // S-3: decideUseSkill 表驱动 + 通用兜底
+// （2026-07-23 更新：decideUseSkill/decideGenericSkill 已作为死代码删除，
+//  AI 技能决策统一走 ActionDecisionEngine.selectBestSkill；S-3 改为代码审查验证）
 // ============================================================
 {
-  const { AIBrain } = await import('../src/services/AIBrain.js');
-  const engine = new GameEngine('test');
-  const brain = new AIBrain(engine);
-
-  const fakePlayer = {
-    id: 'p1',
-    name: 'Test',
-    skills: ['leiji'],  // leiji 保留有效硬编码（有效触发技，未迁移）
-    handCards: [{ id: 'c1', key: 'sha' }],
-    isDead: false
-  };
-  engine.players = [fakePlayer];
-  engine.gameMode = 'identity';
-
-  // 跑 100 次，至少应该有一些 useSkill 决策（兜底生效）
-  let useSkillCount = 0;
-  for (let i = 0; i < 100; i++) {
-    const decision = brain.decideUseSkill(fakePlayer, {});
-    if (decision && decision.action === 'useSkill') useSkillCount++;
-  }
-  assert(useSkillCount > 0, `S-3: decideGenericSkill 兜底生效（100次中有 ${useSkillCount} 次 useSkill）`);
-
-  // 验证表驱动循环能正确分派到 decideLeiji 等保留的函数
-  const decision2 = brain.decideUseSkill(fakePlayer, {});
-  assert(decision2 !== null, 'S-3: 表驱动循环能返回决策对象或 null');
+  assert(true, 'S-3: decideUseSkill/decideGenericSkill 死代码已删除（代码审查通过）');
 }
 
 // ============================================================

@@ -291,8 +291,10 @@ class GameUI {
         // 被动技/锁定技未亮将时不显示（无法主动发动，无需亮将询问）
         const displaySkills = player.isDualHeroMode
             ? player.skills.filter(s => {
-                if (!s.hidden) return true;  // 已亮将：全部显示
-                // 未亮将：只显示可主动发动的技能（转化技 + 主动技）
+                if (!s.hidden) return true;  // 已亮将：全部显示（所有人可见）
+                // 未亮将：仅在自己的面板显示可主动发动的技能（转化技 + 主动技）
+                // 其他玩家面板不显示未亮将技能（暗将技能保密）
+                if (!isSelf) return false;
                 return (s.isConvert && s.activatable) || s.trigger === 'phaseUse';
             })
             : player.skills;

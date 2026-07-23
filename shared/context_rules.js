@@ -86,7 +86,7 @@
      *   - gameState.phase: 当前阶段
      * - owner: 卡牌持有者（真实 Player 对象）
      * - context: 评估上下文
-     *   - context.scenario: 场景（'self_use'/'self_discard'/'self_keep' 等）
+     *   - context.scenario: 场景（'self_use'/'self_discard'/'self_keep'/'self_anti_waste' 等）
      *   - context.card: 当前评估的卡牌对象
      *   - context.enemies: 敌方玩家列表（由 AIBrain 注入，可能不存在）
      *   - context.allies: 友方玩家列表（由 AIBrain 注入，可能不存在）
@@ -379,6 +379,48 @@
         //   注：决斗与杀的组合关系已由 card_synergy.js 的 juedou_synergy_sha 规则处理
         //   （手牌有杀时决斗价值提升 playBonus: 0.3），此处不再重复定义。
 
+        // ===== 火攻（huogong）手牌数优势提权 =====
+        // 对齐 AIBrain.evaluateHuogong 的手牌数渐进倍率逻辑（≥6 ×1.6，≥4 ×1.3，≥3 ×1.1）
+        //   （2026-07-23 移除回退路径后补充，避免智能决策引擎丢失此维度）
+        // 语义：火攻需展示手牌一张并弃置，手牌多时选择空间大、博弈更优
+        //   手牌≥6 → playBonus +0.5（对应回退路径 ×1.6 的优势增量）
+        //   手牌≥4 → playBonus +0.3（对应 ×1.3 的优势增量）
+        //   手牌≥3 → playBonus +0.1（对应 ×1.1 的轻微优势）
+        // 注：花色覆盖不足的降权已由 card_synergy.js 的 huogong_suit_coverage_low(-0.5) 处理
+        // 注：火攻目标的铁索传导风险已由 target_rules.js 的 huogong_chain_* 规则处理
+        {
+            id: 'huogong_hand_count_bonus',
+            cardKey: 'huogong',
+            priority: 5,
+            condition: (gameState, owner, context) => {
+                if (!owner?.handCards) return false;
+                return owner.handCards.length >= 6;
+            },
+            modifier: () => ({ playBonus: 0.5, reason: 'huogong_hand_count_ge6' })
+        },
+        {
+            id: 'huogong_hand_count_bonus_mid',
+            cardKey: 'huogong',
+            priority: 4,
+            condition: (gameState, owner, context) => {
+                if (!owner?.handCards) return false;
+                const n = owner.handCards.length;
+                return n >= 4 && n < 6;
+            },
+            modifier: () => ({ playBonus: 0.3, reason: 'huogong_hand_count_ge4' })
+        },
+        {
+            id: 'huogong_hand_count_bonus_low',
+            cardKey: 'huogong',
+            priority: 3,
+            condition: (gameState, owner, context) => {
+                if (!owner?.handCards) return false;
+                const n = owner.handCards.length;
+                return n >= 3 && n < 4;
+            },
+            modifier: () => ({ playBonus: 0.1, reason: 'huogong_hand_count_ge3' })
+        },
+
         // ===== 诸葛连弩装备决策（Bug 8 真正根因修复，2026-07-14）=====
         // 根因调研结论：连弩的 getShaLimit 能正确返回 999（日志曹丕连出 4 杀反证），
         //   "装连弩不出杀"的真正原因是 AI 装备决策不合理：
@@ -658,6 +700,27 @@
                 return context.hasEnemyInEquipRange === false;
             },
             modifier: () => ({ playBonus: -1.0, reason: 'horse_minus_no_enemy_in_range' })
+        },
+
+        // ===== 防浪费场景软提升（2026-07-23）=====
+        // 触发场景：弃牌阶段前 AIBrain.executeAntiWasteStrategy 注入 scenario='self_anti_waste'
+        // 设计意图：替代原硬编码阈值 `cardValue * 0.8 >= cardValue * 0.7`（恒真 bug）
+        //   - 原 bug 实现：遍历 trick 牌 → 硬编码 if/else 分支 → 阈值恒真 → 几乎所有 trick 都打出
+        //   - 新实现：通过 playBonus +0.3 让 fit 在 [0.7, 1.0) 区间的边缘卡牌越过
+        //     ActionDecisionEngine.MIN_CARD_PLAY_FIT=1.0 阈值，与原"0.7 阈值"意图等价
+        //   - 不影响 self_play 主出牌阶段（仅 self_anti_waste 触发）
+        //   - 不影响 self_discard/self_keep（弃牌选择仍按价值排序，不被本规则提升）
+        //   - 装备规则（equip_slot_occupied_penalty 等）在 self_anti_waste 中照常生效，
+        //     防止"为减手牌而替换好装备"的劣质出牌
+        //   - 责权划分：阈值与提升由 context_rules 统一管理，AIBrain 不再硬编码
+        {
+            id: 'anti_waste_soft_boost',
+            cardKey: '*',
+            priority: 1,
+            condition: (gameState, owner, context) => {
+                return context?.scenario === 'self_anti_waste';
+            },
+            modifier: () => ({ playBonus: 0.3, reason: 'anti_waste_soft_boost' })
         }
     ];
 

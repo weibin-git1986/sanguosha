@@ -294,8 +294,6 @@ io.on('connection', (socket) => {
   socket.on('select_target', (data) => { if (requireAuth('game_error')) handleSelectTarget(socket, data); });
   socket.on('reveal_hero', (data) => { if (requireAuth('game_error')) handleRevealHero(socket, data); });
 
-  socket.on('ai_decision_request', (data) => handleAIDecisionRequest(socket, data));
-
   // 运行时重新认证：客户端 token 过期后，获取新 token 并通过此事件刷新 socket 认证状态
   // 无需断开重连，避免游戏中触发 handlePlayerDisconnect → AI 接管
   socket.on('reauth', (data) => {
@@ -849,29 +847,6 @@ async function handleRevealHero(socket, data) {
   } catch (error) {
     console.error('[GameHandler] Reveal hero error:', error);
     socket.emit('game_error', { code: 'REVEAL_HERO_ERROR', message: error.message });
-  }
-}
-
-async function handleAIDecisionRequest(socket, data) {
-  try {
-    const room = roomManager.findRoomByPlayer(socket.id);
-    if (!room) return;
-
-    const gameEngine = gameEngines.get(room.id);
-    if (!gameEngine) return;
-
-    const aiBrain = getAIBrain(room.id);
-    if (!aiBrain) return;
-
-    const player = gameEngine.getPlayer(socket.id);
-    if (!player || !player.isAI) return;
-
-    const { decisionType, context } = data;
-    const decision = await aiBrain.makeDecision(player, decisionType, context);
-
-    socket.emit('ai_decision', decision);
-  } catch (error) {
-    console.error('[AIBrain] Decision request error:', error);
   }
 }
 

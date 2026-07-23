@@ -209,13 +209,31 @@ export class ActionDecisionEngine {
 
             // 统一复用基础设施获取合法目标列表
             const validTargets = this._getValidCardTargets(player, card);
-            if (validTargets.length === 0) continue;  // 无合法目标 → 卡牌不可用
+            if (validTargets.length === 0) {
+                // Part B 改造：可重铸卡牌无合法目标时走重铸兜底（铁索连环）
+                if (entry?.canRecast) {
+                    const recastWeight = entry.effectValue || 1.0;
+                    candidates.push({
+                        type: 'card',
+                        card,
+                        weight: recastWeight,
+                        decision: {
+                            action: 'useCard',
+                            cardId: card.id,
+                            targetIds: [],
+                            weight: recastWeight,
+                            additionalData: { usageType: 'recast' }
+                        }
+                    });
+                }
+                continue;  // 无合法目标 → 卡牌不可用（或已走重铸）
+            }
 
             let weight;
             let target = null;
-            let extraTargetB = null;  // 双目标卡牌的第二个目标（借刀/铁索）
-            // Bug 6 修复：杀类多目标（天义/方天画戟）额外选中的目标，支持 N 目标
-            const extraShaTargets = [];
+            let extraTargetB = null;  // 依赖多目标卡牌的第二个目标（借刀杀人 targetB）
+            // 额外目标列表：杀类多目标（天义/方天画戟）+ 独立多目标（铁索连环）
+            const extraTargets = [];
 
             if (isAoe) {
                 // AOE：累加所有合法目标的 source 视角净收益
@@ -233,18 +251,7 @@ export class ActionDecisionEngine {
                 weight = this._evaluateCardNetValue(card, player, player, cardCtx);
             } else {
                 // 单目标卡牌：在合法目标中选 sourceView 最大的
-                if (card.key === 'tiesuo') {
-                    // 铁索连环：可选1-2个目标
-                    // 优先2个竖置敌人；其次1敌人+1横置队友；仅1个则单目标
-                    const tiesuoResult = this._selectTiesuoTarget(player, validTargets);
-                    if (!tiesuoResult) continue;
-                    target = tiesuoResult.primary;
-                    extraTargetB = tiesuoResult.secondary || null;
-                    weight = this._evaluateCardNetValue(card, player, target, cardCtx);
-                    if (extraTargetB) {
-                        weight += this._evaluateCardNetValue(card, player, extraTargetB, cardCtx);
-                    }
-                } else if (card.key === 'jiedao') {
+                if (card.key === 'jiedao') {
                     // 借刀杀人：遍历所有有武器的目标，过滤掉无非队友 targetB 的（避免误伤队友）
                     // 同时选出最佳 targetB（targetA 攻击范围内血量最低的非队友），返回 [targetA, targetB]
                     let bestValue = -Infinity;
@@ -300,10 +307,73 @@ export class ActionDecisionEngine {
                             .filter(x => x.v > 0)
                             .sort((a, b) => b.v - a.v);
                         for (let i = 0; i < extraCount && i < ranked.length; i++) {
-                            extraShaTargets.push(ranked[i].t);
+                            extraTargets.push(ranked[i].t);
                             weight += ranked[i].v;
                         }
                     }
+
+                    // Part B 改造（2026-07-23）：独立多目标扩展
+                    // 适用卡牌：CARD_TABLE 中声明 maxTargets > 1 的非杀类卡牌（如铁索连环 maxTargets:2）
+                    // 与杀类多目标（天义/方天画戟依赖技能配置）的区别：
+                    //   独立多目标由卡牌表 maxTargets/minTargets 声明，目标间无依赖关系
+                    //   杀类多目标依赖 getMultiTargetConfig（技能 modifier 注入 maxTargets）
+                    // 选目标策略：在已选最佳目标之外，追加净收益为正的目标（最多 maxTargets-1 个）
+                    if (!isShaCard(card) && entry?.maxTargets > 1 && target) {
+                        const extraCount = entry.maxTargets - 1;
+                        const selectedId = target.id;
+                        const ranked = validTargets
+                            .filter(t => t.id !== selectedId)
+                            .map(t => ({ t, v: this._evaluateCardNetValue(card, player, t, cardCtx) }))
+                            .filter(x => x.v > 0)
+                            .sort((a, b) => b.v - a.v);
+                        for (let i = 0; i < extraCount && i < ranked.length; i++) {
+                            extraTargets.push(ranked[i].t);
+                            weight += ranked[i].v;
+                        }
+                    }
+                }
+            }
+
+            // Part B 改造（2026-07-23）：重铸兜底逻辑
+            // 适用卡牌：CARD_TABLE 中声明 canRecast:true 的卡牌（如铁索连环）
+            // 触发条件（满足任一即重铸而非使用）：
+            //   (1) 无正收益目标（所有目标净收益 ≤ 0）→ 重铸（弃牌摸1张优于无效使用）
+            //   (2) 仅 1 个正收益目标 + recastCondition 返回 true
+            //       （单目标使用后场上横置玩家数 ≤ 1，无法形成传导链 → 重铸）
+            // 用户需求 3(a)(b)：单目标场景下重铸条件由 recastCondition 函数判断
+            if (entry?.canRecast) {
+                const allPlayers = this.engine.players.filter(p => !p.isDead);
+                // 收集正收益目标（best target 净收益 > 0 时才纳入）
+                const positiveTargets = (target && weight > 0)
+                    ? [target, ...extraTargets]
+                    : [];
+
+                let shouldRecast = false;
+                if (positiveTargets.length === 0) {
+                    // 无正收益目标 → 重铸
+                    shouldRecast = true;
+                } else if (positiveTargets.length === 1 && typeof entry.recastCondition === 'function') {
+                    // 单目标 + 重铸条件判断
+                    shouldRecast = entry.recastCondition(player, positiveTargets, allPlayers);
+                }
+
+                if (shouldRecast) {
+                    // 重铸决策：无目标，设置 usageType:'recast' 标志
+                    // 权重设为 effectValue（刚好通过 MIN_CARD_PLAY_FIT 阈值，低于有用卡牌）
+                    const recastWeight = entry.effectValue || 1.0;
+                    candidates.push({
+                        type: 'card',
+                        card,
+                        weight: recastWeight,
+                        decision: {
+                            action: 'useCard',
+                            cardId: card.id,
+                            targetIds: [],
+                            weight: recastWeight,
+                            additionalData: { usageType: 'recast' }
+                        }
+                    });
+                    continue;  // 跳过正常使用候选
                 }
             }
 
@@ -313,12 +383,11 @@ export class ActionDecisionEngine {
             const effectiveFit = weight / (entry?.effectValue || 1.0);
             if (effectiveFit < MIN_CARD_PLAY_FIT) continue;
 
-            // 构建目标列表：杀类多目标（天义/方天画戟）优先用 extraShaTargets，
-            // 其次借刀/铁索的 extraTargetB
+            // 构建目标列表：主目标 + 依赖多目标 extraTargetB（借刀）+ 独立/杀类多目标 extraTargets
             const targetIds = [];
             if (target) targetIds.push(target.id);
             if (extraTargetB) targetIds.push(extraTargetB.id);
-            for (const t of extraShaTargets) targetIds.push(t.id);
+            for (const t of extraTargets) targetIds.push(t.id);
 
             const decision = {
                 action: 'useCard',
@@ -390,7 +459,7 @@ export class ActionDecisionEngine {
      * 目标池确定规则：
      * - AOE 卡牌（isAoe: true）：所有存活玩家（包括自己）
      * - 无目标卡牌（needTarget===false / equip）：目标为自己
-     * - 铁索连环：所有其他存活玩家（无距离限制，由 _selectTiesuoTarget 专用逻辑选目标）
+     * - 铁索连环：所有其他存活玩家（无距离限制，由 target_rules 表驱动选目标）
      * - 借刀杀人：有武器的其他存活玩家
      * - 其他单目标卡牌：getValidTargets 距离过滤后的其他玩家
      *
@@ -465,30 +534,14 @@ export class ActionDecisionEngine {
         return candidates;
     }
 
-    _selectTiesuoTarget(player, candidates) {
-        const aiBrain = this.engine.aiBrain;
-        const verticalEnemies = candidates.filter(t =>
-            aiBrain.isEnemy(player, t) && !t.chained
-        );
-        const chainedAllies = candidates.filter(t =>
-            (aiBrain.isAlly(player, t) || t.id === player.id) && t.chained
-        );
-
-        if (verticalEnemies.length >= 2) {
-            verticalEnemies.sort((a, b) => a.hp - b.hp);
-            return { primary: verticalEnemies[0], secondary: verticalEnemies[1] };
-        }
-        if (verticalEnemies.length >= 1 && chainedAllies.length >= 1) {
-            return { primary: verticalEnemies[0], secondary: chainedAllies[0] };
-        }
-        if (chainedAllies.length >= 1) {
-            return { primary: chainedAllies[0], secondary: null };
-        }
-        if (verticalEnemies.length >= 1) {
-            return { primary: verticalEnemies[0], secondary: null };
-        }
-        return null;
-    }
+    // Part B 改造（2026-07-23）：_selectTiesuoTarget 已删除
+    // 原硬编码逻辑（优先2竖置敌人/1敌人+1横置队友/单目标）已由表驱动替代：
+    //   - 目标排除：target_rules.js tiesuo_ban_vertical_ally + tiesuo_ban_chained_enemy
+    //   - 优先级：target_rules.js tiesuo_target_chained_ally(+1.2) > tiesuo_target_vertical_enemy(+1.0)
+    //   - 低血量加成：target_rules.js tiesuo_target_low_hp(+0.3)
+    //   - 多目标选择：_collectCardCandidates 通用路径 entry.maxTargets 扩展
+    //   - 重铸兜底：entry.canRecast + entry.recastCondition
+    //   遵循硬约束：AI 决策禁止硬编码；死代码直接删不修。
 
     /**
      * 计算 source 视角净收益（统一价值口径）

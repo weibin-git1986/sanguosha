@@ -12150,6 +12150,9 @@ class Game {
                 _config: { responseType, title, message, player, hasSkill, context, extraCards, extraButtons }
             };
 
+            // 响应上下文引用（供 onComplete/onCancel 回调访问 _pendingRevealSkill/revealableConverts/normalIds 等字段）
+            const ctx = this._responseHandSelect;
+
             // 5. 清理完成方法（内部复用）
             const cleanup = () => {
                 this.endResponseHandSelect();

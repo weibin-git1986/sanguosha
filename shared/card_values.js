@@ -44,6 +44,13 @@
      *       }
      *       触发流程：AI 选出价值最高的牌（如杀）→ 检查 prePlayDependencies →
      *       在手牌中查找前置牌（如酒）→ 有则先出前置牌 → 再出原选中的牌
+     *   - range           : 距离限制（可选，数字。如 shunshou/bingliang range:1 = 距离1内可用）
+     *                       未设置 = 无距离限制。奇才技能通过 modifyCardRange 时点可跳过此限制
+     *   - maxTargets      : 独立多目标上限（可选，如 tiesuo maxTargets:2 = 最多选 2 个互相独立的目标）
+     *   - minTargets      : 独立多目标下限（可选，默认 1）
+     *   - canRecast       : 是否支持重铸（可选，true = 弃此牌+摸1张）
+     *   - recastCondition : 重铸兜底条件函数（可选，(player, selectedTargets, allPlayers) => boolean）
+     *                       当正收益目标不足 maxTargets 时调用，返回 true 则执行重铸而非使用
      *
      * 估值依据（1 血 = 2 EVU）：
      *   - 杀：1 伤害 = 2 EVU，需对方无闪，期望 ≈ 1.0
@@ -114,7 +121,7 @@
         wuzhong:  { effectValue: 1.5, playFit: 1.5, keepFit: 1.0, effectType: 'buff' },   // 无中生有：摸2净+1
 
         // ===== 即时锦囊 - 获取/弃置类 =====
-        shunshou: { effectValue: 1.3, playFit: 1.5, keepFit: 1.0, effectType: 'debuff' }, // 顺手牵羊：获得对方牌
+        shunshou: { effectValue: 1.3, playFit: 1.5, keepFit: 1.0, effectType: 'debuff', range: 1 }, // 顺手牵羊：获得对方牌（距离1）
         guohe:    { effectValue: 1.2, playFit: 1.5, keepFit: 1.0, effectType: 'debuff' }, // 过河拆桥：拆对方牌
 
         // ===== 即时锦囊 - 伤害类 =====
@@ -150,7 +157,26 @@
         // filterSide: 阵营过滤覆盖字段（优先于 effectType 推断）
         //   - 未设置时：_filterCardTargets 根据 effectType 推断（debuff→enemy, buff→ally, 无→self）
         //   - 'any'：跳过阵营过滤（铁索连环可横置敌人也可解除队友横置，目标由价值评估决定）
-        tiesuo:   { effectValue: 1, playFit: 1.1, keepFit: 0.8, effectType: 'debuff', filterSide: 'any' }, // 铁索连环：可重铸
+        // Part B 改造（2026-07-23）：铁索连环独立多目标 + 重铸兜底表驱动
+        //   maxTargets/minTargets: 独立多目标（2 目标互相独立，与杀类多目标同构）
+        //   canRecast: 支持重铸（弃此牌+摸1张）
+        //   recastCondition: 单目标重铸条件函数（使用前后场上横置玩家数均 ≤ 1 → 无法形成传导链 → 重铸）
+        tiesuo:   {
+            effectValue: 1, playFit: 1.1, keepFit: 0.8, effectType: 'debuff', filterSide: 'any',
+            maxTargets: 2, minTargets: 1, canRecast: true,
+            recastCondition: (player, selectedTargets, allPlayers) => {
+                // 用户需求：单目标 + 使用前后场上横置玩家数均 ≤ 1 → 重铸
+                // (a) 唯一竖置敌人 + 场上横置数==0 → 使用后==1 → 重铸
+                // (b) 唯一横置队友 + 场上横置数==1 → 使用后==0 → 重铸
+                if (!selectedTargets || selectedTargets.length !== 1) return false;
+                const alive = allPlayers.filter(p => !p.isDead);
+                const chainedBefore = alive.filter(p => p.chained).length;
+                const target = selectedTargets[0];
+                // 铁索连环 toggle 目标横置状态：竖置→横置(+1) / 横置→竖置(-1)
+                const chainedAfter = chainedBefore + (target.chained ? -1 : 1);
+                return chainedBefore <= 1 && chainedAfter <= 1;
+            }
+        },
         wuxie:    {
             effectValue: 1.4, playFit: 0.8, keepFit: 1.6, effectType: 'buff',
             keepDiminishing: [1.0, 0.7, 0.4, 0.2]    // 无懈递减：第2张留存价值降低（机会有限）
@@ -165,9 +191,9 @@
             keepDiminishing: [1.0, 0.6, 0.3, 0.15]    // 乐不思蜀递减：第2张后同目标不可叠加
         }, // 乐不思蜀：跳过出牌
         bingliang:{
-            effectValue: 1.3, playFit: 1.3, keepFit: 0.9, isDelayTrick: true, effectType: 'debuff',
+            effectValue: 1.3, playFit: 1.3, keepFit: 0.9, isDelayTrick: true, effectType: 'debuff', range: 1,
             keepDiminishing: [1.0, 0.6, 0.3, 0.15]    // 兵粮寸断递减（同乐不思蜀）
-        }, // 兵粮寸断：跳过摸牌
+        }, // 兵粮寸断：跳过摸牌（距离1）
         shandian: { effectValue: 0.5, playFit: 0.5, keepFit: 0.5, isDelayTrick: true, effectType: 'debuff' }, // 闪电：随机性强，不留手牌
 
         // ===== 武器装备 =====
