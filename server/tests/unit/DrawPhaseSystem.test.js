@@ -397,10 +397,9 @@ describe('DrawPhaseSystem', () => {
             expect(emitted.some(e => e.event === 'skill_activated' && e.data.skillId === 'tuxi')).toBe(true);
         });
 
-        it('AI 突袭：只有 1 个目标且手牌=1 → 发动（2026-06-28 更激进策略：敌人大于等于1即发动）', async () => {
-            // 2026-06-28 用户指示：移除 enemyHandCount < 3 限制，更激进
-            // 旧策略：enemyHandCount < 3 且 validTargets.length < 2 → 不发动（太保守）
-            // 新策略：至少有 1 个有效目标（有手牌的敌人）即发动
+        it('AI 突袭：只有 1 个目标 → 不发动（2026-07-24 策略：必须 2 家非队友）', async () => {
+            // 2026-07-24 用户指示：必须选 2 家非队友，不足 2 家则不发动
+            // 旧策略（已废弃）：至少有 1 个有效目标即发动（太激进，只偷 1 家收益低）
             const t1Hand = [makeCard({ id: 't1c1' })];
             const player = makePlayer({ id: 'p1', name: 'P1', isAI: true, skills: ['突袭'] });
             const t1 = makePlayer({ id: 't1', name: 'T1', isAI: true, handCards: t1Hand });
@@ -408,22 +407,23 @@ describe('DrawPhaseSystem', () => {
             mountPhaseSystems(gameEngine);
 
             await gameEngine.drawPhaseSystem.executeDrawPhase(player);
-            // AI 发动突袭 → 偷 1 张
-            expect(player.handCards).toHaveLength(1);
-            expect(t1.handCards).toHaveLength(0);
+            // AI 不发动突袭（不足 2 家）→ 正常摸 2 张
+            expect(player.handCards).toHaveLength(2);
+            expect(t1.handCards).toHaveLength(1);
         });
 
-        it('AI 突袭：单目标但手牌总数≥3 → 发动', async () => {
+        it('AI 突袭：2 个目标 → 发动（偷 2 张）', async () => {
             const t1Hand = [makeCard({ id: 't1c1' }), makeCard({ id: 't1c2' }), makeCard({ id: 't1c3' })];
+            const t2Hand = [makeCard({ id: 't2c1' }), makeCard({ id: 't2c2' })];
             const player = makePlayer({ id: 'p1', name: 'P1', isAI: true, skills: ['突袭'] });
             const t1 = makePlayer({ id: 't1', name: 'T1', isAI: true, handCards: t1Hand });
-            const { gameEngine } = makeEngine({ players: [player, t1] });
+            const t2 = makePlayer({ id: 't2', name: 'T2', isAI: true, handCards: t2Hand });
+            const { gameEngine } = makeEngine({ players: [player, t1, t2] });
             mountPhaseSystems(gameEngine);
 
             await gameEngine.drawPhaseSystem.executeDrawPhase(player);
-            // AI 发动突袭 → 偷 1 张
-            expect(player.handCards).toHaveLength(1);
-            expect(t1.handCards).toHaveLength(2);
+            // AI 发动突袭 → 偷 2 张（跳过摸牌阶段）
+            expect(player.handCards).toHaveLength(2);
         });
 
         it('人类突袭：选择发动 → 偷取指定目标', async () => {

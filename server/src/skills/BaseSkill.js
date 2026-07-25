@@ -162,6 +162,7 @@ export const SHARE_SCOPES = Object.freeze({
  * - triggers: string[]  监听的时点列表
  * - description: 技能描述（可选）
  * - limit: 次数限制（可选，如 "once_per_turn"）
+ * - manualReveal: boolean（可选，标记锁定技可由玩家在出牌阶段主动亮将，无主动效果）
  */
 export class BaseSkill {
     /**
@@ -183,6 +184,9 @@ export class BaseSkill {
             triggers: Array.isArray(meta.triggers) ? [...meta.triggers] : [],
             description: meta.description || '',
             limit: meta.limit || null,
+            // 2026-07-24 新增：标记锁定技可由玩家在出牌阶段主动亮将（如马术）
+            // 此类技能无主动效果，亮将后由各自钩子（getDistanceModifier 等）自然生效
+            manualReveal: meta.manualReveal || false,
             // ===== AI 权重字段（v4 新增，与 shared/skills.js 对齐）=====
             // 注意：baseValue 优先从 SKILL_BASE_VALUES 取（action_weights.js），
             //       meta.baseValue 仅作 fallback（旧死代码值，不消费）
@@ -220,6 +224,7 @@ export class BaseSkill {
     get limit() { return this.meta.limit; }
     get targetType() { return this.meta.targetType; }
     get shareScope() { return this.meta.shareScope; }
+    get manualReveal() { return this.meta.manualReveal; }  // 2026-07-24: 是否可主动亮将
     get isSharedChild() { return this.parentOwnerId !== null; }  // 第 38 批：是否为共享子技能
     // ===== AI 权重字段 getter（v4 新增）=====
     get effectCategory() { return this.meta.effectCategory; }
@@ -485,6 +490,25 @@ export class BaseSkill {
      * @returns {boolean} true 表示此卡牌使用时需要询问亮将
      */
     shouldRevealForCardUse(card, cardKey) {
+        return false;
+    }
+
+    /**
+     * 是否可由玩家在出牌阶段主动亮将（无主动效果，仅亮将）
+     *
+     * 2026-07-24 新增：针对马术等锁定技的特殊亮将路径。
+     * 场景：马术原通过 shouldRevealForCardUse 在用牌前自动询问亮将，
+     *      但对距离1的目标出杀也会触发询问，体验差且不符合官方规则。
+     *      改为玩家在出牌阶段主动点击马术按钮亮将，亮将后距离修正自然生效。
+     *
+     * 设计原则：
+     *   - 默认返回 false（普通锁定技不显示主动亮将按钮）
+     *   - 子类重写返回 true 时，UI 会渲染"亮将"按钮，点击走 activateSkill 入口
+     *   - activateSkill 入口识别此标记后仅亮将，不触发 onActivateSkill 时点
+     *
+     * @returns {boolean} true 表示此技能可由玩家主动亮将
+     */
+    canRevealManually() {
         return false;
     }
 

@@ -132,10 +132,11 @@ function attachSkill(player, engine, SkillClass, meta) {
 
 // ==================== 1. 构造与元数据 ====================
 describe('JiushiSkill - 构造与元数据', () => {
-    it('构造时设置 triggers=[\'onDyingAskCard\', \'onActivateSkill\']', () => {
+    // 2026-07-23：triggers 新增 afterDamage 时点（酒诗翻面状态受伤翻回正面）
+    it('构造时设置 triggers=[\'onDyingAskCard\', \'onActivateSkill\', \'afterDamage\']', () => {
         const e = makeEngine();
         const skill = new JiushiSkill(JIUSHI_META, e);
-        expect(skill.triggers).toEqual(['onDyingAskCard', 'onActivateSkill']);
+        expect(skill.triggers).toEqual(['onDyingAskCard', 'onActivateSkill', 'afterDamage']);
     });
 
     it('元数据 id/name 与中文一致', () => {
@@ -143,7 +144,7 @@ describe('JiushiSkill - 构造与元数据', () => {
         expect(JIUSHI_META.name).toBe('酒诗');
         expect(JIUSHI_META.isConvert).toBe(true);
         expect(JIUSHI_META.convertTo).toBe('jiu');
-        expect(JIUSHI_META.triggers).toEqual(['onDyingAskCard', 'onActivateSkill']);
+        expect(JIUSHI_META.triggers).toEqual(['onDyingAskCard', 'onActivateSkill', 'afterDamage']);
     });
 });
 

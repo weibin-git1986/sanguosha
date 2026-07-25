@@ -526,6 +526,20 @@ class Game {
         const skillName = this._getSkillName(skillId);
         const targetPlayers = (targets || []).map(tid => this.players.find(p => p && p.id === tid)).filter(p => p);
 
+        // 2026-07-24 新增：可主动亮将锁定技（如马术）走专门日志路径
+        // 此类技能无主动效果，日志应显示"亮将"而非"发动"，避免误导
+        const isManualReveal = data.additionalData?.manualReveal === true || (skill && skill.manualReveal === true);
+        if (isManualReveal) {
+            if (playerId !== this.localPlayerId) {
+                this.log(`【${player.name}】亮将【${skillName}】`, 'skill');
+            } else {
+                this.log(`你亮将了【${skillName}】`, 'skill');
+            }
+            this.showSkillEffect(player, skillName, { animationType: 'reveal' });
+            this.updateUI();
+            return;
+        }
+
         if (playerId !== this.localPlayerId) {
             if (skillId === 'luanji' && data.luanjiCards) {
                 const luanjiCards = data.luanjiCards.map(c => GameNetworkAdapter.enrichCard(c)).filter(c => c);
@@ -5473,6 +5487,40 @@ class Game {
             return;
         }
 
+        // 2026-07-24 新增：可主动亮将锁定技（如马术）走专门路径
+        // 此类技能无主动效果，点击按钮仅触发亮将，亮将后由各自钩子（距离修正等）自然生效
+        // 设计原则：
+        //   - 不硬编码技能名：通过 skill.manualReveal 字段判定
+        //   - 复用基础设施：走 askRevealForSkill 统一亮将询问入口
+        //   - 责权明确：本路径只管"亮将"，不调用 continueActivateSkill（无效果可执行）
+        //   - 入口统一：与主动技共用 activateSkill 入口，服务端同步识别 manualReveal
+        if (skill.manualReveal === true) {
+            if (player.isDualHeroMode && !player.canUseSkill(skill)) {
+                const heroInfo = player.heroes.find(h => h.key === skill.heroKey);
+                if (heroInfo && heroInfo.status === HERO_STATUS.HIDDEN) {
+                    this.skillManager.askRevealForSkill(player, skill, this).then(canUse => {
+                        if (canUse) {
+                            // 联机模式：发送 useSkill 到服务端，服务端识别 manualReveal 仅亮将不触发效果
+                            // 复用 networkAdapter.useSkill 统一入口（与主动技广播一致）
+                            if (this.isOnlineMode && this.networkAdapter) {
+                                this.networkAdapter.useSkill(skill.id, [], [], { manualReveal: true });
+                            }
+                            this.showTip(`${skill.name} 已亮将`);
+                            this.updateUI();
+                        } else {
+                            this.showTip('该武将尚未登场，无法亮将！');
+                        }
+                    });
+                    return;
+                }
+                this.showTip('该武将尚未登场，无法亮将！');
+                return;
+            }
+            // 已亮将：不应走到此分支（UI 不显示已亮将的 manualReveal 按钮），兜底提示
+            this.showTip(`${skill.name} 已亮将`);
+            return;
+        }
+
         if (player.isDualHeroMode && !player.canUseSkill(skill)) {
             const heroInfo = player.heroes.find(h => h.key === skill.heroKey);
             if (heroInfo && heroInfo.status === HERO_STATUS.HIDDEN) {
@@ -8970,7 +9018,12 @@ class Game {
                 'melee': '混战'
             };
             const modeLabel = this.isOnlineMode ? '联机' : '';
-            modeEl.textContent = modeLabel + (modeNames[this.gameMode] || this.gameMode || '自由');
+            const baseMode = modeNames[this.gameMode] || this.gameMode || '自由';
+            // 双将/暗将模式后缀（复用 GameUI 中已有的判定逻辑）
+            const dualSuffix = this.isDualHeroMode
+                ? (this.dualHeroSubMode === 'an' ? '·暗双将' : '·双武将')
+                : '';
+            modeEl.textContent = modeLabel + baseMode + dualSuffix;
         }
 
         const turnEl = document.getElementById('info-turn');
@@ -9025,6 +9078,8 @@ class Game {
                 let traitorCount = 0;
 
                 this.players.forEach(player => {
+                    // 修复（2026-07-24 Bug 2）：身份统计只显示存活玩家
+                    if (player.isDead) return;
                     switch (player.role) {
                         case 'lord': lordCount++; break;
                         case 'loyalist': loyalistCount++; break;

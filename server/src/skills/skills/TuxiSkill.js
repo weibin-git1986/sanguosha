@@ -176,21 +176,29 @@ export class TuxiSkill extends ActiveSkill {
      *   - 移除旧的 enemyHandCount < 3 限制（太保守）
      *   - 取前 N 个目标（N=min(2, validTargets.length)）
      *
+     * 策略（2026-07-24 用户指示）：
+     *   - 必须选 2 家非队友（有手牌的敌人），不足 2 家则不发动
+     *   - 优先选手牌最多的敌人（偷牌收益最大化）
+     *
      * 旧策略（已废弃）：
-     *   - enemyHandCount < 3 && validTargets.length < 2 → 不发动
-     *   - 太保守，导致 AI 很少发动突袭
+     *   - enemyHandCount < 3 && validTargets.length < 2 → 不发动（太保守）
+     *   - 敌人大于等于 1 才发动（太激进，只偷 1 家收益低且暴露）
      */
     _decideTuxiForAI(player, validTargets) {
-        // 敌人大于等于 1 才发动（至少有 1 个有手牌的敌人）
-        if (validTargets.length === 0) return null;
+        // 必须有 2 家非队友（有手牌的敌人）才发动
+        if (validTargets.length < 2) return null;
 
-        const targets = validTargets.slice(0, Math.min(2, validTargets.length));
+        // 按手牌数降序排序，优先偷手牌最多的敌人（收益最大化）
+        const sorted = [...validTargets].sort((a, b) =>
+            (b.handCards?.length || 0) - (a.handCards?.length || 0)
+        );
+        const targets = sorted.slice(0, 2);
         return { targetIds: targets.map(t => t.id) };
     }
 
     /**
      * AI 决策统一入口
-     * 2026-06-28 用户指示：更激进策略（敌人大于等于1才发动）
+     * 2026-07-24 用户指示：必须选 2 家非队友，不足则不发动
      */
     aiShouldActivate(player, context, gameState) {
         // 提取有效目标：有手牌的敌人（修复 P0：原未过滤敌我，可能偷友军牌）
@@ -205,12 +213,15 @@ export class TuxiSkill extends ActiveSkill {
 
     /**
      * AI 选择目标
-     * 返回前 N 个目标（与旧逻辑一致）
+     * 返回手牌最多的 2 个目标
      */
     aiSelectTarget(player, candidates, context, gameState) {
-        if (!candidates || candidates.length === 0) return null;
-        const maxTargets = Math.min(2, candidates.length);
-        return candidates.slice(0, maxTargets);
+        if (!candidates || candidates.length < 2) return null;
+        // 按手牌数降序，选前 2 个
+        const sorted = [...candidates].sort((a, b) =>
+            (b.handCards?.length || 0) - (a.handCards?.length || 0)
+        );
+        return sorted.slice(0, 2);
     }
 }
 

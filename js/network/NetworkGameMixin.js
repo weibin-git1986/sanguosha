@@ -507,69 +507,23 @@ class NetworkGameMixin {
             }
             const targets = ((targetIds || data.targets) || []).map(tid => this.game.players.find(p => p && p.id === tid)).filter(p => p);
             
-            // 拼音到中文的映射表
-            const nameMap = {
-                // 装备
-                'guanshi': '贯石斧', 'qinglong': '青龙偃月刀', 'qilin': '麒麟弓',
-                'hanbing': '寒冰剑', 'bagua': '八卦阵', 'tengjia': '藤甲',
-                'renwang': '仁王盾', 'qinggang': '青釭剑', 'zhangba': '丈八蛇矛',
-                'fangtian': '方天画戟', 'zhuque': '朱雀羽扇', 'baiyin': '白银狮子',
-                'gudingdao': '古锭刀', 'cixiong': '雌雄双股剑', 'zhuge': '诸葛连弩',
-                // 武将技能
-                'wusheng': '武圣', 'longdan': '龙胆', 'qixi': '奇袭',
-                'guose': '国色', 'lianhuan': '连环', 'luanji': '乱击',
-                'guanxing': '观星', 'luoyi': '裸衣',
-                'lianying': '连营', 'biyue': '闭月', 'juece': '绝策',
-                'guicai': '鬼才', 'tiandu': '天妒', 'guidao': '鬼道',
-                'huangtian': '黄天', 'kongcheng': '空城', 'mengjin': '猛进',
-                'yingzi': '英姿', 'rende': '仁德', 'jijiang': '激将',
-                'jizhi': '集智', 'qingnang': '青囊', 'kurou': '苦肉',
-                'tianyi': '天义', 'jieyin': '结姻', 'dingpin': '定品',
-                'beige': '悲歌', 'fanjian': '反间', 'zhiheng': '制衡',
-                'wuxie': '无懈可击', 'tuxi': '突袭', 'yiji': '遗计',
-                'ganglie': '刚烈', 'fankui': '反馈',
-                'leiji': '雷击',
-                'jianxiong': '奸雄', 'hujia': '护驾', 'badao': '霸刀',
-                'wushuang': '无双',
-                'fangzhu': '放逐', 'shensu': '神速', 'qingcheng': '倾城',
-                'qianxun': '谦逊',
-                'guhuo': '蛊惑', 'jijiu': '急救', 'jiushi': '酒诗',
-                'luanwu': '乱武', 'weimu': '帷幕', 'shuangxiong': '双雄',
-                'paoxiao': '咆哮',
-                'faen': '法恩', 'niepan': '涅槃', 'wansha': '完杀',
-                'xiaoji': '枭姬', 'qianxi': '潜袭', 'jingce': '精策',
-                'duanchang': '断肠', 'hangshang': '行殇', 'songwei': '颂威',
-                'luoying': '落英',
-                'jiuyuan': '救援', 'qicai': '奇才', 'mashu': '马术', 'tieji': '铁骑',
-                'lijian': '离间',
-                'keji': '克己', 'shensu': '神速', 'benghuai': '崩坏',
-                'fencheng': '焚城', 'mieji': '灭计', 'zhaxiang': '诈降',
-                'shushen': '淑慎', 'shenwei': '神威', 'shenji': '神机',
-                'liuli': '流离', 'zhiyong': '智勇', 'yizhi': '遗智',
-                'benyu': '本能', 'shenxian': '神仙'
-            };
-            
+            // 复用 SKILL_DATABASE / CARD_DATABASE 统一查询中文名，避免内联 nameMap 与其他副本不同步
             let skillName = skillId;
             let heroKey = null;
             let equipKey = null;
-            
-            // 先尝试映射拼音到中文
-            if (nameMap[skillId]) {
-                skillName = nameMap[skillId];
-            }
-            
-            // 检查是否是装备
-            const equipNames = ['方天画戟', '贯石斧', '青龙偃月刀', '麒麟弓', '寒冰剑', '八卦阵', '朱雀羽扇', '丈八蛇矛', '藤甲', '仁王盾', '青釭剑', '白银狮子', '古锭刀', '雌雄双股剑', '诸葛连弩'];
-            if (equipNames.includes(skillName) || (typeof CARD_DATABASE !== 'undefined' && CARD_DATABASE[skillId])) {
+
+            // 检查是否是装备（通过 CARD_DATABASE 查询）
+            if (typeof CARD_DATABASE !== 'undefined' && CARD_DATABASE[skillId]) {
+                skillName = CARD_DATABASE[skillId].name || skillId;
                 equipKey = skillName;
             } else if (typeof SKILL_DATABASE !== 'undefined') {
-                const skillMeta = SKILL_DATABASE[skillId] || Object.values(SKILL_DATABASE).find(s => s.id === skillId || s.name === skillName);
+                const skillMeta = SKILL_DATABASE[skillId] || Object.values(SKILL_DATABASE).find(s => s.id === skillId);
                 if (skillMeta) {
                     if (skillMeta.name) skillName = skillMeta.name;
                     heroKey = skillMeta.heroId || null;
                 }
             }
-            
+
             this.game.showSkillEffect(player, skillName, { targets, heroKey, equipKey, animationType: 'active' });
         }
 
@@ -1432,6 +1386,58 @@ class NetworkGameMixin {
             } else if (responseType === 'fanjian_card') {
                 const { sourcePlayerId: fanjianPlayerId, sourceHandCardCount } = data;
                 this._handleFanjianCardResponse(reason, fanjianPlayerId, sourceHandCardCount, responseTimeout);
+            } else if (responseType === 'luanwu_selectTarget') {
+                // 乱武选目标：复用玩家面板目标选择（与雷击/绝策/天义等一致）
+                const { availableTargets } = data;
+                this._showPlayerPanelTargetSelect({
+                    availableTargets: availableTargets || [],
+                    maxTargets: 1,
+                    title: '乱武',
+                    tipMessage: reason || '请选择距离最近的目标',
+                    confirmLabel: '确认',
+                    cancelLabel: '取消',
+                    timeout: responseTimeout,
+                    onConfirm: (selectedTargetIds) => {
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('luanwu_selectTarget', null, { targetId: selectedTargetIds[0] });
+                        }
+                    },
+                    onCancel: () => {
+                        // 不选择 → 服务端 fallback 选第一个最近目标
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('pass', null);
+                        }
+                    }
+                });
+            } else if (responseType === 'luanwu_selectCard') {
+                // 乱武选杀牌：复用手牌框选牌（与急救/悲歌弃牌等一致）
+                const { availableCardIds, targetId } = data;
+                const targetPlayer = this.game.players.find(p => p && p.id === targetId);
+                const targetName = targetPlayer ? targetPlayer.name : '目标';
+                const availableIds = Array.isArray(availableCardIds) ? availableCardIds : [];
+                if (this.game.onlineUI) {
+                    this.game.onlineUI.startResponseTimer(responseTimeout);
+                }
+                this.game.askForHandSelect({
+                    title: `乱武-选杀（目标：${targetName}）`,
+                    minCount: 1,
+                    maxCount: 1,
+                    cardFilter: (c) => availableIds.includes(c.id)
+                }).then(result => {
+                    if (this.game.onlineUI) {
+                        this.game.onlineUI.stopResponseTimer();
+                    }
+                    if (result.confirmed && result.card) {
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('luanwu_selectCard', null, { cardId: result.card.id });
+                        }
+                    } else {
+                        // 不选择 → 服务端 fallback 选第一张杀
+                        if (this.game.networkAdapter) {
+                            this.game.networkAdapter.sendResponse('pass', null);
+                        }
+                    }
+                });
             } else if (responseType) {
                 const skillResponseTypeMap = {
                     'fangzhu_ask': 'fangzhu'
@@ -1441,8 +1447,10 @@ class NetworkGameMixin {
                 if (skillMeta) {
                     this._handleSkillResponseWithRevealCheck(responseType, skillMeta.name, reason, responseTimeout, sourcePlayerId, lookupKey);
                 } else {
+                    // 复用 _getSkillName 统一转换拼音技能名为中文，未命中时兜底为"需要响应"
+                    const displayTitle = (this.game._getSkillName && this.game._getSkillName(responseType)) || '需要响应';
                     this.game.showOnlineResponseDialog(buildDialogOptions({
-                        title: responseType,
+                        title: displayTitle,
                         message: reason || `是否响应？`,
                         yesText: data.yesText,
                         noText: data.noText
@@ -1745,13 +1753,15 @@ class NetworkGameMixin {
         if (g.onlineUI) g.onlineUI.startResponseTimer(timeout);
 
         const title = responseType === 'shan' ? '需要打出【闪】' : '需要打出【杀】';
+        const isNotMyTurn = g.players[g.currentPlayerIndex] !== localPlayer;
 
         g.askForResponseHandSelect({
             responseType,
             title,
             message: reason || title,
             timeout,
-            player: localPlayer
+            player: localPlayer,
+            context: { isNotMyTurn }
         }).then(result => {
             if (g.onlineUI) g.onlineUI.stopResponseTimer();
 
@@ -1830,6 +1840,7 @@ class NetworkGameMixin {
             message: reason || title,
             timeout,
             player: localPlayer,
+            context: { isNotMyTurn },
             preCollectedCards: cards,
             extraCards,
             extraButtons
@@ -3057,6 +3068,14 @@ class NetworkGameMixin {
             dialog.classList.add('hidden');
             dialog.style.display = 'none';
         }
+
+        // 重置 confirm/cancel 按钮显隐状态（清理脏状态）
+        // showCardSelectDialog（点击即确认模式）会隐藏 confirm 按钮，
+        // 关闭时若不重置，后续复用同一对话框的场景（观星/多卡选择/花色选择）将丢失"确定"按钮
+        const confirmBtn = document.getElementById('card-select-confirm');
+        const cancelBtn = document.getElementById('card-select-cancel');
+        if (confirmBtn) confirmBtn.style.display = '';
+        if (cancelBtn) cancelBtn.style.display = '';
 
         this._cardSelectDialog = null;
         // 同时清理 Game.js 的卡牌选择状态（因 mixin 覆盖了 Game.js 的同名方法）

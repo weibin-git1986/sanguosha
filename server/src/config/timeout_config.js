@@ -42,10 +42,19 @@ export const GAME_FLOW_TIMEOUTS = {
     DISCARD: 60000
 };
 
+// 游戏流程展示延时（ms）
+// 用于让客户端有足够时间展示动画，fastMode 下全部短路为 0
+export const GAME_FLOW_DELAYS = {
+    // AOE 技能/锦囊每个目标结算后的展示延时
+    // 乱武/焚城/南蛮/万箭/桃园 等 AOE 场景，每个目标结算后停留
+    AOE_TARGET: 1000
+};
+
 export const TIMEOUT_CONFIG = {
     RESPONSE_TIMEOUTS,
     COUNTDOWN_TIMES,
     GAME_FLOW_TIMEOUTS,
+    GAME_FLOW_DELAYS,
     
     // 便捷获取方法
     getResponseTimeout(type = 'DEFAULT') {

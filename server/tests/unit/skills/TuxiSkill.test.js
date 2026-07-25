@@ -108,7 +108,7 @@ describe('TuxiSkill - 构造与元数据', () => {
 });
 
 // ==================== 2. AI 决策（_decideTuxiForAI） ====================
-describe('TuxiSkill - _decideTuxiForAI（2026-06-28 用户指示：更激进，敌人大于等于1才发动）', () => {
+describe('TuxiSkill - _decideTuxiForAI（2026-07-24 用户指示：必须选 2 家非队友，不足则不发动）', () => {
     it('0 个目标 → 返回 null', () => {
         const e = makeEngine();
         const skill = new TuxiSkill(TUXI_META, e);
@@ -116,47 +116,33 @@ describe('TuxiSkill - _decideTuxiForAI（2026-06-28 用户指示：更激进，�
         expect(result).toBeNull();
     });
 
-    it('1 个目标 + 敌人手牌 1 张 → 返回 1 个目标（更激进策略：>=1 即发动）', () => {
+    it('1 个目标 → 返回 null（不足 2 家不发动）', () => {
         const e = makeEngine();
         const skill = new TuxiSkill(TUXI_META, e);
-        const t1 = makePlayer('t1', { handCards: [makeCard()] });  // 1 张
+        const t1 = makePlayer('t1', { handCards: [makeCard(), makeCard(), makeCard()] });
         const result = skill._decideTuxiForAI(makePlayer('p1'), [t1]);
-        expect(result).toEqual({ targetIds: ['t1'] });
+        expect(result).toBeNull();
     });
 
-    it('1 个目标 + 敌人手牌 2 张 → 返回 1 个目标', () => {
-        const e = makeEngine();
-        const skill = new TuxiSkill(TUXI_META, e);
-        const t1 = makePlayer('t1', { handCards: [makeCard(), makeCard()] });  // 2 张
-        const result = skill._decideTuxiForAI(makePlayer('p1'), [t1]);
-        expect(result).toEqual({ targetIds: ['t1'] });
-    });
-
-    it('1 个目标 + 敌人手牌 >= 3 → 返回 1 个目标', () => {
-        const e = makeEngine();
-        const skill = new TuxiSkill(TUXI_META, e);
-        const t1 = makePlayer('t1', { handCards: [makeCard(), makeCard(), makeCard()] });  // 3 张
-        const result = skill._decideTuxiForAI(makePlayer('p1'), [t1]);
-        expect(result).toEqual({ targetIds: ['t1'] });
-    });
-
-    it('2 个目标 + 敌人手牌 2 张 → 返回 2 个目标', () => {
+    it('2 个目标 → 返回 2 个目标（按手牌数降序）', () => {
         const e = makeEngine();
         const skill = new TuxiSkill(TUXI_META, e);
         const t1 = makePlayer('t1', { handCards: [makeCard()] });
-        const t2 = makePlayer('t2', { handCards: [makeCard()] });
+        const t2 = makePlayer('t2', { handCards: [makeCard(), makeCard(), makeCard()] });
         const result = skill._decideTuxiForAI(makePlayer('p1'), [t1, t2]);
-        expect(result).toEqual({ targetIds: ['t1', 't2'] });
+        // t2 手牌更多，排前面
+        expect(result).toEqual({ targetIds: ['t2', 't1'] });
     });
 
-    it('3 个目标 → 返回前 2 个', () => {
+    it('3 个目标 → 返回手牌最多的 2 个', () => {
         const e = makeEngine();
         const skill = new TuxiSkill(TUXI_META, e);
-        const t1 = makePlayer('t1', { handCards: [makeCard(), makeCard()] });
-        const t2 = makePlayer('t2', { handCards: [makeCard(), makeCard()] });
+        const t1 = makePlayer('t1', { handCards: [makeCard()] });
+        const t2 = makePlayer('t2', { handCards: [makeCard(), makeCard(), makeCard()] });
         const t3 = makePlayer('t3', { handCards: [makeCard(), makeCard()] });
         const result = skill._decideTuxiForAI(makePlayer('p1'), [t1, t2, t3]);
-        expect(result).toEqual({ targetIds: ['t1', 't2'] });
+        // t2(3张) > t3(2张) > t1(1张)，取前 2
+        expect(result).toEqual({ targetIds: ['t2', 't3'] });
     });
 });
 
@@ -169,23 +155,32 @@ describe('TuxiSkill - AI 决策统一入口', () => {
         expect(result.activate).toBe(false);
     });
 
-    it('aiShouldActivate 有目标 → 发动', () => {
+    it('aiShouldActivate 1 个目标 → 不发动（不足 2 家）', () => {
         const e = makeEngine();
         const skill = new TuxiSkill(TUXI_META, e);
         const t1 = makePlayer('t1', { handCards: [makeCard(), makeCard(), makeCard()] });
         const result = skill.aiShouldActivate(makePlayer('p1'), {}, { players: [t1] });
+        expect(result.activate).toBe(false);
+    });
+
+    it('aiShouldActivate 2 个目标 → 发动', () => {
+        const e = makeEngine();
+        const skill = new TuxiSkill(TUXI_META, e);
+        const t1 = makePlayer('t1', { handCards: [makeCard()] });
+        const t2 = makePlayer('t2', { handCards: [makeCard()] });
+        const result = skill.aiShouldActivate(makePlayer('p1'), {}, { players: [t1, t2] });
         expect(result.activate).toBe(true);
     });
 
-    it('aiSelectTarget 返回前 N 个候选', () => {
+    it('aiSelectTarget 返回手牌最多的 2 个候选', () => {
         const e = makeEngine();
         const skill = new TuxiSkill(TUXI_META, e);
-        const t1 = makePlayer('t1');
-        const t2 = makePlayer('t2');
-        const t3 = makePlayer('t3');
+        const t1 = makePlayer('t1', { handCards: [makeCard()] });
+        const t2 = makePlayer('t2', { handCards: [makeCard(), makeCard(), makeCard()] });
+        const t3 = makePlayer('t3', { handCards: [makeCard(), makeCard()] });
         const result = skill.aiSelectTarget(makePlayer('p1'), [t1, t2, t3], {}, {});
         expect(result).toHaveLength(2);
-        expect(result[0].id).toBe('t1');
+        expect(result[0].id).toBe('t2');  // 手牌最多
     });
 });
 
@@ -201,16 +196,17 @@ describe('TuxiSkill - onBeforeDraw_SkipPhase（AI 路径）', () => {
         expect(e.takeCardFromHand).not.toHaveBeenCalled();
     });
 
-    it('AI 自动决策 + 偷 1 张 + skip=true', async () => {
+    it('AI 自动决策 + 偷 2 张 + skip=true', async () => {
         const player = makePlayer('p1', { isAI: true });
         const t1 = makePlayer('t1', { handCards: [makeCard(), makeCard(), makeCard()] });
-        const e = makeEngine({ players: [player, t1] });
+        const t2 = makePlayer('t2', { handCards: [makeCard(), makeCard()] });
+        const e = makeEngine({ players: [player, t1, t2] });
         const context = { drawCount: 2, skip: false };
         const skill = new TuxiSkill(TUXI_META, e);
         await skill.onBeforeDraw_SkipPhase(context, player);
         expect(context.skip).toBe(true);
         expect(context.skipReason).toBe('tuxi');
-        expect(e.takeCardFromHand).toHaveBeenCalledWith(t1, expect.anything(), player, expect.objectContaining({ reason: 'tuxi' }));
+        expect(e.takeCardFromHand).toHaveBeenCalledTimes(2);
     });
 
     it('AI 决策返回 null 时不发动（0 个有效目标）', async () => {
@@ -276,7 +272,8 @@ describe('TuxiSkill - 与 SkillRegistry 集成', () => {
     it('端到端：dispatchTiming("beforeDraw_skipPhase") 触发 AI 完整流程', async () => {
         const player = makePlayer('p1', { isAI: true });
         const t1 = makePlayer('t1', { handCards: [makeCard(), makeCard(), makeCard()] });
-        const e = makeEngine({ players: [player, t1], skillMigration: { tuxi: true } });
+        const t2 = makePlayer('t2', { handCards: [makeCard(), makeCard()] });
+        const e = makeEngine({ players: [player, t1, t2], skillMigration: { tuxi: true } });
         e.skillRegistry.attachToPlayer(player, ['tuxi']);
 
         const context = { drawCount: 2, skip: false };

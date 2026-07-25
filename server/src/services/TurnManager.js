@@ -100,6 +100,20 @@ export class TurnManager {
             // 翻面重置（翻回正面）
             currentPlayer.flipped = false;
 
+            // 修复（2026-07-23 Bug 1b）：翻面跳过回合时也需重置该玩家的回次限制
+            //   原问题：翻面跳过整个回合时未调用 resetTurnLimits，导致 jiuUsedPlayers 等回次标记
+            //   持续保留到下一个非翻面回合。若玩家在翻面期间通过【酒诗】濒死自救用过酒，
+            //   jiuUsedPlayers 不会被清空，下次濒死时 DeathSystem 路由会因 !e.jiuUsedPlayers.get()
+            //   直接跳过酒诗，导致"正面状态下再次濒死不触发酒诗"。
+            //   修复：翻面跳过时同样重置回次限制（与正常回合 startTurn 行为一致）。
+            this.resetTurnLimits(currentPlayer);
+
+            // 修复（2026-07-24 Bug 3）：翻面跳过也是新回合开始，需重置所有玩家的 lostCardsThisTurn
+            //   与正常回合 startTurn 的 for 循环保持一致
+            for (const p of e.players) {
+                p.lostCardsThisTurn = 0;
+            }
+
             // 状态变更时点（法恩等"翻面或横置时"触发的技能）
             await e.triggerTiming('afterFlipOrChain', { affectedPlayerId: currentPlayer.id });
 
@@ -113,6 +127,11 @@ export class TurnManager {
             e.shaCount.set(p.id, 0);
             e.shanCount.set(p.id, 0);
             e.ignoreArmorInDamage.delete(p.id);
+            // 修复（2026-07-24 Bug 3）：lostCardsThisTurn 是"本回合失去过牌"的计数，
+            //   语义相对于当前回合而非玩家自身，应在回合开始时重置所有玩家
+            //   原问题：只重置当前回合玩家，其他玩家上一回合的 lostCardsThisTurn 残留，
+            //   导致绝策（李儒）在乐不思蜀下无法出牌时仍误判其他玩家"本回合失去过牌"
+            p.lostCardsThisTurn = 0;
             // 修复（2026-07-14）：天义字段迁移到 markers.tianyi，由 TianyiSkill.onTurnEndAfter 自管清理
             //   原 tianyiActive/tianyiWon/shaDisabled 裸字段清理已删除
         }
@@ -573,7 +592,8 @@ export class TurnManager {
         //   this.clearMarkers(player) 自管清理（符合技能类化设计原则），此处硬编码为冗余重复，已删除
         // 修复（2026-07-14）：定品 markers.dingpin 由 DingpinSkill.onTurnEndAfter 通过
         //   this.resetTurnState(player) 自管清理（符合技能类化设计原则），此处硬编码为冗余重复，已删除
-        player.lostCardsThisTurn = 0;
+        // 修复（2026-07-24 Bug 3）：lostCardsThisTurn 移至 startTurn 的 for 循环统一重置所有玩家
+        //   此处为单玩家回次限制重置，lostCardsThisTurn 是全玩家语义，不属于此处
         player.resetTurnState();
         player.cardsUsedThisTurn = 0;
         e.skillUsedThisTurn.delete(player.id);

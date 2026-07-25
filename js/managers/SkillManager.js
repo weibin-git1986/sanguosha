@@ -498,13 +498,15 @@ class SkillManager {
         }
         
         if (shouldReveal) {
-            // 联机模式：亮将由服务端 checkAndRevealForSkill 兜底（activateSkill 入口 / handleResponse 转化技响应兜底）
-            // 客户端不执行本地亮将（避免 revealHeroBySlot 在联机模式下因 this.deck 为 null 抛异常）
-            // 亮将状态由服务端通过 gameState 同步回客户端
             if (game.isOnlineMode) {
-                return true;
+                // 联机模式：乐观更新本地亮将状态（不触发首亮奖励/动画，由服务端兜底）
+                // player.revealHero 只更新 heroInfo.status 和 skill.hidden，不涉及 this.deck，安全
+                // 后续 handleMieji/handleFencheng 等方法中的 canUseSkill 检查需要本地状态已更新
+                // 首亮奖励、亮将动画、日志等由服务端通过 gameState 同步回客户端
+                player.revealHero(heroInfo.slot, game);
+                return player.canUseSkill(skill);
             }
-            // 单机模式：执行本地亮将（含首亮奖励摸牌）
+            // 单机模式：执行本地亮将（含首亮奖励摸牌、血量调整、动画）
             const revealed = await game.revealHeroBySlot(player.id, heroInfo.slot);
             if (revealed) {
                 // 亮将动画已在 revealHeroBySlot 内 await 完成，无需额外 delay

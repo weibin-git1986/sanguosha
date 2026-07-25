@@ -112,6 +112,9 @@ function makeEngine(opts = {}) {
         _timingHandlers: new Map(),
         registerTimingHandler(name, handler) { this._timingHandlers.set(name, handler); },
         triggerTiming: vi.fn().mockResolvedValue(undefined),
+        // 2026-07-23：AOE 技能（乱武/焚城）目标间展示延时走 e.sleep 统一入口
+        // 测试环境模拟 fastMode 行为：直接 resolve，不产生实际延时
+        sleep: vi.fn().mockResolvedValue(undefined),
         // 允许 opts 覆盖默认值（重要：测试中需要断言 vi.fn() 调用）
         ...opts  // 这一步允许 opts 覆盖上面的默认 vi.fn()（前提 opts 里有同名 key）
     };

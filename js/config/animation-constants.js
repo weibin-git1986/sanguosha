@@ -54,8 +54,12 @@ const ANIMATION_CONFIG = {
     TIP_DURATION: 2000,
     // 提示淡出 transition 时长
     TIP_FADE_OUT: 500,
+    // 游戏结束动画展示时长（文字缩放+副标题+停留），结束后显示结算页面
+    GAME_END_ANIMATION_DURATION: 2500,
     // 动画去重窗口（同一玩家同技能短时间内不重复）
-    DEDUP_WINDOW: 500,
+    // 设为 1500ms 覆盖本地乐观触发→服务端回声的网络延迟 + queueAction 串行化处理时间
+    // 同时不超过 aiActionDelay(1200ms)+动画时长，避免误过滤合法的连续技能触发
+    DEDUP_WINDOW: 1500,
     // 摸牌后延迟（让玩家看清）
     DELAY_AFTER_DRAW: 1500,
     // 行动后延迟

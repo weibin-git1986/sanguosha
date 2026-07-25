@@ -430,7 +430,16 @@ export class Player {
                     used: s.used || 0,
                     heroKey: s.heroKey,
                     slot: s.slot,
-                    hidden: s.hidden || false
+                    hidden: s.hidden || false,
+                    // 转化技字段：客户端 _buildSkillsHtml 依赖 activatable/isConvert 判断
+                    // 未亮将的转化技是否显示为"发动"按钮（联机暗将模式必须返回，否则技能不显示）
+                    activatable: s.activatable || false,
+                    isConvert: s.isConvert || false,
+                    convertTo: s.convertTo || null,
+                    convertFilter: s.convertFilter || null,
+                    convertSourceLabel: s.convertSourceLabel || null,
+                    convertRecastable: s.convertRecastable || false,
+                    revealBehavior: s.revealBehavior || 'prompt'
                 };
             }),
             isDead: this.isDead,

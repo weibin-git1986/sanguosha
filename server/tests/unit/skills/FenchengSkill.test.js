@@ -75,7 +75,10 @@ function makeEngine(opts = {}) {
         dealDamageAsync: opts.dealDamageAsync || vi.fn().mockResolvedValue(undefined),
         getPlayer: (id) => players.find(p => p.id === id),
         _timingHandlers: new Map(),
-        registerTimingHandler(name, handler) { this._timingHandlers.set(name, handler); }
+        registerTimingHandler(name, handler) { this._timingHandlers.set(name, handler); },
+        // 2026-07-23：AOE 技能目标间展示延时走 e.sleep 统一入口
+        // 测试环境模拟 fastMode 行为：直接 resolve，不产生实际延时
+        sleep: vi.fn().mockResolvedValue(undefined)
     };
     e.skillRegistry = new SkillRegistry(e);
     e.skillRegistry.bootstrap((registry) => {

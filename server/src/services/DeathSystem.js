@@ -592,6 +592,8 @@ export class DeathSystem {
         e.gameWinner = gameEndResult.winner;
         e.log(`游戏结束！${gameEndResult.reason}`, 'system', { winner: gameEndResult.winner, reason: gameEndResult.reason });
         // 增强结算数据，包含完整玩家信息
+        // 游戏结束后暴露所有武将的真实 key/name/avatar（与 getGameState isGameOver 逻辑一致）
+        // 确保结算界面能渲染所有未亮将的武将头像
         const playerResults = e.players.map(p => ({
             id: p.id,
             name: p.name,
@@ -600,7 +602,16 @@ export class DeathSystem {
             isDead: p.isDead,
             faction: p.faction,
             hero: p.hero ? { key: p.hero.key, name: p.hero.name, avatar: p.hero.avatar } : null,
-            heroes: p.heroes ? p.heroes.map(h => h && h.data ? { key: h.data.key, name: h.data.name, avatar: h.data.avatar } : null) : null,
+            heroes: p.heroes ? p.heroes.map(h => ({
+                key: h ? h.key : null,
+                name: h && h.data ? h.data.name : undefined,
+                avatar: h && h.data ? h.data.avatar : undefined,
+                hp: h && h.data ? h.data.hp : undefined,
+                faction: h && h.data ? h.data.faction : undefined,
+                gender: h && h.data ? h.data.gender : undefined,
+                status: h ? h.status : undefined,
+                slot: h ? h.slot : undefined
+            })) : null,
             isDualHeroMode: p.isDualHeroMode || false,
             stats: {
                 kills: p.killCount || 0,
@@ -741,39 +752,43 @@ export class DeathSystem {
 
     /**
      * onDeath 时点（薄分发到 SkillRegistry）
-     * - 行殇：所有存活玩家广播（除了死亡者自己）
-     * - 断肠：死亡者自己（如果有断肠技能）触发 killer 失去技能效果
+     * - 行殇：存活玩家（其他角色死亡时）
+     * - 断肠：死亡玩家自己（自己死亡时）
+     *
+     * 官方规则对齐（2026-07-25 Bug 5）：
+     *   当一名角色死亡时，若有多名角色的技能在同一时机（"死亡时"）触发，
+     *   从当前正进行回合的角色开始，按逆时针方向（座位次序）依次决定是否发动/触发技能。
+     *
+     * 修复（2026-07-25 Bug 5）：原实现先遍历其他存活玩家（行殇），再单独触发死亡玩家（断肠），
+     *   无论座位次序如何，断肠总是最后触发，违反官方规则。
+     *   根因分析：
+     *     (a) 非架构造成——dispatchTiming 统一入口设计正确
+     *     (b) 非辅助函数造成——getCounterClockwiseTargets 工具方法设计合理
+     *     (c) 影响范围：仅 dispatchOnDeath 的遍历顺序，不影响技能类自身的触发条件判断
+     *   修复：从当前回合角色开始按座位次序遍历，死亡玩家（断肠）和存活玩家（行殇）
+     *         统一参与座次排序；移除 allCardsToDiscard.length === 0 的 break
+     *         （断肠不依赖 allCardsToDiscard，不应因行殇拿完牌而跳过后续座次的 onDeath 触发）
      *
      * 修复（2026-07-13）：移除硬编码技能名守卫（原 hasSkill('行殇')/hasSkill('断肠')），
      *   改为无条件 dispatch。dispatchTiming 内部会自动跳过无订阅者。
-     *   行殇的"拿牌后清空 allCardsToDiscard"逻辑保留（通过检查数组是否被清空）。
      */
     async dispatchOnDeath(context) {
         const e = this.engine;
-        const { player, allCardsToDiscard } = context;
+        const { player } = context;
         if (!player) return;
+        if (!e.skillRegistry) return;
 
-        // 第 23 批（2026-06-13）：完全走 SkillRegistry（移除 skillMigration 守卫 + 旧实现）
-        // 修复（2026-07-13）：移除 hasSkill('行殇') 硬编码守卫，改为无条件 dispatch。
-        //   原代码只对 hasSkill('行殇') 的玩家 dispatch，违反规则 #1（不硬编码技能名），
-        //   且阻断未来其他订阅 onDeath 时点的技能（如挥泪等）。
-        //   dispatchTiming 内部会自动跳过无 onDeath 方法/未订阅的技能实例。
-        if (e.skillRegistry) {
-            for (const p of e.players) {
-                if (p.isDead || p.id === player.id) continue;
-                await e.skillRegistry.dispatchTiming('onDeath', context, p);
-                // 行殇已拿走所有牌，清空 allCardsToDiscard（避免后续弃牌堆重复处理）
-                if (Array.isArray(allCardsToDiscard) && allCardsToDiscard.length === 0) break;
-            }
-        }
+        // 从当前正进行回合的角色开始，按逆时针方向（座位次序）依次 dispatch
+        const currentPlayer = e.getCurrentPlayer();
+        const startIndex = currentPlayer ? e.players.indexOf(currentPlayer) : 0;
 
-        // 第 23 批（2026-06-13）：完全走 SkillRegistry（移除 skillMigration 守卫 + 旧实现）
-        // 修复（2026-07-13）：移除 hasSkill('断肠') 硬编码守卫，改为无条件 dispatch。
-        //   断肠(DuanchangSkill.onDeath) 路由到 dispatchTiming('onDeath', context, player)
-        //   dispatchTiming 内部会自动跳过无订阅者。
-        const { killer } = context;
-        if (e.skillRegistry && killer && killer !== player && !killer.isDead) {
-            await e.skillRegistry.dispatchTiming('onDeath', context, player);
+        for (let i = 0; i < e.players.length; i++) {
+            const idx = (startIndex + i) % e.players.length;
+            const p = e.players[idx];
+            // 包含：当前死亡玩家（断肠触发） + 存活玩家（行殇等触发）
+            // 跳过：其他已死亡玩家（非当前死亡者，其技能不触发）
+            if (p.id !== player.id && p.isDead) continue;
+            await e.skillRegistry.dispatchTiming('onDeath', context, p);
         }
     }
 }

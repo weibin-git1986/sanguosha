@@ -8105,6 +8105,14 @@ class Game {
             dialog.style.display = 'none';
         }
 
+        // 重置 confirm/cancel 按钮显隐状态（清理脏状态）
+        // showCardSelectDialog（点击即确认模式）会隐藏 confirm 按钮，
+        // 关闭时若不重置，后续复用同一对话框的场景（观星/多卡选择/花色选择）将丢失"确定"按钮
+        const confirmBtn = document.getElementById('card-select-confirm');
+        const cancelBtn = document.getElementById('card-select-cancel');
+        if (confirmBtn) confirmBtn.style.display = '';
+        if (cancelBtn) cancelBtn.style.display = '';
+
         this.cardSelectCallback = null;
         this.cardSelectSelectedCard = null;
         this.multiCardSelectCallback = null;
@@ -9443,7 +9451,12 @@ class Game {
                 'melee': '混战'
             };
             const modeLabel = this.isOnlineMode ? '联机' : '';
-            modeEl.textContent = modeLabel + (modeNames[this.gameMode] || this.gameMode || '自由');
+            const baseMode = modeNames[this.gameMode] || this.gameMode || '自由';
+            // 双将/暗将模式后缀（复用 GameUI 中已有的判定逻辑）
+            const dualSuffix = this.isDualHeroMode
+                ? (this.dualHeroSubMode === 'an' ? '·暗双将' : '·双武将')
+                : '';
+            modeEl.textContent = modeLabel + baseMode + dualSuffix;
         }
 
         const turnEl = document.getElementById('info-turn');
@@ -9498,6 +9511,8 @@ class Game {
                 let traitorCount = 0;
 
                 this.players.forEach(player => {
+                    // 修复（2026-07-24 Bug 2）：身份统计只显示存活玩家
+                    if (player.isDead) return;
                     switch (player.role) {
                         case 'lord': lordCount++; break;
                         case 'loyalist': loyalistCount++; break;
@@ -12099,29 +12114,8 @@ class Game {
         }
 
         // 2.1 收集未亮将的转化技信息（revealableConverts）
-        // 这些技能按钮需显示为高亮可点击，点击后触发亮将询问
-        // 亮将成功后重新收集转化牌并更新 convertGroups
-        // 数据源：window.SKILL_CONVERT_MAP[responseType] 中玩家拥有但 hidden 的转化技
-        const revealableConverts = {};
-        if (player.isDualHeroMode && typeof window !== 'undefined' && window.SKILL_CONVERT_MAP) {
-            const rules = window.SKILL_CONVERT_MAP[responseType] || [];
-            for (const rule of rules) {
-                if (rule.combine) continue;  // 合牌技能单独处理
-                // 玩家拥有该技能但未亮将
-                const skill = player.skills.find(s =>
-                    (s.id === rule.skillId || s.name === rule.skillId) && s.hidden === true
-                );
-                if (!skill) continue;
-                // 检查 restrict（如急救 isNotMyTurn）
-                if (rule.restrict === 'isNotMyTurn' && !context.isNotMyTurn) continue;
-                // 记录转化规则，供 UI 渲染和亮将询问使用
-                revealableConverts[rule.skillId] = {
-                    convertTo: this._convertFromKey(rule, responseType),
-                    skillName: rule.name || skill.name,
-                    rule
-                };
-            }
-        }
+        // 复用公共辅助函数 _collectRevealableConverts，与 GameResponseDialog.show() 共享同一逻辑
+        const revealableConverts = this._collectRevealableConverts(responseType, player, context);
 
         // 3. 返回 Promise，与 askForHandSelect 风格一致
         return new Promise((resolve) => {
@@ -12265,6 +12259,41 @@ class Game {
         // responseType 即为转化目标（sha/shan/tao）
         // 规则中的 from 描述源牌，responseType 描述目标牌
         return responseType;
+    }
+
+    /**
+     * 收集未亮将的转化技信息（revealableConverts）
+     * 公共辅助函数：供 askForResponseHandSelect 和 GameResponseDialog.show() 共享
+     * 数据源：window.SKILL_CONVERT_MAP[responseType] 中玩家拥有但 hidden 的转化技
+     *
+     * @param {string} responseType - 'sha'|'shan'|'tao'|'wuxie'
+     * @param {Object} player - 玩家对象（需有 isDualHeroMode/skills 字段）
+     * @param {Object} context - 上下文（含 isNotMyTurn 等 restrict 检查字段）
+     * @returns {Object} revealableConverts 映射表 { [skillId]: { convertTo, skillName, rule } }
+     */
+    _collectRevealableConverts(responseType, player, context = {}) {
+        const revealableConverts = {};
+        if (!player || !player.isDualHeroMode) return revealableConverts;
+        if (typeof window === 'undefined' || !window.SKILL_CONVERT_MAP) return revealableConverts;
+
+        const rules = window.SKILL_CONVERT_MAP[responseType] || [];
+        for (const rule of rules) {
+            if (rule.combine) continue;  // 合牌技能单独处理
+            // 玩家拥有该技能但未亮将
+            const skill = player.skills.find(s =>
+                (s.id === rule.skillId || s.name === rule.skillId) && s.hidden === true
+            );
+            if (!skill) continue;
+            // 检查 restrict（如急救 isNotMyTurn）
+            if (rule.restrict === 'isNotMyTurn' && !context.isNotMyTurn) continue;
+            // 记录转化规则，供 UI 渲染和亮将询问使用
+            revealableConverts[rule.skillId] = {
+                convertTo: this._convertFromKey(rule, responseType),
+                skillName: rule.name || skill.name,
+                rule
+            };
+        }
+        return revealableConverts;
     }
 
     /**
@@ -13160,22 +13189,24 @@ class Game {
     
     handleRemoteCardPlayed(data) {
         console.log('[Game] Remote card played:', data);
-        const { playerId, card, targets, gameState, useAs, convertedBy, effectiveCardName, reason } = data;
-        
+        const { playerId, card, targets, gameState, useAs, convertedBy, effectiveCardName, reason, actionType } = data;
+
         const player = this.players.find(p => p && p.id === playerId);
         if (!player) return;
-        
+
         const effectiveKey = useAs || card?.key;
         const cardName = effectiveCardName || card?.name || '未知';
         const isEquip = card?.type === 'equip' && !useAs;
         const isTrick = !useAs && (card?.type === 'trick' || ['guohe', 'shunshou', 'juedou', 'wuzhong', 'huogong', 'jiedao', 'tiesuo', 'nanman', 'wanjian', 'taoyuan', 'wugu'].includes(effectiveKey)) && !isEquip;
         const targetIds = targets || [];
         const targetPlayers = isEquip ? [] : targetIds.map(tid => this.players.find(p => p && p.id === tid)).filter(p => p);
-        
+
         const isResponsePlay = reason === 'play';
-        
+        // 重铸不视为使用或打出该牌，跳过原卡牌语音和使用动画
+        const isRecast = actionType === 'recast';
+
         if (playerId !== this.localPlayerId) {
-            if (!isResponsePlay && card && typeof soundManager !== 'undefined') {
+            if (!isResponsePlay && !isRecast && card && typeof soundManager !== 'undefined') {
                 if (effectiveKey === 'sha') {
                     soundManager.playSha();
                 } else if (effectiveKey === 'shan') {
@@ -13195,8 +13226,8 @@ class Game {
                     soundManager.playCardVoice(effectiveKey);
                 }
             }
-            
-            if (!isResponsePlay) {
+
+            if (!isResponsePlay && !isRecast) {
                 const playerEl = this.getPlayerElement(player);
                 if (playerEl && card) {
                     let animCard = card;

@@ -121,7 +121,12 @@ export class ShaUseSystem {
             //   原实现仅 additionalData.element || 'normal'，导致绕过 executeCardEffect 直接调
             //   executeSha 的路径（乱武 LuanwuSkill / 借刀杀人 ImmediateTrickSystem）丢失火杀/雷杀类型
             damageElement: additionalData.element || shaCard?.element || 'normal',
-            ignoreArmor: false,
+            // 修复（2026-07-25）：天义无视防具未生效
+            //   原实现硬编码 false，未读取 additionalData.ignoreArmor，导致天义/贯石斧等
+            //   通过 getMultiTargetConfig → useCard → additionalData.ignoreArmor 传递的
+            //   无视防具效果在正常命中路径（行304）完全失效
+            //   修复：从 additionalData.ignoreArmor 读取，与 ignoreDistance 同源
+            ignoreArmor: additionalData.ignoreArmor || false,
             unblockable: false,
             autoDodged: false
         };
@@ -176,7 +181,9 @@ export class ShaUseSystem {
                 await e.triggerTiming('beforeShaHit', beforeHitCtx);
                 if (!beforeHitCtx.skipDamage) {
                     damage = beforeHitCtx.damage;
-                    const hasIgnoreArmor = beforeShaCtx.ignoreArmor || (afterShaCtx.forceHit && additionalData.ignoreArmor);
+                    // 修复（2026-07-25）：beforeShaCtx.ignoreArmor 已在入口读取 additionalData.ignoreArmor
+                    //   原兜底 (afterShaCtx.forceHit && additionalData.ignoreArmor) 已冗余，简化为统一来源
+                    const hasIgnoreArmor = beforeShaCtx.ignoreArmor;
                     if (hasIgnoreArmor) e.ignoreArmorInDamage.add(attacker.id);
                     try {
                         await e.dealDamageAsync(target, attacker, damage, damageElement, false, shaCard);

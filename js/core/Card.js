@@ -38,19 +38,18 @@ class Card {
         // 如果已经是 Card 实例，无需补丁
         if (cardObj instanceof Card) return cardObj;
 
-        // 确保 suit 是对象格式 { name, color }
+        // 确保 suit 是对象格式 { name, color, class }
+        // 复用 SUITS 常量引用，确保 c.suit === SUITS.SPADE 引用比较成功（联机模式下关键）
         if (cardObj.suit && typeof cardObj.suit === 'string') {
             const suitLower = cardObj.suit.toLowerCase();
-            const suitMap = {
-                spade:   { name: '♠', color: 'black' },
-                heart:   { name: '♥', color: 'red' },
-                club:    { name: '♣', color: 'black' },
-                diamond: { name: '♦', color: 'red' }
-            };
-            cardObj.suit = suitMap[suitLower] || {
-                name: cardObj.suit,
-                color: (suitLower === 'heart' || suitLower === 'diamond') ? 'red' : 'black'
-            };
+            if (typeof SUITS !== 'undefined' && SUITS[suitLower.toUpperCase()]) {
+                cardObj.suit = SUITS[suitLower.toUpperCase()];
+            } else {
+                cardObj.suit = {
+                    name: cardObj.suit,
+                    color: (suitLower === 'heart' || suitLower === 'diamond') ? 'red' : 'black'
+                };
+            }
         }
 
         if (typeof cardObj.isBlack !== 'function') {

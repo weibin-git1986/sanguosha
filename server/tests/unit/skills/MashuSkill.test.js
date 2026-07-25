@@ -10,12 +10,16 @@
  * 3. 不需时点监听（triggers=[]）
  * 4. 与 SkillRegistry 集成（getDistanceModifier 聚合查询）
  * 5. 端到端：模拟 GameEngine.handleTimingModifyDistance 完整流程
+ * 6. 亮将逻辑（2026-07-24 修复）
+ *    - shouldRevealForCardUse 返回 false（取消用牌前自动询问）
+ *    - canRevealManually 返回 true（改为玩家主动亮将）
+ *    - manualReveal 元数据标记
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
 import { MashuSkill, MASHU_META } from '../../../src/skills/skills/MashuSkill.js';
 import { SkillRegistry } from '../../../src/skills/SkillRegistry.js';
-import { SKILL_SOURCES, SKILL_BEHAVIORS } from '../../../src/skills/BaseSkill.js';
+import { BaseSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../../../src/skills/BaseSkill.js';
 
 // ==================== 测试辅助 ====================
 function makePlayer(id, opts = {}) {
@@ -57,8 +61,9 @@ describe('MashuSkill - 构造与元数据', () => {
         expect(MASHU_META.source).toBe(SKILL_SOURCES.HERO);
         expect(MASHU_META.type).toBe('locked');
         expect(MASHU_META.triggers).toEqual([]);  // 不监听时点
-        // 2026-07-16 修正：马术改为主动亮将（shouldRevealForCardUse）
         expect(MASHU_META.revealBehavior).toBe('prompt');
+        // 2026-07-24 修正：马术改为主动亮将（manualReveal: true）
+        expect(MASHU_META.manualReveal).toBe(true);
         expect(MASHU_META.description).toBe('锁定技，你计算与其他角色的距离-1。');
     });
 
@@ -67,6 +72,41 @@ describe('MashuSkill - 构造与元数据', () => {
         const skill = new MashuSkill(MASHU_META, e);
         expect(skill.id).toBe('mashu');
         expect(skill.triggers).toEqual([]);
+    });
+});
+
+// ==================== 6. 亮将逻辑（2026-07-24 修复） ====================
+describe('MashuSkill - 亮将逻辑（2026-07-24 修复）', () => {
+    let e, skill;
+    beforeEach(() => {
+        e = makeEngine();
+        skill = new MashuSkill(MASHU_META, e);
+    });
+
+    it('shouldRevealForCardUse 应返回 false（取消用牌前自动询问）', () => {
+        // 原逻辑：对距离限制卡牌（杀/顺手牵羊/兵粮寸断）返回 true
+        // 问题：对距离1的目标出杀也会触发亮将询问，不合理
+        // 修复：改为返回 false，由玩家主动点击马术按钮亮将
+        expect(skill.shouldRevealForCardUse({ key: 'sha' }, 'sha')).toBe(false);
+        expect(skill.shouldRevealForCardUse({ key: 'shunshou' }, 'shunshou')).toBe(false);
+        expect(skill.shouldRevealForCardUse({ key: 'bingliang' }, 'bingliang')).toBe(false);
+        expect(skill.shouldRevealForCardUse({ key: 'guohe' }, 'guohe')).toBe(false);
+    });
+
+    it('canRevealManually 应返回 true（支持玩家主动亮将）', () => {
+        // 2026-07-24 新增：马术可由玩家在出牌阶段主动点击亮将
+        // 亮将后距离修正自然生效（getDistanceModifier 的 isHidden 守卫放行）
+        expect(skill.canRevealManually()).toBe(true);
+    });
+
+    it('manualReveal 元数据应正确同步到技能实例', () => {
+        expect(skill.manualReveal).toBe(true);
+    });
+
+    it('BaseSkill 默认 canRevealManually 应返回 false', () => {
+        // 验证 BaseSkill 默认行为：普通锁定技不显示主动亮将按钮
+        const defaultSkill = new BaseSkill({ id: 'test_skill' }, e);
+        expect(defaultSkill.canRevealManually()).toBe(false);
     });
 });
 

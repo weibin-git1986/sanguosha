@@ -79,7 +79,10 @@ export class CixiongSkill extends EquipmentSkill {
         if (player.gender === target.gender) return;
 
         const e = this.engine;
-        e.log(`${e.getPlayerLogName(player)} 装备【雌雄双股剑】，触发效果！`, 'skill');
+        // Bug 13（2026-07-25）：完善触发日志，补充目标信息
+        e.log(`${e.getPlayerLogName(player)} 装备【雌雄双股剑】，对${e.getPlayerLogName(target)}触发效果`, 'skill', {
+            playerId: player.id, targetId: target.id, skillId: 'cixiong'
+        });
 
         const targetHandCards = target.handCards || [];
 
@@ -123,16 +126,26 @@ export class CixiongSkill extends EquipmentSkill {
             let discardCard = pickResp.cardId ? targetHandCards.find(c => c.id === pickResp.cardId) : null;
             if (!discardCard) discardCard = targetHandCards[0];
 
+            // Bug 13（2026-07-25）：补齐选择日志（因果顺序：先选择后弃置）
+            e.log(`${e.getPlayerLogName(target)} 选择弃置一张手牌`, 'card', {
+                playerId: target.id, skillId: 'cixiong', choice: 'discard'
+            });
+
             if (discardCard) {
-                e.log(`${e.getPlayerLogName(target)} 弃置了${Utils.formatCard(discardCard)}`, 'card');
+                e.log(`${e.getPlayerLogName(target)} 弃置了${Utils.formatCard(discardCard)}`, 'card', {
+                    playerId: target.id, cardId: discardCard.id
+                });
                 await e.discardCard(target, discardCard, { reason: 'cixiong', silentLog: true });
             }
         } else {
-            // 让攻击者摸一张牌（走 drawCardsAsync 统一入口，触发完整 6 个时点）
-            const handBefore = player.handCards.length;
+            // Bug 13（2026-07-25）：修正日志顺序（先选择后摸牌），让因果顺序合理
+            //   原实现先 drawCardsAsync 后输出选择日志，导致"摸牌日志"出现在"选择日志"之前，因果倒置
+            //   新实现：先输出选择日志，再走 drawCardsAsync（摸牌日志由 CardFlowSystem.executeDraw 内部输出）
+            e.log(`${e.getPlayerLogName(target)} 选择让${e.getPlayerLogName(player)}摸一张牌`, 'card', {
+                playerId: target.id, skillId: 'cixiong', choice: 'draw'
+            });
+            // 走 drawCardsAsync 统一入口（触发完整 6 个时点，并由内部输出摸牌日志含具体牌信息）
             await e.drawCardsAsync(player, 1, { reason: 'cixiong' });
-            const handAfter = player.handCards.length;
-            e.log(`${e.getPlayerLogName(target)} 选择让${e.getPlayerLogName(player)}摸一张牌（${handBefore} → ${handAfter}）`, 'card');
         }
     }
 }

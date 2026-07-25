@@ -12,6 +12,12 @@
  * - 锁定技永远发动（aiShouldActivate 默认返回 true）
  * - 不需持久化状态
  *
+ * 亮将逻辑（2026-07-24 修复）：
+ * - 取消 shouldRevealForCardUse（原逻辑对距离1的目标出杀也会询问亮将，不合理）
+ * - 改为 canRevealManually 返回 true：玩家可在出牌阶段主动点击马术按钮亮将
+ * - 亮将后距离修正自然生效（getDistanceModifier 的 isHidden 守卫放行）
+ * - 官方规则对齐：马术是锁定技，亮将时机由玩家自主决定
+ *
  * 旧实现位置（保留作为兜底，本类通过 skillMigration.mashu 开关切换）：
  * - GameEngine.handleTimingModifyDistance (GameEngine.js:4824-4832)
  * - SkillExecutor.executeMashu (SkillExecutor.js:521-530, 已死代码)
@@ -21,7 +27,7 @@
  * - 元数据已统一为 LOCKED 类型
  */
 
-import { LockedSkill, SKILL_SOURCES, SKILL_BEHAVIORS, DISTANCE_LIMITED_CARDS } from '../BaseSkill.js';
+import { LockedSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
 
 export class MashuSkill extends LockedSkill {
     constructor(meta, engine) {
@@ -49,16 +55,17 @@ export class MashuSkill extends LockedSkill {
     }
 
     /**
-     * 声明马术在使用有距离限制的卡牌时需要询问亮将
-     * 有距离限制的卡牌：杀（含属性杀）/顺手牵羊/兵粮寸断
-     * 过河拆桥无距离限制，不需要亮将马术
+     * 声明马术可由玩家在出牌阶段主动亮将
      *
-     * @param {Object} card - 卡牌对象
-     * @param {string} cardKey - 卡牌 key（可能是 useAs 转化后的）
-     * @returns {boolean}
+     * 2026-07-24 修复：取消原 shouldRevealForCardUse 逻辑（用牌前自动询问），
+     * 改为玩家主动点击马术按钮亮将。
+     * 原因：原逻辑对距离1的目标出杀也会触发亮将询问，体验差且不符合官方规则。
+     * 亮将后距离修正自然生效（getDistanceModifier 的 isHidden 守卫放行）。
+     *
+     * @returns {boolean} true 表示可主动亮将
      */
-    shouldRevealForCardUse(card, cardKey) {
-        return DISTANCE_LIMITED_CARDS.includes(cardKey);
+    canRevealManually() {
+        return true;
     }
 }
 
@@ -74,6 +81,7 @@ export const MASHU_META = {
     behavior: SKILL_BEHAVIORS.PASSIVE,
     targetType: 'SELF',
     triggers: [],  // 不监听时点，用 getDistanceModifier 统一查询接口
-    revealBehavior: 'prompt',  // 主动亮将：使用有距离限制的卡牌时由 askRevealHiddenSkillsForCardUse 询问
+    revealBehavior: 'prompt',
+    manualReveal: true,  // 2026-07-24: 玩家可在出牌阶段主动亮将
     description: '锁定技，你计算与其他角色的距离-1。'
 };

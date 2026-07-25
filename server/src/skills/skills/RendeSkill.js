@@ -221,10 +221,28 @@ export class RendeSkill extends ActiveSkill {
     }
 
     /**
-     * AI 选择卡牌（默认前 2 张手牌）
+     * AI 选择卡牌
+     * 策略（2026-07-24 用户指示）：不要每次都把所有手牌都给光
+     *   - 给 2 张触发回血效果（累计 ≥ 2 回 1 血）
+     *   - 但保留至少 1 张手牌防御（手牌 2 张时只给 1 张）
+     *   - 按卡牌类型排序，优先给价值低的牌（trick/equip > basic），保留杀/闪等防御牌
      */
     aiSelectCard(player, candidates, context, gameState) {
-        return player.handCards.slice(0, 2);
+        const handCards = player.handCards || [];
+        if (handCards.length === 0) return [];
+
+        // 给牌数量：给 2 张触发回血，但保留至少 1 张手牌防御
+        const giveCount = Math.min(2, Math.max(0, handCards.length - 1));
+        if (giveCount === 0) return [];
+
+        // 按卡牌类型排序，优先给价值低的牌（trick/equip 优先给，保留 basic 杀/闪）
+        const typeOrder = { trick: 0, equip: 1, basic: 2 };
+        const sorted = [...handCards].sort((a, b) => {
+            const orderA = typeOrder[a.type] ?? 1;
+            const orderB = typeOrder[b.type] ?? 1;
+            return orderA - orderB;
+        });
+        return sorted.slice(0, giveCount);
     }
 
     /**

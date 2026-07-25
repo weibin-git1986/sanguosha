@@ -75,7 +75,9 @@ function buildServerHeroes() {
                     convertTo: skillData.convertTo || null,
                     convertFilter: skillData.convertFilter || null,
                     convertSourceLabel: skillData.convertSourceLabel || null,
-                    convertRecastable: skillData.convertRecastable || false
+                    convertRecastable: skillData.convertRecastable || false,
+                    // 2026-07-24 新增：锁定技可主动亮将标记（如马术）
+                    manualReveal: skillData.manualReveal || false
                 };
             }).filter(s => s !== null)
         };

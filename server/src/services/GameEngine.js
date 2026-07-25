@@ -1,5 +1,5 @@
 import { Player } from '../models/Player.js';
-import { Deck, Card } from '../models/Deck.js';
+import { Deck, Card, CARD_TEMPLATES } from '../models/Deck.js';
 import { HERO_DATABASE } from '../config/heroes.js';
 import { EventEmitter } from 'events';
 // 第 28 批 P3.8（2026-06-14）：删除 SkillExecutor.js，SkillEffectHandler 已迁到 SkillRegistry
@@ -20,6 +20,7 @@ import { CardQueryService } from './CardQueryService.js';
 import { TrickSystem } from './TrickSystem.js';
 import { FlipStateSystem } from './FlipStateSystem.js';
 import { ChainStateSystem } from './ChainStateSystem.js';
+import { HeroStateSystem } from './HeroStateSystem.js';
 // 第 35 批 P34+P35 合并（2026-06-15）：死亡系统（濒死救援 + 死亡清理合并为单一类）
 import { DeathSystem } from './DeathSystem.js';
 import { SkillRegistry } from '../skills/SkillRegistry.js';
@@ -240,6 +241,13 @@ export class GameEngine extends EventEmitter {
         // - 触发源：executeTiesuo（铁索连环）、NiepanSkill（涅盘重置）、DamageSystem（传导重置）
         // - **不**经本系统：玩家死亡清理横置（按用户规则：死亡不触发"解除横置"时点）
         this.chainStateSystem = new ChainStateSystem(this);
+        // Bug 12（2026-07-25）：新建武将状态系统（复原武将牌公共接口）
+        // - 用户决策：武将重置是规则上的操作，需抽象到合适的系统中
+        // - 提供 resetHeroCardAsync 公共接口，复合 FlipStateSystem + ChainStateSystem
+        // - 当前调用方：NiepanSkill（涅槃）步骤 b "复原武将牌"
+        // - 未来扩展：可能用于其他觉醒技/限定技的武将牌复原场景
+        // - 时点设计：未来添加 beforeResetHeroCard/afterResetHeroCard（当前不实现）
+        this.heroStateSystem = new HeroStateSystem(this);
         // 第 32 批 P33a（2026-06-15）：卡牌查询服务（getTargetCards/removeCardFromTarget）
         // - 跨系统复用的卡牌查询/操作工具
         // - 供 TrickSystem（过河拆桥/顺手牵羊）、未来 CardQuery 统一入口使用
@@ -1257,8 +1265,15 @@ export class GameEngine extends EventEmitter {
         //   主路径 _collectCardCandidates 已通过 _getValidCardTargets 检查此条件，
         //   此修复使 executeAntiWasteStrategy 路径也走同一检查（统一入口）。
         //   AOE 卡牌目标为所有玩家，不在此检查范围内（使用者自身被过滤不影响其他目标）。
+        // 修复（2026-07-24 BUG-006）：转化技场景用转化后卡牌（effectiveKey）的属性判断，
+        //   而非源牌属性。原实现用 card.needTarget/card.type 判断，当国色将♦闪（needTarget:false）
+        //   当乐不思蜀（needTarget:true）使用时，错误地把转化技当作"目标为自己"触发自身锁定技检查。
+        //   修复后：优先查 CARD_TEMPLATES[effectiveKey] 的属性，无匹配时回退源牌属性。
         if (!isVirtualCard) {
-            const isSelfTargeted = (card.needTarget === false || card.type === 'equip');
+            const effectiveTemplate = CARD_TEMPLATES[effectiveKey];
+            const isSelfTargeted = effectiveTemplate
+                ? (effectiveTemplate.needTarget === false || effectiveTemplate.type === 'equip')
+                : (card.needTarget === false || card.type === 'equip');
             const isAoeCard = entry?.isAoe === true;
             if (isSelfTargeted && !isAoeCard) {
                 const registry = this.skillRegistry;
@@ -1761,6 +1776,20 @@ export class GameEngine extends EventEmitter {
                 useAs: useAs,
                 targets: targets.map(t => t.id)
             });
+
+            // 修复（2026-07-25 Bug 3）：龙胆/武圣等转化技转换后 card.key/card.name 未更新
+            //   原问题：仅更新局部变量 cardKey，card.key/name 保持原值（如龙胆闪→杀时 card.key 仍为 'shan'），
+            //   导致下游 DamageSystem.dealDamageAsync 日志/emit 元数据 cardKey/cardName 显示原始牌名
+            //   （如"受到来自XX的1点伤害（来自闪）"而非"（来自杀）"）
+            //   根因分析：
+            //     (a) 非架构造成——转化分支已正确传递 cardKey 局部变量给 executeCardEffect
+            //     (b) 非辅助函数造成——Utils.formatCardSimple 通用读取 card.name 是合理设计
+            //     (c) 影响范围：仅转化技场景（龙胆/武圣/朱雀羽扇）的下游伤害日志/emit 元数据
+            //   修复：在 convertedCards（line 1749 已记录原始 key/name）+ 转化日志 + skill_activated emit
+            //         （originalCardKey 已读取原值）之后，同步更新 card.key/name 为转换后的值
+            //         原始信息已保存在 card.convertedCards 中，下游可通过 isConvertedCard + convertedCards 追溯
+            card.key = useAs;
+            card.name = effectiveCardName;
         }
 
         const beforeUseCardCtx = { player, card, targets, useAs, convertedBy, cardKey };
@@ -2633,12 +2662,32 @@ export class GameEngine extends EventEmitter {
             }
         }
 
+        // 修复（2026-07-25 Bug #7）：记录亮将前后 maxHp/hp 变化，完善 maxHp 减小时的语义日志
+        //   原实现仅输出"亮出主将：XXX"，当亮将导致 maxHp 减小且 hp 被截断时无任何日志
+        const oldMaxHp = player.maxHp;
+        const oldHp = player.hp;
+
         player.revealHero(slot);
 
         const heroName = heroInfo.data?.name || heroInfo.key;
         const slotLabel = slot === 'primary' ? '主将' : '副将';
         const logName = this.getPlayerLogName(player);
         this.log(`${logName} 亮出${slotLabel}：${heroName}`, 'skill', { playerId: player.id, heroKey: heroInfo.key, slot, reason });
+
+        // 亮将导致 maxHp/hp 变化时补充日志（用户确认亮将回血是架构设计，此处仅完善语义日志）
+        if (player.maxHp !== oldMaxHp || player.hp !== oldHp) {
+            const hpChange = player.hp - oldHp;
+            const maxHpChange = player.maxHp - oldMaxHp;
+            let changeDesc;
+            if (hpChange > 0) {
+                changeDesc = `体力上限${oldMaxHp}→${player.maxHp}（+${maxHpChange}），体力${oldHp}→${player.hp}（+${hpChange}）`;
+            } else if (hpChange < 0) {
+                changeDesc = `体力上限${oldMaxHp}→${player.maxHp}（${maxHpChange}），体力${oldHp}→${player.hp}（${hpChange}，已截断至新上限）`;
+            } else {
+                changeDesc = `体力上限${oldMaxHp}→${player.maxHp}（${maxHpChange >= 0 ? '+' : ''}${maxHpChange}），体力${player.hp}（不变）`;
+            }
+            this.log(`${logName} 亮将后${changeDesc}`, 'system', { playerId: player.id, oldMaxHp, newMaxHp: player.maxHp, oldHp, newHp: player.hp });
+        }
 
         this.emit('hero_revealed', {
             playerId: player.id,
@@ -4048,6 +4097,29 @@ export class GameEngine extends EventEmitter {
 
         const targets = (targetIds || []).map(tid => this.getPlayer(tid)).filter(p => p);
 
+        // 2026-07-24 新增：可主动亮将的锁定技（如马术）仅亮将，不触发 onActivateSkill 时点
+        // 设计原则：
+        //   - 不硬编码技能名：通过 SkillRegistry 查询技能实例的 canRevealManually() 钩子判定
+        //   - 复用基础设施：走 checkAndRevealForSkill 统一亮将入口
+        //   - 责权明确：本入口只管"亮将"，技能效果由各自钩子（getDistanceModifier 等）生效
+        //   - 入口统一：客户端 activateSkill 调用统一走此入口，不绕过
+        const manualRevealSkill = this.skillRegistry?.getPlayerSkill(player, skillId);
+        if (manualRevealSkill && typeof manualRevealSkill.canRevealManually === 'function'
+            && manualRevealSkill.canRevealManually()) {
+            // 仅亮将，不执行任何效果
+            this.checkAndRevealForSkill(player, skillId, 'manual_reveal');
+            this.log(`${this.getPlayerLogName(player)} 主动亮将【${this._getSkillDisplayName(skillId)}】`, 'skill', {
+                playerId, skillId, reason: 'manual_reveal'
+            });
+            this.emit('skill_activated', {
+                playerId,
+                skillId,
+                targetIds: [],
+                additionalData: { manualReveal: true }
+            });
+            return { success: true, message: `${skillId} 已亮将`, manualReveal: true };
+        }
+
         // 第 24 批 P1+P2 合并（2026-06-13）：zhangba 已迁移到 ZhangbaSkill 类
         // 走统一的 onActivateSkill 时点 + dispatchTiming，不再走 skillExecutor.executeSkill 旧路径
         const activateCtx = {
@@ -4061,10 +4133,12 @@ export class GameEngine extends EventEmitter {
         // 新流程下客户端先收集参数再广播，亮将应在服务端收到广播时立即执行，而非技能类内部
         this.checkAndRevealForSkill(player, skillId);
 
-        // testMode：技能执行前输出预选目标（修复 Bug 5：原日志在 await 之后输出，导致伤害/死亡日志混入）
+        // testMode：技能执行前输出预选目标（Bug 14 2026-07-25 日志完善）
+        //   原日志在 await 之后输出，导致伤害/死亡日志混入；提前到 triggerTiming 之前保证顺序
+        //   去除 [测试] 前缀（testMode 本身已是测试输出，前缀冗余污染日志）
         if (this.testMode && targets.length > 0) {
             const targetDistInfo = this._formatTargetsWithDistance(player, targets);
-            this.log(`[测试] ${this.getPlayerLogName(player)} 发动【${this._getSkillDisplayName(skillId)}】预选目标：${targetDistInfo}`, 'skill', {
+            this.log(`${this.getPlayerLogName(player)} 发动【${this._getSkillDisplayName(skillId)}】预选目标：${targetDistInfo}`, 'skill', {
                 playerId, skillId, targetIds: targets.map(t => t.id)
             });
         }
@@ -4104,13 +4178,15 @@ export class GameEngine extends EventEmitter {
             result
         });
 
-        // testMode：技能结算后输出实际目标（修复 Bug 6：技能内部可能重选目标，预选目标与实际不一致）
-        // 仅当技能通过 ctx.result.targetId 回传了实际目标，且与预选不同时输出
+        // testMode：技能结算后输出实际目标（Bug 14 2026-07-25 日志完善）
+        //   技能内部可能重选目标，预选目标与实际不一致时输出差值
+        //   仅当技能通过 ctx.result.targetId 回传了实际目标，且与预选不同时输出
+        //   去除 [测试] 前缀（testMode 本身已是测试输出，前缀冗余污染日志）
         if (this.testMode && result?.targetId) {
             const actualTarget = this.getPlayer(result.targetId);
             if (actualTarget && !targets.find(t => t.id === actualTarget.id)) {
                 const actualDistInfo = this._formatTargetsWithDistance(player, [actualTarget]);
-                this.log(`[测试] ${this.getPlayerLogName(player)} 发动【${this._getSkillDisplayName(skillId)}】实际目标：${actualDistInfo}`, 'skill', {
+                this.log(`${this.getPlayerLogName(player)} 发动【${this._getSkillDisplayName(skillId)}】实际目标：${actualDistInfo}`, 'skill', {
                     playerId, skillId, targetIds: [actualTarget.id]
                 });
             }
@@ -5083,21 +5159,15 @@ export class GameEngine extends EventEmitter {
         const playerId = player.id;
         const cardId = card.id;
 
-        await this.triggerTiming('recast_before', { player, card });
+        // 委托给 CardFlowSystem.recastCard 统一入口（弃牌+摸牌+重铸时点）
+        // CardFlowSystem 内部复用 executeDiscard + executeDraw，确保走完整时点流程
+        const recastResult = await this.cardFlowSystem.recastCard(player, card);
 
-        player.removeCard(cardId);
-        await this.discardCards([card], player, 'recast');
+        if (!recastResult.success) {
+            return { success: false, error: recastResult.reason };
+        }
 
-        // 修复（2026-07-22 B14）：重铸摸牌走 drawCardsAsync 统一入口
-        //   原实现：this.deck.draw() + gainCardsToHandAsync，绕过 CardFlowSystem.executeDraw
-        //     → 缺失摸牌时点（beforeDraw/afterDraw 等 6 个时点），且重复 emit('card_draw')
-        //   修复：走 drawCardsAsync（委托 cardFlowSystem.executeDraw，触发完整时点 + 统一 emit）
-        //   符合 P5 硬约束：卡牌效果摸牌必须走 drawCardsAsync
-        const drawResult = await this.drawCardsAsync(player, 1, {
-            phase: 'skill',
-            reason: 'recast'
-        });
-        const drawnCard = drawResult.cards && drawResult.cards.length > 0 ? drawResult.cards[0] : null;
+        const drawnCard = recastResult.drawnCard;
 
         this.log(`${this.getPlayerLogName(player)} 重铸了${Utils.formatCard(card)}，摸了一张牌`, 'card', {
             playerId,
@@ -5107,6 +5177,7 @@ export class GameEngine extends EventEmitter {
             recast: true
         });
 
+        // emit 事件供客户端同步（actionType: 'recast' 标记重铸，客户端据此跳过原卡牌语音）
         this.emit('card_played', {
             playerId,
             cardId,
@@ -5115,7 +5186,6 @@ export class GameEngine extends EventEmitter {
             actionType: 'recast',
             gameState: this.getGameState()
         });
-        // 移除重复 emit('card_draw') — drawCardsAsync 内部已统一 emit（P5 硬约束）
         this.emit('card_use', {
             playerId,
             cardId,
@@ -5124,9 +5194,6 @@ export class GameEngine extends EventEmitter {
             result: { success: true, recast: true },
             gameState: this.getGameState()
         });
-
-        await this.triggerTiming('recast_on', { player, card, drawnCards: drawnCard ? [drawnCard] : [] });
-        await this.triggerTiming('recast_after', { player, card });
 
         const result = { success: true, result: { recast: true } };
         await this.triggerTiming('afterUseCard', { player, card, targets: [], useAs: null, result });

@@ -13,6 +13,9 @@
 
 import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
 
+// AOE 目标间展示延时（fastMode 下 sleep 自动短路为 0）
+const AOE_TARGET_DELAY = TIMEOUT_CONFIG.GAME_FLOW_DELAYS.AOE_TARGET;
+
 export class AOETrickSystem {
     constructor(engine) {
         this.engine = engine;
@@ -53,6 +56,10 @@ export class AOETrickSystem {
         const totalTargets = filteredTargets.length;
         for (let tIdx = 0; tIdx < totalTargets; tIdx++) {
             const target = filteredTargets[tIdx];
+            // AOE 目标间展示延时（第一个目标除外），让客户端有足够时间展示每个目标的响应/伤害
+            if (tIdx > 0) {
+                await e.sleep(AOE_TARGET_DELAY);
+            }
             // 无懈可击针对该目标（透传 futureTargets/index/total/cardKey 供 AI 决策）
             const isWuxieCancelled = await e.askForWuxieForTarget(player, cardName, target, {
                 cardKey: card.key,
@@ -105,6 +112,10 @@ export class AOETrickSystem {
         const totalTargets = targets.length;
         for (let tIdx = 0; tIdx < totalTargets; tIdx++) {
             const target = targets[tIdx];
+            // AOE 目标间展示延时（第一个目标除外），让客户端有足够时间展示每个目标的治疗
+            if (tIdx > 0) {
+                await e.sleep(AOE_TARGET_DELAY);
+            }
             const isWuxieCancelled = await e.askForWuxieForTarget(player, '桃园结义', target, {
                 cardKey: 'taoyuan',
                 card: taoyuanCard,

@@ -267,11 +267,23 @@ export class BeigeSkill extends ActiveSkill {
 
     /**
      * AI 决策：手牌 >= 1 时考虑发动
-     * 智能策略：手牌 < 2 时不发动（避免自损），手牌 >= 2 时优先发动
+     * 智能策略：
+     *   - 只对队友（含自己）受到杀伤害时发动（不帮敌人判定）
+     *   - 手牌 < 2 时不发动（避免自损），手牌 >= 2 时优先发动
      * @returns {{ activate: boolean, reason?: string }}
      */
     aiShouldActivate(player, context, gameState) {
         if (player.isDead) return { activate: false, reason: 'dead' };
+
+        // 只对队友（含自己）受到杀伤害时才发动
+        // 悲歌令受伤害者判定，对敌人发动等于帮敌人判定（可能回血），不划算
+        const injuredPlayer = context?.source;
+        if (injuredPlayer && injuredPlayer.id !== player.id) {
+            if (!this.isAlly(player, injuredPlayer)) {
+                return { activate: false, reason: 'not_ally_injured' };
+            }
+        }
+
         const handCards = player.handCards || [];
         const equipCards = player.equipments ? Object.values(player.equipments).filter(eq => eq !== null) : [];
         if (handCards.length === 0 && equipCards.length === 0) {

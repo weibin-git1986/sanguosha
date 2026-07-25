@@ -454,7 +454,11 @@ const SKILL_DATABASE = {
         identityMultipliers: { lord: 1.0, loyalist: 1.0, rebel: 1.3, traitor: 1.1 },
         revealBehavior: 'prompt',
         description: '锁定技，你计算与其他角色的距离-1',
-        isLordSkill: false
+        isLordSkill: false,
+        // 2026-07-24 修复：马术改为主动亮将（取消 shouldRevealForCardUse 用牌前自动询问）
+        // 原因：原逻辑对距离1的目标出杀也会触发亮将询问，体验差且不符合官方规则
+        // 新方案：玩家在出牌阶段可主动点击马术按钮亮将，亮将后距离修正自然生效
+        manualReveal: true
     },
     'tieji': {
         id: 'tieji',

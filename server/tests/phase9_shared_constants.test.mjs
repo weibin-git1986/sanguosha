@@ -65,7 +65,7 @@ describe('阶段 9 共享常量抽离', () => {
             expect(code).toMatch(/JUDGE_RESULT_DELAY:\s*1500/);
             expect(code).toMatch(/JUDGE_CLEANUP_DELAY:\s*2500/);
             expect(code).toMatch(/JUDGE_FLIP_DELAY:\s*500/);
-            expect(code).toMatch(/DEDUP_WINDOW:\s*500/);
+            expect(code).toMatch(/DEDUP_WINDOW:\s*1500/);
             expect(code).toMatch(/PINDIAN_TOTAL_DURATION:\s*2500/);
             expect(code).toMatch(/CARD_FADE_OUT_DURATION:\s*600/);
         });

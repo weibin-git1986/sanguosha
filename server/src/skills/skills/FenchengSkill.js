@@ -32,6 +32,10 @@
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS, SKILL_TYPES } from '../BaseSkill.js';
 import { Utils } from '../../utils/Utils.js';
+import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
+
+// AOE 目标间展示延时（fastMode 下 sleep 自动短路为 0）
+const AOE_TARGET_DELAY = TIMEOUT_CONFIG.GAME_FLOW_DELAYS.AOE_TARGET;
 
 export class FenchengSkill extends ActiveSkill {
     constructor(meta, engine) {
@@ -117,6 +121,7 @@ export class FenchengSkill extends ActiveSkill {
 
         let lastDiscardCount = 0;
         const results = [];
+        let isFirstFenchengTarget = true;
 
         for (const target of orderedOthers) {
             // 第 25 批重构（2026-07-09）：游戏结束守卫双重保险
@@ -125,6 +130,12 @@ export class FenchengSkill extends ActiveSkill {
             // 3. 此处保留前置检查作为显式 break 点，避免循环继续做无意义工作
             if (e.gameState === 'ended') break;
             if (target.isDead) continue;
+
+            // AOE 目标间展示延时（第一个目标除外），让客户端有足够时间展示每个目标的选择/伤害/弃牌
+            if (!isFirstFenchengTarget) {
+                await e.sleep(AOE_TARGET_DELAY);
+            }
+            isFirstFenchengTarget = false;
 
             const minDiscard = lastDiscardCount + 1;
             const handCount = target.handCards?.length || 0;

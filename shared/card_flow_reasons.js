@@ -73,6 +73,9 @@
      * - qixi：奇袭将黑色牌当过河拆桥使用
      * - wusheng：武圣将红色牌当杀使用
      * - longdan：龙胆将闪当杀/杀当闪使用
+     *
+     * 游戏机制清理（不属于任何玩家"弃置"，落英不触发）：
+     * - wugu_remaining：五谷丰登无人选的剩余牌进弃牌堆
      */
     const USE_REASONS = new Set([
         'use',

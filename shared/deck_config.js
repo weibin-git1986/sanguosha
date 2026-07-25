@@ -208,13 +208,13 @@
         { cardKey: 'bagua', suit: 'club', rank: '2' },
         { cardKey: 'tengjia', suit: 'club', rank: '2' },
         { cardKey: 'renwang', suit: 'club', rank: '2' },
-        // 3
-        { cardKey: 'guohe', suit: 'club', rank: '3' },
+        // 3（官方：顺手牵羊 + 过河拆桥 + 酒）
+        { cardKey: 'shunshou', suit: 'club', rank: '3' },
         { cardKey: 'guohe', suit: 'club', rank: '3' },
         { cardKey: 'jiu', suit: 'club', rank: '3' },
-        // 4
+        // 4（官方：过河拆桥 + 闪电 + 兵粮寸断）
         { cardKey: 'guohe', suit: 'club', rank: '4' },
-        { cardKey: 'guohe', suit: 'club', rank: '4' },
+        { cardKey: 'shandian', suit: 'club', rank: '4' },
         { cardKey: 'bingliang', suit: 'club', rank: '4' },
         // 5
         { cardKey: 'sha', suit: 'club', rank: '5' },

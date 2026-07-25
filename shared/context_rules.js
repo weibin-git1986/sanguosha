@@ -340,6 +340,64 @@
             modifier: () => ({ playBonus: -0.5, keepBonus: 1.0, reason: 'tao_traitor_lord_critical' })
         },
 
+        // ===== 桃园结义规则（Bug 6，2026-07-25）=====
+        // 用户需求：当没有其他队友时，大幅提高桃园结义适用度
+        // 场景：1v1 / 内奸后期 / 主公孤军奋战 等无队友局面
+        //   桃园结义对全场回血，无队友时 mostly 给自己回血（敌方也回血但相对净收益仍正）
+        //   无队友时玩家通常处于劣势，需要积极使用桃园结义保命
+        //   有队友时由 AOE 净收益评估自动计算（友方回血-敌方回血）
+        // 复用：context.allies（由 AIBrain.getAllies 注入，不含自己）
+        //   allies 为空数组或长度为 0 视为"无队友"
+        //   allies 未注入（undefined，非 AI 场景）跳过此规则避免误判
+        {
+            id: 'taoyuan_no_ally_boost',
+            cardKey: 'taoyuan',
+            priority: 8,
+            condition: (gameState, owner, context) => {
+                if (!owner) return false;
+                const allies = context?.allies;
+                if (!Array.isArray(allies)) return false;  // 未注入时跳过
+                return allies.filter(a => !a.isDead).length === 0;
+            },
+            modifier: () => ({ playBonus: 1.5, keepBonus: 0.8, reason: 'taoyuan_no_ally_boost' })
+        },
+
+        // ===== 闪电规则（Bug 11，2026-07-25）=====
+        // 用户需求：当队友的人员数量少于敌方时，提高闪电适用度
+        // 战略逻辑：闪电是随机性延时锦囊，平均分配伤害但方差大
+        //   - 队友数 < 敌方数时，玩家方处于劣势，闪电的不确定性更有利于弱势方
+        //   - 闪电可视为"以小博大"的战略牌：劣势方期待随机性带来转机
+        //   - 优势方应避免闪电（不确定性会损失优势）
+        // 复用：context.allies + context.enemies（由 AIBrain 注入）
+        //   不含自己的 allies 数量 < enemies 数量时触发
+        //   未注入 allies/enemies 时跳过（非 AI 场景）
+        // 注：闪电基础 playFit=0.5 + keepFit=0.5 均较低，此规则通过 playBonus 提升
+        //   劣势越明显（差距越大）提权越大，但单次上限 +1.0 避免过度激进
+        {
+            id: 'shandian_fewer_allies_boost',
+            cardKey: 'shandian',
+            priority: 7,
+            condition: (gameState, owner, context) => {
+                if (!owner) return false;
+                const allies = context?.allies;
+                const enemies = context?.enemies;
+                if (!Array.isArray(allies) || !Array.isArray(enemies)) return false;
+                const aliveAllies = allies.filter(a => !a.isDead).length;
+                const aliveEnemies = enemies.filter(e => !e.isDead).length;
+                return aliveAllies < aliveEnemies;
+            },
+            modifier: (gameState, owner, context) => {
+                const allies = context?.allies || [];
+                const enemies = context?.enemies || [];
+                const aliveAllies = allies.filter(a => !a.isDead).length;
+                const aliveEnemies = enemies.filter(e => !e.isDead).length;
+                // 差距越大提权越高：差距 1 → +0.6，差距 2 → +0.8，差距 ≥3 → +1.0（上限）
+                const diff = aliveEnemies - aliveAllies;
+                const bonus = Math.min(0.4 + diff * 0.2, 1.0);
+                return { playBonus: bonus, keepBonus: bonus * 0.5, reason: 'shandian_fewer_allies_boost' };
+            }
+        },
+
         // ===== AOE 内奸规则 =====
 
         // P6: 内奸 + 主公安全(hp>1) → AOE 意愿提高

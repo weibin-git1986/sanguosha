@@ -1317,8 +1317,81 @@ class AdvancedAI {
                 }
             }
         }
-        
+
+        // 统一距离验证（杀/顺手牵羊），复用公共辅助函数 _ensureTargetInRange
+        // 修复（2026-07-24）：原 selectBestTarget 中杀和顺手牵羊选目标后无距离检查
+        //   导致 AI 装备诸葛连弩后出杀目标超出 range=1，或顺手牵羊目标距离 > 1
+        //   兵粮寸断已有独立的距离检查（上方 line 1261-1281），此处不重复处理
+        if (target) {
+            const shaKeys = ['sha', 'huosha', 'leisha'];
+            if (shaKeys.includes(card.key) || card.key === 'shunshou') {
+                target = this._ensureTargetInRange(game, card, target, evaluation.alivePlayers);
+            }
+        }
+
         return target;
+    }
+
+    /**
+     * 过滤出距离合法的目标列表（公共辅助函数）
+     * 复用 Utils.calculateDistance 和 Utils.isInAttackRange 基础设施
+     * @param {Game} game - 游戏实例
+     * @param {Object} card - 卡牌对象
+     * @param {Array} candidates - 候选目标列表
+     * @returns {Array} 距离合法的目标列表
+     */
+    _filterTargetsByDistance(game, card, candidates) {
+        if (!candidates || candidates.length === 0) return [];
+
+        const cardKey = card.key;
+        const qicai = this.player.skills.find(s => s.name === '奇才');
+
+        // 杀类卡牌：检查攻击范围（武器 range + 距离）
+        const shaKeys = ['sha', 'huosha', 'leisha'];
+        if (shaKeys.includes(cardKey)) {
+            return candidates.filter(p => Utils.isInAttackRange(game, this.player, p));
+        }
+
+        // 顺手牵羊：检查距离 ≤ 1（奇才无视距离）
+        if (cardKey === 'shunshou') {
+            if (qicai) return candidates;
+            return candidates.filter(p => Utils.calculateDistance(game, this.player, p) <= 1);
+        }
+
+        // 其他卡牌：无距离限制
+        return candidates;
+    }
+
+    /**
+     * 确保目标在合法距离内，否则尝试找备用目标（公共辅助函数）
+     * @param {Game} game - 游戏实例
+     * @param {Object} card - 卡牌对象
+     * @param {Object|null} target - 当前目标
+     * @param {Array} alivePlayers - 存活玩家列表
+     * @returns {Object|null} 距离合法的目标或 null
+     */
+    _ensureTargetInRange(game, card, target, alivePlayers) {
+        if (!target) return null;
+
+        // 当前目标已在合法范围内，直接返回
+        const validList = this._filterTargetsByDistance(game, card, [target]);
+        if (validList.length > 0) return target;
+
+        // 当前目标不在范围内，在合法范围内找备用目标
+        const candidates = alivePlayers.filter(p => {
+            if (p === this.player || p.isDead) return false;
+            if (game.gameMode === 'identity' || game.gameMode === '2v2') {
+                if (this.isAlly(game, p)) return false;
+            }
+            return true;
+        });
+        const validTargets = this._filterTargetsByDistance(game, card, candidates);
+        if (validTargets.length > 0) {
+            validTargets.sort((a, b) => a.hp - b.hp);
+            return validTargets[0];
+        }
+
+        return null;
     }
 
     select2v2Target(game, card, effectCategory, evaluation) {

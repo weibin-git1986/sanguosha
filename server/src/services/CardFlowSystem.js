@@ -243,6 +243,59 @@ export class CardFlowSystem {
         return { discarded: discarded.length, cards: discarded };
     }
 
+    /**
+     * 重铸卡牌统一流程（异步）
+     * 将原卡牌弃置，然后摸一张牌，触发完整重铸时点。
+     *
+     * 官方规则：重铸不视为使用或打出该牌，因此原卡牌不应触发语音/使用动画。
+     * 时点列表：
+     *   1. recast_before   重铸前（可被技能拦截）
+     *   2. recast_on       重铸中（已弃牌+已摸牌，可获取 drawnCards）
+     *   3. recast_after    重铸后
+     *   4. afterUseCard    使用卡牌后（统一时点，与其他卡牌使用一致）
+     *
+     * 内部复用 executeDiscard（弃牌）+ executeDraw（摸牌），确保走完整时点流程。
+     *
+     * @param {Object} player      重铸玩家
+     * @param {Object} card        被重铸的卡牌
+     * @param {Object} options     扩展选项（预留，未来可添加 reason 等）
+     * @returns {Object} { success, drawnCard }
+     */
+    async recastCard(player, card, options = {}) {
+        const e = this.engine;
+        if (!player || player.isDead) {
+            return { success: false, reason: 'player_dead' };
+        }
+        if (e.gameState === 'ended') {
+            return { success: false, reason: 'game_ended' };
+        }
+        if (!card) {
+            return { success: false, reason: 'invalid_card' };
+        }
+
+        // 1. 重铸前时点（可被技能拦截）
+        await e.triggerTiming('recast_before', { player, card });
+
+        // 2. 从手牌移除并弃置原卡牌（走 executeDiscard 统一入口，触发弃牌时点）
+        player.removeCard(card.id);
+        await this.executeDiscard(player, [card], { reason: 'recast' });
+
+        // 3. 摸一张牌（走 executeDraw 统一入口，触发完整 6 时点）
+        const drawResult = await this.executeDraw(player, 1, {
+            phase: 'skill',
+            reason: 'recast'
+        });
+        const drawnCard = drawResult.cards && drawResult.cards.length > 0 ? drawResult.cards[0] : null;
+
+        // 4. 重铸中时点（已弃牌+已摸牌，供技能获取 drawnCards）
+        await e.triggerTiming('recast_on', { player, card, drawnCards: drawnCard ? [drawnCard] : [] });
+
+        // 5. 重铸后时点
+        await e.triggerTiming('recast_after', { player, card });
+
+        return { success: true, drawnCard };
+    }
+
     // ===== 私有方法 =====
 
     /**

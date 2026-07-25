@@ -179,7 +179,11 @@ async function runOneGame(gameIndex, allLogs, allErrorsByGame) {
         isDead: p.isDead,
         isLord: p.role === 'lord',
         logName: engine.getPlayerLogName(p),
-        skills: (p.skills || []).map(s => typeof s === 'string' ? s : (s.name || s.id || '')).filter(Boolean),
+        // 修复（2026-07-24 BUG-011）：改读 heroes[].data.skills（不可变原始配置），
+        //   而非 p.skills（可变运行时状态，会被断肠清空导致显示为空）
+        skills: (p.heroes || []).flatMap(h =>
+            (h.data?.skills || []).map(s => typeof s === 'string' ? s : (s.name || s.id || ''))
+        ).filter(Boolean),
     }));
 
     // 胜者中文化：lord→主公方 / rebel→反贼方 / traitor→内奸 / null→平局

@@ -68,7 +68,16 @@ class OnlineUIManager {
             'aoe': '等待AOE响应',
             'default': '等待操作中'
         };
-        const reasonText = reasonMap[reason] || reason || reasonMap['default'];
+        // 复用 SKILL_DATABASE 统一转换拼音技能名为中文，未命中时用兜底文案
+        let reasonText = reasonMap[reason];
+        if (!reasonText) {
+            const skillMeta = (typeof SKILL_DATABASE !== 'undefined' && reason) ? SKILL_DATABASE[reason] : null;
+            if (skillMeta && skillMeta.name) {
+                reasonText = `等待【${skillMeta.name}】`;
+            } else {
+                reasonText = reasonMap['default'];
+            }
+        }
 
         indicator.innerHTML = `<span style="display:inline-flex;align-items:center;gap:8px;">
             <span style="animation:pulse 1.5s ease-in-out infinite;">⏳</span>

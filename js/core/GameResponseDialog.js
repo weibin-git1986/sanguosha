@@ -1524,7 +1524,15 @@ class GameResponseDialog {
             message += convertHints.messageSuffix;
         }
 
-        if (cards.length === 0 && !hasJiushi) {
+        // 检查是否有未亮将的可转化技（如龙胆杀当闪/武圣红牌当杀等）
+        // 复用 Game._collectRevealableConverts 公共辅助函数，与 askForResponseHandSelect 共享同一逻辑
+        // 若存在可亮将转化技，即使无实牌也需进入响应选牌模式（让玩家点击技能按钮触发亮将）
+        const revealableConverts = g._collectRevealableConverts
+            ? g._collectRevealableConverts(responseType, player, { isNotMyTurn: isNotPlayerTurn })
+            : {};
+        const hasRevealableConverts = Object.keys(revealableConverts).length > 0;
+
+        if (cards.length === 0 && !hasJiushi && !hasRevealableConverts) {
             return { confirmed: false, card: null, noCard: true };
         }
 
@@ -1541,6 +1549,7 @@ class GameResponseDialog {
             timeout: (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30),
             player,
             hasSkill: skillCheckFn,
+            context: { isNotMyTurn: isNotPlayerTurn },
             preCollectedCards: cards,
             extraButtons
         });

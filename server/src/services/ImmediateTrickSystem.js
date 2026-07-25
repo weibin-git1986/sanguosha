@@ -180,6 +180,38 @@ export class ImmediateTrickSystem {
         while (true) {
             if (e.gameState === 'ended') return { success: true, gameEnded: true };
 
+            // 修复（2026-07-24 BUG-004）：决斗 AI 队友保护策略
+            //   原问题：AI 在决斗中对队友出杀导致误伤（如忠臣被离间对主公决斗时出杀致死主公）
+            //   官方规则：决斗中可选择不出杀让自己受伤
+            //   修复策略：当 attacker 与 defender 是队友时，按以下优先级决策：
+            //     1. defender 是主公 → 不出杀（attacker 自己承受伤害，保护主公不被杀死）
+            //     2. attacker 是主公 → 出杀（让队友承受伤害，保护主公）
+            //     3. 都不是主公 → 血量高的一方承受伤害（attacker.hp > defender.hp 时不出杀）
+            //   复用 AIBrain.isAlly 统一敌我判断（与借刀杀人修复同模式）
+            if (attacker.isAI && defender) {
+                const aiBrain = e.aiBrain;
+                const isDefenderAlly = aiBrain ? aiBrain.isAlly(attacker, defender) : false;
+                if (isDefenderAlly) {
+                    const attackerIsLord = attacker.role === 'lord';
+                    const defenderIsLord = defender.role === 'lord';
+                    if (defenderIsLord) {
+                        // defender 是主公 → attacker 不出杀，自己承受伤害
+                        e.log(`${e.getPlayerLogName(attacker)} 选择不出杀（保护主公 ${e.getPlayerLogName(defender)}）`, 'skill', { playerId: attacker.id });
+                        e.log(`${e.getPlayerLogName(attacker)} 未打出足够的【杀】（需要1张，打出0张），决斗失败`, 'damage', { playerId: attacker.id, responseTo: 'juedou', failed: true });
+                        await e.dealDamageAsync(attacker, defender, 1, 'normal', false, card);
+                        return { success: true, loser: attacker.id, reason: 'ai_protect_lord' };
+                    }
+                    if (!attackerIsLord && attacker.hp > defender.hp) {
+                        // attacker 血量更高 → 不出杀，自己承受伤害
+                        e.log(`${e.getPlayerLogName(attacker)} 选择不出杀（保护血量更低的队友 ${e.getPlayerLogName(defender)}）`, 'skill', { playerId: attacker.id });
+                        e.log(`${e.getPlayerLogName(attacker)} 未打出足够的【杀】（需要1张，打出0张），决斗失败`, 'damage', { playerId: attacker.id, responseTo: 'juedou', failed: true });
+                        await e.dealDamageAsync(attacker, defender, 1, 'normal', false, card);
+                        return { success: true, loser: attacker.id, reason: 'ai_protect_ally' };
+                    }
+                    // attacker 是主公 或 attacker.hp <= defender.hp → 正常出杀流程
+                }
+            }
+
             // 第 24 批（2026-06-12）：无双改造
             // 改调统一查询接口 e.skillRegistry.getRequiredShaCountForJuedou(attacker, defender, card)
             // 替代原来的 triggerTimingSync('modifyJuedouShaNeeded')（0 个技能监听，无双永远不触发）
@@ -459,7 +491,16 @@ export class ImmediateTrickSystem {
             //         后输出日志，导致日志顺序看起来颠倒（落英获得牌的日志出现在"剩余牌进入弃牌堆"之前）
             // 修复后：先输出日志标记剩余牌进入弃牌堆的动作，再走 discardCards 触发落英
             e.log(`【五谷丰登】剩余 ${revealedCards.length} 张牌进入弃牌堆`, 'system');
-            await e.discardCards(revealedCards, null);
+            // 修复（2026-07-25 Bug 4）：落英违规触发于五谷丰登剩余牌
+            //   原问题：discardCards 未传 reason，默认 'discard'，isDiscardReason('discard')=true → 落英误触发
+            //   官方规则：五谷丰登剩余牌是"游戏机制清理"（无人选的牌进弃牌堆），不属于任何玩家"弃置"
+            //   落英规则："其他角色**弃置**的牌中的梅花牌"——不含游戏机制清理的牌
+            //   根因分析：
+            //     (a) 非架构造成——discardCards 统一入口设计正确（reason 参数支持区分语义）
+            //     (b) 非辅助函数造成——isDiscardReason 默认无 reason 视为弃置是兼容旧调用的合理设计
+            //     (c) 影响范围：仅五谷丰登剩余牌场景的落英触发
+            //   修复：传 'wugu_remaining' reason（不在 DISCARD_REASONS 中），isDiscardReason 返回 false
+            await e.discardCards(revealedCards, null, 'wugu_remaining');
         }
 
         e.emit('wugu_complete', { cardOwners, discardedCount: revealedCards.length, gameState: e.getGameState() });

@@ -6,18 +6,27 @@
  * 技能类型：**限定技** + 濒死特殊技能
  * 触发时点：onDyingAskSpecialty（濒死救援技能时点）
  *
- * 官方规则对齐（[三国杀完整规则.md]）：
+ * 官方规则对齐（[三国杀完整规则.md] + 用户硬约束 2026-07-25 Bug 12）：
  * - 限定技：整局游戏只能使用一次（TurnManager.SKILL_LIMITS['niepan'] = { limit: 1, scope: 'game' }）
  * - 濒死状态才能发动（dyingTarget.hp <= 0）
- * - 弃置**所有区域**的牌：手牌 + 装备区 + 判定区
- * - 回复体力至 3 点（不能超过 maxHp）
- * - 摸三张牌
- * - 翻回正面（flipped = false）
- * - 重置铁索连环状态（chained = false）
+ *
+ * 【涅槃】标准执行顺序（4 步，严格对齐官方定义）：
+ *   a. 弃置所有牌
+ *      - 弃置你区域里的所有牌（手牌 + 装备区 + 判定区延时类锦囊）
+ *      - 注意：若此时弃置了【白银狮子】，技能结算不会中断，最终体力依然回复至3点
+ *   b. 复原武将牌（武将重置 — 走公共接口 engine.heroStateSystem.resetHeroCardAsync）
+ *      - 将武将牌重置为正面朝上状态（flipped = false）
+ *      - 解除"横置"状态（chained = false，即解除铁索连环状态）
+ *      - 注意："复原"不等于重新选择武将，也不清除身上的标记或持续性状态效果
+ *   c. 摸三张牌
+ *      - 从牌堆顶摸三张牌加入手牌
+ *   d. 体力回复至3点
+ *      - 将体力值直接设定为3点（若体力上限低于3，则回复至体力上限）
+ *      - 关键点：无论濒死前受到了多少点伤害，最终结果都是固定回复到3点体力
  *
  * 设计说明（方案 E：技能类化迁移）：
  * - 旧实现 SkillExecutor.executeNiepan (line 1175-1254) + OnlineSkillHandler.executeNiepan (line 589-630)
- * - 新类化后：完整执行弃所有牌 + 摸3张 + hp=3 + 翻面 + 重置连环
+ * - 新类化后：完整执行弃所有牌 + 复原武将牌 + 摸3张 + hp=3
  * - 触发时点：onDyingAskSpecialty（与急救/酒诗分离，用户决定 2026-06-11）
  *   - onDyingAskCard = 救援卡（桃/酒/红色手牌当桃/酒诗当酒）
  *   - onDyingAskSpecialty = 救援技能（限定技/觉醒技/特殊机制：涅盘）
@@ -25,18 +34,20 @@
  * 卡牌处理（统一入口）：
  * - 手牌弃置走 `e.loseCardsFromHandAsync(player, cards, { destination: 'discard', reason: 'niepan' })`
  * - 装备区/判定区走 `e.discardCard(player, card, { reason: 'niepan', from: 'equip'/'judge' })`
- * - 摸牌走 `e.gainCardsToHandAsync(player, cards, { reason: 'niepan' })`
+ * - 摸牌走 `e.drawCardsAsync(player, 3, { reason: 'niepan' })`（统一摸牌入口）
+ * - 武将重置走 `e.heroStateSystem.resetHeroCardAsync(player, { reason: 'niepan' })`（公共接口，Bug 12）
  *
  * AI 决策（用户决定 2026-06-11）：
  * - 濒死目标是自己 + 本局未用过涅盘 + 有牌可弃 → 发动
  *
- * 旧实现位置（将被替换）：
+ * 旧实现位置（已被替换）：
  * - SkillExecutor.executeNiepan (SkillExecutor.js:1175-1254) → 死代码清理
  * - OnlineSkillHandler.executeNiepan (OnlineSkillHandler.js:589-630) → 死代码清理
  *
  * 双端不一致（详见 MIGRATION_CLIENT_TODO.md）：
  * - 客户端需补 NiepanSkill 等价类 + onDyingAskSpecialty 时点订阅
  * - 客户端 AI 策略需对齐服务端
+ * - 客户端需补 HeroStateSystem 等价公共接口（Bug 12）
  */
 
 import { LimitedSkill, SKILL_SOURCES, SKILL_BEHAVIORS, SKILL_TYPES } from '../BaseSkill.js';
@@ -108,7 +119,14 @@ export class NiepanSkill extends LimitedSkill {
             result: { success: true, triggered: true, isLimited: true }
         });
 
-        // 5. 收集所有需要弃置的牌
+        // ============================================================
+        // 【涅槃】标准执行顺序（严格对齐官方 4 步流程，Bug 12 2026-07-25）
+        // ============================================================
+
+        // ---------- 步骤 a：弃置所有牌 ----------
+        // 官方规则：弃置你区域里的所有牌（手牌 + 装备区 + 判定区延时类锦囊）
+        // 注意：若此时弃置了【白银狮子】，技能结算不会中断，最终体力依然回复至3点
+        //   （白银狮子的"防止超过1点的伤害"是被动效果，涅槃的"回复至3点"是主动设定，不冲突）
         const handCardsToDiscard = [...(player.handCards || [])];
         const equipCardsToDiscard = [];
         if (player.equipments) {
@@ -124,7 +142,7 @@ export class NiepanSkill extends LimitedSkill {
             }
         }
 
-        // 6. 弃置手牌（走统一入口 loseCardsFromHandAsync）
+        // 弃置手牌（走统一入口 loseCardsFromHandAsync）
         if (handCardsToDiscard.length > 0) {
             await e.loseCardsFromHandAsync(player, handCardsToDiscard, {
                 reason: 'niepan',
@@ -134,63 +152,55 @@ export class NiepanSkill extends LimitedSkill {
             });
         }
 
-        // 7. 弃置装备/判定区（不通过 loseCardsFromHandAsync，直接 e.discardCard）
+        // 弃置装备/判定区（不通过 loseCardsFromHandAsync，直接 e.discardCard）
         for (const { card, from } of [...equipCardsToDiscard, ...judgeCardsToDiscard]) {
             await e.discardCard(player, card, { reason: 'niepan', from });
         }
 
-        // 8. 翻面（flipped → false）+ 重置铁索连环
-        // 第 19 批（2026-06-12）：涅盘重置连环走 ChainStateSystem（按用户对涅盘的"按效果描述处理"决策）
-        // - 涅盘重置连环是涅盘自己定义的效果，**应**触发 beforeUnchain / afterUnchain 时点
-        // - 走 unchainPlayerAsync 会触发法恩等技能（如果实现）
-        // - 当前**没有**技能监听 afterUnchain（按官方规则"翻面或横置"——"解除横置"不触发法恩）
-        if (player.flipped) {
-            await e.flipStateSystem.unflipPlayerAsync(player, {
-                reason: 'niepan',
-                source: player,
-                skill: 'niepan'
-            });
-        }
-        if (player.chained) {
-            await e.chainStateSystem.unchainPlayerAsync(player, {
-                reason: 'niepan',
-                source: player,
-                skill: 'niepan'
-            });
-        }
+        // ---------- 步骤 b：复原武将牌（武将重置）----------
+        // 官方规则：将武将牌重置为正面朝上状态 + 解除"横置"状态（铁索连环）
+        // 注意："复原"不等于重新选择武将，也不清除身上的标记或持续性状态效果
+        // 复用公共接口（Bug 12 2026-07-25）：engine.heroStateSystem.resetHeroCardAsync
+        //   - 内部委托 FlipStateSystem.unflipPlayerAsync（翻回正面，触发 beforeFlip/afterFlip）
+        //   - 内部委托 ChainStateSystem.unchainPlayerAsync（解除横置，触发 beforeUnchain/afterUnchain）
+        //   - 已正面/已非横置时底层自动跳过（不重复触发时点）
+        await e.heroStateSystem.resetHeroCardAsync(player, {
+            reason: 'niepan',
+            source: player,
+            skill: 'niepan'
+        });
 
-        // 9. 摸 3 张牌
-        // 第 28 批修复（2026-07-09）：改用统一入口 drawCardsAsync
-        //   - 旧实现走 e.deck.draw() + gainCardsToHandAsync，违反 P5 硬约束"禁止 deck.draw + handCards.push 模式"
-        //   - drawCardsAsync 委托给 CardFlowSystem.executeDraw，触发完整 6 个摸牌时点 + emit card_draw
-        //   - 内部已调 gainCardsToHandAsync，不需要再单独调
-        const drawResult = await e.drawCardsAsync(player, 3, {
+        // ---------- 步骤 c：摸三张牌 ----------
+        // 官方规则：从牌堆顶摸三张牌加入手牌
+        // 复用统一摸牌入口 drawCardsAsync（委托 CardFlowSystem.executeDraw，触发完整 6 个摸牌时点）
+        await e.drawCardsAsync(player, 3, {
             phase: 'skill',
             reason: 'niepan'
         });
-        const drawnCards = drawResult.cards || [];
 
-        // 10. 回复体力至 3 点（特殊 amount = 恢复至满血）
-        //     第 31 批 P31b（2026-06-15）：统一调 HealSystem.healAsync（amount=3），不再硬编码
-        //     涅槃是"恢复至 3 点"语义（不是 +1 点），amount = maxHp(3) - hp
-        const targetMaxHp = 3;  // 涅槃固定回至 3 点
-        const healAmount = Math.max(0, targetMaxHp - player.hp);
-        // 始终调 healAsync（让 maxHp 修正统一走底层）；amount=0 时底层会跳过
-        await e.healSystem.healAsync(player, player, targetMaxHp - player.hp, {
-            reason: 'niepan',
-            skill: 'niepan'
-            // 第 31 批修复（2026-07-10）：移除 skipLog=true，让 HealSystem 输出回血日志
-            // 原汇总日志已移除（声明日志提前），回血信息由 HealSystem 统一输出
-        });
+        // ---------- 步骤 d：体力回复至3点 ----------
+        // 官方规则：将体力值直接设定为3点（若体力上限低于3，则回复至体力上限）
+        // 关键点：无论濒死前受到了多少点伤害，最终结果都是固定回复到3点体力
+        //   而不是"回复3点体力"（+3）
+        // 实现：通过 HealSystem.healAsync 回血至目标值
+        //   - targetHp = min(3, maxHp)：官方规则"若体力上限低于3，则回复至体力上限"
+        //   - healAmount = max(0, targetHp - currentHp)：需回血量
+        //   - HealSystem 内部会 clamp 到 maxHp（双保险）
+        const targetHp = Math.min(3, player.maxHp);  // 官方规则：体力上限低于3时回复至体力上限
+        const healAmount = Math.max(0, targetHp - player.hp);
+        if (healAmount > 0) {
+            await e.healSystem.healAsync(player, player, healAmount, {
+                reason: 'niepan',
+                skill: 'niepan'
+                // 第 31 批修复（2026-07-10）：移除 skipLog=true，让 HealSystem 输出回血日志
+                // 原汇总日志已移除（声明日志提前），回血信息由 HealSystem 统一输出
+            });
+        }
 
-        // 11. [已移除] 汇总日志 + emit — 第 31 批修复（2026-07-10）
-        //   声明日志和 emit 已提前到步骤4（询问通过后），此处不再重复
-        //   摸牌细节由 drawCardsAsync 内部统一输出，回血细节由 HealSystem 统一输出
-
-        // 12. 标记限定技已使用（基类 LimitedSkill 维护）
+        // 标记限定技已使用（基类 LimitedSkill 维护）
         this.markUsed(player);
 
-        // 13. 记录技能使用（兼容旧 TurnManager.checkSkillLimit 路径）
+        // 记录技能使用（兼容旧 TurnManager.checkSkillLimit 路径）
         const limit = e.getSkillLimit('niepan');
         if (limit) {
             e.recordSkillUsed(player.id, 'niepan', limit.scope);

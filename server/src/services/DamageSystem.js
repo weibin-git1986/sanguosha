@@ -168,8 +168,11 @@ export class DamageSystem {
 
         const originIdx = e.players.indexOf(originTarget);
         const orderedChained = [];
+        // 修复（2026-07-24）：传导顺序改为正向（行动顺序）
+        //   原实现 originIdx - i 为反向迭代，与官方规则"按行动顺序传导"不符
+        //   官方规则：从受伤害角色的下一位开始，按座位顺序正向传导
         for (let i = 1; i < e.players.length; i++) {
-            const idx = (originIdx - i + e.players.length) % e.players.length;
+            const idx = (originIdx + i) % e.players.length;
             const player = e.players[idx];
             if (player.chained && !player.isDead && player !== originTarget) {
                 orderedChained.push(player);

@@ -1,27 +1,32 @@
 /**
  * JiushiSkill - 酒诗（曹植）
  *
- * 技能描述：当你需要使用【酒】时，若你是正面朝上，你可以翻面视为使用一张【酒】。
- * 技能类型：主动技 + 视为使用卡
+ * 技能描述：当你需要使用【酒】时，若你是正面朝上，你可以翻面视为使用一张【酒】；
+ *          当你受到伤害后，若武将牌背面朝上，你可以将武将牌翻面。
+ * 技能类型：主动技 + 视为使用卡 + 受伤后触发
  * 触发时点：
  *   1. onDyingAskCard（濒死救援卡时点）— 濒死自救：翻面视为酒，回 1 点血
  *   2. onActivateSkill（主动发动时点）— 出牌阶段主动使用：翻面视为酒，下一张杀伤害+1
+ *   3. afterDamage（受到伤害后时点）— 受伤翻回正面：背面朝上时翻回正面
  *
  * 官方规则对齐（[三国杀规则审核与测试案例.md:604-605]）：
  * - "当你需要使用【酒】时，若武将牌正面朝上，可以将武将牌翻面，视为使用一张【酒】"
- * - "当你受到伤害后，若武将牌背面朝上，可以将武将牌翻面"（此为受伤后翻面，不在本技能范围）
+ * - "当你受到伤害后，若武将牌背面朝上，可以将武将牌翻面"（受伤后翻回正面，不限次）
  * - 翻面：正面朝上(flipped=false) → 背面朝上(flipped=true)
  * - 视为使用一张【酒】→ jiuUsedPlayers.add(player.id, true)
  * - 不需要手牌
  * - 限一次/回合（TurnManager.SKILL_LIMITS['jiushi'] = { limit: 1, scope: 'turn' }）
+ *   注意：限次仅约束"视为使用酒"（onDyingAskCard/onActivateSkill），
+ *         "受伤翻回正面"（afterDamage）不限次，每次受伤均可触发
  *
- * 两种使用场景：
+ * 三种使用场景：
  *   1. 濒死自救（onDyingAskCard）：hp<=0 时翻面视为酒自救，回 1 点血
  *   2. 出牌阶段主动使用（onActivateSkill）：翻面视为酒，下一张杀伤害+1
+ *   3. 受伤翻回正面（afterDamage）：背面朝上时受到伤害，翻回正面（不视为使用酒，不限次）
  *
  * 限制（项目硬约束）：
- * - 武将牌必须正面朝上（flipped === false）才能翻面
- * - 限一次/回合（checkSkillLimit / recordSkillUsed）
+ * - "视为使用酒"：武将牌必须正面朝上（flipped === false）才能翻面，限一次/回合
+ * - "受伤翻回正面"：武将牌必须背面朝上（flipped === true）才能翻回正面，不限次
  *
  * Bug 修复（2026-06-28）：
  * - 之前缺少 onActivateSkill 方法，联机模式下主动使用酒诗后没有翻面和喝酒效果
@@ -31,9 +36,15 @@
  *   添加 onActivateSkill 方法，翻面后构造虚拟酒牌，调用 useCard 走完整"使用酒"流程
  *   复用 executeJiu 核心逻辑 + 触发 beforeUseCard/afterUseCard 时点 + card_played/card_use 事件
  *
+ * Bug 修复（2026-07-23）：
+ * - 之前缺少 onAfterDamage 方法，联机模式下酒诗翻面状态受伤时没有翻回正面
+ * - 根因：服务端 JiushiSkill 未订阅 afterDamage 时点，仅客户端 Player.js 有单机逻辑
+ * - 修复：添加 onAfterDamage 方法，走 FlipStateSystem.unflipPlayerAsync 统一入口
+ *
  * AI 决策（用户决定 2026-06-11）：
  * - 濒死目标是自己 + 正面朝上 + 本回合未用过酒 → 发动
  * - 不发动条件：已翻面 / 濒死目标不是自己 / 本回合已用过酒
+ * - 受伤翻回正面：背面朝上时自动发动（翻回正面总是有益）
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
@@ -45,7 +56,7 @@ export class JiushiSkill extends ActiveSkill {
             ...meta,
             source: SKILL_SOURCES.HERO,
             behavior: SKILL_BEHAVIORS.ACTIVE,
-            triggers: ['onDyingAskCard', 'onActivateSkill']  // 濒死救援 + 主动发动
+            triggers: ['onDyingAskCard', 'onActivateSkill', 'afterDamage']  // 濒死救援 + 主动发动 + 受伤翻回正面
         }, engine);
     }
 
@@ -295,6 +306,84 @@ export class JiushiSkill extends ActiveSkill {
     }
 
     /**
+     * 受到伤害后时点：酒诗翻回正面逻辑
+     *
+     * 官方规则：当你受到伤害后，若武将牌背面朝上，可以将武将牌翻面（翻回正面）
+     * - 不视为使用酒（不设置 jiuUsedPlayers）
+     * - 不限次（每次受伤均可触发，与"视为使用酒"的限一次/回合独立）
+     * - 走 FlipStateSystem.unflipPlayerAsync 统一入口（符合硬性规则"让入口尽量统一"）
+     *
+     * 官方规则严格对齐（2026-07-24 用户硬约束）：
+     * - "受伤后翻回正面"必须要求曹植在受到伤害时武将牌是背面朝上的
+     * - 若曹植正面朝上时受到伤害→濒死→酒诗翻面自救（onDyingAskCard 将 flipped 设为 true），
+     *   此时同一次伤害的 afterDamage 不应触发"翻回正面"，否则刚翻面就立即被翻回，逻辑矛盾
+     * - 守卫：必须同时满足 ctx.wasFlippedBeforeDamage === true（受伤前已是背面）和 player.flipped（当前仍背面）
+     *
+     * @param {object} ctx - afterDamage 上下文 { target, source, amount, type, wasFlippedBeforeDamage, ... }
+     * @param {Player} player - 受到伤害的玩家（target）
+     */
+    async onAfterDamage(ctx, player) {
+        const e = this.engine;
+
+        // 1. 守卫：受伤前武将牌必须背面朝上（官方规则：受到伤害时背面朝上才可翻回正面）
+        //    ctx.wasFlippedBeforeDamage 由 DamageSystem 在受伤前记录，避免酒诗濒死自救翻面后被同一次伤害错误翻回
+        if (!ctx.wasFlippedBeforeDamage) return;
+
+        // 2. 守卫：当前武将牌仍背面朝上（防御性检查，正常情况下 wasFlippedBeforeDamage=true 时 flipped 也为 true）
+        if (!player.flipped) return;
+
+        // 3. 守卫：玩家已死亡则跳过
+        if (player.isDead) return;
+
+        // 4. 暗双将亮将
+        e.checkAndRevealForSkill(player, '酒诗');
+
+        // 5. 询问发动（"可以"=可选，AI 自动发动）
+        let useJiushi = false;
+        if (player.isAI) {
+            // AI 决策：背面朝上时受伤，翻回正面总是有益的
+            useJiushi = true;
+        } else {
+            useJiushi = await e.askSkillUse(player, {
+                responseType: 'jiushi',
+                skillName: '酒诗',
+                reason: `你受到伤害后武将牌背面朝上，是否发动【酒诗】将武将牌翻回正面？`,
+                sourcePlayerId: ctx.source?.id
+            });
+        }
+        if (!useJiushi) return;
+
+        // 5. 翻回正面（走 FlipStateSystem 统一入口，不手动 set flipped）
+        await e.flipStateSystem.unflipPlayerAsync(player, {
+            reason: 'jiushi_damage',
+            skill: 'jiushi',
+            source: ctx.source
+        });
+
+        // 6. 输出技能激活日志
+        e.log(`${e.getPlayerLogName(player)} 发动【酒诗】，将武将牌翻回正面`, 'skill', {
+            playerId: player.id,
+            skillId: 'jiushi'
+        });
+
+        // 7. emit skill_activated（供客户端显示技能动画）
+        e.emit('skill_activated', {
+            playerId: player.id,
+            skillId: 'jiushi',
+            skillName: '酒诗',
+            targets: [],
+            result: {
+                success: true,
+                triggered: true,
+                message: '酒诗：受伤后翻回正面'
+            }
+        });
+
+        // 注意：不调用 recordSkillUsed，"受伤翻回正面"不限次
+        // 注意：不设置 jiuUsedPlayers，"受伤翻回正面"不视为使用酒
+    }
+
+    /**
      * 构造虚拟酒牌（基于 VIRTUAL_CARDS.jiu 协议）
      * 虚拟牌不消耗手牌，但具备酒牌的全部属性，供 useCard 走完整流程使用
      *
@@ -414,11 +503,11 @@ export const JIUSHI_META = {
     type: 'active',
     behavior: SKILL_BEHAVIORS.ACTIVE,
     targetType: 'dying_self',
-    triggers: ['onDyingAskCard', 'onActivateSkill'],  // 濒死救援 + 主动发动
+    triggers: ['onDyingAskCard', 'onActivateSkill', 'afterDamage'],  // 濒死救援 + 主动发动 + 受伤翻回正面
     revealBehavior: 'prompt',
     isConvert: true,            // 视为使用酒
     convertTo: 'jiu',           // 转换目标：酒
     convertFilter: 'unflipped', // 转换条件：武将牌正面朝上（未翻面）
     isLordSkill: false,
-    description: '当你需要使用【酒】时，若你是正面朝上，你可以翻面视为使用一张【酒】。'
+    description: '当你需要使用【酒】时，若你是正面朝上，你可以翻面视为使用一张【酒】；当你受到伤害后，若武将牌背面朝上，你可以将武将牌翻面。'
 };

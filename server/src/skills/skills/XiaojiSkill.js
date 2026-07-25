@@ -107,6 +107,25 @@ export class XiaojiSkill extends ActiveSkill {
         }
         return { activate: true, reason: 'free_cards_gain' };
     }
+
+    /**
+     * 卡牌价值修饰器：枭姬联动提高装备牌的适用度和留存度
+     *
+     * 原因：装备可主动替换/卸下触发枭姬摸 2 张牌，装备牌对枭姬玩家有额外价值
+     * - playBonus: +0.5（更倾向出牌阶段装备，装备后未来可触发枭姬摸牌）
+     * - keepBonus: +0.8（更倾向保留装备，不轻易弃掉，留待替换时触发枭姬）
+     *
+     * 复用 SkillRegistry.collectCardValueModifiers 统一收集机制，
+     * 由 BaseSkill.evaluateCardValueWithModifiers 合并到最终卡牌价值中
+     */
+    getCardValueModifiers(card, owner, context) {
+        if (!card || card.type !== 'equip') return [];
+        return [{
+            playBonus: 0.5,
+            keepBonus: 0.8,
+            reason: 'xiaoji_equip_synergy'
+        }];
+    }
 }
 
 /**

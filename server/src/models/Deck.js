@@ -1,7 +1,7 @@
 import { DECK_CONFIG } from '../config/deck_config.js';
 import { secureShuffle } from '../utils/SecureRandom.js';
 
-const CARD_TEMPLATES = {
+export const CARD_TEMPLATES = {
     sha: { key: 'sha', name: '杀', type: 'basic', usageType: 'target', needTarget: true, colorBySuit: true, targetType: 'enemy', description: '出牌阶段对攻击范围内的一名角色使用，造成1点伤害', damage: 1, element: 'normal' },
     huosha: { key: 'huosha', name: '火杀', type: 'basic', usageType: 'target', needTarget: true, colorBySuit: true, targetType: 'enemy', description: '出牌阶段使用，对攻击范围内一名角色造成1点火焰伤害', damage: 1, element: 'fire' },
     leisha: { key: 'leisha', name: '雷杀', type: 'basic', usageType: 'target', needTarget: true, colorBySuit: true, targetType: 'enemy', description: '出牌阶段使用，对攻击范围内一名角色造成1点雷电伤害', damage: 1, element: 'thunder' },

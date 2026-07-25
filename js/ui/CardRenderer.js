@@ -283,7 +283,7 @@ class CardRenderer {
             }
 
             const description = card.data?.description || card.description || '';
-            cardEl.title = `${card.name || '未知'} [${usageHint}]\n${description}`;
+            cardEl.title = CardRenderer.buildCardTooltip(card, usageHint, description);
 
             const cardFrontHtml = this.renderFront(card);
             cardEl.innerHTML = cardFrontHtml;
@@ -342,6 +342,23 @@ class CardRenderer {
 
     static renderFront(card) {
         return CardRenderer._buildCardFrontHtml(card);
+    }
+
+    /**
+     * 构造卡牌 tooltip 文本（花色+点数+名称+[用法]+描述+附加说明）
+     * 公共辅助函数：供 CardRenderer.renderHandCards 和 GameUI 渲染装备/选牌等场景复用
+     * @param {Object} card - 卡牌对象
+     * @param {string} usageHint - 用法提示（如"选择目标"/"装备区"）
+     * @param {string} description - 卡牌描述
+     * @param {string} [suffix=''] - 附加后缀（如不可用原因）
+     * @returns {string} tooltip 文本
+     */
+    static buildCardTooltip(card, usageHint, description, suffix = '') {
+        const suitName = card?.suit?.name || '';
+        const rank = card?.rank || '';
+        const suitRank = suitName && rank ? `${suitName}${rank} ` : '';
+        const name = card?.name || '未知';
+        return `${suitRank}${name} [${usageHint}]\n${description || ''}${suffix}`;
     }
 
     static renderBack() {

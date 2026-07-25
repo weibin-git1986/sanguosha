@@ -30,6 +30,9 @@ import { LimitedSkill, SKILL_SOURCES, SKILL_BEHAVIORS, SHA_KEYS } from '../BaseS
 import { TIMEOUT_CONFIG } from '../../config/timeout_config.js';
 import { Utils } from '../../utils/Utils.js';
 
+// AOE 目标间展示延时（fastMode 下 sleep 自动短路为 0）
+const AOE_TARGET_DELAY = TIMEOUT_CONFIG.GAME_FLOW_DELAYS.AOE_TARGET;
+
 export class LuanwuSkill extends LimitedSkill {
     constructor(meta, engine) {
         super({
@@ -101,6 +104,7 @@ export class LuanwuSkill extends LimitedSkill {
 
         // 6. 遍历其他角色
         const affectedPlayers = [];
+        let isFirstLuanwuTarget = true;
         for (const p of otherPlayers) {
             // 第 25 批修复（2026-07-09）：游戏结束后立即停止后续结算
             // 原实现：主公死亡 → gameState='ended' 但循环继续对剩余角色造成伤害
@@ -110,6 +114,12 @@ export class LuanwuSkill extends LimitedSkill {
                 break;
             }
             if (p.isDead) continue;
+
+            // AOE 目标间展示延时（第一个目标除外），让客户端有足够时间展示每个目标的动作
+            if (!isFirstLuanwuTarget) {
+                await e.sleep(AOE_TARGET_DELAY);
+            }
+            isFirstLuanwuTarget = false;
 
             // 6.1 找距离最近的目标（排除自己）
             const closestTargets = this._findClosestTargets(p, player);
@@ -168,8 +178,8 @@ export class LuanwuSkill extends LimitedSkill {
             }
 
             // 6.3 检查手牌是否有杀
-            const shaCard = (p.handCards || []).find(c => SHA_KEYS.includes(c.key));
-            if (!shaCard) {
+            const shaCards = (p.handCards || []).filter(c => SHA_KEYS.includes(c.key));
+            if (shaCards.length === 0) {
                 // **官方规则：无法如此做者失去1点体力（loseHpAsync，无来源）**
                 // silentLog=true 避免 loseHpAsync 系统日志与上下文日志重复
                 // 修复（2026-07-14）：传 source: player（贾诩），体力流失致死时击杀者为贾诩
@@ -203,7 +213,35 @@ export class LuanwuSkill extends LimitedSkill {
                 continue;
             }
 
-            // 6.4 有杀 → 出杀
+            // 6.4 选择使用的杀牌
+            // 官方规则对齐：玩家应能选择使用哪张杀（普通杀/火杀/雷杀）
+            // - AI 玩家：直接选第一张（复用 aiChoice）
+            // - 人类玩家多张杀：通过 luanwu_selectCard 询问（客户端复用手牌框选牌）
+            // - 人类玩家单张杀：直接使用，无需弹窗
+            let shaCard = shaCards[0];
+            if (shaCards.length > 1 && !p.isAI) {
+                const cardResp = await e.requestPlayerChoice(p, 'luanwu_selectCard', {
+                    emitData: {
+                        reason: `【乱武】请选择一张【杀】对 ${e.getPlayerLogName(target)} 使用`,
+                        availableCardIds: shaCards.map(c => c.id),
+                        targetId: target.id,
+                        timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
+                    },
+                    aiChoice: () => ({ cardId: shaCards[0].id }),
+                    parseResponse: (resp) => {
+                        if (resp.cardId) {
+                            const c = shaCards.find(sc => sc.id === resp.cardId);
+                            if (c) return { cardId: c.id };
+                        }
+                        return { fallback: true };
+                    }
+                });
+                if (cardResp && cardResp.cardId) {
+                    shaCard = shaCards.find(c => c.id === cardResp.cardId) || shaCards[0];
+                }
+            }
+
+            // 6.5 出杀
             // 修复（2026-07-09）：日志格式对齐统一标准，使用 Utils.formatCard 展示花色点数
             // 原实现："X 对 Y 使用了一张【杀】"缺少花色点数，与标准"使用了（花色 点数）【杀】"不一致
             e.log(`${e.getPlayerLogName(p)} 使用了${Utils.formatCard(shaCard)}，目标：${e.getPlayerLogName(target)}`, 'card', {

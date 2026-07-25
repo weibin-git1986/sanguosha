@@ -284,18 +284,19 @@ class GameUI {
 
     _buildSkillsHtml(player, isSelf) {
         const g = this.game;
-        // 双将模式下显示已亮将的技能 + 未亮将的可主动发动技能（转化技/主动技）
+        // 双将模式下显示已亮将的技能 + 未亮将的可主动发动技能（转化技/主动技/可主动亮将锁定技）
         // 未亮将的可发动技能按钮显示为 skill-revealable 样式，点击触发亮将询问（不绕过亮将机制）
         // 转化技：isConvert && activatable（武圣/龙胆/奇袭/连环）
         // 主动技：trigger === 'phaseUse'（仁德/制衡/反间/苦肉等）
-        // 被动技/锁定技未亮将时不显示（无法主动发动，无需亮将询问）
+        // 可主动亮将锁定技：manualReveal === true（马术：玩家可主动点击亮将，无主动效果）
+        // 其他被动技/锁定技未亮将时不显示（无法主动发动，无需亮将询问）
         const displaySkills = player.isDualHeroMode
             ? player.skills.filter(s => {
                 if (!s.hidden) return true;  // 已亮将：全部显示（所有人可见）
-                // 未亮将：仅在自己的面板显示可主动发动的技能（转化技 + 主动技）
+                // 未亮将：仅在自己的面板显示可主动发动的技能（转化技 + 主动技 + 可主动亮将锁定技）
                 // 其他玩家面板不显示未亮将技能（暗将技能保密）
                 if (!isSelf) return false;
-                return (s.isConvert && s.activatable) || s.trigger === 'phaseUse';
+                return (s.isConvert && s.activatable) || s.trigger === 'phaseUse' || s.manualReveal === true;
             })
             : player.skills;
         if (displaySkills.length === 0) return '';
@@ -330,13 +331,17 @@ class GameUI {
             // 2. 主动发动类技能（phaseUse 传统主动技 / activatable 转化技）：仅在自己的出牌阶段且不在响应流程中才可点击
             //    - 已亮将：skill-activatable 绿色高亮
             //    - 未亮将：skill-activatable + skill-revealable 绿色高亮 + "亮将"角标（点击触发亮将询问）
-            // 3. 其余情况（他人回合 / 非出牌阶段 / 响应中）：渲染为禁用态，不可点击、点击无效果
+            // 3. 可主动亮将锁定技（manualReveal=true，如马术）：仅在自己的出牌阶段可点击，点击触发亮将
+            //    - 渲染为 skill-activatable + skill-revealable + "亮将"按钮（与未亮将主动技视觉一致）
+            // 4. 其余情况（他人回合 / 非出牌阶段 / 响应中）：渲染为禁用态，不可点击、点击无效果
             const SkillConvertHelper = (typeof window !== 'undefined' && window.SkillConvertHelper) || {};
             const isRevealable = !!(SkillConvertHelper.isConvertSkillRevealable
                 ? SkillConvertHelper.isConvertSkillRevealable(player, skill)
                 : (player.isDualHeroMode && skill.hidden && skill.isConvert && skill.activatable));
             // 未亮将的主动技（非转化技）也需高亮显示，点击触发亮将询问
             const isRevealableActive = !!(player.isDualHeroMode && skill.hidden && skillTrigger === 'phaseUse' && !player.isAI);
+            // 2026-07-24 新增：未亮将的可主动亮将锁定技（如马术）也需高亮显示，点击触发亮将
+            const isManualRevealable = !!(player.isDualHeroMode && skill.hidden && skill.manualReveal === true && !player.isAI);
 
             const responseCtx = g._responseHandSelect;
             const isResponseConvertAvailable = !!(responseCtx
@@ -349,6 +354,8 @@ class GameUI {
             const isLimited = skillType === 'limited';
             // 未亮将的可发动技能在自己的出牌阶段也需高亮可点击（触发亮将询问）
             const canActivateNow = isActiveSkill && isMyPlayPhase && !isUsed;
+            // 可主动亮将锁定技在自己的出牌阶段可点击（触发亮将）
+            const canRevealNow = isManualRevealable && isMyPlayPhase;
 
             let btnText = isLimited ? '限定' : '发动';
             let usedLabel = '';
@@ -360,8 +367,8 @@ class GameUI {
             if (player.isDualHeroMode && skill.hidden) {
                 skillHiddenClass = ' skill-hidden';
             }
-            // 未亮将的可发动技能（转化技/主动技）添加 skill-revealable 类（显示"亮将"角标）
-            let skillRevealableClass = (isRevealable || isRevealableActive) ? ' skill-revealable' : '';
+            // 未亮将的可发动技能（转化技/主动技/可主动亮将锁定技）添加 skill-revealable 类（显示"亮将"角标）
+            let skillRevealableClass = (isRevealable || isRevealableActive || isManualRevealable) ? ' skill-revealable' : '';
 
             let skillUsedClass = isUsed ? ' skill-used' : '';
             let skillLimitedClass = isLimited ? ' skill-limited' : '';
@@ -375,6 +382,27 @@ class GameUI {
                     <div class="skill-item ${skillType} skill-activatable${activeClass}${skillRevealableClass}${skillHiddenClass}" title="${skill.description}" onclick="event.stopPropagation(); game.activateSkill('${player.id}', ${skillIndex})">
                         <span class="skill-name">${skill.name}</span>
                         <span class="skill-action">${actionLabel}</span>
+                    </div>
+                `;
+            }
+
+            // 2026-07-24 新增：可主动亮将锁定技（如马术）渲染为"亮将"按钮
+            // 视觉与未亮将主动技一致（skill-activatable + skill-revealable），按钮文字为"亮将"
+            // 点击走 activateSkill 入口（服务端识别 manualReveal 仅亮将不触发效果）
+            if (isManualRevealable) {
+                if (canRevealNow) {
+                    return `
+                        <div class="skill-item ${skillType} skill-activatable${skillRevealableClass}${skillHiddenClass}" title="${skill.description}" onclick="event.stopPropagation(); game.activateSkill('${player.id}', ${skillIndex})">
+                            <span class="skill-name">${skill.name}</span>
+                            <span class="skill-action">亮将</span>
+                        </div>
+                    `;
+                }
+                // 非自己出牌阶段：渲染为禁用态
+                return `
+                    <div class="skill-item ${skillType} skill-disabled${skillHiddenClass}" title="${skill.description}">
+                        <span class="skill-name">${skill.name}</span>
+                        <span class="skill-action">亮将</span>
                     </div>
                 `;
             }
@@ -462,14 +490,57 @@ class GameUI {
         return '';
     }
 
-    renderGameOverScreen(title, message, isVictory, winners, roleNames = null) {
+    /**
+     * 播放游戏结束动画（胜利/失败全屏动画）
+     * 动画结束后才显示结算页面
+     */
+    _playGameEndAnimation(isVictory) {
+        return new Promise((resolve) => {
+            const duration = (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.GAME_END_ANIMATION_DURATION) || 2500;
+
+            let overlay = document.getElementById('game-end-animation-overlay');
+            if (!overlay) {
+                overlay = document.createElement('div');
+                overlay.id = 'game-end-animation-overlay';
+                document.body.appendChild(overlay);
+            }
+
+            const textClass = isVictory ? 'victory' : 'defeat';
+            const mainText = isVictory ? '胜利' : '失败';
+            const subtitle = isVictory ? 'Victory' : 'Defeat';
+
+            overlay.innerHTML = `
+                <div class="game-end-animation-text ${textClass}">${mainText}</div>
+                <div class="game-end-animation-subtitle">${subtitle}</div>
+            `;
+
+            overlay.classList.remove('fading');
+            overlay.classList.add('active');
+
+            // 动画展示后淡出，然后 resolve
+            setTimeout(() => {
+                overlay.classList.remove('active');
+                overlay.classList.add('fading');
+                setTimeout(() => {
+                    overlay.classList.remove('fading');
+                    overlay.style.display = 'none';
+                    resolve();
+                }, 600);
+            }, duration);
+        });
+    }
+
+    async renderGameOverScreen(title, message, isVictory, winners, roleNames = null) {
         const g = this.game;
         if (isVictory) {
             soundManager.playVictory();
         } else if (g.humanPlayer && g.humanPlayer.isDead) {
             soundManager.playDefeat();
         }
-        
+
+        // 播放游戏结束动画，动画结束后才显示结算页面
+        await this._playGameEndAnimation(isVictory);
+
         const mvp = g.calculateMVP();
         const hasMvp = mvp && mvp.player;
         
@@ -1267,7 +1338,7 @@ class GameUI {
             }
 
             const description = cardData ? cardData.description : '';
-            cardEl.title = `${card.name} [${usageHint}]\n${description}${reasonSuffix}`;
+            cardEl.title = CardRenderer.buildCardTooltip(card, usageHint, description, reasonSuffix);
 
             const cardFrontHtml = g.renderCardFront(card);
             cardEl.innerHTML = cardFrontHtml;
@@ -1311,7 +1382,7 @@ class GameUI {
                 const usageHint = '装备区';
                 const description = cardData ? cardData.description : '';
                 const slotLabels = { weapon: '武器', armor: '防具', horseMinus: '-1马', horsePlus: '+1马' };
-                cardEl.title = `${card.name} [${slotLabels[slot] || '装备'}]\n${description}`;
+                cardEl.title = CardRenderer.buildCardTooltip(card, slotLabels[slot] || '装备', description);
 
                 const cardFrontHtml = g.renderCardFront(card);
                 cardEl.innerHTML = cardFrontHtml

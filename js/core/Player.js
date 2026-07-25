@@ -275,6 +275,7 @@ class Player {
     
     /**
      * 检查被动技能是否可以使用，如果需要登场则询问玩家
+     * 复用 SkillManager.askRevealForSkill 统一亮将入口，避免逻辑重复
      * @param {string} skillName - 技能名称
      * @param {Object} game - 游戏实例
      * @returns {Promise<boolean>} - 是否可以使用该技能
@@ -282,43 +283,18 @@ class Player {
     async canUsePassiveSkill(skillName, game) {
         const skill = this.skills.find(s => s.name === skillName);
         if (!skill) return false;
-        
+
         // 检查技能是否可以使用
         if (this.canUseSkill(skill)) {
             return true;
         }
-        
-        // 双武将模式下，检查是否需要询问登场
-        if (this.isDualHeroMode) {
-            const heroInfo = this.heroes.find(h => h.key === skill.heroKey);
-            if (heroInfo && heroInfo.status === HERO_STATUS.HIDDEN) {
-                // 询问玩家是否让武将登场以发动技能
-                let shouldReveal = false;
-                
-                if (!this.isAI) {
-                    const heroName = heroInfo.data ? heroInfo.data.name : (heroInfo.slot === HERO_SLOT.PRIMARY ? '主将' : '副将');
-                    shouldReveal = await game.askForYesNo(
-                        skillName, 
-                        `${heroName}处于隐匿状态，是否将其切换为登场状态以发动【${skillName}】技能？`,
-                        '是',
-                        '否',
-                        15 // 15秒超时
-                    );
-                } else {
-                    // AI玩家自动决定是否登场
-                    shouldReveal = game.aiShouldRevealHero(this, heroInfo.slot);
-                }
-                
-                if (shouldReveal) {
-                    const revealed = await game.revealHeroBySlot(this.id, heroInfo.slot);
-                    if (revealed) {
-                        // 亮将动画已在 revealHeroBySlot 内 await 完成，无需额外 delay
-                        return this.canUseSkill(skill);
-                    }
-                }
-            }
+
+        // 双武将模式下，复用 SkillManager.askRevealForSkill 统一处理亮将询问
+        // 避免重复造轮子，统一单机/联机模式的亮将流程
+        if (this.isDualHeroMode && game && game.skillManager) {
+            return await game.skillManager.askRevealForSkill(this, skill, game);
         }
-        
+
         return false;
     }
     

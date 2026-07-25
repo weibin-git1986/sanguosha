@@ -151,7 +151,11 @@
 
         // ===== 即时锦囊 - 群体增益类 =====
         wugu:     { effectValue: 1.1, playFit: 1.0, keepFit: 0.8, effectType: 'buff', isAoe: true },   // 五谷丰登：双方都摸
-        taoyuan:  { effectValue: 1, playFit: 1.0, keepFit: 0.8, effectType: 'buff', isAoe: true },   // 桃园结义：双方都回血
+        // 修复（2026-07-25 Bug 6）：稍微提高桃园结义初始留存度
+        //   原值 keepFit=0.8 偏低，AI 倾向于不留桃园结义在手 → 关键时刻无牌可用
+        //   调整为 keepFit=1.2，与无中生有(1.0)持平略高，体现群体回血的战略保留价值
+        //   配合 context_rules.js 新增 taoyuan_no_ally_boost 规则（无队友时大幅提权）
+        taoyuan:  { effectValue: 1, playFit: 1.0, keepFit: 1.2, effectType: 'buff', isAoe: true },   // 桃园结义：双方都回血
 
         // ===== 即时锦囊 - 控制/特殊类 =====
         // filterSide: 阵营过滤覆盖字段（优先于 effectType 推断）
