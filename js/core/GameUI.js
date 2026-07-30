@@ -290,15 +290,8 @@ class GameUI {
         // 主动技：trigger === 'phaseUse'（仁德/制衡/反间/苦肉等）
         // 可主动亮将锁定技：manualReveal === true（马术：玩家可主动点击亮将，无主动效果）
         // 其他被动技/锁定技未亮将时不显示（无法主动发动，无需亮将询问）
-        const displaySkills = player.isDualHeroMode
-            ? player.skills.filter(s => {
-                if (!s.hidden) return true;  // 已亮将：全部显示（所有人可见）
-                // 未亮将：仅在自己的面板显示可主动发动的技能（转化技 + 主动技 + 可主动亮将锁定技）
-                // 其他玩家面板不显示未亮将技能（暗将技能保密）
-                if (!isSelf) return false;
-                return (s.isConvert && s.activatable) || s.trigger === 'phaseUse' || s.manualReveal === true;
-            })
-            : player.skills;
+        // 复用 _getDisplaySkillsForRender 公共辅助函数，与 _getSkillsKey 缓存 key 保持一致
+        const displaySkills = g._getDisplaySkillsForRender(player, isSelf);
         if (displaySkills.length === 0) return '';
         
         let primarySkills = [];
@@ -1904,17 +1897,38 @@ class GameUI {
 
     _getSkillsKey(player) {
         const g = this.game;
-        const displaySkills = player.isDualHeroMode ? player.getRevealedSkills() : player.skills;
+        // 修复（2026-07-25）：双暗将模式下使用与 _buildSkillsHtml 一致的筛选逻辑
+        //   根因：原使用 getRevealedSkills()（仅已亮将），未亮将技能全部缺席 → key='none'
+        //         且提前 return 跳过 phase/turn/response 后缀追加
+        //         → 进入自己出牌阶段 / 响应模式时技能按钮不重渲染（反间/龙胆/manualReveal 均不显示）
+        //   修复：复用 _getDisplaySkillsForRender 公共辅助函数，确保 key 与实际渲染内容一致
+        const isSelf = !!(g.humanPlayer && player.id === g.humanPlayer.id);
+        const displaySkills = g._getDisplaySkillsForRender(player, isSelf);
         if (displaySkills.length === 0) return 'none';
         let key = displaySkills.map(s => `${s.name}:${s.type}:${s.used || 0}:${s.hidden ? 'h' : 'v'}`).join('|');
         // 技能按钮可用性随回合阶段 / 响应上下文动态变化，需纳入缓存键以触发按钮重渲染；
         // 仅人类玩家的按钮存在可用/禁用态差异（AI 按钮恒为展示态），故只对人类玩家追加后缀
-        if (g.humanPlayer && player.id === g.humanPlayer.id) {
+        if (isSelf) {
             const resp = g._responseHandSelect;
             const isMyTurn = g.players[g.currentPlayerIndex] === player;
             key += `@${g.phase}:${isMyTurn ? 1 : 0}:${resp ? (resp.activeSkillId || 'resp') : '-'}`;
         }
         return key;
+    }
+
+    /**
+     * 获取用于渲染的技能列表（公共辅助函数）
+     * 双暗将模式下：已亮将技能全部显示（所有人可见）；
+     *   未亮将技能仅在自己的面板显示可主动发动的（转化技 + 主动技 + manualReveal 锁定技）
+     * 与 _buildSkillsHtml 的筛选逻辑保持一致，避免缓存 key 与实际渲染内容不同步
+     */
+    _getDisplaySkillsForRender(player, isSelf) {
+        if (!player.isDualHeroMode) return player.skills;
+        return player.skills.filter(s => {
+            if (!s.hidden) return true;
+            if (!isSelf) return false;
+            return (s.isConvert && s.activatable) || s.trigger === 'phaseUse' || s.manualReveal === true;
+        });
     }
 
     _getPlayerDisplayName(player, isSelf) {

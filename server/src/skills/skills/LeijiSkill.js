@@ -72,6 +72,10 @@ export class LeijiSkill extends ActiveSkill {
         if (!self || self.isDead) return;
         if (!self.hasSkill('雷击')) return;
 
+        // 架构修复（P1）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 雷击只对"出闪的玩家"生效，非出闪玩家的雷击实例直接跳过
+        if (!this.isOwnedBy(ctx.player)) return;
+
         // 1. 守卫：有可作为目标的其他角色
         const leijiTargets = e.players.filter(p => !p.isDead && p.id !== self.id);
         if (leijiTargets.length === 0) return;

@@ -48,11 +48,31 @@ export const CARD_TEMPLATES = {
     hualiu: { key: 'hualiu', name: '骅骝', type: 'equip', subtype: 'horsePlus', distance: 1, needTarget: false, color: 'red', description: '被距离+1' }
 };
 
+/**
+ * 根据花色推导卡牌颜色（C2 修复：统一按 suit 推导，避免 template.color 与 suit 冲突）
+ *
+ * 修复背景：
+ *   旧实现优先使用 template.color，导致部分卡牌（如闪电模板 color:'black' 但
+ *   存在 ♥Q 红色花色实例）的 color 字段与 suit 字段矛盾。武圣将 ♥Q 闪电当杀
+ *   使用时，isRedCard 看 suit 判定为红色（允许转换），但仁王盾看 card.color
+ *   判定为黑色（错误阻挡），造成转化杀颜色不一致的 bug。
+ *
+ * 修复方案（用户确认方案 A）：
+ *   所有卡牌一律按实际花色推导颜色，不再使用模板硬编码的 color 字段。
+ *   红桃花色/方块花色 → 'red'；黑桃/梅花 → 'black'。
+ *
+ * 影响范围：
+ *   - 非杀类卡牌（锦囊/装备等）的 color 字段会随实际花色变化
+ *   - 依赖 card.color 的逻辑（仁王盾、藤甲、武圣转化等）将获得一致的颜色信息
+ *   - 不影响 colorBySuit 字段本身（仍保留用于标识"是否按花色决定颜色"的语义）
+ *
+ * @param {string} suit - 花色：heart/diamond/spade/club
+ * @param {object} template - 卡牌模板（保留参数兼容性，但不再使用其 color 字段）
+ * @returns {string} 'red' 或 'black'
+ */
 function getCardColor(suit, template) {
-    if (template.colorBySuit) {
-        return (suit === 'heart' || suit === 'diamond') ? 'red' : 'black';
-    }
-    return template.color || ((suit === 'heart' || suit === 'diamond') ? 'red' : 'black');
+    // 统一按实际花色推导颜色，不再使用模板硬编码的 color 字段
+    return (suit === 'heart' || suit === 'diamond') ? 'red' : 'black';
 }
 
 export class Card {

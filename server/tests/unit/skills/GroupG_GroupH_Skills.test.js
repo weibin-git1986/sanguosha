@@ -77,6 +77,7 @@ function makeEngine(opts = {}) {
         emit: vi.fn(),
         giveCardFromHand: opts.giveCardFromHand || vi.fn().mockResolvedValue({ success: true }),
         checkAndRevealForSkill: vi.fn(),
+        loseCardsFromHandAsync: vi.fn().mockResolvedValue({ success: true }),
         getAIResponse: vi.fn().mockReturnValue({ response: 'cancel' }),
         waitForResponse: vi.fn().mockResolvedValue({ response: 'cancel' }),
         getGameState: vi.fn().mockReturnValue({}),
@@ -160,6 +161,9 @@ describe('救援 - 官方规则对齐（用户决策 2026-06-12）', () => {
         weiHelper = makePlayer('wei1', { role: 'rebel', faction: 'wei', heroKey: 'caopi' });
         engine = makeEngine({ players: [sunquan, wuHelper, weiHelper] });
         sunquanSkill = new JiuyuanSkill(JIUYUAN_META, engine);
+        // 架构修复（2026-07-28）：_canTrigger 新增 isOwnedBy 检查，
+        //   测试需调用 onAttach 设置 _owner，否则 owner 检查会拦截
+        sunquanSkill.onAttach(sunquan);
         engine.skillRegistry.attachToPlayer(sunquan, ['jiuyuan']);
     });
 
@@ -208,6 +212,9 @@ describe('奇才 - onModifyCardRange 时点处理', () => {
         player = makePlayer('p1', { heroKey: 'huangyueying', skills: ['奇才'] });
         engine = makeEngine({ players: [player] });
         qicaiSkill = new QicaiSkill(QICAI_META, engine);
+        // 架构修复（H3，2026-07-27）：onModifyCardRange 新增 owner 检查（isOwnedBy），
+        //   测试需调用 onAttach 设置 _owner，否则 owner 检查会拦截
+        qicaiSkill.onAttach(player);
         engine.skillRegistry.attachToPlayer(player, ['qicai']);
     });
 
@@ -235,6 +242,16 @@ describe('奇才 - onModifyCardRange 时点处理', () => {
         const ctx = { player, cardKey: 'wuzhong', noDistanceLimit: false };
         qicaiSkill.onModifyCardRange(ctx, player);
         expect(ctx.noDistanceLimit).toBe(true);
+    });
+
+    // 架构修复（H3，2026-07-27）回归测试：owner 检查防止跨玩家触发
+    //   根因：triggerTiming 阶段2 遍历所有玩家技能实例，QicaiSkill 缺少 owner 检查，
+    //         导致场上任何玩家亮将黄月英后，所有玩家使用锦囊牌都无视距离限制
+    it('非技能拥有者使用锦囊牌 → 不设置 noDistanceLimit（owner 检查）', () => {
+        const otherPlayer = makePlayer('p2', { heroKey: 'huatuo', skills: ['青囊'] });
+        const ctx = { player: otherPlayer, card: { type: 'trick', key: 'wuzhong' }, cardKey: 'wuzhong', noDistanceLimit: false };
+        qicaiSkill.onModifyCardRange(ctx, otherPlayer);
+        expect(ctx.noDistanceLimit).toBe(false);
     });
 });
 
@@ -287,6 +304,10 @@ describe('护驾 - LordSkill + askingForShan 时点', () => {
         shuPlayer = makePlayer('shu1', { role: 'rebel', faction: 'shu', heroKey: 'liubei' });
         engine = makeEngine({ players: [caocao, xuchu, dianwei, shuPlayer] });
         hujiaSkill = new HujiaSkill(HUJIA_META, engine);
+        // 架构修复（triggerTiming 阶段2 遍历所有玩家技能实例，需 owner 检查防止误触发）：
+        //   测试需调用 onAttach 设置 _owner，否则 isOwnedBy(ctx.player) 恒为 false，
+        //   onAskingForShan 主流程会被 owner 检查拦截
+        hujiaSkill.onAttach(caocao);
         engine.skillRegistry.attachToPlayer(caocao, ['hujia']);
     });
 
@@ -384,8 +405,14 @@ describe('流离 - ActiveSkill + afterTargeted', () => {
             players: [daqiao, attacker, target1, target2],
             isInAttackRange: (from, to) => from.id === 'p1' && (to.id === 'p3' || to.id === 'p4')
         });
-        liuliSkill = new LiuliSkill(LIULI_META, engine);
         engine.skillRegistry.attachToPlayer(daqiao, ['liuli']);
+        // 修复（2026-07-25）：通过 getPlayerSkill 获取已 attach 的实例
+        //   根因：原 `new LiuliSkill(LIULI_META, engine)` 直接 new 的实例未经过 onAttach，
+        //         _owner 为 undefined，导致源码第 88 行 isOwnedBy(ctx.target) 检查恒为 false，
+        //         所有期望 onAfterTargeted 主流程执行的用例都会失败
+        //   修复：复用 attachToPlayer + getPlayerSkill 公共流程，确保 _owner = daqiao
+        //   责权：BaseSkill.isOwnedBy 检查依赖 _owner，必须通过 attachToPlayer 才能正确赋值
+        liuliSkill = engine.skillRegistry.getPlayerSkill(daqiao, 'liuli');
     });
 
     it('aiShouldActivate：有攻击范围内目标 + 有可弃牌 → 发动', () => {
@@ -473,10 +500,15 @@ describe('项目级 bug 修复 - handleTimingModifyHealAmount', () => {
         const path = await import('path');
         const gePath = path.resolve(__dirname, '../../../src/services/GameEngine.js');
         const src = fs.readFileSync(gePath, 'utf-8');
-        // 验证函数已定义
+        // 验证函数已定义（作为阶段1 系统级 handler，空 stub）
         expect(src).toMatch(/handleTimingModifyHealAmount\s*\(\s*context\s*\)/);
-        // 第 23 批（2026-06-12）：移除 skillMigration 守卫，路由到 dispatchTiming
-        expect(src).toMatch(/dispatchTiming\('modifyHealAmount'/);
+        // 架构统一（2026-07-25）：原 handleTimingModifyHealAmount 内部的
+        //   dispatchTiming('modifyHealAmount') 调用已移除
+        //   现由 HealSystem.js 中 triggerTimingSync('modifyHealAmount', ...) 调用，
+        //   阶段2 自动按座次遍历玩家调用 dispatchTimingSync
+        const healPath = path.resolve(__dirname, '../../../src/services/HealSystem.js');
+        const healSrc = fs.readFileSync(healPath, 'utf-8');
+        expect(healSrc).toMatch(/triggerTimingSync\(['"]modifyHealAmount['"]/);
     });
 
     it('executeTao 应委托给 healSystem.executeTao（source 通过 healAsync 透传）', async () => {

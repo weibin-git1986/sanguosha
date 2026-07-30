@@ -83,6 +83,7 @@ function makeEngine(opts = {}) {
         emit: vi.fn(),
         giveCardFromHand: opts.giveCardFromHand || vi.fn().mockResolvedValue({ success: true }),
         checkAndRevealForSkill: vi.fn(),
+        loseCardsFromHandAsync: vi.fn().mockResolvedValue({ success: true }),
         getAIResponse: vi.fn().mockReturnValue({ response: 'cancel' }),
         waitForResponse: vi.fn().mockResolvedValue({ response: 'cancel' }),
         getGameState: vi.fn().mockReturnValue({}),
@@ -551,8 +552,11 @@ describe('激将 (jijiang) - onAskingForSha 流程', () => {
         // AI 路径：JijiangSkill._askHelperForSha 中走 this.engine.getAIResponse(helper, 'sha')
         guanyu.isAI = true;
         e.getAIResponse = vi.fn().mockReturnValue({ response: 'sha', cardId: guanyu.handCards[0].id });
-        const s = new JijiangSkill(JIJIANG_META, e);
-        const ctx = { card: makeCard({ key: 'sha' }) };
+        // 修复：通过 registry 获取已 attach 的实例（_owner=liubei），并设置 ctx.player
+        //   根因：onAskingForSha 第 61 行 isOwnedBy(ctx.player) 检查要求 _owner 和 ctx.player 同时有值
+        //   原 new JijiangSkill 直接构造的实例 _owner 为 undefined，ctx 未设 player，导致恒为 false
+        const s = e.skillRegistry.getPlayerSkill(liubei, 'jijiang');
+        const ctx = { card: makeCard({ key: 'sha' }), player: liubei };
         await s.onAskingForSha(ctx, liubei);
         expect(ctx.responded).toBe(true);
         expect(ctx.respondedBy).toBe(guanyu.id);
@@ -595,8 +599,9 @@ describe('激将 (jijiang) - 龙胆/武圣卡牌转换', () => {
         helper.isAI = false;
         e.waitForResponse = vi.fn().mockResolvedValue({ response: 'sha', cardId: null });
 
-        const s = new JijiangSkill(JIJIANG_META, e);
-        const ctx = { card: makeCard({ key: 'sha' }) };
+        // 修复：通过 registry 获取已 attach 的实例（_owner=liubei），并设置 ctx.player
+        const s = e.skillRegistry.getPlayerSkill(liubei, 'jijiang');
+        const ctx = { card: makeCard({ key: 'sha' }), player: liubei };
         await s.onAskingForSha(ctx, liubei);
         expect(ctx.responded).toBe(true);
         expect(ctx.convertedBy).toBe('longdan');
@@ -608,8 +613,9 @@ describe('激将 (jijiang) - 龙胆/武圣卡牌转换', () => {
         helper.isAI = false;
         e.waitForResponse = vi.fn().mockResolvedValue({ response: 'sha', cardId: null });
 
-        const s = new JijiangSkill(JIJIANG_META, e);
-        const ctx = { card: makeCard({ key: 'sha' }) };
+        // 修复：通过 registry 获取已 attach 的实例（_owner=liubei），并设置 ctx.player
+        const s = e.skillRegistry.getPlayerSkill(liubei, 'jijiang');
+        const ctx = { card: makeCard({ key: 'sha' }), player: liubei };
         await s.onAskingForSha(ctx, liubei);
         expect(ctx.responded).toBe(true);
         expect(ctx.convertedBy).toBe('wusheng');

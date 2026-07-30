@@ -215,6 +215,97 @@
             modifier: () => ({ playBonus: 1.0, reason: 'sha_target_no_hand' })
         },
 
+        // ===== C5 修复（2026-07-27）：忠臣致死主公统一保护 =====
+        // 用户硬约束（2026-07-08）：对主公造成致命伤害的行为应使收益值最大化，
+        //   导致忠臣收益变为负收益最大化，反贼等敌人收益最大化，符合游戏规则
+        // 设计：
+        //   - 忠臣/主公对主公造成致命伤害（hp<=伤害值）→ BAN（禁止）
+        //   - 忠臣/主公对主公造成危险伤害（hp<=伤害值+1）→ 大幅降权
+        //   - 反贼/内奸对主公造成致命伤害 → 提权（鼓励击杀）
+        // 复用 isAlly/isEnemy 通用阵营判定（不硬编码身份）
+        // 通配规则，condition 内精确判断卡牌 key（杀/火杀/雷杀/决斗/火攻）
+        // 注：伤害值估算简化为 1（实际可能因酒/裸衣等增加，但 BAN 保护已足够保守）
+
+        // 忠臣/主公对主公致命伤害 BAN（杀类，含属性杀）
+        {
+            id: 'sha_lord_fatal_ban_loyalist',
+            cardKey: '*',
+            priority: 10,
+            condition: (target, gameState, context) => {
+                if (!target || !context?.card || !context?.owner) return false;
+                const cardKey = context.card.key;
+                // 仅杀类（含属性杀）触发
+                if (cardKey !== 'sha' && cardKey !== 'huosha' && cardKey !== 'leisha') return false;
+                // 目标必须是主公
+                if (target.role !== 'lord') return false;
+                // 使用者必须是忠臣或主公自身（同阵营）
+                if (!isAlly(context.owner, target, gameState?.players)) return false;
+                // 主公 hp <= 1：杀 1 点伤害可能直接击杀 → BAN
+                return target.hp <= 1;
+            },
+            modifier: () => ({ clampMax: CLAMP_PRESETS.BAN, reason: 'sha_lord_fatal_ban_loyalist' })
+        },
+        // 忠臣/主公对主公危险伤害降权（杀类，主公 hp=2）
+        {
+            id: 'sha_lord_danger_devalue_loyalist',
+            cardKey: '*',
+            priority: 9,
+            condition: (target, gameState, context) => {
+                if (!target || !context?.card || !context?.owner) return false;
+                const cardKey = context.card.key;
+                if (cardKey !== 'sha' && cardKey !== 'huosha' && cardKey !== 'leisha') return false;
+                if (target.role !== 'lord') return false;
+                if (!isAlly(context.owner, target, gameState?.players)) return false;
+                // 主公 hp = 2：杀后进入 1 血危险区 → 大幅降权
+                return target.hp === 2;
+            },
+            modifier: () => ({ playBonus: -1.5, reason: 'sha_lord_danger_devalue_loyalist' })
+        },
+
+        // 决斗对主公致命伤害 BAN（忠臣/主公视角）
+        {
+            id: 'juedou_lord_fatal_ban_loyalist',
+            cardKey: 'juedou',
+            priority: 10,
+            condition: (target, gameState, context) => {
+                if (!target || !context?.owner) return false;
+                if (target.role !== 'lord') return false;
+                if (!isAlly(context.owner, target, gameState?.players)) return false;
+                // 主公 hp <= 2：决斗失败可能损失 1-2 血致命 → BAN
+                return target.hp <= 2;
+            },
+            modifier: () => ({ clampMax: CLAMP_PRESETS.BAN, reason: 'juedou_lord_fatal_ban_loyalist' })
+        },
+
+        // 火攻对主公致命伤害 BAN（忠臣/主公视角）
+        {
+            id: 'huogong_lord_fatal_ban_loyalist',
+            cardKey: 'huogong',
+            priority: 10,
+            condition: (target, gameState, context) => {
+                if (!target || !context?.owner) return false;
+                if (target.role !== 'lord') return false;
+                if (!isAlly(context.owner, target, gameState?.players)) return false;
+                // 主公 hp <= 1：火攻 1 点伤害可能直接击杀 → BAN
+                return target.hp <= 1;
+            },
+            modifier: () => ({ clampMax: CLAMP_PRESETS.BAN, reason: 'huogong_lord_fatal_ban_loyalist' })
+        },
+        // 火攻对主公危险伤害降权（忠臣/主公视角，主公 hp=2）
+        {
+            id: 'huogong_lord_danger_devalue_loyalist',
+            cardKey: 'huogong',
+            priority: 9,
+            condition: (target, gameState, context) => {
+                if (!target || !context?.owner) return false;
+                if (target.role !== 'lord') return false;
+                if (!isAlly(context.owner, target, gameState?.players)) return false;
+                // 主公 hp = 2：火攻后进入 1 血危险区 → 大幅降权
+                return target.hp === 2;
+            },
+            modifier: () => ({ playBonus: -1.5, reason: 'huogong_lord_danger_devalue_loyalist' })
+        },
+
         // 火杀对藤甲目标提权（藤甲受火杀伤害+1）
         {
             id: 'huosha_target_tengjia',
@@ -520,6 +611,57 @@
             },
             modifier: () => ({ playBonus: -1.5, reason: 'elemental_sha_chain_ally_critical' })
         },
+        // 规则 4（主公致命风险，Bug4 修复 2026-07-27）：
+        //   官方规则对齐：属性杀对横置目标造成属性伤害时，伤害沿铁索连环传导给所有横置角色。
+        //   当主公也处于横置状态且血量危险时，传导伤害可能直接击杀主公导致游戏结束。
+        //   用户需求：让对主公造成致命伤害的行为收益值最大化
+        //     - 忠臣视角：负收益最大化（clampMax: BAN 禁止该行为）
+        //     - 反贼视角：正收益最大化（playBonus: 3.0 强鼓励）
+        //     - 内奸视角：适度鼓励（playBonus: 1.0，内奸希望主公死但需谨慎）
+        //     - 主公自身：自伤强降权（playBonus: -2.0）
+        //   设计原则：基于 owner.role 数据驱动身份判断，不硬编码技能名/卡牌名
+        //   复用设施：isAlly/isEnemy 公共辅助函数（shared/identity_utils.js）
+        {
+            id: 'elemental_sha_chain_lord_critical',
+            cardKey: '*',
+            priority: 12,  // 高于 elemental_sha_chain_ally_critical (10)，主公保护优先级最高
+            condition: (target, gameState, context) => {
+                const card = context?.card;
+                if (!card || (card.key !== 'huosha' && card.key !== 'leisha')) return false;
+                if (!target || target.chained !== true) return false;
+                const owner = context?.owner;
+                if (!owner) return false;
+                // 场上必须有存活且横置的主公（与目标同链）
+                const players = gameState?.players;
+                if (!Array.isArray(players)) return false;
+                const lord = players.find(p => !p.isDead && p.role === 'lord' && p.chained);
+                if (!lord) return false;
+                // 主公血量危险（hp ≤ 2 视为致命风险区间）
+                if (lord.hp > 2) return false;
+                return true;
+            },
+            modifier: (target, gameState, context) => {
+                const owner = context?.owner;
+                if (!owner) return {};
+                const players = gameState?.players || [];
+                const lord = players.find(p => !p.isDead && p.role === 'lord');
+                if (!lord) return {};
+                // owner 是主公自身：自伤强降权
+                if (owner.role === 'lord') {
+                    return { playBonus: -2.0, reason: 'elemental_sha_chain_lord_self_damage' };
+                }
+                // owner 是忠臣（与主公同阵营）：禁止该行为
+                if (isAlly(owner, lord, players)) {
+                    return { clampMax: CLAMP_PRESETS.BAN, reason: 'elemental_sha_chain_would_kill_lord_loyalist' };
+                }
+                // owner 是反贼（与主公敌对阵营）：强鼓励
+                if (isEnemy(owner, lord, players)) {
+                    return { playBonus: 3.0, reason: 'elemental_sha_chain_would_kill_lord_rebel' };
+                }
+                // owner 是内奸：适度鼓励（内奸希望主公死亡以进入 1v1）
+                return { playBonus: 1.0, reason: 'elemental_sha_chain_would_kill_lord_traitor' };
+            }
+        },
 
         // ============================================
         // ===== 火攻铁索连环风险规则（Bug 2/5，2026-07-15）=====
@@ -567,6 +709,43 @@
                 );
             },
             modifier: () => ({ playBonus: -1.5, reason: 'huogong_chain_ally_critical' })
+        },
+        // 规则 3（主公致命风险，Bug4 修复 2026-07-27）：
+        //   与 elemental_sha_chain_lord_critical 逻辑一致，针对火攻卡牌
+        //   火攻对横置目标造成火焰伤害时，伤害沿铁索连环传导给所有横置角色
+        //   复用 isAlly/isEnemy 公共辅助函数，基于 owner.role 数据驱动身份判断
+        {
+            id: 'huogong_chain_lord_critical',
+            cardKey: 'huogong',
+            priority: 12,
+            condition: (target, gameState, context) => {
+                if (!target || target.chained !== true) return false;
+                const owner = context?.owner;
+                if (!owner) return false;
+                const players = gameState?.players;
+                if (!Array.isArray(players)) return false;
+                const lord = players.find(p => !p.isDead && p.role === 'lord' && p.chained);
+                if (!lord) return false;
+                if (lord.hp > 2) return false;
+                return true;
+            },
+            modifier: (target, gameState, context) => {
+                const owner = context?.owner;
+                if (!owner) return {};
+                const players = gameState?.players || [];
+                const lord = players.find(p => !p.isDead && p.role === 'lord');
+                if (!lord) return {};
+                if (owner.role === 'lord') {
+                    return { playBonus: -2.0, reason: 'huogong_chain_lord_self_damage' };
+                }
+                if (isAlly(owner, lord, players)) {
+                    return { clampMax: CLAMP_PRESETS.BAN, reason: 'huogong_chain_would_kill_lord_loyalist' };
+                }
+                if (isEnemy(owner, lord, players)) {
+                    return { playBonus: 3.0, reason: 'huogong_chain_would_kill_lord_rebel' };
+                }
+                return { playBonus: 1.0, reason: 'huogong_chain_would_kill_lord_traitor' };
+            }
         },
 
         // ============================================
@@ -668,6 +847,76 @@
                 return target && target.hp <= 2;
             },
             modifier: () => ({ playBonus: 1.0, reason: 'wanjian_target_low_hp_enemy' })
+        },
+
+        // ============================================
+        // ===== 桃（tao）的目标价值（M5 修复，2026-07-27）=====
+        // ============================================
+        // 根因分析：
+        //   - AI 决策用桃时，_filterCardTargets 根据 effectType='buff' 推断 side='ally'
+        //   - _filterBySide 筛选己方所有玩家作为候选（包括满血玩家）
+        //   - target_rules.js 缺少桃的满血目标降权规则 → 满血目标价值评估为正常值
+        //   - AI 可能选择满血目标用桃（canUseCard 在执行时拦截，但 AI 决策浪费且可能绕过）
+        // 修复策略（遵循硬性规则 1/6：不硬编码，通过规则表配置 AI 决策）：
+        //   - 桃对满血目标降权 clampMax=AVOID（与 taoyuan_target_full_hp 一致）
+        //   - 桃对受伤队友提权（最大化治疗收益，与 taoyuan_target_wounded_ally 对称）
+        //   - 桃对低血量队友额外提权（紧急救援，与 taoyuan_target_hp1/hp2 对称）
+        // 复用 taoyuan 同款规则模式，保持双端一致
+
+        // 桃对满血目标降权（治疗无收益）
+        {
+            id: 'tao_target_full_hp',
+            cardKey: 'tao',
+            priority: 8,
+            condition: (target) => target && target.hp >= target.maxHp,
+            modifier: () => ({ clampMax: CLAMP_PRESETS.AVOID, reason: 'tao_target_full_hp' })
+        },
+        // 桃对受伤队友提权（最大化治疗收益）
+        {
+            id: 'tao_target_wounded_ally',
+            cardKey: 'tao',
+            priority: 7,
+            condition: (target, gameState, context) => {
+                if (!isAlly(context?.owner, target, gameState?.players)) return false;
+                return target && target.hp < target.maxHp;
+            },
+            modifier: () => ({ playBonus: 1.0, reason: 'tao_target_wounded_ally' })
+        },
+        // 桃对血量=1目标提权（非满血时生效，紧急救援）
+        {
+            id: 'tao_target_hp1',
+            cardKey: 'tao',
+            priority: 5,
+            condition: (target) => target && target.hp <= 1 && target.hp < target.maxHp,
+            modifier: () => ({ playBonus: 0.7, reason: 'tao_target_hp1' })
+        },
+        // 桃对血量=2目标提权（非满血时生效）
+        {
+            id: 'tao_target_hp2',
+            cardKey: 'tao',
+            priority: 4,
+            condition: (target) => target && target.hp === 2 && target.hp < target.maxHp,
+            modifier: () => ({ playBonus: 0.3, reason: 'tao_target_hp2' })
+        },
+        // 桃对主公血量=1额外提权（非满血时生效，忠臣保护主公）
+        {
+            id: 'tao_target_lord_hp1',
+            cardKey: 'tao',
+            priority: 8,
+            condition: (target, gameState, context) => {
+                return target && target.role === 'lord' && target.hp <= 1 && target.hp < target.maxHp;
+            },
+            modifier: () => ({ playBonus: 2.0, reason: 'tao_target_lord_hp1' })
+        },
+        // 桃对主公血量=2额外提权（非满血时生效）
+        {
+            id: 'tao_target_lord_hp2',
+            cardKey: 'tao',
+            priority: 7,
+            condition: (target, gameState, context) => {
+                return target && target.role === 'lord' && target.hp === 2 && target.hp < target.maxHp;
+            },
+            modifier: () => ({ playBonus: 0.5, reason: 'tao_target_lord_hp2' })
         },
 
         // ============================================

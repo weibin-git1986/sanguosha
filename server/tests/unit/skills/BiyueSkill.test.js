@@ -68,16 +68,20 @@ describe('BiyueSkill - 构造与元数据', () => {
 });
 
 describe('BiyueSkill - onTurnEndBefore 时点逻辑', () => {
-    let e, player, ctx;
+    let e, player, ctx, skill;
     beforeEach(() => {
         player = makePlayer('p1', { name: '貂蝉', handCards: [] });
         e = makeEngine({ players: [player] });
+        // 架构修复：通过 attachToPlayer + getPlayerSkill 获取已 attach 的实例
+        //   确保 _owner = player，isOwnedBy(ctx.player) 检查才能通过
+        e.skillRegistry.attachToPlayer(player, ['biyue']);
+        skill = e.skillRegistry.getPlayerSkill(player, 'biyue');
         ctx = { player };
     });
 
     it('玩家取消发动 → 不摸牌', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(false);
-        await new BiyueSkill(BIYUE_META, e).onTurnEndBefore(ctx, player);
+        await skill.onTurnEndBefore(ctx, player);
         expect(e.drawCardsAsync).not.toHaveBeenCalled();
         expect(player.handCards.length).toBe(0);
     });
@@ -87,14 +91,14 @@ describe('BiyueSkill - onTurnEndBefore 时点逻辑', () => {
         e.drawCardsAsync = vi.fn().mockResolvedValue({
             drawn: 1, cards: [drawnCard], source: 'top', skipped: false
         });
-        await new BiyueSkill(BIYUE_META, e).onTurnEndBefore(ctx, player);
+        await skill.onTurnEndBefore(ctx, player);
         // P5 摸牌流程统一（2026-06-11）：card 写入走 GameEngine.drawCardsAsync → gainCardsToHandAsync，
         // 测试中 mock 不真实 push，所以这里只断言 drawCardsAsync 被正确调用
         expect(e.drawCardsAsync).toHaveBeenCalledWith(player, 1, expect.objectContaining({ phase: 'skill', reason: 'biyue' }));
     });
 
     it('**暗双将亮将**：发动时调用', async () => {
-        await new BiyueSkill(BIYUE_META, e).onTurnEndBefore(ctx, player);
+        await skill.onTurnEndBefore(ctx, player);
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '闭月');
     });
 
@@ -103,7 +107,7 @@ describe('BiyueSkill - onTurnEndBefore 时点逻辑', () => {
         e.drawCardsAsync = vi.fn().mockResolvedValue({
             drawn: 1, cards: [drawnCard], source: 'top', skipped: false
         });
-        await new BiyueSkill(BIYUE_META, e).onTurnEndBefore(ctx, player);
+        await skill.onTurnEndBefore(ctx, player);
         expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({
             playerId: 'p1', skillId: 'biyue', result: expect.objectContaining({ success: true, cardCount: 1 })
         }));
@@ -112,7 +116,7 @@ describe('BiyueSkill - onTurnEndBefore 时点逻辑', () => {
 
     it('玩家死亡 → return 不发动', async () => {
         player.isDead = true;
-        await new BiyueSkill(BIYUE_META, e).onTurnEndBefore(ctx, player);
+        await skill.onTurnEndBefore(ctx, player);
         expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 });

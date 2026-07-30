@@ -104,7 +104,7 @@ export class FenchengSkill extends ActiveSkill {
         if (e.markSkillLimit) e.markSkillLimit('fencheng', self.id);
 
         // 技能激活日志由技能类自行输出
-        e.log(`${e.getPlayerLogName(self)} 发动【焚城】`, 'skill', {
+        e.log(`${e.getPlayerLogName(self)} 发动限定技【焚城】`, 'skill', {
             playerId: self.id,
             skillId: 'fencheng'
         });

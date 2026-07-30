@@ -67,6 +67,10 @@ export class QilinSkill extends EquipmentSkill {
     async onAfterShaHit(ctx, player) {
         if (!ctx || !player) return;
 
+        // 架构修复（P0）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 麒麟弓只对"攻击者"生效，非攻击者的麒麟弓实例直接跳过
+        if (!this.isOwnedBy(ctx.attacker)) return;
+
         const e = this.engine;
         const { target } = ctx;
         if (!target || target.isDead) return;

@@ -126,8 +126,8 @@ export class LuanwuSkill extends LimitedSkill {
             if (closestTargets.length === 0) {
                 // 场上只有自己(已死) → 失去1点体力
                 // silentLog=true 避免 loseHpAsync 系统日志与上下文日志重复
-                // 修复（2026-07-14）：传 source: player（贾诩），体力流失致死时击杀者为贾诩
-                //   官方规则：乱武体力流失致死由贾诩负责击杀关系
+                // 官方规则：乱武致死击杀者为贾诩（乱武发动者），传 source: player 确保击杀关系正确
+                const preHp = p.hp;
                 const loseResult = await e.loseHpAsync(p, 1, { silentLog: true, source: player });
                 // 修复（2026-07-17，Bug #2）：仅 !success（isDead/gameEnded 提前返回）才跳过日志
                 //   扣血后致死（died=true）时仍应输出"失去1点体力"日志（确实扣血了）
@@ -135,7 +135,8 @@ export class LuanwuSkill extends LimitedSkill {
                 if (!loseResult.success) {
                     continue;
                 }
-                e.log(`${e.getPlayerLogName(p)} 没有可作用的目标,失去1点体力，剩余体力${loseResult.remainingHp}`, 'damage');
+                // L1 修复：使用 _formatLoseHpSuffix 避免日志误导（区分"直接扣血"和"濒死被救回"）
+                e.log(`${e.getPlayerLogName(p)} 没有可作用的目标,失去1点体力，${this._formatLoseHpSuffix(preHp, 1, loseResult)}`, 'damage');
                 affectedPlayers.push({ playerId: p.id, action: 'lose_hp', reason: 'no_target' });
                 continue;
             }
@@ -180,10 +181,10 @@ export class LuanwuSkill extends LimitedSkill {
             // 6.3 检查手牌是否有杀
             const shaCards = (p.handCards || []).filter(c => SHA_KEYS.includes(c.key));
             if (shaCards.length === 0) {
-                // **官方规则：无法如此做者失去1点体力（loseHpAsync，无来源）**
+                // **官方规则：无法如此做者失去1点体力，乱武致死击杀者为贾诩（乱武发动者）**
                 // silentLog=true 避免 loseHpAsync 系统日志与上下文日志重复
-                // 修复（2026-07-14）：传 source: player（贾诩），体力流失致死时击杀者为贾诩
-                //   官方规则：乱武体力流失致死由贾诩负责击杀关系
+                // 传 source: player 确保体力流失致死时击杀关系正确归属贾诩
+                const preHp = p.hp;
                 const loseResult = await e.loseHpAsync(p, 1, { silentLog: true, source: player });
                 // 修复（2026-07-17，Bug #2）：仅 !success（isDead/gameEnded 提前返回）才跳过日志
                 //   扣血后致死（died=true）时仍应输出"失去1点体力"日志（确实扣血了）
@@ -191,7 +192,8 @@ export class LuanwuSkill extends LimitedSkill {
                 if (!loseResult.success) {
                     continue;
                 }
-                e.log(`${e.getPlayerLogName(p)} 无法对 ${e.getPlayerLogName(target)} 使用【杀】,失去1点体力，剩余体力${loseResult.remainingHp}`, 'damage');
+                // L1 修复：使用 _formatLoseHpSuffix 避免日志误导（区分"直接扣血"和"濒死被救回"）
+                e.log(`${e.getPlayerLogName(p)} 无法对 ${e.getPlayerLogName(target)} 使用【杀】,失去1点体力，${this._formatLoseHpSuffix(preHp, 1, loseResult)}`, 'damage');
                 affectedPlayers.push({ playerId: p.id, action: 'lose_hp', reason: 'no_sha', targetId: target.id });
                 continue;
             }
@@ -203,12 +205,15 @@ export class LuanwuSkill extends LimitedSkill {
             //   - 忠臣血量 <= 主公血量 → 攻击主公（主公更能承受伤害）
             // - 主公 hp > 2 时（健康）：正常出杀，攻击主公没问题
             if (p.role === 'loyalist' && target.role === 'lord' && target.hp <= 2 && p.hp > target.hp) {
+                const preHp = p.hp;
+                // 忠臣自残失去体力，乱武致死击杀者仍为贾诩（乱武发动者）
                 const protectResult = await e.loseHpAsync(p, 1, { silentLog: true, source: player });
                 // 修复（2026-07-17，Bug #2）：仅 !success 才跳过日志，died 时仍输出日志
                 if (!protectResult.success) {
                     continue;
                 }
-                e.log(`${e.getPlayerLogName(p)} 忠于主公，选择自残失去1点体力而非攻击主公，剩余体力${protectResult.remainingHp}`, 'skill');
+                // L1 修复：使用 _formatLoseHpSuffix 避免日志误导（区分"直接扣血"和"濒死被救回"）
+                e.log(`${e.getPlayerLogName(p)} 忠于主公，选择自残失去1点体力而非攻击主公，${this._formatLoseHpSuffix(preHp, 1, protectResult)}`, 'skill');
                 affectedPlayers.push({ playerId: p.id, action: 'lose_hp', reason: 'loyalist_protect_lord', targetId: target.id });
                 continue;
             }
@@ -283,13 +288,51 @@ export class LuanwuSkill extends LimitedSkill {
     }
 
     /**
-     * 找与 p 距离最近的目标（排除 p 自己 + 排除乱武发动者 player + 排除死亡）
+     * 格式化失去体力后的状态描述（L1 修复：避免日志误导）
+     *
+     * 问题：loseResult.remainingHp 是救援后的 HP，直接显示会导致日志误导
+     *   例如：1血角色失去1点体力 → 扣到 0 → 濒死 → 被桃救回 1
+     *   原日志："失去1点体力，剩余体力1"（让人误以为直接扣到 1）
+     *   修复后："失去1点体力，濒死后被救回，剩余体力1"
+     *
+     * @param {number} preHp - 失去体力前的 HP
+     * @param {number} amount - 失去的体力值
+     * @param {object} loseResult - loseHpAsync 的返回值 { success, remainingHp, died }
+     * @returns {string} 状态描述后缀（如"剩余体力0"或"濒死后被救回，剩余体力1"）
+     */
+    _formatLoseHpSuffix(preHp, amount, loseResult) {
+        if (!loseResult?.success) return '';
+        // died=true：扣到 0 后死亡（未被救回）
+        if (loseResult.died) return '剩余体力0';
+        // 扣血后理论 HP = preHp - amount；若 ≤0 但实际 remainingHp > 0，说明被救回
+        const postHp = preHp - amount;
+        if (postHp <= 0 && loseResult.remainingHp > 0) {
+            return `濒死后被救回，剩余体力${loseResult.remainingHp}`;
+        }
+        return `剩余体力${loseResult.remainingHp}`;
+    }
+
+    /**
+     * 找与 p 距离最近的目标（排除 p 自己 + 排除死亡）
      * 返回所有平局目标
+     *
+     * 官方规则对齐（2026-07-30 修复 Bug 4/5）：
+     * - 规则原文："令除你外的所有角色依次对与其距离最近的**另一名角色**使用一张【杀】"
+     * - "除你外"修饰"所有角色"（指出杀者范围不含乱武发动者本人）
+     * - "另一名角色"= 出杀者之外的所有角色，**包含乱武发动者**
+     * - 旧实现错误地把 excludePlayer 从目标候选池排除，导致：
+     *   1) 候选池缩小，平局选择逻辑无法优先选敌人
+     *   2) Bug 4：忠臣邻居只有主公时被迫攻击主公（主公本该是最后选项）
+     *   3) Bug 5：反贼邻居只有同阵营反贼时被迫攻击队友
+     * - 修复后候选池恢复完整，平局选择逻辑（line 162-167 优先 isEnemy）可正常工作
+     *   仅当出杀者攻击范围内确实只有同阵营目标时才按规则强制攻击（官方规则硬性行为）
+     *
+     * 参数 excludePlayer 保留（向后兼容签名，但不再用于过滤候选池）
      */
     _findClosestTargets(p, excludePlayer) {
         const e = this.engine;
         const candidates = e.players.filter(t =>
-            !t.isDead && t.id !== p.id && t.id !== excludePlayer.id
+            !t.isDead && t.id !== p.id
         );
         if (candidates.length === 0) {
             // 没有可作用目标：考虑 p 对 excludePlayer 距离

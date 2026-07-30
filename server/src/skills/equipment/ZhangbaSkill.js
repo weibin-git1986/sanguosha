@@ -239,22 +239,24 @@ export class ZhangbaSkill extends EquipmentSkill {
         ctx.result = { success: true, usedAsSha: true };
 
         // 6. 构造虚拟杀（保留 2 张原卡信息 + 转化标识）
-        //    丈八蛇矛是合牌技，2 张源牌合 1 张虚拟杀，无单一花色点数（按规则 suit='special'/rank=0）
+        //    修复（2026-07-28）：花色点数继承对齐官方规则，复用 Utils.deriveVirtualCardAttributes
+        //    原实现：suit='special', rank=0, color='colorless'（全部丢失）— 违反官方规则
+        //    修正：2 张任意手牌 → 按规则推导（同花色→继承，同点数→继承，同颜色→继承，不同→null）
         //    2 张原牌信息保存在 convertedCards 中（供日志/事件溯源）
+        const convertedAttrs = Utils.deriveVirtualCardAttributes(cardsToRemove);
         const zhangbaCard = {
             key: 'sha',
             name: '杀',
             type: 'basic',
-            suit: 'special',
-            rank: 0,
+            suit: convertedAttrs.suit,     // 按规则推导（同花色→继承，不同→null）
+            rank: convertedAttrs.rank,     // 按规则推导（同点数→继承，不同→null）
             id: 'zhangba_sha_' + Date.now(),
             isConvertedCard: true,
             convertedBy: 'zhangba',
             convertedCards: cardsToRemove.map(c => ({
                 id: c.id, key: c.key, name: c.name, suit: c.suit, rank: c.rank
             })),
-            // 丈八蛇矛的虚拟杀默认无色（合牌规则）
-            color: 'colorless',
+            color: convertedAttrs.color,   // 按规则推导（同颜色→继承，不同→null）
             toJSON() {
                 return {
                     id: this.id, key: this.key, name: this.name, type: this.type,

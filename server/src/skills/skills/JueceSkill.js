@@ -58,6 +58,10 @@ export class JueceSkill extends ActiveSkill {
         if (!self || self.isDead) return;
         if (!self.hasSkill('绝策')) return;
 
+        // 架构修复（P2）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 绝策只对"当前回合玩家"生效，非回合玩家的绝策实例直接跳过
+        if (!this.isOwnedBy(ctx.player)) return;
+
         const e = this.engine;
 
         // 1. 守卫：存在本回合失去过牌的其他角色
@@ -122,8 +126,12 @@ export class JueceSkill extends ActiveSkill {
      * @returns {{ activate: boolean, reason?: string }}
      */
     aiShouldActivate(player, context, gameState) {
+        // 修复（2026-07-28）：使用 this.engine.players 而非 gameState.players
+        //   原问题：getGameState() 返回的 serialized players 不含 lostCardsThisTurn 字段，
+        //   导致 (p.lostCardsThisTurn || 0) 恒为 0，AI 永远判定无目标 → 绝策永不触发
+        const players = this.engine?.players || gameState?.players || [];
         // 修复 P0：原未过滤敌我，可能对失去过牌的队友造成伤害
-        const lostCardTargets = (gameState.players || []).filter(p =>
+        const lostCardTargets = players.filter(p =>
             !p.isDead && p.id !== player.id && (p.lostCardsThisTurn || 0) > 0 &&
             this.isEnemy(player, p)
         );

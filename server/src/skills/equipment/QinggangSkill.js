@@ -96,6 +96,12 @@ export class QinggangSkill extends EquipmentSkill {
     onSelectTargets_Filter(ctx, player) {
         if (!ctx || !player) return;
         if (!Array.isArray(ctx.modifiers)) return;
+
+        // 架构修复（P0）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 青釭剑只对"出杀的玩家"生效，非出杀玩家的青釭剑实例直接跳过
+        // 注：isEquipped(player) 不能替代 owner 检查，因 player === this._owner 恒成立
+        if (!this.isOwnedBy(ctx.player)) return;
+
         if (!this.isEquipped(player)) return;
 
         ctx.modifiers.push({

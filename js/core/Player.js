@@ -829,11 +829,30 @@ class Player {
     
     async takeCardFromJudge(card, game, taker, options = {}) {
         const { reason = 'take' } = options;
-        
+
         const index = this.judging.indexOf(card);
         if (index === -1) return null;
         this.judging.splice(index, 1);
-        
+
+        // 修复（2026-07-29，转化牌离开判定区未恢复原属性 bug）：
+        //   官方规则：转化技（国色/奇袭）把源牌当延时锦囊使用，离开判定区时应恢复为原牌属性。
+        //   场景：对方判定区贴着国色转化的乐不思蜀（原方块杀），被【顺手牵羊】拿走时应变回【杀】。
+        //   与服务端 GameEngine.takeCardFromJudge + Utils.restoreCardAttributes 对齐。
+        if (card && card.isConvertedCard && card.convertedCards && card.convertedCards.length > 0) {
+            const original = card.convertedCards[0];
+            card.key = original.key;
+            card.name = original.name;
+            if (original.element !== undefined) card.element = original.element;
+            if (original.color !== undefined) card.color = original.color;
+            delete card.isConvertedCard;
+            delete card.convertedBy;
+            delete card.convertedCards;
+            delete card.effectiveName;
+            if (card.data && original.key && typeof CARD_DATABASE !== 'undefined' && CARD_DATABASE[original.key]) {
+                card.data = { ...CARD_DATABASE[original.key] };
+            }
+        }
+
         if (game && game.skillManager) {
             const context = {
                 player: this,
@@ -1312,6 +1331,19 @@ class Player {
 
         const jianxiong = this.skills.find(s => s.name === '奸雄');
         if (jianxiong && card) {
+            // 虚拟卡牌无关联牌检查（2026-07-28 用户硬约束 bug 修复，与服务端 JianxiongSkill 对齐）
+            // 官方规则：奸雄获得"对玩家造成伤害的牌"，必须是实际存在的卡牌
+            // - 实体卡牌（如杀/决斗/南蛮入侵）→ 可获得
+            // - 转化牌（如武圣红牌当杀、乱击2张同花色当万箭齐发）→ 取 convertedCards 中的源牌
+            // - 虚拟卡牌无关联牌（如离间虚拟决斗）→ 不可获得（无实际造成伤害的牌）
+            //   离间弃置的牌是 cost（发动代价），不是转化牌的源牌，故虚拟决斗无 convertedCards
+            const isVirtualWithoutSource = (card.isVirtual || card.isConvertedCard)
+                && (!card.convertedCards || card.convertedCards.length === 0);
+            if (isVirtualWithoutSource) {
+                game.log(`${this.name} 无法发动【奸雄】：造成伤害的${Utils.formatCardSimple(card)}是虚拟卡牌（无关联实体牌）`, 'skill');
+                return;
+            }
+
             const canUseJianxiong = await this.canUsePassiveSkill('奸雄', game);
             if (canUseJianxiong) {
                 let useJianxiong = false;
@@ -1325,26 +1357,29 @@ class Player {
                     game.showSkillEffect(this, '奸雄');
 
                     if (card.convertedCards && card.convertedCards.length > 0) {
+                        const gainedCardsDesc = [];
                         for (const convertedCard of card.convertedCards) {
                             const cardKey = convertedCard.key || (convertedCard.data && convertedCard.data.key);
                             const cardSuit = convertedCard.suit;
                             const cardRank = convertedCard.rank;
-                            const cardName = convertedCard.name || (convertedCard.getFullName ? convertedCard.getFullName() : cardKey);
                             const newCard = new Card(cardKey, cardSuit, cardRank);
                             newCard.owner = this;
                             await game.animateCardFly(newCard, document.getElementById('discard-area'), game.getPlayerElement(this), 500);
                             this.hand.push(newCard);
-                            game.log(`${this.name} 获得【${cardName}】`, 'card');
+                            gainedCardsDesc.push(Utils.formatCard(newCard));
                         }
                         this.handCardCount = this.hand.length;
+                        // 日志完善（2026-07-28）：记录具体获得的卡牌名称
+                        game.log(`${this.name} 发动【奸雄】，获得造成伤害的${card.convertedCards.length}张牌：${gainedCardsDesc.join('、')}`, 'card');
                     } else {
                         const newCard = new Card(card.key, card.suit, card.rank);
                         newCard.owner = this;
                         await game.animateCardFly(newCard, document.getElementById('discard-area'), game.getPlayerElement(this), 500);
                         const oldHandCount = this.hand.length;
                         this.hand.push(newCard);
-                        game.log(`${this.name} 获得【${card.getFullName()}】${Utils.formatStateChange(this, { handBefore: oldHandCount })}`, 'card');
                         this.handCardCount = this.hand.length;
+                        // 日志完善（2026-07-28）：记录具体获得的卡牌名称
+                        game.log(`${this.name} 发动【奸雄】，获得造成伤害的牌：${Utils.formatCard(newCard)}${Utils.formatStateChange(this, { handBefore: oldHandCount })}`, 'card');
                     }
                 }
             }
@@ -2042,8 +2077,9 @@ class Player {
         this.jiuUsedInPhase = '';
         await this.aiDiscardPhase();
         if (this.isDead) return;
-        
-        game.proceedToEndPhase(this);
+
+        // 修复（2026-07-29）：添加 await，确保 AI 结束阶段（含闭月）完整执行
+        await game.proceedToEndPhase(this);
     }
     
     async aiHandleJudge() {
@@ -4286,7 +4322,7 @@ class Player {
         const target = enemies[0];
         
         const card = diamondCards[0];
-        const originalCardInfo = { id: card.id, key: card.key, name: card.name, suit: card.suit, rank: card.rank };
+        const originalCardInfo = { id: card.id, key: card.key, name: card.name, suit: card.suit, rank: card.rank, element: card.element, color: card.color };
         const isEquipCard = Object.values(this.equips).includes(card);
         if (isEquipCard) {
             const slot = Object.keys(this.equips).find(key => this.equips[key] === card);
@@ -4296,14 +4332,13 @@ class Player {
         } else {
             await this.useCardFromHand(card, game, { reason: 'use', toDiscardPile: false });
         }
-        
+
         card.key = 'lebusishu';
         card.name = '乐不思蜀';
         card.data = { ...CARD_DATABASE['lebusishu'] };
         card.isConvertedCard = true;
         card.convertedBy = 'guose';
         card.convertedCards = [originalCardInfo];
-        card.originalKey = originalCardInfo.key;
         
         target.judging.push(card);
         

@@ -111,6 +111,8 @@ describe('LuoyiSkill - onBeforeDrawPhase 手牌条件', () => {
 
     it('手牌无杀/决斗且非 AI → 不询问，不发动', async () => {
         const player = makePlayer('p1', { handCards: [makeCard({ key: 'shan' })] });
+        e.skillRegistry.attachToPlayer(player, ['luoyi']);
+        skill = e.skillRegistry.getPlayerSkill(player, 'luoyi');
         const ctx = { player, drawCount: 2 };
         await skill.onBeforeDrawPhase(ctx, player);
         expect(e.askSkillUse).not.toHaveBeenCalled();
@@ -120,6 +122,8 @@ describe('LuoyiSkill - onBeforeDrawPhase 手牌条件', () => {
     it('手牌有杀（普通）→ 询问', async () => {
         const player = makePlayer('p1', { handCards: [makeCard({ key: 'sha' })] });
         e.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.skillRegistry.attachToPlayer(player, ['luoyi']);
+        skill = e.skillRegistry.getPlayerSkill(player, 'luoyi');
         const ctx = { player, drawCount: 2 };
         await skill.onBeforeDrawPhase(ctx, player);
         expect(e.askSkillUse).toHaveBeenCalledWith(player, expect.objectContaining({
@@ -131,6 +135,8 @@ describe('LuoyiSkill - onBeforeDrawPhase 手牌条件', () => {
     it('手牌有火杀 → 询问（变体）', async () => {
         const player = makePlayer('p1', { handCards: [makeCard({ key: 'huosha' })] });
         e.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.skillRegistry.attachToPlayer(player, ['luoyi']);
+        skill = e.skillRegistry.getPlayerSkill(player, 'luoyi');
         const ctx = { player, drawCount: 2 };
         await skill.onBeforeDrawPhase(ctx, player);
         expect(e.askSkillUse).toHaveBeenCalled();
@@ -139,6 +145,8 @@ describe('LuoyiSkill - onBeforeDrawPhase 手牌条件', () => {
     it('手牌有雷杀 → 询问（变体）', async () => {
         const player = makePlayer('p1', { handCards: [makeCard({ key: 'leisha' })] });
         e.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.skillRegistry.attachToPlayer(player, ['luoyi']);
+        skill = e.skillRegistry.getPlayerSkill(player, 'luoyi');
         const ctx = { player, drawCount: 2 };
         await skill.onBeforeDrawPhase(ctx, player);
         expect(e.askSkillUse).toHaveBeenCalled();
@@ -147,6 +155,8 @@ describe('LuoyiSkill - onBeforeDrawPhase 手牌条件', () => {
     it('手牌有冰杀 → 询问（变体）', async () => {
         const player = makePlayer('p1', { handCards: [makeCard({ key: 'bing_sha' })] });
         e.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.skillRegistry.attachToPlayer(player, ['luoyi']);
+        skill = e.skillRegistry.getPlayerSkill(player, 'luoyi');
         const ctx = { player, drawCount: 2 };
         await skill.onBeforeDrawPhase(ctx, player);
         expect(e.askSkillUse).toHaveBeenCalled();
@@ -155,6 +165,8 @@ describe('LuoyiSkill - onBeforeDrawPhase 手牌条件', () => {
     it('手牌有决斗 → 询问', async () => {
         const player = makePlayer('p1', { handCards: [makeCard({ key: 'juedou' })] });
         e.askSkillUse = vi.fn().mockResolvedValue(true);
+        e.skillRegistry.attachToPlayer(player, ['luoyi']);
+        skill = e.skillRegistry.getPlayerSkill(player, 'luoyi');
         const ctx = { player, drawCount: 2 };
         await skill.onBeforeDrawPhase(ctx, player);
         expect(e.askSkillUse).toHaveBeenCalled();
@@ -163,6 +175,8 @@ describe('LuoyiSkill - onBeforeDrawPhase 手牌条件', () => {
     it('AI 玩家无杀/决斗 → 仍会询问（AI 跳过手牌检查）', async () => {
         const player = makePlayer('p1', { isAI: true, handCards: [makeCard({ key: 'shan' })] });
         e.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.skillRegistry.attachToPlayer(player, ['luoyi']);
+        skill = e.skillRegistry.getPlayerSkill(player, 'luoyi');
         const ctx = { player, drawCount: 2 };
         await skill.onBeforeDrawPhase(ctx, player);
         expect(e.askSkillUse).toHaveBeenCalled();
@@ -171,6 +185,8 @@ describe('LuoyiSkill - onBeforeDrawPhase 手牌条件', () => {
     it('人类玩家无杀/决斗 → 不询问', async () => {
         const player = makePlayer('p1', { isAI: false, handCards: [makeCard({ key: 'shan' })] });
         e.askSkillUse = vi.fn().mockResolvedValue(false);
+        e.skillRegistry.attachToPlayer(player, ['luoyi']);
+        skill = e.skillRegistry.getPlayerSkill(player, 'luoyi');
         const ctx = { player, drawCount: 2 };
         await skill.onBeforeDrawPhase(ctx, player);
         expect(e.askSkillUse).not.toHaveBeenCalled();
@@ -185,8 +201,11 @@ describe('LuoyiSkill - onBeforeDrawPhase 发动效果', () => {
     let player;
     beforeEach(() => {
         e = makeEngine({ skillMigration: { luoyi: true } });
-        skill = e.skillRegistry._createInstance(LUOYI_META);
         player = makePlayer('p1', { handCards: [makeCard({ key: 'sha' })] });
+        // 修复（2026-07-25）：通过 attachToPlayer + getPlayerSkill 获取已 attach 的实例
+        //   确保 _owner = player，isOwnedBy(phaseCtx.player) 检查才能通过
+        e.skillRegistry.attachToPlayer(player, ['luoyi']);
+        skill = e.skillRegistry.getPlayerSkill(player, 'luoyi');
         ctx = { player, drawCount: 2 };
     });
 

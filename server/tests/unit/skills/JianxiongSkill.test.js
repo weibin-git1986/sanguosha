@@ -172,6 +172,51 @@ describe('JianxiongSkill - onAfterDamage 时点逻辑', () => {
             fromId: 'discard', toId: 'p1', reason: 'jianxiong'
         }));
     });
+
+    // ===== 2026-07-28 新增：虚拟卡牌无关联牌场景（离间虚拟决斗 bug 修复）=====
+    it('**虚拟卡牌无关联牌**：isVirtual=true 且无 convertedCards → 不获得牌（离间虚拟决斗场景）', async () => {
+        const virtualCard = makeCard({
+            id: 'lijian_juedou_1', key: 'juedou', name: '决斗',
+            suit: null, rank: null, isVirtual: true, fromSkill: 'lijian'
+        });
+        player.lastDamageCard = virtualCard;
+        await new JianxiongSkill(JIANXIONG_META, e).onAfterDamage(ctx, player);
+        // 不应询问发动，不应获得牌
+        expect(e.askSkillUse).not.toHaveBeenCalled();
+        expect(e.gainCardsToHandAsync).not.toHaveBeenCalled();
+        // 应记录无法发动日志
+        expect(e.log).toHaveBeenCalledWith(
+            expect.stringContaining('无法发动【奸雄】'),
+            'skill',
+            expect.objectContaining({ playerId: 'p1', skill: 'jianxiong', reason: 'virtual_card_without_source' })
+        );
+    });
+
+    it('**转化卡牌无关联牌**：isConvertedCard=true 且无 convertedCards → 不获得牌', async () => {
+        const convertedCard = makeCard({
+            id: 'virtual_1', key: 'sha', name: '杀',
+            suit: null, rank: null, isConvertedCard: true
+        });
+        player.lastDamageCard = convertedCard;
+        await new JianxiongSkill(JIANXIONG_META, e).onAfterDamage(ctx, player);
+        expect(e.askSkillUse).not.toHaveBeenCalled();
+        expect(e.gainCardsToHandAsync).not.toHaveBeenCalled();
+    });
+
+    it('**转化卡牌有关联牌**：isConvertedCard=true 且有 convertedCards → 正常获得源牌', async () => {
+        // 乱击场景：2张同花色手牌当万箭齐发，有 convertedCards
+        const conv1 = makeCard({ suit: 'heart', id: 'conv_1', name: '♥杀' });
+        const conv2 = makeCard({ suit: 'heart', id: 'conv_2', name: '♥杀' });
+        const transDamageCard = makeCard({
+            id: 'wanjian_1', key: 'wanjian', name: '万箭齐发',
+            isConvertedCard: true, convertedCards: [conv1, conv2]
+        });
+        player.lastDamageCard = transDamageCard;
+        await new JianxiongSkill(JIANXIONG_META, e).onAfterDamage(ctx, player);
+        expect(e.gainCardsToHandAsync).toHaveBeenCalledTimes(2);
+        expect(e.gainCardsToHandAsync).toHaveBeenNthCalledWith(1, player, [conv1], expect.objectContaining({ reason: 'jianxiong' }));
+        expect(e.gainCardsToHandAsync).toHaveBeenNthCalledWith(2, player, [conv2], expect.objectContaining({ reason: 'jianxiong' }));
+    });
 });
 
 describe('JianxiongSkill - AI 决策', () => {
@@ -188,6 +233,32 @@ describe('JianxiongSkill - AI 决策', () => {
         const e = makeEngine();
         const skill = new JianxiongSkill(JIANXIONG_META, e);
         const player = makePlayer('p1', { lastDamageCard: makeCard() });
+        const result = skill.aiShouldActivate(player, {}, {});
+        expect(result.activate).toBe(true);
+    });
+
+    // 2026-07-28 新增：虚拟卡牌无关联牌 → AI 不发动
+    it('aiShouldActivate: 虚拟卡牌无关联牌 → 不发动（离间虚拟决斗场景）', () => {
+        const e = makeEngine();
+        const skill = new JianxiongSkill(JIANXIONG_META, e);
+        const virtualCard = makeCard({
+            id: 'lijian_juedou_1', key: 'juedou', name: '决斗',
+            isVirtual: true, fromSkill: 'lijian'
+        });
+        const player = makePlayer('p1', { lastDamageCard: virtualCard });
+        const result = skill.aiShouldActivate(player, {}, {});
+        expect(result.activate).toBe(false);
+        expect(result.reason).toBe('virtual_card_without_source');
+    });
+
+    it('aiShouldActivate: 转化卡牌有关联牌 → 正常发动', () => {
+        const e = makeEngine();
+        const skill = new JianxiongSkill(JIANXIONG_META, e);
+        const conv1 = makeCard({ id: 'conv_1' });
+        const convertedCard = makeCard({
+            id: 'trans_1', isConvertedCard: true, convertedCards: [conv1]
+        });
+        const player = makePlayer('p1', { lastDamageCard: convertedCard });
         const result = skill.aiShouldActivate(player, {}, {});
         expect(result.activate).toBe(true);
     });

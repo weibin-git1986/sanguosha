@@ -70,6 +70,10 @@ export class GudingdaoSkill extends EquipmentSkill {
         if (!ctx || !player) return;
         if (!ctx.card) return;
 
+        // 架构修复（P0）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 古锭刀只对"攻击者"生效，非攻击者的古锭刀实例直接跳过
+        if (!this.isOwnedBy(ctx.source)) return;
+
         // 仅【杀】（含火杀/雷杀/冰杀）的伤害才触发
         const isSha = SHA_KEYS.includes(ctx.card.key);
         if (!isSha) return;

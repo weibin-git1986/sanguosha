@@ -138,7 +138,20 @@ export class QixiSkill extends ActiveSkill {
         //   可能选到盟友（如甘宁对盟友张角使用过河拆桥）
         let target = ctx.targets?.[0];
         if (!target) {
-            const validTargets = e.players.filter(p => !p.isDead && p.id !== player.id);
+            // Bug2 修复（2026-07-27）：复用 getValidTrickTargets 公共方法
+            //   根因：原仅用 `!p.isDead && p.id !== player.id` 过滤，绕过 canBeTargetedByCard
+            //   导致对帷幕/谦逊等锁定技目标发动后被 useCard 兜底拒绝，产生回滚开销
+            //   修复：复用 BaseSkill.getValidTrickTargets（内部走 GameEngine.getValidTargets
+            //   统一入口，含距离+锁定技+延时同名过滤），与武圣/龙胆的 getValidShaTargets 对称
+            const validTargets = this.getValidTrickTargets(player, 'guohe', selectedCard);
+            if (validTargets.length === 0) {
+                e.log(`${e.getPlayerLogName(player)} 没有可使用【过河拆桥】的目标`, 'skill', {
+                    playerId: player.id, skill: 'qixi', cancelled: true
+                });
+                ctx.cancelled = true;
+                ctx.cancelReason = 'no_valid_target';
+                return;
+            }
             target = await this.selectSkillTarget(player, ctx, 'qixi_selectTarget', validTargets, {
                 reason: '请选择【过河拆桥】的目标'
             });

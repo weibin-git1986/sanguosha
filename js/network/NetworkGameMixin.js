@@ -309,6 +309,15 @@ class NetworkGameMixin {
             return;
         }
 
+        // 2026-07-26 修复（Bug 2）：回合切换时兜底清理 _responseHandSelect
+        //   根因：联机模式下服务端超时后推进游戏，客户端 _responseHandSelect 未清理，
+        //         导致技能按钮在出牌阶段被禁用（isMyPlayPhase 判定失败）。
+        //   修复：新回合开始时强制清理残留的响应上下文（复用 forceEndResponseHandSelect）
+        //   设计原则：兜底清理，正常流程的 endResponseHandSelect 不受影响（_resolved 防重复）
+        if (this.game.forceEndResponseHandSelect) {
+            this.game.forceEndResponseHandSelect();
+        }
+
         const { playerId, phase, turnCount } = data;
 
         this.game.currentPlayerIndex = this.game.players.findIndex(p => p && p.id === playerId);
@@ -372,6 +381,17 @@ class NetworkGameMixin {
 
         const { playerId, phase, cards } = data;
 
+        // 2026-07-26 修复（Bug 2）：进入自己出牌阶段时兜底清理 _responseHandSelect
+        //   根因：联机模式下服务端超时后推进游戏，客户端 _responseHandSelect 未清理，
+        //         导致技能按钮在出牌阶段被禁用（isMyPlayPhase 判定失败）。
+        //   修复：进入自己出牌阶段时强制清理残留的响应上下文
+        //   注意：仅在"自己出牌阶段"清理，避免影响回合外响应（如无懈可击）
+        if (playerId === this.game.localPlayerId && phase === 'play') {
+            if (this.game.forceEndResponseHandSelect) {
+                this.game.forceEndResponseHandSelect();
+            }
+        }
+
         this.game.phase = phase;
 
         if (cards && cards.length > 0) {
@@ -425,13 +445,6 @@ class NetworkGameMixin {
                 if (playerEl) {
                     this.game.animateCardFly(result.gained, playerEl, null, 800, targets, player);
                 }
-            } else if (effectiveKey === 'tiesuo') {
-                targets.forEach(t => {
-                    const targetEl = this.game.getPlayerElement(t);
-                    if (targetEl && this.game.playChainBindAnimation) {
-                        this.game.playChainBindAnimation(t);
-                    }
-                });
             } else if (effectiveKey === 'lebusishu' || effectiveKey === 'bingliang' || effectiveKey === 'shandian') {
                 if (effectiveKey === 'shandian') {
                     if (!player.judging) player.judging = [];
@@ -1848,7 +1861,10 @@ class NetworkGameMixin {
             if (g.onlineUI) g.onlineUI.stopResponseTimer();
 
             if (result.extraAction === 'niepan') {
-                g.log('你发动【涅槃】，弃置所有牌，回复体力至3点，摸3张牌', 'skill');
+                // 修复（2026-07-29）：删除假阳性日志"你发动【涅槃】..."，
+                //   涅槃的实际发动由服务端 onDyingAskSpecialty 时点处理，
+                //   客户端仅发送响应，等服务端确认后再显示技能发动日志。
+                //   原日志在用户取消后点击按钮时也会输出，造成"取消仍发动"的误判。
                 if (g.networkAdapter) g.networkAdapter.sendResponse('niepan', null);
             } else if (result.extraAction === 'jiushi') {
                 g.log('你发动【酒诗】，将武将牌翻面，视为使用一张【酒】', 'skill');

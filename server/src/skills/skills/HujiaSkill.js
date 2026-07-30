@@ -53,6 +53,11 @@ export class HujiaSkill extends BaseSkill {
         if (ctx.responded) return;  // 已有帮助者
         if (ctx.viaSkill === '护驾') return;  // 已是护驾触发的
 
+        // 架构修复（triggerTiming 阶段2 按座次遍历所有玩家）：
+        // 仅当"需要出闪的玩家"是护驾拥有者时才触发，避免主公在其他玩家需要出闪时误发动护驾
+        // 与激将（onAskingForSha）对称设计
+        if (!this.isOwnedBy(ctx.player)) return;
+
         // 仅曹操主公可发动护驾
         if (!this._isValidLord(player)) return;
 
@@ -81,6 +86,13 @@ export class HujiaSkill extends BaseSkill {
 
             const response = await this._askHelperForShan(helper, player, ctx);
             if (response.playShan && response.shanCard) {
+                // 消耗 helper 的手牌（官方规则：帮助者实际打出该牌，卡牌进入弃牌堆）
+                // 修复无限循环 bug：原实现未消耗手牌（与激将同类问题）
+                await this.engine.loseCardsFromHandAsync(helper, [response.shanCard], {
+                    reason: 'use',
+                    destination: 'discard',
+                    silent: true,
+                });
                 // 标记 context 已响应 + 虚拟闪信息
                 ctx.responded = true;
                 ctx.helper = helper;

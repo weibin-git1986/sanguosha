@@ -114,6 +114,9 @@ export class DingpinSkill extends ActiveSkill {
      */
     onPlayPhaseBegin(ctx, player) {
         if (!player) return;
+        // 架构修复（P2）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 定品只对"当前回合玩家"生效，非回合玩家的定品实例直接跳过
+        if (!this.isOwnedBy(ctx.player)) return;
         this.resetTurnState(player);
     }
 
@@ -127,6 +130,9 @@ export class DingpinSkill extends ActiveSkill {
      */
     onPlayAfter(ctx, player) {
         if (!player) return;
+        // 架构修复（P2）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 定品只对"当前回合玩家"生效，非回合玩家的定品实例直接跳过
+        if (!this.isOwnedBy(ctx.player)) return;
         this.resetTurnState(player);
     }
 

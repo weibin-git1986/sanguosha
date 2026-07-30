@@ -71,7 +71,9 @@ export class CixiongSkill extends EquipmentSkill {
         if (ctx.redirected) return;  // 已被流离转移的杀不再触发（避免循环）
 
         const { source, target } = ctx;
-        if (!source || source.id !== player.id) return;  // 必须是 attacker 视角
+        // 架构修复（P0）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 雌雄双股剑只对"攻击者"生效，非攻击者的雌雄双股剑实例直接跳过
+        if (!this.isOwnedBy(source)) return;
         if (!target || target.isDead) return;
 
         // 检查目标是否异性

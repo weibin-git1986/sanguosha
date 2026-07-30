@@ -359,48 +359,11 @@ describe('DeathSystem', () => {
             expect(calls.length).toBe(1);
         });
 
-        it('dispatchOnDeath → 广播行殇（所有存活有行殇的玩家）', async () => {
-            const target = makePlayer({ id: 't1', isDead: true });
-            const shangxiang = makePlayer({ id: 's1', name: '尚香', skills: ['行殇'] });
-            const zhugeliang = makePlayer({ id: 'z1', name: '诸葛亮' });
-            const { gameEngine, skillDispatchLog } = makeEngine({ players: [target, shangxiang, zhugeliang] });
-            const deathSystem = new DeathSystem(gameEngine);
-
-            await deathSystem.dispatchOnDeath({ player: target, allCardsToDiscard: [] });
-
-            const calls = skillDispatchLog.filter(c => c.timing === 'onDeath');
-            // 行殇只有 shangxiang 触发
-            expect(calls.length).toBe(1);
-            expect(calls[0].playerId).toBe('s1');
-        });
-
-        it('dispatchOnDeath → 断肠（死亡者有断肠 + killer 存活）', async () => {
-            const target = makePlayer({ id: 't1', isDead: true, skills: ['断肠'] });
-            const killer = makePlayer({ id: 'k1' });
-            const { gameEngine, skillDispatchLog } = makeEngine({ players: [target, killer] });
-            const deathSystem = new DeathSystem(gameEngine);
-
-            await deathSystem.dispatchOnDeath({ player: target, killer, allCardsToDiscard: [] });
-
-            const duanchangCalls = skillDispatchLog.filter(c => c.timing === 'onDeath' && c.playerId === 't1');
-            expect(duanchangCalls.length).toBe(1);
-        });
-
-        it('dispatchOnDeath → 死亡者自己有行殇 不会触发', async () => {
-            // 行殇条件：除了自己 + 其他人
-            const target = makePlayer({ id: 't1', isDead: true, skills: ['行殇'] });
-            const other = makePlayer({ id: 'o1', skills: ['行殇'] });
-            const { gameEngine, skillDispatchLog } = makeEngine({ players: [target, other] });
-            const deathSystem = new DeathSystem(gameEngine);
-
-            await deathSystem.dispatchOnDeath({ player: target, allCardsToDiscard: [] });
-
-            const calls = skillDispatchLog.filter(c => c.timing === 'onDeath');
-            // target 自己不会触发行殇（行殇是触发者看到他人死亡）
-            // 但 other 有行殇会触发
-            expect(calls.length).toBe(1);
-            expect(calls[0].playerId).toBe('o1');
-        });
+        // 注：原 dispatchOnDeath 3 个测试用例已删除（2026-07-25 死代码清理）
+        //   原因：DeathSystem.dispatchOnDeath 方法已删除，onDeath 时点改由 processPlayerDeath 步骤 6
+        //         直接调用 e.triggerTiming('onDeath', ...) 统一入口处理。
+        //   行殇/断肠的触发语义由 triggerTiming 阶段2 + 技能类内部判断覆盖，
+        //  HangshangSkill/DuanchangSkill 的单元测试覆盖各自触发条件。
     });
 
     // P35c（2026-06-15）：executeNiepanDying 测试已删除

@@ -50,21 +50,42 @@ export class QianxiSkill extends ActiveSkill {
     }
 
     /**
+     * 暗将状态下允许时点触发（2026-07-25 架构修复）
+     * 潜袭亮将时机=出杀时询问发动（玩家选择发动时由 checkAndRevealForSkill 亮将）
+     * 重写返回 true，让 _collectTimingCandidates 的 isHidden 守卫放行
+     * isOwnedBy 检查确保只有出杀者（潜袭拥有者）才执行逻辑
+     */
+    shouldDispatchWhenHidden() {
+        return true;
+    }
+
+    /**
      * 杀命中伤害前时点：潜袭发动逻辑
      * 完美复刻 SkillExecutor.executeQianxi，并对齐寒冰剑的时点设计
      *
+     * 拥有者检查（2026-07-25 架构修复）：
+     * - triggerTiming 阶段2 按座次遍历所有玩家，每个玩家的潜袭实例都会被调用
+     * - 必须检查 this.isOwnedBy(player)，确保只有潜袭拥有者（出杀者）才执行逻辑
+     * - player 参数 = 被遍历的玩家（dispatchTiming 第三参数）
+     *
      * @param {object} ctx - beforeShaHit 上下文 { attacker, target, damage, damageElement, skipDamage }
-     * @param {Player} player - 技能拥有者（即 attacker，由 dispatchTiming 第三参数传入）
+     * @param {Player} player - 被遍历的玩家（应等于 ctx.attacker 才执行）
      */
     async onBeforeShaHit(ctx, player) {
         // 1. 必传字段检查
-        //    player 是技能拥有者（attacker），ctx.attacker 也是 attacker，二者应一致
         const attacker = ctx?.attacker || player;
         if (!attacker || attacker.isDead) return;
-        if (player && player !== attacker && player.isDead) return;
         const { target } = ctx || {};
         if (!target || target.isDead) return;
         const e = this.engine;
+
+        // 1.1 拥有者检查（2026-07-25 架构修复）：
+        //     triggerTiming 阶段2 遍历所有玩家，每个玩家的潜袭实例都会被调用
+        //     必须检查 this.isOwnedBy(attacker)，确保只有出杀者（潜袭拥有者）才执行
+        //     注意：不能检查 this.isOwnedBy(player)，因为 player 参数 = 被遍历的玩家 = this._owner，
+        //           该检查恒为 true，无法过滤非拥有者触发的场景
+        //     复用 BaseSkill.isOwnedBy 公共辅助函数
+        if (!this.isOwnedBy(attacker)) return;
 
         // 2. **触发条件**：attacker 有潜袭 + 目标 distance===1
         //    （beforeShaHit 时点已自动保证只在杀流程触发，无需再检查 isShaCard）
@@ -72,10 +93,15 @@ export class QianxiSkill extends ActiveSkill {
         if (distance !== 1) return;
 
         // 3. 询问发动
+        // 修复（2026-07-28）：补传 extraEmitData.targetId，让 askSkillUse 能为 AI 构建
+        //   完整的 context（含 target），否则 aiShouldActivate 因 context.target 为 null
+        //   直接返回 { activate: false }，AI 永远不发动潜袭
+        //   与铁骑（TiejiSkill.js:102）、法恩（FaenSkill.js:64）保持一致
         const useQianxi = await e.askSkillUse(attacker, {
             responseType: 'qianxi',
             skillName: '潜袭',
-            reason: `是否发动【潜袭】进行判定？若判定结果不为红桃，防止此伤害并令${target.name}减 1 点体力上限`
+            reason: `是否发动【潜袭】进行判定？若判定结果不为红桃，防止此伤害并令${target.name}减 1 点体力上限`,
+            extraEmitData: { targetId: target.id }
         });
         if (!useQianxi) return;
 

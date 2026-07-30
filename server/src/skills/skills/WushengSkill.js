@@ -99,9 +99,11 @@ export class WushengSkill extends ActiveSkill {
 
         const e = this.engine;
 
-        // 1. 检查源牌（出牌阶段仅转换手牌，useCard 统一入口仅支持手牌查找）
-        const allConvertible = this.getConvertibleCards(player);
-        const convertibleCards = allConvertible.filter(c => (player.handCards || []).includes(c));
+        // 1. 检查源牌（手牌 + 装备区红色牌，与国色装备源牌支持对齐）
+        // 修复（2026-07-28）：原仅过滤手牌，与 getConvertibleCards 包含装备区红色牌矛盾，
+        //   且与国色（支持装备源牌，走 fromEquip 路径）不一致
+        //   修复：保留全部可转换牌（手牌+装备），通过 fromEquip 标志区分消耗方式
+        const convertibleCards = this.getConvertibleCards(player);
         if (convertibleCards.length === 0) {
             e.log(`${e.getPlayerLogName(player)} 没有可作为【杀】的红色牌`, 'skill', {
                 playerId: player.id,
@@ -162,6 +164,15 @@ export class WushengSkill extends ActiveSkill {
 
         // 4. 选目标（杀的目标：攻击范围内的其他角色）
         let target = ctx.targets?.[0];
+        // 架构修复（P0）：预选目标已死亡时取消发动（对齐 ZhangbaSkill.js:212 模板）
+        //   根因：activateSkill 入口（GameEngine.js:4111）和 useCard 入口（GameEngine.js:1678）
+        //   解析 targetIds 时仅过滤 null，未过滤 isDead，导致客户端传入死亡 targetId 时
+        //   跳过 getValidShaTargets 的 isDead 过滤，源牌消耗后才被 ShaUseSystem 拦截，造成回滚副作用
+        if (target && target.isDead) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'target_already_dead';
+            return;
+        }
         if (!target) {
             // 修复（2026-07-13）：复用 getValidShaTargets 公共辅助方法
             //   （含 canBeTargetedByCard 过滤，避免对空城诸葛亮发动后被取消）
@@ -204,9 +215,12 @@ export class WushengSkill extends ActiveSkill {
 
         // 5. 复用 useCard 统一入口：消耗源牌 + 转换日志 + 执行杀效果 + 次数追踪
         //    useCard 内部：手牌查找 → useAs 转换日志 → useCardFromHand 消耗 → executeCardEffect 执行杀
+        //    装备源牌：useCard 内部走 discardEquip 消耗（fromEquip=true，与国色装备源牌模式一致）
+        const fromEquip = !(player.handCards || []).includes(sourceCard);
         const useResult = await e.useCard(player.id, sourceCard.id, [target.id], {
             useAs: 'sha',
-            convertedBy: 'wusheng'
+            convertedBy: 'wusheng',
+            fromEquip
         });
 
         if (!useResult || useResult.success === false) {

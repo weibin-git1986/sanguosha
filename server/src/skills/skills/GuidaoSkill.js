@@ -290,6 +290,21 @@ export class GuidaoSkill extends ActiveSkill {
                 if (safeSpade) return safeSpade;
                 return null;
             }
+        } else if (judgeCard.key === 'leiji') {
+            // H1 修复：雷击判定 — 黑桃生效（造成2点雷电伤害），其他花色失效
+            // 鬼道是张角专属技能，雷击+鬼道是张角核心 combo
+            // 官方规则：雷击判定为黑桃 → 生效（造成伤害）；非黑桃 → 失效（无伤害）
+            if (wantEffective) {
+                // 敌军目标：选黑桃让其生效（造成伤害）
+                const spade = blackCards.find(c => c.suit === 'spade');
+                if (spade) return spade;
+                return null;  // 没有黑桃 → 无法让其生效
+            } else {
+                // 友军/自己：选梅花让其失效（避免伤害）
+                const club = blackCards.find(c => c.suit === 'club');
+                if (club) return club;
+                return null;  // 没有梅花 → 无法让其失效
+            }
         }
 
         // 未知锦囊 → 不改判

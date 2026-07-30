@@ -139,6 +139,7 @@ export class JudgeSystem {
             if (result.suit !== 'heart') {
                 engine.skipPlayPhasePlayers.add(player.id);
             }
+            Utils.restoreCardAttributes(judgeCard);
             await engine.discardCards([judgeCard], player);
         } else if (judgeCard.key === 'bingliang') {
             // 兵粮寸断：非梅花=判定生效（跳过摸牌阶段）；梅花=判定失效（不跳过）
@@ -146,6 +147,7 @@ export class JudgeSystem {
             if (result.suit !== 'club') {
                 engine.skipDrawPhasePlayers.add(player.id);
             }
+            Utils.restoreCardAttributes(judgeCard);
             await engine.discardCards([judgeCard], player);
         } else if (judgeCard.key === 'shandian') {
             const rankNum = this.getRankNumber(result.rank);
@@ -153,6 +155,7 @@ export class JudgeSystem {
             if (isLightning) {
                 // dealDamageAsync 内部已输出 [damage] 伤害日志，此处不再重复
                 await engine.dealDamageAsync(player, null, 3, 'thunder', false, judgeCard);
+                Utils.restoreCardAttributes(judgeCard);
                 await engine.discardCards([judgeCard], player);
             } else {
                 // 第 27 批修复（2026-07-09）：移除冗余日志
@@ -187,8 +190,11 @@ export class JudgeSystem {
         await engine.sleep(JUDGE_ANIMATION_DELAY);
 
         // 改判阶段（判定进行时 = judgeOn 时点）
-        // 统一架构：无条件 dispatchTiming('judgeOn')，由 SkillRegistry 路由到订阅该时点的技能类
-        // （如 GuicaiSkill/GuidaoSkill），JudgeSystem 对具体技能名解耦
+        // 架构说明（2026-07-25）：judgeOn 是特殊的"询问型"时点，不走 triggerTiming 阶段2
+        //   原因：judgeOn 需要"逐个玩家询问 + 有改判则 break"的语义，
+        //         与 triggerTiming 阶段2 的"广播型"（遍历所有玩家不 break）语义不同
+        //   设计：手动按座次逆时针遍历玩家，调 dispatchTiming 单独派发
+        //         技能类返回 result.replaced 表示是否改判，有改判则 break
         // 官方规则：按逆时针顺序从判定者开始遍历所有玩家，每人一次改判机会，有改判则 break
         if (engine.skillRegistry) {
             const startIndex = engine.players.findIndex(p => p.id === player.id);
@@ -251,7 +257,10 @@ export class JudgeSystem {
             player,
             takenByTiandu: false
         };
-        await engine.triggerTiming('afterJudgeResolved', judgeCtx);
+        // 架构统一（2026-07-25）：afterJudgeResolved 是组合时点（由 handleTimingAfterJudgeResolved
+        //   内部拆分为 judgeAfter + afterJudge 两个子时点派发），本身不直接派发给玩家技能
+        //   skipPlayerDispatch: true 跳过阶段2，避免重复遍历玩家
+        await engine.triggerTiming('afterJudgeResolved', judgeCtx, { skipPlayerDispatch: true });
 
         // 若天妒未获得判定牌，才走 discardCards 进入弃牌堆，触发落英等"弃置梅花获得"类技能
         if (!judgeCtx.takenByTiandu) {

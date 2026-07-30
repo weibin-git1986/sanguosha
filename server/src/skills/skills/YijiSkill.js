@@ -47,6 +47,15 @@ export class YijiSkill extends ActiveSkill {
     }
 
     /**
+     * 暗将状态下允许时点触发（2026-07-25 架构修复）
+     * 遗计亮将时机=自己受到伤害后询问发动（onAfterDamage 内部 checkAndRevealForSkill 亮将）
+     * 重写返回 true，让 _collectTimingCandidates 的 isHidden 守卫放行
+     */
+    shouldDispatchWhenHidden() {
+        return true;
+    }
+
+    /**
      * 受到伤害后时点：遗计发动
      * @param {object} ctx - afterDamage 上下文
      *   - target: 受到伤害的角色

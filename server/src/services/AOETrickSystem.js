@@ -12,6 +12,7 @@
 //   - AOE 系统保留作为独立子系统，便于规则扩展（重做南蛮等）
 
 import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
+import { CARD_FAILURE_TYPES, makeCardFailureResult } from '../utils/Utils.js';
 
 // AOE 目标间展示延时（fastMode 下 sleep 自动短路为 0）
 const AOE_TARGET_DELAY = TIMEOUT_CONFIG.GAME_FLOW_DELAYS.AOE_TARGET;
@@ -49,7 +50,9 @@ export class AOETrickSystem {
                 filteredTargets.push(t);
             }
         }
-        if (filteredTargets.length === 0) return { success: false, error: '没有可作用的目标' };
+        // 符合规则的失败（Type 2）：所有目标都被帷幕/空城/谦逊等技能过滤
+        // 卡牌已使用，不回退手牌，直接进弃牌堆
+        if (filteredTargets.length === 0) return makeCardFailureResult(CARD_FAILURE_TYPES.TARGET_CANCELLED, '没有可作用的目标');
 
         // 移除重复 log（useCard 入口已输出"使用了【X】"）
 

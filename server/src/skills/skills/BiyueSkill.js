@@ -48,6 +48,10 @@ export class BiyueSkill extends ActiveSkill {
     async onTurnEndBefore(ctx, player) {
         if (!player || player.isDead) return;
 
+        // 架构修复（P2）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 闭月只对"当前回合玩家"生效，非回合玩家的闭月实例直接跳过
+        if (!this.isOwnedBy(ctx.player)) return;
+
         const e = this.engine;
 
         // 1. 询问发动

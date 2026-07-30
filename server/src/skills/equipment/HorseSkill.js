@@ -61,7 +61,9 @@ export class HorsePlusSkill extends EquipmentSkill {
      */
     onModifyDistance(ctx, player) {
         if (!ctx || !player) return;
-        if (ctx.to !== player) return;
+        // 架构修复（P0）：triggerTiming 阶段2 按座次遍历所有玩家
+        // +1 马只对"被计算距离的目标"生效，非目标玩家的 +1 马实例直接跳过
+        if (!this.isOwnedBy(ctx.to)) return;
         ctx.distance += 1;
     }
 }
@@ -94,7 +96,9 @@ export class HorseMinusSkill extends EquipmentSkill {
      */
     onModifyDistance(ctx, player) {
         if (!ctx || !player) return;
-        if (ctx.from !== player) return;
+        // 架构修复（P0）：triggerTiming 阶段2 按座次遍历所有玩家
+        // -1 马只对"计算距离的发起者"生效，非发起者的 -1 马实例直接跳过
+        if (!this.isOwnedBy(ctx.from)) return;
         ctx.distance -= 1;
     }
 }

@@ -96,10 +96,20 @@ export class DrawPhaseSystem {
         // 1. 摸牌阶段开始时
         await e.triggerTiming('drawPhaseBegin', { player, phaseCtx });
 
-        // 2. 摸牌阶段时点（阶段绑定技能监听点）
-        await e.triggerTiming('beforeDrawPhase', phaseCtx);
+        // 2. 摸牌阶段前 - 流程节点时点（突袭等"跳过摸牌"技能）
+        //    架构统一（2026-07-25）：从 handleTimingBeforeDrawPhase 内部提取为独立时点
+        //      原实现：handleTimingBeforeDrawPhase 内部 dispatchTiming('beforeDraw_skipPhase', ctx, player)
+        //      问题：beforeDraw_skipPhase 未走 triggerTiming 入口，违反统一入口原则
+        //      修复：由调用方 triggerTiming('beforeDraw_skipPhase') 触发，阶段2自动按座次派发
+        await e.triggerTiming('beforeDraw_skipPhase', phaseCtx);
 
-        // 3. 实际摸牌（除非被阶段绑定技能跳过）
+        // 3. 摸牌阶段时点（英姿/裸衣等修改 drawCount 的技能）
+        //    仅在未跳过摸牌时触发（突袭跳过后英姿/裸衣不执行）
+        if (!phaseCtx.skip) {
+            await e.triggerTiming('beforeDrawPhase', phaseCtx);
+        }
+
+        // 4. 实际摸牌（除非被阶段绑定技能跳过）
         if (!phaseCtx.skip) {
             await e.cardFlowSystem.executeDraw(player, phaseCtx.drawCount, {
                 phase: 'draw',
@@ -107,10 +117,10 @@ export class DrawPhaseSystem {
             });
         }
 
-        // 4. 摸牌阶段后时点
+        // 5. 摸牌阶段后时点
         await e.triggerTiming('afterDrawPhase', { player, phaseCtx });
 
-        // 5. 摸牌阶段结束时
+        // 6. 摸牌阶段结束时
         await e.triggerTiming('drawPhaseEnd', { player, phaseCtx });
 
         // 修复（2026-07-13）：补全"摸牌阶段结束"日志标记
@@ -147,23 +157,17 @@ export class DrawPhaseSystem {
      *   - 顺序：先 beforeDraw_skipPhase（流程节点） → skip 判断 → 再 dispatchTiming('beforeDrawPhase') 调度英姿/裸衣
      */
     async handleTimingBeforeDrawPhase(context) {
-        const e = this.engine;
-        const { player } = context;
-        if (!player || player.isDead) return;
-
-        // ==================== 第 1 步：流程节点时点 beforeDraw_skipPhase ====================
-        // 任何"会跳过摸牌"的技能（突袭等）都挂载到这里；先抢断，再判断是否还有摸牌流程
-        // 统一架构：无条件 dispatchTiming，由 SkillRegistry 路由到 TuxiSkill 等订阅者
-        // dispatchTiming 内部自动跳过无订阅者
-        await e.skillRegistry?.dispatchTiming('beforeDraw_skipPhase', context, player);
-
-        // 突袭跳过后，英姿/裸衣都不应执行
-        if (context.skip) return;
-
-        // ==================== 第 2 步：英姿 + 裸衣（共用 beforeDrawPhase 时点） ====================
-        // 统一架构：无条件 dispatchTiming，由 SkillRegistry 按注册顺序调度所有订阅者
-        // （YingziSkill 修改 drawCount +1，LuoyiSkill 修改 drawCount -1 + setMarker）
-        await e.skillRegistry?.dispatchTiming('beforeDrawPhase', context, player);
+        // 架构统一（2026-07-25）：移除内部 dispatchTiming 调用，由 triggerTiming 阶段2 统一派发
+        //   原实现：内部 dispatchTiming('beforeDraw_skipPhase') + dispatchTiming('beforeDrawPhase')
+        //   问题1：beforeDraw_skipPhase 未走 triggerTiming 入口，违反统一入口原则
+        //   问题2：beforeDrawPhase 与阶段2 重复派发
+        //   修复：
+        //     - beforeDraw_skipPhase 改为 executeDrawPhase 中独立 triggerTiming 调用
+        //     - beforeDrawPhase 由阶段2 自动按座次逆时针遍历所有玩家
+        //   顺序依赖（突袭跳过后英姿/裸衣不执行）由 executeDrawPhase 中的 if (!phaseCtx.skip) 判断保证
+        //   技能类自行判断触发条件：
+        //     - TuxiSkill.onBeforeDraw_SkipPhase: self === player + 摸牌阶段开始时
+        //     - YingziSkill/LuoyiSkill.onBeforeDrawPhase: self === player
     }
 
     /**

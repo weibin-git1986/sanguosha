@@ -428,7 +428,11 @@ class JiuyuanHandler extends LordSkillHandler {
     }
 
     shouldTrigger(context = {}) {
-        return context.event === 'heal' && context.source && context.source.isLord;
+        if (context.event !== 'heal') return false;
+        if (!context.source || context.source === this.player) return false;
+        // 身份场仅主公可用，2v2场所有人可用
+        if (this.game?.gameMode === 'identity' && this.player.role !== 'lord') return false;
+        return true;
     }
 }
 

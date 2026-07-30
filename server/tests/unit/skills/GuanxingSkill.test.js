@@ -78,7 +78,7 @@ describe('GuanxingSkill - 构造与元数据', () => {
 });
 
 describe('GuanxingSkill - onTurnStartOn 时点逻辑', () => {
-    let e, player, ctx;
+    let e, player, ctx, skill;
     beforeEach(() => {
         player = makePlayer('p1', { name: '诸葛亮' });
         e = makeEngine({
@@ -91,36 +91,40 @@ describe('GuanxingSkill - onTurnStartOn 时点逻辑', () => {
                 makeCard({ key: 'wuzhongshengyou', id: 'c5' })
             ]
         });
+        // 架构修复：通过 attachToPlayer + getPlayerSkill 获取已 attach 的实例
+        //   确保 _owner = player，isOwnedBy(ctx.player) 检查才能通过
+        e.skillRegistry.attachToPlayer(player, ['guanxing']);
+        skill = e.skillRegistry.getPlayerSkill(player, 'guanxing');
         ctx = { player, additionalData: {} };
     });
 
     it('玩家取消发动 → 不看牌不调整牌堆', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(false);
         const before = e.deck.cards.length;
-        await new GuanxingSkill(GUANXING_META, e).onTurnStartOn(ctx, player);
+        await skill.onTurnStartOn(ctx, player);
         expect(e.deck.drawMultiple).not.toHaveBeenCalled();
         expect(e.deck.cards.length).toBe(before);
     });
 
     it('**X = min(存活角色数, 5)**：3 玩家存活 → 观看 3 张', async () => {
-        await new GuanxingSkill(GUANXING_META, e).onTurnStartOn(ctx, player);
+        await skill.onTurnStartOn(ctx, player);
         expect(e.deck.drawMultiple).toHaveBeenCalledWith(3);
     });
 
     it('**X = min(存活角色数, 5)**：6 玩家存活 → 观看 5 张', async () => {
         e.players = [];
         for (let i = 0; i < 6; i++) e.players.push(makePlayer(`p${i}`));
-        await new GuanxingSkill(GUANXING_META, e).onTurnStartOn(ctx, player);
+        await skill.onTurnStartOn(ctx, player);
         expect(e.deck.drawMultiple).toHaveBeenCalledWith(5);
     });
 
     it('**暗双将亮将**：发动时调用', async () => {
-        await new GuanxingSkill(GUANXING_META, e).onTurnStartOn(ctx, player);
+        await skill.onTurnStartOn(ctx, player);
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '观星');
     });
 
     it('**log + emit skill_activated + emit guanxing_arranged**：发动时同步', async () => {
-        await new GuanxingSkill(GUANXING_META, e).onTurnStartOn(ctx, player);
+        await skill.onTurnStartOn(ctx, player);
         expect(e.log).toHaveBeenCalledWith(
             expect.stringContaining('发动【观星】'),
             'skill',
@@ -147,7 +151,7 @@ describe('GuanxingSkill - onTurnStartOn 时点逻辑', () => {
             topCardIds: [c3.id, c5.id, c4.id],
             bottomCardIds: []
         });
-        await new GuanxingSkill(GUANXING_META, e).onTurnStartOn(ctx, player);
+        await skill.onTurnStartOn(ctx, player);
         // 观星抽 3 张 + push 3 张回顶 = deck.cards 长度不变（5）
         expect(e.deck.cards.length).toBe(5);
         // topOrder = [c3, c5, c4]，反向 push: push(c4), push(c5), push(c3)
@@ -158,7 +162,7 @@ describe('GuanxingSkill - onTurnStartOn 时点逻辑', () => {
 
     it('玩家死亡 → return 不发动', async () => {
         player.isDead = true;
-        await new GuanxingSkill(GUANXING_META, e).onTurnStartOn(ctx, player);
+        await skill.onTurnStartOn(ctx, player);
         expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 });

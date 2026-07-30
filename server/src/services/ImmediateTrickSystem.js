@@ -17,7 +17,7 @@
 //   - 保持方法签名（player, target?, card?）不变
 //   - 跨系统调用走 GameEngine 顶层代理方法（executeSha/dealDamageAsync/discardCard/...）
 
-import { Utils } from '../utils/Utils.js';
+import { Utils, CARD_FAILURE_TYPES, makeCardFailureResult } from '../utils/Utils.js';
 import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
 import { ACTION_TYPES } from './GameEngine.js';
 import { SHA_KEYS } from '../skills/BaseSkill.js';
@@ -66,7 +66,7 @@ export class ImmediateTrickSystem {
         const beforeTargetCtx = { source: player, target, cardKey: 'guohe', card, cancelled: false };
         await e.triggerTiming('beforeTargeted', beforeTargetCtx);
         if (beforeTargetCtx.cancelled) {
-            return { success: false, error: beforeTargetCtx.cancelReason || '目标不可被指定' };
+            return makeCardFailureResult(CARD_FAILURE_TYPES.TARGET_CANCELLED, beforeTargetCtx.cancelReason || '目标不可被指定');
         }
 
         // 官方规则对齐（2026-07-14 用户纠正）：过河拆桥可弃置手牌/装备/判定区牌
@@ -106,7 +106,7 @@ export class ImmediateTrickSystem {
         const beforeTargetCtx = { source: player, target, cardKey: 'shunshou', card, cancelled: false };
         await e.triggerTiming('beforeTargeted', beforeTargetCtx);
         if (beforeTargetCtx.cancelled) {
-            return { success: false, error: beforeTargetCtx.cancelReason || '目标不可被指定' };
+            return makeCardFailureResult(CARD_FAILURE_TYPES.TARGET_CANCELLED, beforeTargetCtx.cancelReason || '目标不可被指定');
         }
 
         // 官方规则对齐（2026-07-14 用户纠正）：顺手牵羊可获得手牌/装备/判定区牌，
@@ -170,46 +170,22 @@ export class ImmediateTrickSystem {
         const beforeTargetCtx = { source: initiator, target, cardKey: 'juedou', card, cancelled: false };
         await e.triggerTiming('beforeTargeted', beforeTargetCtx);
         if (beforeTargetCtx.cancelled) {
-            return { success: false, error: beforeTargetCtx.cancelReason || '目标不可被指定' };
+            return makeCardFailureResult(CARD_FAILURE_TYPES.TARGET_CANCELLED, beforeTargetCtx.cancelReason || '目标不可被指定');
         }
 
         // 移除重复 log（useCard 入口已输出"使用了（花色 点数）【决斗】，目标：Y"）
         let attacker = target;
         let defender = initiator;
 
+        let _duelExchangeCount = 0;
+        const _MAX_DUEL_EXCHANGES = 50;  // 安全阀：防止异常情况下无限循环（正常游戏不超过 10 次）
+
         while (true) {
             if (e.gameState === 'ended') return { success: true, gameEnded: true };
-
-            // 修复（2026-07-24 BUG-004）：决斗 AI 队友保护策略
-            //   原问题：AI 在决斗中对队友出杀导致误伤（如忠臣被离间对主公决斗时出杀致死主公）
-            //   官方规则：决斗中可选择不出杀让自己受伤
-            //   修复策略：当 attacker 与 defender 是队友时，按以下优先级决策：
-            //     1. defender 是主公 → 不出杀（attacker 自己承受伤害，保护主公不被杀死）
-            //     2. attacker 是主公 → 出杀（让队友承受伤害，保护主公）
-            //     3. 都不是主公 → 血量高的一方承受伤害（attacker.hp > defender.hp 时不出杀）
-            //   复用 AIBrain.isAlly 统一敌我判断（与借刀杀人修复同模式）
-            if (attacker.isAI && defender) {
-                const aiBrain = e.aiBrain;
-                const isDefenderAlly = aiBrain ? aiBrain.isAlly(attacker, defender) : false;
-                if (isDefenderAlly) {
-                    const attackerIsLord = attacker.role === 'lord';
-                    const defenderIsLord = defender.role === 'lord';
-                    if (defenderIsLord) {
-                        // defender 是主公 → attacker 不出杀，自己承受伤害
-                        e.log(`${e.getPlayerLogName(attacker)} 选择不出杀（保护主公 ${e.getPlayerLogName(defender)}）`, 'skill', { playerId: attacker.id });
-                        e.log(`${e.getPlayerLogName(attacker)} 未打出足够的【杀】（需要1张，打出0张），决斗失败`, 'damage', { playerId: attacker.id, responseTo: 'juedou', failed: true });
-                        await e.dealDamageAsync(attacker, defender, 1, 'normal', false, card);
-                        return { success: true, loser: attacker.id, reason: 'ai_protect_lord' };
-                    }
-                    if (!attackerIsLord && attacker.hp > defender.hp) {
-                        // attacker 血量更高 → 不出杀，自己承受伤害
-                        e.log(`${e.getPlayerLogName(attacker)} 选择不出杀（保护血量更低的队友 ${e.getPlayerLogName(defender)}）`, 'skill', { playerId: attacker.id });
-                        e.log(`${e.getPlayerLogName(attacker)} 未打出足够的【杀】（需要1张，打出0张），决斗失败`, 'damage', { playerId: attacker.id, responseTo: 'juedou', failed: true });
-                        await e.dealDamageAsync(attacker, defender, 1, 'normal', false, card);
-                        return { success: true, loser: attacker.id, reason: 'ai_protect_ally' };
-                    }
-                    // attacker 是主公 或 attacker.hp <= defender.hp → 正常出杀流程
-                }
+            if (++_duelExchangeCount > _MAX_DUEL_EXCHANGES) {
+                e.log(`【决斗】交换次数超过安全上限（${_MAX_DUEL_EXCHANGES}），强制终止`, 'system');
+                await e.dealDamageAsync(attacker, defender, 1, 'normal', false, card);
+                return { success: true, loser: attacker.id, reason: 'max_exchanges_reached' };
             }
 
             // 第 24 批（2026-06-12）：无双改造
@@ -219,6 +195,29 @@ export class ImmediateTrickSystem {
             const needShaCount = e.skillRegistry?.getRequiredShaCountForJuedou(attacker, defender, card) || 1;
             const wushuangActive = needShaCount > 1;
             const extraReason = wushuangActive ? '（无双效果：需打出两张杀）' : '';
+
+            // 架构修复（C3，2026-07-27）：AI 决斗出杀决策移到无双查询之后
+            //   原问题：AI 队友保护逻辑在无双查询之前硬编码"需要1张"，
+            //         导致无双需要 2 张时日志仍显示 1 张，且绕过无双技能查询路径。
+            //   修复：先查询无双 needShaCount，再用 AIBrain.shouldPlayShaInJuedou 决策，
+            //         保证 AI 不出杀时也经过完整的技能查询路径，日志显示正确的需要张数。
+            //   决策逻辑由 AIBrain.shouldPlayShaInJuedou 统一管理（责权分离）。
+            if (attacker.isAI && defender) {
+                const aiBrain = e.aiBrain;
+                if (aiBrain && typeof aiBrain.shouldPlayShaInJuedou === 'function') {
+                    const shouldPlay = aiBrain.shouldPlayShaInJuedou(attacker, defender);
+                    if (!shouldPlay) {
+                        const protectReason = defender.role === 'lord' ? 'ai_protect_lord' : 'ai_protect_ally';
+                        const targetDesc = defender.role === 'lord'
+                            ? `保护主公 ${e.getPlayerLogName(defender)}`
+                            : `保护血量更低的队友 ${e.getPlayerLogName(defender)}`;
+                        e.log(`${e.getPlayerLogName(attacker)} 选择不出杀（${targetDesc}）`, 'skill', { playerId: attacker.id });
+                        e.log(`${e.getPlayerLogName(attacker)} 未打出足够的【杀】（需要${needShaCount}张，打出0张），决斗失败`, 'damage', { playerId: attacker.id, responseTo: 'juedou', failed: true });
+                        await e.dealDamageAsync(attacker, defender, 1, 'normal', false, card);
+                        return { success: true, loser: attacker.id, reason: protectReason };
+                    }
+                }
+            }
 
             // 统一杀响应流程：canRespondSha → askingForSha（激将）→ producingSha → 手牌出杀 → afterShaPlayed
             const shaResult = await e.executeShaResponse(attacker, defender, card, {
@@ -244,7 +243,7 @@ export class ImmediateTrickSystem {
         const beforeTargetCtx = { source: player, target, cardKey: 'huogong', card, cancelled: false };
         await e.triggerTiming('beforeTargeted', beforeTargetCtx);
         if (beforeTargetCtx.cancelled) {
-            return { success: false, error: beforeTargetCtx.cancelReason || '目标不可被指定' };
+            return makeCardFailureResult(CARD_FAILURE_TYPES.TARGET_CANCELLED, beforeTargetCtx.cancelReason || '目标不可被指定');
         }
 
         // 移除重复 log（useCard 入口已输出"使用了（花色 点数）【火攻】，目标：Y"）
@@ -331,7 +330,9 @@ export class ImmediateTrickSystem {
                 filteredTargets.push(t);
             }
         }
-        if (filteredTargets.length === 0) return { success: false, error: '目标不可被指定' };
+        // 符合规则的失败（Type 2）：所有目标都被帷幕/空城/谦逊等技能过滤
+        // 卡牌已使用，不回退手牌，直接进弃牌堆
+        if (filteredTargets.length === 0) return makeCardFailureResult(CARD_FAILURE_TYPES.TARGET_CANCELLED, '目标不可被指定');
 
         const targetNames = filteredTargets.map(t => t.name).join('、');
         const totalTiesuoTargets = filteredTargets.length;
@@ -517,7 +518,7 @@ export class ImmediateTrickSystem {
         const beforeTargetCtx = { source: player, target: targetA, cardKey: 'jiedao', card, cancelled: false };
         await e.triggerTiming('beforeTargeted', beforeTargetCtx);
         if (beforeTargetCtx.cancelled) {
-            return { success: false, error: beforeTargetCtx.cancelReason || '目标不可被指定' };
+            return makeCardFailureResult(CARD_FAILURE_TYPES.TARGET_CANCELLED, beforeTargetCtx.cancelReason || '目标不可被指定');
         }
 
         if (!targetB) {
@@ -644,12 +645,17 @@ export class ImmediateTrickSystem {
 
         // 合牌模式：构造虚拟杀
         if (combineCards && combineCards.length >= 2) {
+            // 修复（2026-07-28）：花色点数继承对齐官方规则，复用 Utils.deriveVirtualCardAttributes
+            // 原实现：suit='special', rank=0（全部丢失）— 违反官方规则
+            // 修正：2 张源牌 → 按规则推导（同花色→继承，同点数→继承，同颜色→继承，不同→null）
+            const jiedaoAttrs = Utils.deriveVirtualCardAttributes(combineCards);
             const virtualSha = {
                 key: 'sha',
                 name: '杀',
                 type: 'basic',
-                suit: 'special',
-                rank: 0,
+                suit: jiedaoAttrs.suit,     // 按规则推导
+                rank: jiedaoAttrs.rank,     // 按规则推导
+                color: jiedaoAttrs.color,   // 按规则推导
                 id: 'jiedao_combine_sha_' + Date.now(),
                 isConvertedCard: true,
                 convertedBy,

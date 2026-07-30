@@ -236,17 +236,19 @@ export class LuanjiSkill extends ActiveSkill {
         });
 
         // 6. 构造虚拟万箭齐发
-        //    修复（2026-07-14）：转化后的虚拟牌应继承被消耗牌的花色（官方规则：两张同花色手牌转化）。
-        //    原代码 suit='special', rank=0 丢失了花色点数元数据，影响后续依赖花色的判定（如火攻展示、仁王盾等）。
-        //    花色取自第一张被消耗牌（两张同花色），rank 取 0 表示"由技能转化生成"（无固定点数）。
-        const convertedSuit = this._getSuitName(selectedCards[0]);
+        //    修复（2026-07-28）：花色点数继承对齐官方规则，复用 Utils.deriveVirtualCardAttributes
+        //    原实现：suit 取第一张花色，rank 固定为 0（点数丢失）— 违反"多张关联牌点数不同则点数为空"规则
+        //    修正：两张同花色手牌 → 花色相同则继承，点数相同则继承否则为 null，颜色由花色决定
+        //    注：乱击要求两张同花色，故花色必然相同；点数可能不同 → 点数按规则推导
+        const convertedAttrs = Utils.deriveVirtualCardAttributes(selectedCards);
         const virtualCard = {
             key: 'wanjian',
             name: '万箭齐发',
             type: 'trick',
             usageType: 'aoe',              // 标记为AOE，useCard按AOE流程处理（无懈走AOETrickSystem内部每目标判定）
-            suit: convertedSuit,           // 继承被消耗牌的花色
-            rank: 0,                       // 技能转化生成，无固定点数
+            suit: convertedAttrs.suit,     // 按规则推导（同花色→继承，不同→null）
+            rank: convertedAttrs.rank,     // 按规则推导（同点数→继承，不同→null）
+            color: convertedAttrs.color,   // 按规则推导（同颜色→继承，不同→null）
             id: 'luanji_wanjian_' + Date.now(),
             isConvertedCard: true,
             convertedBy: 'luanji',

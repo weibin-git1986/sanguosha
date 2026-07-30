@@ -7,7 +7,8 @@ class JijiangHandler extends LordSkillHandler {
     }
 
     async canUseSkill(context = {}) {
-        if (!this.player.isLord) return false;
+        // 身份场仅主公可用，2v2场所有人可用
+        if (this.game?.gameMode === 'identity' && this.player.role !== 'lord') return false;
         return !this.state.shuHeroUsed;
     }
 
@@ -54,7 +55,8 @@ class HujiaHandler extends LordSkillHandler {
     }
 
     async canUseSkill(context = {}) {
-        if (!this.player.isLord) return false;
+        // 身份场仅主公可用，2v2场所有人可用
+        if (this.game?.gameMode === 'identity' && this.player.role !== 'lord') return false;
         return !this.state.weiHeroUsed;
     }
 

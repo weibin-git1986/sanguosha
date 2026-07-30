@@ -96,53 +96,64 @@ describe('MengjinSkill - 构造与元数据', () => {
 
 // ==================== 2. onAfterShaDodged 触发条件 ====================
 describe('MengjinSkill - onAfterShaDodged 触发条件', () => {
-    let e, source, target;
+    let e, source, target, skill;
     beforeEach(() => {
         source = makePlayer('p1', { name: '庞德' });
         target = makePlayer('p2', { name: '对手' });
         e = makeEngine({ players: [source, target] });
+        // 修复（2026-07-25）：通过 attachToPlayer + getPlayerSkill 获取已 attach 的实例
+        //   根因：原 `new MengjinSkill(MENGJIN_META, e)` 直接 new 的实例未经过 onAttach，
+        //         _owner 为 undefined，导致源码第 86 行 isOwnedBy(ctx.source) 检查恒为 false，
+        //         所有期望 askSkillUse 被调用的用例都会失败
+        //   修复：复用 attachToPlayer + getPlayerSkill 公共流程，确保 _owner = source
+        //   责权：BaseSkill.isOwnedBy 检查依赖 _owner，必须通过 attachToPlayer 才能正确赋值
+        e.skillRegistry.attachToPlayer(source, ['mengjin']);
+        skill = e.skillRegistry.getPlayerSkill(source, 'mengjin');
     });
 
     it('source 死亡 → 跳过', async () => {
         source.isDead = true;
-        await new MengjinSkill(MENGJIN_META, e).onAfterShaDodged({ target, source }, source);
+        await skill.onAfterShaDodged({ target, attacker: source }, source);
         expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('target 死亡 → 跳过', async () => {
         target.isDead = true;
-        await new MengjinSkill(MENGJIN_META, e).onAfterShaDodged({ target, source }, source);
+        await skill.onAfterShaDodged({ target, attacker: source }, source);
         expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('target 无任何牌（手牌+装备都空）→ 跳过', async () => {
         target.handCards = [];
         target.equipments = {};
-        await new MengjinSkill(MENGJIN_META, e).onAfterShaDodged({ target, source }, source);
+        await skill.onAfterShaDodged({ target, attacker: source }, source);
         expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 });
 
 // ==================== 3. onAfterShaDodged 发动流程 ====================
 describe('MengjinSkill - onAfterShaDodged 发动流程', () => {
-    let e, source, target, handCard, equipCard;
+    let e, source, target, handCard, equipCard, skill;
     beforeEach(() => {
         source = makePlayer('p1', { name: '庞德' });
         handCard = makeCard({ key: 'shan', name: '闪' });
         equipCard = makeCard({ key: 'bagua', name: '八卦阵' });
         target = makePlayer('p2', { name: '对手', handCards: [handCard], equipments: { armor: equipCard } });
         e = makeEngine({ players: [source, target] });
+        // 修复（2026-07-25）：与"触发条件"用例一致，通过 attachToPlayer + getPlayerSkill 获取已 attach 的实例
+        e.skillRegistry.attachToPlayer(source, ['mengjin']);
+        skill = e.skillRegistry.getPlayerSkill(source, 'mengjin');
     });
 
     it('玩家取消发动 → 不弃牌', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(false);
-        await new MengjinSkill(MENGJIN_META, e).onAfterShaDodged({ target, source }, source);
+        await skill.onAfterShaDodged({ target, attacker: source }, source);
         expect(e.discardCard).not.toHaveBeenCalled();
     });
 
     it('发动 → 收集 target 手牌+装备', async () => {
         e.requestPlayerChoice = vi.fn().mockResolvedValue({ card: handCard });
-        await new MengjinSkill(MENGJIN_META, e).onAfterShaDodged({ target, source }, source);
+        await skill.onAfterShaDodged({ target, attacker: source }, source);
         // 新 API：requestPlayerChoice(player, responseType, options)
         // responseType 应为 'mengjin_select'（与客户端 GameResponseDialog 对齐）
         const passedResponseType = e.requestPlayerChoice.mock.calls[0][1];
@@ -164,19 +175,19 @@ describe('MengjinSkill - onAfterShaDodged 发动流程', () => {
 
     it('发动 → 弃置所选牌', async () => {
         e.requestPlayerChoice = vi.fn().mockResolvedValue({ card: handCard });
-        await new MengjinSkill(MENGJIN_META, e).onAfterShaDodged({ target, source }, source);
+        await skill.onAfterShaDodged({ target, attacker: source }, source);
         expect(e.discardCard).toHaveBeenCalledWith(target, handCard, { reason: 'mengjin', silentLog: true });
     });
 
     it('发动 → emit skill_activated', async () => {
         e.requestPlayerChoice = vi.fn().mockResolvedValue({ card: equipCard });
-        await new MengjinSkill(MENGJIN_META, e).onAfterShaDodged({ target, source }, source);
+        await skill.onAfterShaDodged({ target, attacker: source }, source);
         expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({ skillId: 'mengjin' }));
     });
 
     it('选牌结果无效 → 不弃牌', async () => {
         e.requestPlayerChoice = vi.fn().mockResolvedValue({ card: null });
-        await new MengjinSkill(MENGJIN_META, e).onAfterShaDodged({ target, source }, source);
+        await skill.onAfterShaDodged({ target, attacker: source }, source);
         expect(e.discardCard).not.toHaveBeenCalled();
     });
 });
@@ -226,7 +237,7 @@ describe('MengjinSkill - SkillRegistry 集成', () => {
         e.skillMigration.mengjin = true;
         e.skillRegistry.attachToPlayer(source, ['mengjin']);
         e.askSkillUse = vi.fn().mockResolvedValue(false);
-        await e.skillRegistry.dispatchTiming('afterShaDodged', { target, source }, source);
+        await e.skillRegistry.dispatchTiming('afterShaDodged', { target, attacker: source }, source);
         expect(e.askSkillUse).toHaveBeenCalled();
     });
 });

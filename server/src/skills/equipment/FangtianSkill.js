@@ -63,6 +63,11 @@ export class FangtianSkill extends EquipmentSkill {
     onSelectTargets_Filter(ctx, player) {
         if (!ctx || !player) return;
         if (!Array.isArray(ctx.modifiers)) return;
+
+        // 架构修复（P0）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 方天画戟只对"出杀的玩家"生效，非出杀玩家的方天画戟实例直接跳过
+        if (!this.isOwnedBy(ctx.player)) return;
+
         if (player.handCards && player.handCards.length !== 1) return;
 
         ctx.modifiers.push({

@@ -1301,7 +1301,9 @@ class GameResponseDialog {
 
             console.log(`[Game] showOnlineResponseDialog result:`, result);
             if (result.niepan) {
-                g.log(`你发动【涅槃】，弃置所有牌，回复体力至3点，摸3张牌`, 'skill');
+                // 修复（2026-07-29）：删除假阳性日志"你发动【涅槃】..."，
+                //   涅槃的实际发动由服务端 onDyingAskSpecialty 时点处理，
+                //   客户端仅发送响应，等服务端确认后再显示技能发动日志。
                 if (g.networkAdapter) {
                     g.networkAdapter.sendResponse('niepan', null);
                 }

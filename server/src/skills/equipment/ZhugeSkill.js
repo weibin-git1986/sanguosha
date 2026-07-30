@@ -51,6 +51,11 @@ export class ZhugeSkill extends EquipmentSkill {
      */
     onModifyShaLimit(ctx, player) {
         if (!ctx || !player) return;
+
+        // 架构修复（P0）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 诸葛连弩只对"出杀的玩家"生效，非出杀玩家的诸葛连弩实例直接跳过
+        if (!this.isOwnedBy(ctx.player)) return;
+
         ctx.shaLimit = Infinity;
     }
 }

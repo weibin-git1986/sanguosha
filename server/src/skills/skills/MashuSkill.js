@@ -43,12 +43,21 @@ export class MashuSkill extends LockedSkill {
      * 距离修正：from 装备马术时，from→to 距离 -1
      * 完美复刻 GameEngine.handleTimingModifyDistance 中马术的处理
      *
+     * 修复（2026-07-26 Bug 3）：添加 isOwnedBy(from) 检查
+     *   根因：SkillRegistry.getDistanceModifier 遍历所有玩家的技能实例聚合距离修正，
+     *         原实现缺少 owner 检查，导致其他玩家也能获得马术的距离-1 修正
+     *         （如 AI 玩家 A 有马术，玩家 B 没有马术，但 B 出杀时也会获得 -1 距离修正）
+     *   修复：复用 BaseSkill.isOwnedBy 公共辅助函数，仅当 from 是技能拥有者时返回 -1
+     *   设计原则：复用已有基础设施（isOwnedBy）、责权明确（owner 检查由技能类负责）
+     *
      * @param {Player} from - 距离计算起点玩家
      * @param {Player} to - 距离计算终点玩家
      * @param {object} ctx - { phase, ... }
      * @returns {number} 距离修正值（-1 = 距离-1）
      */
     getDistanceModifier(from, to, ctx) {
+        // 修复（2026-07-26 Bug 3）：仅技能拥有者享受距离修正
+        if (!this.isOwnedBy(from)) return 0;
         if (from.isDead) return 0;
         if (from.id === to.id) return 0; // 不对自己生效
         return -1;

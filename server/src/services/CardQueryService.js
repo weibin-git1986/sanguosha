@@ -11,6 +11,8 @@
 //   - 维持 GameEngine.getTargetCards / GameEngine.removeCardFromTarget 委托方法
 //     保证旧代码（executeGuohe/executeShunshou/test mock）的兼容性
 
+import { Utils } from '../utils/Utils.js';
+
 export class CardQueryService {
     constructor(engine) {
         this.engine = engine;
@@ -104,6 +106,10 @@ export class CardQueryService {
             const judgeList = e.judgeCards.get(target.id) || [];
             e.judgeCards.set(target.id, judgeList.filter(c => (c.id || c.key) !== cardInfo.cardId));
             target.judgeCards = target.judgeCards.filter(c => (c.id || c.key) !== cardInfo.cardId);
+            // 修复（2026-07-29，转化牌离开判定区未恢复原属性 bug）：
+            //   场景：过河拆桥弃置对方判定区由国色转化的乐不思蜀（原方块杀），进弃牌堆前需还原为【杀】。
+            //   复用 Utils.restoreCardAttributes 公共辅助函数，与 takeCardFromJudge / JudgeSystem 对齐。
+            Utils.restoreCardAttributes(cardInfo.card);
             await e.discardCards([cardInfo.card], target);
         }
     }

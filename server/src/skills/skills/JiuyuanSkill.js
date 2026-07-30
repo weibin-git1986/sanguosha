@@ -70,16 +70,26 @@ export class JiuyuanSkill extends BaseSkill {
     /**
      * 检查救援是否可以触发
      * @returns {boolean}
+     *
+     * 架构修复（2026-07-28 用户硬约束）：
+     *   - 不硬编码武将名（如 'sunquan'），改用身份检查
+     *   - 主公技实例在 attachToPlayer 时已通过 _canPlayerOwnLordSkill 过滤，
+     *     只有主公才能拥有主公技；且救援实例只挂在选了孙权的玩家身上
+     *     （由武将技能配置决定，非硬编码）
+     *   - 因此 player.role === 'lord' + isOwnedBy(player) 已足够确保
+     *     "拥有救援技能的主公"这一条件，无需检查具体武将名
      */
     _canTrigger(ctx, player) {
         if (!ctx || !player || player.isDead) return false;
-        // 仅孙权主公可触发
-        if (player.role !== 'lord' || player.heroKey !== 'sunquan') return false;
-        // 必须有 source（谁对孙权用了桃）
+        // 主公技身份检查：只有主公才能触发（主公技实例只挂在主公身上）
+        if (player.role !== 'lord') return false;
+        // 拥有者检查：确保当前遍历的玩家是救援技能的拥有者
+        if (!this.isOwnedBy(player)) return false;
+        // 必须有 source（谁对主公用了桃）
         const source = ctx.source || ctx.player;
         if (!source) return false;
         if (source.id === player.id) return false;  // 自己对自己用桃不触发
-        // 仅吴势力其他角色
+        // 仅吴势力其他角色（孙权是吴势力主公，救援要求吴势力角色用桃）
         if (source.faction !== 'wu') return false;
         // 仅濒死状态时（2026-06-12 用户决策："仅濒死时触发"对齐官方）
         if (player.hp > 0) return false;

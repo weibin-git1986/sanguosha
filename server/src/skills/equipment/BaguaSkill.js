@@ -69,6 +69,10 @@ export class BaguaSkill extends EquipmentSkill {
         if (!ctx || !player || player.isDead) return;
         if (ctx.responded) return;
 
+        // 架构修复（P0）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 八卦阵只对"需要出闪的玩家"生效，非出闪玩家的八卦阵实例直接跳过
+        if (!this.isOwnedBy(ctx.player)) return;
+
         // 青釭剑无视防具 → 八卦阵不触发
         if (ctx.ignoreArmor) return;
 

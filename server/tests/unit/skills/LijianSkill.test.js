@@ -292,8 +292,10 @@ describe('LijianSkill - onActivateSkill 时点逻辑', () => {
         const [t1, t2, juedouCard] = e.executeJuedou.mock.calls[0];
         expect(t1).toBe(target1);
         expect(t2).toBe(target2);
+        // 2026-07-28 修复：离间虚拟决斗无关联牌，suit/rank 为 null，isVirtual=true
+        // 离间弃置的牌是 cost（发动代价），不是转化牌的源牌，故虚拟决斗无 convertedCards
         expect(juedouCard).toMatchObject({
-            key: 'juedou', name: '决斗', type: 'trick', suit: 'special', rank: 0
+            key: 'juedou', name: '决斗', type: 'trick', suit: null, rank: null, isVirtual: true, fromSkill: 'lijian'
         });
         expect(juedouCard.id).toMatch(/^lijian_juedou_/);
     });

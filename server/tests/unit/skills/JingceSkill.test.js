@@ -113,17 +113,21 @@ describe('JingceSkill - 构造与元数据', () => {
 
 // ==================== 2. onPlayAfter 条件判断 ====================
 describe('JingceSkill - onPlayAfter 条件判断', () => {
-    let e, player, context;
+    let e, player, skill, context;
     beforeEach(() => {
         player = makePlayer('p1', { name: '郭淮' });
         e = makeEngine({ players: [player] });
-        context = {};
+        // 修复（2026-07-25）：通过 attachToPlayer + getPlayerSkill 获取已 attach 的实例
+        //   确保 _owner = player，isOwnedBy(phaseCtx.player) 检查才能通过
+        e.skillRegistry.attachToPlayer(player, ['jingce']);
+        skill = e.skillRegistry.getPlayerSkill(player, 'jingce');
+        context = { player };
     });
 
     it('使用牌数 < HP → 不询问', async () => {
         player.hp = 4;
         player.cardsUsedThisTurn = 2;  // 2 < 4
-        await new JingceSkill(JINGCE_META, e).onPlayAfter(context, player);
+        await skill.onPlayAfter(context, player);
         expect(e.askSkillUse).not.toHaveBeenCalled();
         expect(e.drawCardsAsync).not.toHaveBeenCalled();
     });
@@ -132,7 +136,7 @@ describe('JingceSkill - onPlayAfter 条件判断', () => {
         player.hp = 4;
         player.cardsUsedThisTurn = 4;
         e.askSkillUse = vi.fn().mockResolvedValue(true);
-        await new JingceSkill(JINGCE_META, e).onPlayAfter(context, player);
+        await skill.onPlayAfter(context, player);
         expect(e.askSkillUse).toHaveBeenCalled();
     });
 
@@ -140,7 +144,7 @@ describe('JingceSkill - onPlayAfter 条件判断', () => {
         player.hp = 2;
         player.cardsUsedThisTurn = 5;
         e.askSkillUse = vi.fn().mockResolvedValue(true);
-        await new JingceSkill(JINGCE_META, e).onPlayAfter(context, player);
+        await skill.onPlayAfter(context, player);
         expect(e.askSkillUse).toHaveBeenCalled();
     });
 
@@ -149,54 +153,58 @@ describe('JingceSkill - onPlayAfter 条件判断', () => {
         // 这里直接测条件判断：cardsUsedThisTurn=undefined, hp=1 → 0 < 1 → 不询问
         player.hp = 1;
         player.cardsUsedThisTurn = undefined;
-        await new JingceSkill(JINGCE_META, e).onPlayAfter(context, player);
+        await skill.onPlayAfter(context, player);
         expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('HP=1 + cardsUsed=0 → 0 >= 1 不成立，不询问', async () => {
         player.hp = 1;
         player.cardsUsedThisTurn = 0;
-        await new JingceSkill(JINGCE_META, e).onPlayAfter(context, player);
+        await skill.onPlayAfter(context, player);
         expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 });
 
 // ==================== 3. onPlayAfter 发动逻辑 ====================
 describe('JingceSkill - onPlayAfter 发动逻辑', () => {
-    let e, player, context;
+    let e, player, skill, context;
     beforeEach(() => {
         player = makePlayer('p1', { name: '郭淮', hp: 3, cardsUsedThisTurn: 3 });
         e = makeEngine({ players: [player] });
-        context = {};
+        // 修复（2026-07-25）：通过 attachToPlayer + getPlayerSkill 获取已 attach 的实例
+        //   确保 _owner = player，isOwnedBy(phaseCtx.player) 检查才能通过
+        e.skillRegistry.attachToPlayer(player, ['jingce']);
+        skill = e.skillRegistry.getPlayerSkill(player, 'jingce');
+        context = { player };
     });
 
     it('玩家确认发动 → drawCardsAsync(2)', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(true);
-        await new JingceSkill(JINGCE_META, e).onPlayAfter(context, player);
+        await skill.onPlayAfter(context, player);
         expect(e.drawCardsAsync).toHaveBeenCalledWith(player, 2, expect.objectContaining({ phase: 'skill', reason: 'jingce' }));
     });
 
     it('玩家取消发动 → 不摸牌', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(false);
-        await new JingceSkill(JINGCE_META, e).onPlayAfter(context, player);
+        await skill.onPlayAfter(context, player);
         expect(e.drawCardsAsync).not.toHaveBeenCalled();
     });
 
     it('发动时调用暗双将亮将', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(true);
-        await new JingceSkill(JINGCE_META, e).onPlayAfter(context, player);
+        await skill.onPlayAfter(context, player);
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '精策');
     });
 
     it('不发动时不调用暗双将亮将', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(false);
-        await new JingceSkill(JINGCE_META, e).onPlayAfter(context, player);
+        await skill.onPlayAfter(context, player);
         expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();
     });
 
     it('发动时输出 log + emit skill_activated + emit card_draw', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(true);
-        await new JingceSkill(JINGCE_META, e).onPlayAfter(context, player);
+        await skill.onPlayAfter(context, player);
         expect(e.log).toHaveBeenCalled();
         expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({
             playerId: 'p1',
@@ -210,7 +218,7 @@ describe('JingceSkill - onPlayAfter 发动逻辑', () => {
 
     it('不发动时只 emit skill_activated？不应该有 emit（被 cancel 拦截）', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(false);
-        await new JingceSkill(JINGCE_META, e).onPlayAfter(context, player);
+        await skill.onPlayAfter(context, player);
         expect(e.emit).not.toHaveBeenCalledWith('skill_activated', expect.objectContaining({ skillId: 'jingce' }));
     });
 });
@@ -258,7 +266,7 @@ describe('JingceSkill - 与 SkillRegistry 集成', () => {
         e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.skillRegistry.attachToPlayer(player, ['jingce']);
 
-        const context = {};
+        const context = { player };
         await e.skillRegistry.dispatchTiming('playAfter', context, player);
 
         expect(e.askSkillUse).toHaveBeenCalled();
@@ -272,7 +280,7 @@ describe('JingceSkill - 与 SkillRegistry 集成', () => {
         e.askSkillUse = vi.fn().mockResolvedValue(true);
         e.skillRegistry.attachToPlayer(player, ['jingce']);
 
-        const context = {};
+        const context = { player };
         await e.skillRegistry.dispatchTiming('playAfter', context, player);
 
         expect(e.askSkillUse).not.toHaveBeenCalled();

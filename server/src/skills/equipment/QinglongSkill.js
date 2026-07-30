@@ -70,6 +70,10 @@ export class QinglongSkill extends EquipmentSkill {
         if (!ctx || !player || player.isDead) return;
         if (ctx.continueSha) return;  // 已被其他技能续杀
 
+        // 架构修复（P0）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 青龙偃月刀只对"攻击者"生效，非攻击者的青龙偃月刀实例直接跳过
+        if (!this.isOwnedBy(ctx.attacker)) return;
+
         const e = this.engine;
         const { target } = ctx;
         if (!target || target.isDead) return;

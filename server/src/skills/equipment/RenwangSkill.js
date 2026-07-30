@@ -76,10 +76,11 @@ export class RenwangSkill extends EquipmentSkill {
         if (!ctx || !player) return;
         if (ctx.cancelled) return;
 
-        // 防御性判断（P37）：仁王盾仅对 target 生效
-        // beforeShaResolve 时点会 dispatch 给 attacker 和 target 双方
-        // attacker 装备的仁王盾不应该影响"自己使用的黑色杀"对别人的效果
-        if (player !== ctx.target) return;
+        // 架构修复（P0）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 仁王盾只对"被指定的目标"生效，非目标玩家的仁王盾实例直接跳过
+        // 注：beforeShaResolve 时点会 dispatch 给 attacker 和 target 双方，
+        //     attacker 装备的仁王盾不应该影响"自己使用的黑色杀"对别人的效果
+        if (!this.isOwnedBy(ctx.target)) return;
 
         // 青釭剑已无视防具 → 跳过
         if (ctx.ignoreArmor) return;

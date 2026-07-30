@@ -177,7 +177,8 @@ class LordSkillHandler extends ActiveSkillHandler {
 
     canUse() {
         if (!super.canUse()) return false;
-        if (!this.player.isLord) return false;
+        // 身份场仅主公可用，2v2场所有人可用
+        if (this.game?.gameMode === 'identity' && this.player.role !== 'lord') return false;
         return true;
     }
 }

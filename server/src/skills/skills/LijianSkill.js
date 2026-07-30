@@ -131,7 +131,18 @@ export class LijianSkill extends ActiveSkill {
                 return;
             }
         } else {
-            const maleTargets = e.players.filter(p => !p.isDead && p.gender === 'male' && p.id !== player.id);
+            // 修复（2026-07-28）：候选列表增加 canBeTargetedByCard 预过滤，与 AI 路径（aiSelectTarget）对齐
+            //   根因：原仅按性别+存活过滤，人类玩家可选空城/帷幕等锁定技保护的目标，
+            //   导致决斗发动后被 executeJuedou 兜底拒绝，浪费弃牌
+            //   修复：人类路径也调用 canBeTargetedByCard 预过滤，与 AI 路径行为一致
+            const registry = e.skillRegistry;
+            const canBeJuedouTarget = (p) => {
+                if (typeof registry?.canBeTargetedByCard !== 'function') return true;
+                return registry.canBeTargetedByCard(p, 'juedou', null, { source: player, useCardType: 'trick' });
+            };
+            const maleTargets = e.players.filter(p =>
+                !p.isDead && p.gender === 'male' && p.id !== player.id && canBeJuedouTarget(p)
+            );
             if (maleTargets.length < 2) {
                 e.log(`${e.getPlayerLogName(player)} 男性角色不足 2 人，无法发动【离间】`, 'skill');
                 ctx.cancelled = true;
@@ -240,13 +251,21 @@ export class LijianSkill extends ActiveSkill {
         await e.discardCard(player, discardCard, { reason: 'lijian', silentLog: true });
 
         // 7. 发起决斗（target1 对 target2）
+        //    修复（2026-07-28）：添加 isVirtual 标志，标记为"无关联牌的虚拟卡牌"
+        //    官方规则：离间弃置的牌是 cost（发动代价），不是转化牌的源牌，
+        //    因此虚拟决斗不设置 convertedCards（无关联牌），花色点数为 null
+        //    影响下游技能：
+        //    - 奸雄：检查 isVirtual && !convertedCards → 不获得（无实际造成伤害的牌）
+        //    - 仁王盾/藤甲等：按 null 花色点数处理（无色无点数）
         const juedouCard = {
             key: 'juedou',
             name: '决斗',
             type: 'trick',
-            suit: 'special',
-            rank: 0,
-            id: `lijian_juedou_${Date.now()}`
+            suit: null,         // 无关联牌 → 花色为 null（原 'special' 改为 null，语义更清晰）
+            rank: null,         // 无关联牌 → 点数为 null
+            id: `lijian_juedou_${Date.now()}`,
+            isVirtual: true,    // 标记为虚拟卡牌（无源牌消耗）
+            fromSkill: 'lijian' // 来源技能（与酒诗虚拟酒模式一致）
         };
         const juedouResult = await e.trickSystem.executeJuedou(target1, target2, juedouCard);
 

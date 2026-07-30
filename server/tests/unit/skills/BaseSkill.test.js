@@ -316,31 +316,6 @@ describe('LordSkill', () => {
         const skill = new LordSkill({ id: 'a' });
         expect(skill.type).toBe(SKILL_TYPES.LORD);
     });
-
-    it('主公存活且玩家为主公时生效', () => {
-        const skill = new LordSkill({ id: 'jijiang' }, engine);
-        expect(skill.isLordSkillActive(player, {})).toBe(true);
-    });
-
-    it('主公死亡时不生效（即使玩家是主公自己）', () => {
-        player.isDead = true;
-        const skill = new LordSkill({ id: 'a' }, engine);
-        expect(skill.isLordSkillActive(player, {})).toBe(false);
-    });
-
-    it('忠臣可在主公存活时使用', () => {
-        const loyalist = { id: 'p3', role: 'loyalist' };
-        engine.players.push(loyalist);
-        const skill = new LordSkill({ id: 'a' }, engine);
-        expect(skill.isLordSkillActive(loyalist, {})).toBe(true);
-    });
-
-    it('反贼不能使用主公技', () => {
-        const rebel = { id: 'p4', role: 'rebel' };
-        engine.players.push(rebel);
-        const skill = new LordSkill({ id: 'a' }, engine);
-        expect(skill.isLordSkillActive(rebel, {})).toBe(false);
-    });
 });
 
 describe('LimitedSkill', () => {

@@ -19,7 +19,7 @@
  * - 技能实例与 player 绑定（player.skillInstances: Map<skillId, BaseSkill>）
  * - 玩家身上的技能 ID 来自 heroData.skillIds
  * - 装备技能 ID 来自 CardTemplate.skillId
- * - 主公技仅主公/忠臣生效（isLordSkillActive 检查）
+ * - 主公技挂载时通过 _canPlayerOwnLordSkill 过滤（身份场仅主公，2v2场所有人）
  * - 觉醒技觉醒前/后是两个不同方法（按 isAwakened 路由）
  * - 限定技受 canUse 检查
  */
@@ -69,10 +69,14 @@ function __loadSharedData(relativePath, preInject = null) {
 
 const __sharedSkillsData = __loadSharedData('../../../shared/skills.js');
 const __sharedActionWeights = __loadSharedData('../../../shared/action_weights.js');
-const __sharedContextRules = __loadSharedData('../../../shared/context_rules.js');
-const __sharedCardSynergy = __loadSharedData('../../../shared/card_synergy.js');
-// card_values.js 先单独加载，再把 CARD_TABLE 预注入到 target_rules.js 的 sandbox
+// card_values.js 必须先加载，再把 CARD_TABLE 预注入到 context_rules.js / target_rules.js 的 sandbox
+// 修复（2026-07-29）：原加载顺序 context_rules.js 在 card_values.js 之前，
+//   导致 context_rules.js 中 __CARD_TABLE 为空对象，装备替换惩罚 newEffectValue 总是 fallback=1.5
 const __sharedCardValues = __loadSharedData('../../../shared/card_values.js');
+const __sharedContextRules = __loadSharedData('../../../shared/context_rules.js', {
+    CARD_TABLE: __sharedCardValues.CARD_TABLE
+});
+const __sharedCardSynergy = __loadSharedData('../../../shared/card_synergy.js');
 const __sharedTargetRules = __loadSharedData('../../../shared/target_rules.js', {
     CARD_TABLE: __sharedCardValues.CARD_TABLE
 });
@@ -262,18 +266,25 @@ export class SkillRegistry {
         for (const skillId of skillIds) {
             const meta = this._metaCache.get(skillId);
             if (!meta) {
-                // 未注册的技能 ID（可能在新设计之前已存在的旧技能）
+                continue;
+            }
+            // 架构修复（M1，2026-07-27）：主公技身份过滤（自己拥有的主公技）
+            //   根因：武将自带的主公技（如曹操的护驾）在初始化时直接挂载，
+            //         未检查玩家身份，导致非主公玩家也拥有主公技。
+            //   规则：
+            //     - 身份场：只有主公才能拥有主公技
+            //     - 2v2场：所有人都可拥有主公技（2v2特殊规则）
+            //   数据驱动：通过 meta.type === SKILL_TYPES.LORD 判断，不硬编码技能 ID
+            if (meta.type === SKILL_TYPES.LORD && !this._canPlayerOwnLordSkill(player)) {
                 continue;
             }
             const instance = this._createInstance(meta);
             if (instance) {
                 instanceMap.set(skillId, instance);
-                // 同步到 player.skillInstances（双向引用）
                 if (!player.skillInstances) {
                     player.skillInstances = new Map();
                 }
                 player.skillInstances.set(skillId, instance);
-                // 调用生命周期钩子
                 try {
                     instance.onAttach(player);
                 } catch (e) {
@@ -282,6 +293,25 @@ export class SkillRegistry {
             }
         }
         this._playerSkills.set(player.id, instanceMap);
+    }
+
+    /**
+     * 判断玩家是否可以拥有主公技（自己武将自带的主公技）
+     *
+     * 规则：
+     * - 身份场：只有主公才能拥有主公技
+     * - 2v2场：所有人都可拥有主公技（2v2特殊规则）
+     * - 其他模式：默认所有人都可拥有
+     *
+     * @param {object} player - 玩家对象
+     * @returns {boolean} 是否可以拥有主公技
+     */
+    _canPlayerOwnLordSkill(player) {
+        const gameMode = this.engine?.gameMode;
+        if (gameMode === 'identity') {
+            return player.role === 'lord';
+        }
+        return true;
     }
 
     /**
@@ -334,9 +364,11 @@ export class SkillRegistry {
             const owner = this.engine?.players?.find(p => p.id === ownerId);
             if (!owner) continue;
 
-            // 主公技身份过滤：LORD 类型技能仅在拥有者为主公时才共享（初始化阶段统一校验）
+            // 架构修复（M1，2026-07-27）：共享主公技身份过滤，复用 _canPlayerOwnLordSkill 统一规则
+            //   原问题：硬编码 owner.role !== 'lord' 判断，未考虑 2v2 场特殊规则
+            //   修复：统一走 _canPlayerOwnLordSkill，确保身份场/2v2场规则一致
             const meta = this._metaCache.get(skillId);
-            if (meta?.type === SKILL_TYPES.LORD && owner.role !== 'lord') continue;
+            if (meta?.type === SKILL_TYPES.LORD && !this._canPlayerOwnLordSkill(owner)) continue;
 
             const targets = this._getShareTargets(owner, shareScope);
             for (const target of targets) {
@@ -538,20 +570,101 @@ export class SkillRegistry {
         // 第 25 批守卫（2026-07-09）：游戏结束后不再 dispatch 任何时点
         // 设计：统一在时点入口拦截，避免技能类各自检查 gameState 漏检
         if (this.engine?.gameState === 'ended') return [];
-        const instanceMap = this._playerSkills.get(player.id);
-        if (!instanceMap) return [];
+        const candidates = this._collectTimingCandidates(timing, player);
+        if (candidates.length === 0) return [];
         const methodName = this._timingToMethodName(timing);
         const results = [];
 
-        // P26 官方规则对齐（2026-06-13）：
-        // 同一时点、同一角色下多技能触发时，按来源类型排序：战法 > 武将技能 > 装备技能
-        // 1. 先收集所有监听该 timing 的 skill 实例
-        // 2. 按 source 优先级排序（FORMATION > HERO > EQUIPMENT > 其他）
-        // 3. 按排序后顺序调用
-        // 同一 source 类型内保留原始注册顺序（与官方规则"同来源由该角色自己决定"对齐）
+        for (const { skillId, instance } of candidates) {
+            try {
+                const result = await instance[methodName](context, player);
+                results.push({ skillId, result });
+            } catch (e) {
+                console.error(`[SkillRegistry] ${skillId}.${methodName} failed:`, e);
+                results.push({ skillId, result: null, error: e });
+                // P47 修复：技能类抛异常时设置 context.cancelled，让 activateSkill 返回失败
+                // 否则 activateSkill 会用默认 { success: true } 返回，客户端不回滚 skill.used
+                if (context && !context.cancelled) {
+                    context.cancelled = true;
+                    context.cancelReason = `skill_exception: ${skillId} - ${e?.message || e}`;
+                }
+            }
+        }
+        return results;
+    }
+
+    /**
+     * 同步版本 dispatchTimingSync（架构统一 2026-07-25）
+     *
+     * 用途：triggerTimingSync 阶段2 按座次遍历时调用
+     * 与 dispatchTiming 区别：不 await 技能方法，适合同步时点（modifyXxx/onDying 等）
+     *
+     * 设计原则：
+     * - 同步时点的技能方法必须是 sync（如 onModifyHealAmount/onModifyCardRange/onDying）
+     * - 若未来有 async 技能监听同步时点，应改用 triggerTiming（async）而非 triggerTimingSync
+     * - 异常处理与 dispatchTiming 一致（设置 context.cancelled）
+     *
+     * @param {string} timing - 时点名
+     * @param {object} context - 时点上下文
+     * @param {Player} player - 触发玩家
+     * @returns {Array} 各技能实例的返回值
+     */
+    dispatchTimingSync(timing, context, player) {
+        if (!player) return [];
+        if (this.engine?.gameState === 'ended') return [];
+        const candidates = this._collectTimingCandidates(timing, player);
+        if (candidates.length === 0) return [];
+        const methodName = this._timingToMethodName(timing);
+        const results = [];
+
+        for (const { skillId, instance } of candidates) {
+            try {
+                const result = instance[methodName](context, player);
+                results.push({ skillId, result });
+            } catch (e) {
+                console.error(`[SkillRegistry] ${skillId}.${methodName} (sync) failed:`, e);
+                results.push({ skillId, result: null, error: e });
+                if (context && !context.cancelled) {
+                    context.cancelled = true;
+                    context.cancelReason = `skill_exception: ${skillId} - ${e?.message || e}`;
+                }
+            }
+        }
+        return results;
+    }
+
+    /**
+     * 收集该玩家所有订阅该时点的技能实例（公共辅助函数，架构统一 2026-07-25）
+     * 被 dispatchTiming 和 dispatchTimingSync 复用，避免重复造轮子
+     *
+     * P26 官方规则对齐（2026-06-13）：
+     * 同一时点、同一角色下多技能触发时，按来源类型排序：战法 > 武将技能 > 装备技能
+     * 同一 source 类型内保留原始注册顺序（与官方规则"同来源由该角色自己决定"对齐）
+     *
+     * @param {string} timing - 时点名
+     * @param {Player} player - 触发玩家
+     * @returns {Array<{skillId, instance}>} 排序后的候选技能实例
+     */
+    _collectTimingCandidates(timing, player) {
+        const instanceMap = this._playerSkills.get(player.id);
+        if (!instanceMap) return [];
+        const methodName = this._timingToMethodName(timing);
         const candidates = [];
+
         for (const [skillId, instance] of instanceMap.entries()) {
             if (typeof instance[methodName] !== 'function') continue;
+            // 暗将状态守卫（架构统一 2026-07-25）：
+            // 与查询接口（getShaUsageLimit/isShaDisabled 等 15 处）保持一致，
+            // 统一在时点分发入口过滤暗将未亮将的技能实例。
+            // 修复 bug：双暗将模式下，未亮将的铁骑/潜袭被其他玩家出杀错误触发
+            // （根因：triggerTiming 阶段2 遍历所有玩家，_collectTimingCandidates 无 isHidden 守卫
+            //  导致暗将技能实例被收集为候选并调用 onXxx 方法）
+            // 逃生机制：锁定技默认 shouldDispatchWhenHidden=true（亮将时机=触发时机），
+            //          主动技需重写返回 true（如铁骑/潜袭/流离/猛进）
+            if (typeof instance.isHidden === 'function' && instance.isHidden() &&
+                !(typeof instance.shouldDispatchWhenHidden === 'function' && instance.shouldDispatchWhenHidden())) {
+                continue;
+            }
             // 装备技能需检查是否装备
             if (instance.source === SKILL_SOURCES.EQUIPMENT) {
                 if (typeof instance.isEquipped === 'function' && !instance.isEquipped(player)) {
@@ -578,22 +691,7 @@ export class SkillRegistry {
             return this._getSourcePriority(a.instance.source) - this._getSourcePriority(b.instance.source);
         });
 
-        for (const { skillId, instance } of candidates) {
-            try {
-                const result = await instance[methodName](context, player);
-                results.push({ skillId, result });
-            } catch (e) {
-                console.error(`[SkillRegistry] ${skillId}.${methodName} failed:`, e);
-                results.push({ skillId, result: null, error: e });
-                // P47 修复：技能类抛异常时设置 context.cancelled，让 activateSkill 返回失败
-                // 否则 activateSkill 会用默认 { success: true } 返回，客户端不回滚 skill.used
-                if (context && !context.cancelled) {
-                    context.cancelled = true;
-                    context.cancelReason = `skill_exception: ${skillId} - ${e?.message || e}`;
-                }
-            }
-        }
-        return results;
+        return candidates;
     }
 
     /**
@@ -1185,6 +1283,36 @@ export class SkillRegistry {
         const gameState = ctx.gameState;
         const allModifiers = [];
 
+        // L1+M1/M2 修复（2026-07-29）：老装备+新装备完整价值评估（用户方案）
+        // 新老装备都完整走规则算价值（含 context_rules + 技能钩子 + 卡牌关联度），用于比较
+        // 仅在：装备牌 + 槽位已占用 + 非递归评估 + 有 evaluateCardWithModifiers 时触发
+        // 评估时注入 _skipEquipPenalty=true（避免递归）+ isEquipped=false（评估固有价值，非替换场景）
+        // 由本方法统一注入 ctx.oldEquipFullValue 和 ctx.newEquipFullValue，供 equip_slot_occupied_penalty 消费：
+        //   - 升级（新>老）：不扣减，让新装备自然通过阈值
+        //   - 降级/同级（新<=老）：扣减老装备完整价值，使净收益为 0 或负
+        if (card.type === 'equip' && card.subtype &&
+            player.equipments?.[card.subtype] &&
+            !ctx._skipEquipPenalty &&
+            typeof this.evaluateCardWithModifiers === 'function') {
+            const oldEquip = player.equipments[card.subtype];
+            try {
+                ctx.oldEquipFullValue = this.evaluateCardWithModifiers(oldEquip, player, {
+                    ...ctx,
+                    _skipEquipPenalty: true,
+                    isEquipped: false,      // 评估老装备固有价值，非替换场景
+                    scenario: 'self_use'
+                });
+                ctx.newEquipFullValue = this.evaluateCardWithModifiers(card, player, {
+                    ...ctx,
+                    _skipEquipPenalty: true,
+                    isEquipped: false,      // 评估新装备固有价值，非替换场景
+                    scenario: 'self_use'
+                });
+            } catch (e) {
+                console.error('[SkillRegistry] evaluate equip fullValue failed:', e);
+            }
+        }
+
         // 1. 全局 CONTEXT_RULES（按 cardKey 索引查询 + 通配规则）
         const cardRules = CONTEXT_RULES_INDEX.index.get(card.key);
         const rules = cardRules ? [...cardRules, ...CONTEXT_RULES_INDEX.wildcard] : CONTEXT_RULES_INDEX.wildcard;
@@ -1464,6 +1592,17 @@ export class SkillRegistry {
     _evaluateCardInternal(card, player, context) {
         if (!card || !player) return { finalFit: 0, value: 0 };
         const ctx = this._normalizeContext(context);
+
+        // 装备牌评估时注入"目标槽位是否已占用"（2026-07-29 用户方案）
+        // 供枭姬等技能钩子和 equip_slot_occupied_penalty 区分初次装备/替换场景
+        // 复用 hasEnemyInEquipRange 注入模式，统一在 ctx 上注入
+        // 尊重外部传入的 isEquipped（评估老装备时强制 false，算固有价值）
+        if (card.type === 'equip' && card.subtype && player.equipments) {
+            if (ctx.isEquipped === undefined) {
+                ctx.isEquipped = !!player.equipments[card.subtype];
+            }
+        }
+
         const base = this._defaultCardEvaluator.evaluateCardValue(card, player, ctx.gameState);
 
         // 根据 scenario 选择基础系数

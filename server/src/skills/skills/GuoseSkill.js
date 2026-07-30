@@ -124,7 +124,22 @@ export class GuoseSkill extends ActiveSkill {
             return;
         }
 
-        // 3. 选目标（其他角色）
+        // 3. 预解析源牌（用于目标过滤 & 后续选牌）
+        //    修复（2026-07-29）：原 selectedCard 在选目标阶段之后才声明（第171行），
+        //    但第146行目标过滤时已引用，导致 TDZ 错误（ReferenceError: Cannot access 'selectedCard' before initialization）。
+        //    修复：提前声明，复用 ctx.sourceCard 或 ctx.additionalData.cardId 解析，
+        //    若未指定则兜底用 convertibleCards[0]（仅用于目标过滤的花色读取，不影响后续玩家选牌流程）。
+        let selectedCard = ctx.sourceCard;
+        if (!selectedCard) {
+            const preCardId = ctx.additionalData?.cardId || ctx.additionalData?.cardIds?.[0];
+            if (preCardId) {
+                selectedCard = convertibleCards.find(c => c.id === preCardId);
+            }
+        }
+        // 用于目标过滤的源牌（未指定时兜底取首张可转换牌，仅为锁定技花色读取用）
+        const trickCardForFilter = selectedCard || convertibleCards[0] || null;
+
+        // 4. 选目标（其他角色）
         // 统一走 selectSkillTarget 入口（包装 requestPlayerChoice）：
         //   - AI 玩家：调用 aiSelectTarget（已含 isEnemy 过滤 + 无乐不思蜀优先）
         //   - 人类玩家：emit + waitForResponse + parseResponse
@@ -132,7 +147,18 @@ export class GuoseSkill extends ActiveSkill {
         //   可能选到盟友（如大乔对盟友使用乐不思蜀）
         let target = ctx.targets?.[0];
         if (!target) {
-            const validTargets = e.players.filter(p => !p.isDead && p.id !== player.id);
+            // Bug2 修复（2026-07-27）：复用 getValidTrickTargets 公共方法
+            //   根因：原仅用 `!p.isDead && p.id !== player.id` 过滤，绕过 canBeTargetedByCard
+            //   且缺失 hasSameDelayTrick 前置过滤（与 getValidTargets/ActionDecisionEngine 不一致）
+            //   导致对谦逊目标发动后被 useCard 兜底拒绝，或对已有乐不思蜀的目标重复使用
+            //   修复：复用 BaseSkill.getValidTrickTargets（内部走 GameEngine.getValidTargets
+            //   统一入口，含距离+锁定技+延时同名过滤），与武圣/龙胆的 getValidShaTargets 对称
+            //   注：getValidTargets 已包含 hasSameDelayTrick 过滤，无需再手动过滤同名延时锦囊
+            // 修复（2026-07-28）：传递 trickCardForFilter 参数，与奇袭对齐
+            //   根因：card=null 时 canBeTargetedByCard 收到 card=null，依赖 card.suit 的锁定技
+            //   （如帷幕按花色判断黑色）无法读取花色，导致预过滤失效
+            //   修复：传递 trickCardForFilter（已解析的源牌或兜底首张可转换牌）
+            const validTargets = this.getValidTrickTargets(player, 'lebusishu', trickCardForFilter);
             if (validTargets.length === 0) {
                 e.log(`${e.getPlayerLogName(player)} 没有可使用【国色】的目标`, 'skill');
                 ctx.cancelled = true;
@@ -140,6 +166,7 @@ export class GuoseSkill extends ActiveSkill {
                 return;
             }
             // 过滤：没有乐不思蜀的目标优先（候选列表中前置）
+            // 注：getValidTrickTargets 已过滤已有同名延时锦囊的目标，此处再按"无乐不思蜀"优先排序
             const noDebuff = validTargets.filter(p =>
                 !(p.judgeCards && p.judgeCards.some(j => j.key === 'lebusishu'))
             );
@@ -154,14 +181,8 @@ export class GuoseSkill extends ActiveSkill {
             return;
         }
 
-        // 4. 选源牌（ctx.sourceCard / ctx.additionalData.cardId 已有 或 玩家再选）
-        let selectedCard = ctx.sourceCard;
-        if (!selectedCard) {
-            const cardId = ctx.additionalData?.cardId || ctx.additionalData?.cardIds?.[0];
-            if (cardId) {
-                selectedCard = convertibleCards.find(c => c.id === cardId);
-            }
-        }
+        // 5. 选源牌（ctx.sourceCard / ctx.additionalData.cardId 已有 或 玩家再选）
+        //    注：selectedCard 已在第3步预解析（用于目标过滤），此处补全玩家选牌流程
         if (!selectedCard || !this.canConvert(selectedCard, player)) {
             e.emit('response_required', {
                 playerId: player.id,

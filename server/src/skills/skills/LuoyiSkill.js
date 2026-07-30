@@ -56,6 +56,10 @@ export class LuoyiSkill extends ActiveSkill {
     async onBeforeDrawPhase(phaseCtx, player) {
         const e = this.engine;
 
+        // 架构修复（P0）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 裸衣只对"当前回合玩家"生效，非回合玩家的裸衣实例直接跳过
+        if (!this.isOwnedBy(phaseCtx.player)) return;
+
         // 1. 手牌条件检查（与旧逻辑完全一致）
         //    - 手牌有【杀】（任意变体）或【决斗】→ 可以询问
         //    - 或玩家是 AI → 跳过手牌检查（AI 自动获得机会）
@@ -130,6 +134,9 @@ export class LuoyiSkill extends ActiveSkill {
      */
     onTurnEndBefore(ctx, player) {
         if (!player) return;
+        // 架构修复（P2）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 裸衣只对"当前回合玩家"生效，非回合玩家的裸衣实例直接跳过
+        if (!this.isOwnedBy(ctx.player)) return;
         this.clearMarkers(player);
     }
 

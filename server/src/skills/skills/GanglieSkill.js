@@ -63,6 +63,15 @@ export class GanglieSkill extends ActiveSkill {
     }
 
     /**
+     * 暗将状态下允许时点触发（2026-07-25 架构修复）
+     * 刚烈亮将时机=自己受到伤害后询问发动（onAfterDamage 内部 checkAndRevealForSkill 亮将）
+     * 重写返回 true，让 _collectTimingCandidates 的 isHidden 守卫放行
+     */
+    shouldDispatchWhenHidden() {
+        return true;
+    }
+
+    /**
      * 受到伤害后时点：刚烈发动逻辑
      * 完美复刻 SkillExecutor.executeGanglie 的完整流程（含 P0 BUG 修复）
      *

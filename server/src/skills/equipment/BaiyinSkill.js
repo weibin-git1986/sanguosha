@@ -92,6 +92,12 @@ export class BaiyinSkill extends EquipmentSkill {
         if (!player || player.isDead) return;
         const { lostCard } = ctx || {};
         if (!lostCard || lostCard.key !== 'baiyin') return;
+
+        // 架构修复（P0）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 白银狮子只对"失去装备的玩家"生效，非失去装备玩家的白银狮子实例直接跳过
+        // 注：afterEquipLost 时点 ctx 仅含 playerId（无 player 对象），用 id 比较
+        if (ctx.playerId && this._owner?.id !== ctx.playerId) return;
+
         if (player.hp >= player.maxHp) return;
 
         const e = this.engine;

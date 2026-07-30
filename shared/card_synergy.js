@@ -32,6 +32,26 @@
     });
 
     /**
+     * 统计玩家手牌的花色数（排除指定卡牌，通常为正在评估的卡牌本身）
+     * 公共辅助函数（2026-07-27 Bug2 提取）：火攻花色覆盖率评估的通用计算
+     * 用于 card_synergy.js 火攻规则 + 未来可复用于 target_rules.js 火攻目标评估
+     *
+     * @param {Player} owner - 手牌持有者
+     * @param {Card} excludeCard - 需排除的卡牌（如正在评估的火攻牌）
+     * @returns {number} 手牌中不同花色的数量（0-4）
+     */
+    function _countHandSuitsExcludingCard(owner, excludeCard) {
+        if (!owner?.handCards) return 0;
+        const handSuits = new Set();
+        for (const c of owner.handCards) {
+            if (excludeCard?.id && c.id === excludeCard.id) continue;
+            const suit = typeof c.suit === 'object' ? c.suit?.name : c.suit;
+            if (suit) handSuits.add(suit);
+        }
+        return handSuits.size;
+    }
+
+    /**
      * 卡牌关联度表
      *
      * 说明：
@@ -136,10 +156,30 @@
             modifier: () => ({ playBonus: 0.5, reason: 'control_combo_shunshou_guohe' })
         },
 
-        // ===== 火攻花色覆盖条件 =====
-        // 火攻需要弃一张与目标展示花色相同的手牌，使用者手牌花色数 < 2 时成功率低
-        // 通过负 playBonus 软性降低火攻的适用度（出牌场景生效，弃牌/留存场景不受影响）
-        // 火攻 playFit 基础 1.2，花色不足时降至 0.72（×0.6），playBonus = -0.48
+        // ===== 火攻花色覆盖条件（分档降权，2026-07-27 Bug2 优化）=====
+        // 火攻需要弃一张与目标展示花色相同的手牌，命中率取决于手牌花色覆盖率
+        // 命中率估算（4 种花色均匀分布）：N 种花色 → 命中率 ≈ 1 - (3/4)^N
+        //   N=1 → 25%（极低）, N=2 → 43.75%（低）, N=3 → 57.81%（中）, N=4 → 68.36%（达标）
+        // 优化策略：分档降权，让 AI 倾向在花色覆盖≥3 时才使用火攻
+        //   - 花色数 ≤1 → 大幅降权 -1.5（命中率<30%，几乎不出）
+        //   - 花色数 =2 → 中度降权 -0.8（命中率约44%，仍偏低）
+        //   - 花色数 ≥3 → 不降权（命中率≥58%，可接受）
+        // 原实现：仅花色数<2 时降权 -0.5，降幅不足且覆盖场景窄，导致 40 场测试 25 次火攻无效
+        // 注：出牌场景生效，弃牌/留存场景不调整
+        // 注：花色数计算排除火攻牌本身（火攻牌展示后已不在手牌中）
+        {
+            id: 'huogong_suit_coverage_critical',
+            cardKey: 'huogong',
+            synergyWith: [],  // 无关联牌要求，纯条件驱动
+            priority: 6,
+            condition: (owner, context) => {
+                if (!owner?.handCards || !context?.card) return false;
+                if (context?.scenario === 'self_discard' || context?.scenario === 'self_keep') return false;
+                const handSuits = _countHandSuitsExcludingCard(owner, context.card);
+                return handSuits <= 1;
+            },
+            modifier: () => ({ playBonus: -1.5, reason: 'huogong_suit_coverage_critical' })
+        },
         {
             id: 'huogong_suit_coverage_low',
             cardKey: 'huogong',
@@ -147,18 +187,11 @@
             priority: 5,
             condition: (owner, context) => {
                 if (!owner?.handCards || !context?.card) return false;
-                // 仅出牌场景生效（弃牌/留存场景不调整）
                 if (context?.scenario === 'self_discard' || context?.scenario === 'self_keep') return false;
-                // 计算手牌花色数（排除火攻牌本身）
-                const handSuits = new Set();
-                for (const c of owner.handCards) {
-                    if (context.card.id && c.id === context.card.id) continue;
-                    const suit = typeof c.suit === 'object' ? c.suit?.name : c.suit;
-                    if (suit) handSuits.add(suit);
-                }
-                return handSuits.size < 2;
+                const handSuits = _countHandSuitsExcludingCard(owner, context.card);
+                return handSuits === 2;
             },
-            modifier: () => ({ playBonus: -0.5, reason: 'huogong_suit_coverage_low' })
+            modifier: () => ({ playBonus: -0.8, reason: 'huogong_suit_coverage_low' })
         }
     ];
 

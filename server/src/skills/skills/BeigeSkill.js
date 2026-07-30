@@ -57,6 +57,15 @@ export class BeigeSkill extends ActiveSkill {
     }
 
     /**
+     * 暗将状态下允许时点触发（2026-07-25 架构修复）
+     * 悲歌亮将时机=任意角色受杀伤害后询问发动（onAfterDamage 内部 checkAndRevealForSkill 亮将）
+     * 重写返回 true，让 _collectTimingCandidates 的 isHidden 守卫放行
+     */
+    shouldDispatchWhenHidden() {
+        return true;
+    }
+
+    /**
      * 受到【杀】造成的伤害后时点：悲歌发动
      * @param {object} ctx - afterDamage 上下文
      *   - target: 受到伤害的角色
@@ -177,11 +186,15 @@ export class BeigeSkill extends ActiveSkill {
     async _applyBeigeEffect(target, source, suitName, e, damage) {
         if (suitName === 'spade') {
             // 黑桃：伤害来源翻面
+            // 修复（2026-07-27 Bug3）：原直接操作 source.flipped 绕过 FlipStateSystem 统一入口，
+            //   违反"让入口尽量统一"硬约束；且不触发 beforeFlip/afterFlip 时点，
+            //   订阅这些时点的技能无法响应。改为调 toggleFlipAsync（与 FangzhuSkill/DingpinSkill 一致）
             if (source && !source.isDead) {
-                source.flipped = !source.flipped;
-                e.emit('player_flip', { playerId: source.id, flipped: source.flipped, timestamp: Date.now() });
-                e.log(`${e.getPlayerLogName(source)} 翻面`, 'system', { playerId: source.id });
-                e.triggerTiming('afterFlipOrChain', { affectedPlayerId: source.id });
+                await e.flipStateSystem.toggleFlipAsync(source, {
+                    reason: 'beige',
+                    skill: 'beige',
+                    source: target  // 悲歌的发动者是 target（受伤害者）
+                });
             }
             return 'flip';
         } else if (suitName === 'heart') {
@@ -270,14 +283,33 @@ export class BeigeSkill extends ActiveSkill {
      * 智能策略：
      *   - 只对队友（含自己）受到杀伤害时发动（不帮敌人判定）
      *   - 手牌 < 2 时不发动（避免自损），手牌 >= 2 时优先发动
+     *   - 伤害来源已死亡时不发动（H2 修复：避免梅花效果无法执行导致白白弃成本牌）
+     *
+     * H2 修复背景：
+     *   铁索连环传导伤害时，source 可能先于 target 死亡（自伤或刚烈反伤致死）。
+     *   悲歌梅花效果需 source 弃 2 张牌，若 source 已死则效果无法执行，
+     *   但发动者仍需弃成本牌，造成无效发动损失。
+     *   修复方案 B（用户确认）：在 aiShouldActivate 增加 source 存活检查，
+     *   让 AI 在 source 已死时不发动悲歌（仅 AI 场景，人类玩家仍可自行决策）。
+     *
      * @returns {{ activate: boolean, reason?: string }}
      */
     aiShouldActivate(player, context, gameState) {
         if (player.isDead) return { activate: false, reason: 'dead' };
 
+        // H2 修复：伤害来源已死亡时不发动（避免梅花效果无法执行导致白白弃成本牌）
+        // 注：悲歌黑桃（翻面 source）/梅花（source 弃牌）效果作用于 source，
+        //     source 已死时这些效果无法执行；红桃/方块虽作用于 target，但悲歌发动前无法预知判定花色，
+        //     从风险收益比考虑，source 已死时不应发动
+        const source = context?.source;
+        if (source && source.isDead) {
+            return { activate: false, reason: 'source_dead' };
+        }
+
         // 只对队友（含自己）受到杀伤害时才发动
         // 悲歌令受伤害者判定，对敌人发动等于帮敌人判定（可能回血），不划算
-        const injuredPlayer = context?.source;
+        // 修复：context.target 才是受伤害者（原代码误用 context.source）
+        const injuredPlayer = context?.target;
         if (injuredPlayer && injuredPlayer.id !== player.id) {
             if (!this.isAlly(player, injuredPlayer)) {
                 return { activate: false, reason: 'not_ally_injured' };

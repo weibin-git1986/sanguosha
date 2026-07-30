@@ -7,6 +7,11 @@ export const Utils = {
     SUIT_TO_SYMBOL: { 'spade': '♠', 'heart': '♥', 'club': '♣', 'diamond': '♦' },
     SUIT_TO_CN: { 'heart': '红桃', 'spade': '黑桃', 'club': '梅花', 'diamond': '方块' },
 
+    // 花色→颜色集合（公共设施，供 getSuitColor/deriveVirtualCardAttributes 复用）
+    // 与 shared/card_keys.js 的 RED_SUITS 数据一致（双端共享同一规则）
+    RED_SUITS_SET: new Set(['heart', 'diamond']),
+    BLACK_SUITS_SET: new Set(['spade', 'club']),
+
     // 装备槽中文名映射（修复 Bug 14 时提取，避免各处重复硬编码）
     // 用途：死亡弃牌日志/装备区摘要等需要展示装备类型的场景
     EQUIP_SLOT_TO_CN: {
@@ -52,6 +57,149 @@ export const Utils = {
         if (typeof suit === 'object') return suit.name || '';
         const key = String(suit).toLowerCase();
         return Utils.SUIT_TO_CN[key] || suit;
+    },
+
+    /**
+     * 获取花色对应的颜色（公共辅助函数）
+     *
+     * 设计目的（2026-07-28 用户硬约束）：
+     *   - 虚拟卡牌花色点数继承规则需要由花色推导颜色
+     *   - 统一颜色判断入口，避免各处重复 `suit === 'heart' || suit === 'diamond'` 硬编码
+     *   - 与 shared/card_keys.js 的 isRedCard 数据一致（红桃/方块=红，黑桃/梅花=黑）
+     *
+     * @param {string|object} suit - 花色（英文键或 { name } 对象）
+     * @returns {'red'|'black'|null} 红色='red'，黑色='black'，未知=null
+     */
+    getSuitColor(suit) {
+        if (!suit) return null;
+        const suitName = typeof suit === 'object' ? suit?.name : suit;
+        if (Utils.RED_SUITS_SET.has(suitName)) return 'red';
+        if (Utils.BLACK_SUITS_SET.has(suitName)) return 'black';
+        return null;
+    },
+
+    /**
+     * 从多张关联卡牌推导虚拟牌的花色、点数、颜色（公共辅助函数）
+     *
+     * 官方规则对齐（2026-07-28 用户硬约束）：
+     *   虚拟卡牌（包括转化牌技能转化成的卡牌）有卡牌名，但不一定有关联卡牌。
+     *   有关联牌时：
+     *   - 只有一张关联牌 → 完全继承这张关联牌的花色跟点数
+     *   - 多张关联牌：
+     *     - 花色和点数都相同 → 完全继承
+     *     - 点数不同 → 虚拟牌的点数为空（null）
+     *     - 花色不同 → 花色为空（null）
+     *     - 颜色不同（由花色决定）→ 颜色为空（null）
+     *     - 点数/花色/颜色相同 → 相应的那一项进行继承
+     *   颜色也是由多张关联卡牌进行决定的。
+     *
+     * 设计原则：
+     *   - 统一多卡合牌技（丈八蛇矛/乱击）的花色点数继承逻辑，避免各技能自行硬编码
+     *   - 单卡转化技（武圣/龙胆/奇袭/连环）通过"原地修改 card 对象"自动继承，无需调用此函数
+     *   - 离间虚拟决斗等无关联牌的虚拟牌不调用此函数（花色点数为 null）
+     *
+     * @param {Array} cards - 关联卡牌数组（每项含 suit/rank 字段）
+     * @returns {{suit: string|null, rank: number|null, color: string|null}}
+     *   - 0 张关联牌 → 全部 null
+     *   - 1 张关联牌 → 完全继承
+     *   - 多张关联牌 → 按规则推导（相同项继承，不同项为 null）
+     */
+    deriveVirtualCardAttributes(cards) {
+        if (!cards || cards.length === 0) {
+            return { suit: null, rank: null, color: null };
+        }
+        if (cards.length === 1) {
+            const c = cards[0];
+            return {
+                suit: c.suit || null,
+                rank: c.rank != null ? c.rank : null,
+                color: Utils.getSuitColor(c.suit)
+            };
+        }
+        // 多张关联牌：相同项继承，不同项为 null
+        const suits = cards.map(c => typeof c.suit === 'object' ? c.suit?.name : c.suit);
+        const ranks = cards.map(c => c.rank);
+        const colors = suits.map(s => Utils.getSuitColor(s));
+
+        const allSuitsSame = suits.every(s => s === suits[0]);
+        const allRanksSame = ranks.every(r => r === ranks[0]);
+        const allColorsSame = colors.every(c => c === colors[0]);
+
+        return {
+            suit: allSuitsSame ? suits[0] : null,
+            rank: allRanksSame ? ranks[0] : null,
+            color: allColorsSame ? colors[0] : null
+        };
+    },
+
+    /**
+     * 创建转化后的卡牌对象（公共辅助函数）
+     *
+     * 官方规则对齐（2026-07-29 用户硬约束）：
+     *   转化效果仅限一次使用，卡牌进入弃牌堆后应恢复原属性。
+     *   例：朱雀羽扇把"杀"当"火杀"使用，曹操受伤后奸雄应获得原来的"杀"，不是"火杀"。
+     *
+     * 设计原则：
+     *   - 不修改原 card 对象（原 card 保持原属性进弃牌堆，回收重抽仍是原牌）
+     *   - 创建新对象 effectiveCard 供下游使用（含转化后属性 + convertedCards 原始快照）
+     *   - convertedCards 快照包含完整原始属性（id/key/name/suit/rank/element/color）
+     *   - 与客户端 Game.js:11467 的 `{ ...card, key: 'sha', ... }` 模式对齐
+     *
+     * @param {object} card - 原始卡牌对象（不被修改）
+     * @param {string} useAs - 转化后卡牌 key（如 'sha'/'huosha'/'lebusishu'）
+     * @param {string} convertedBy - 转化来源技能 id（如 'wusheng'/'zhuque'）
+     * @param {object} template - 转化目标卡牌模板（CARD_TEMPLATES[useAs]，含 name/element 等）
+     * @returns {object} effectiveCard - 转化后的新卡牌对象
+     */
+    createConvertedCard(card, useAs, convertedBy, template = null) {
+        if (!card || !useAs) return card;
+        const effectiveName = template?.name || useAs;
+        const element = template?.element !== undefined ? template.element : (card.element || null);
+        return {
+            ...card,  // 继承原卡牌所有属性（id/suit/rank/color/targetType 等）
+            key: useAs,
+            name: effectiveName,
+            element: element,
+            isConvertedCard: true,
+            convertedBy: convertedBy || null,
+            convertedCards: [{
+                id: card.id,
+                key: card.key,
+                name: card.name,
+                suit: card.suit,
+                rank: card.rank,
+                element: card.element,
+                color: card.color
+            }],
+            effectiveName: effectiveName
+        };
+    },
+
+    /**
+     * 还原卡牌属性为原始属性（公共辅助函数）
+     *
+     * 设计原则：
+     *   - 从 card.convertedCards[0] 读取原始属性，覆盖转化后属性
+     *   - 清理转化标记（isConvertedCard/convertedBy/convertedCards/effectiveName）
+     *   - 用于判定牌进弃牌堆前还原（延时锦囊场景）
+     *
+     * @param {object} card - 转化后的卡牌对象（会被原地还原）
+     * @returns {object} 还原后的 card（同入参对象）
+     */
+    restoreCardAttributes(card) {
+        if (!card || !card.isConvertedCard || !card.convertedCards || card.convertedCards.length === 0) {
+            return card;
+        }
+        const original = card.convertedCards[0];
+        card.key = original.key;
+        card.name = original.name;
+        if (original.element !== undefined) card.element = original.element;
+        if (original.color !== undefined) card.color = original.color;
+        delete card.isConvertedCard;
+        delete card.convertedBy;
+        delete card.convertedCards;
+        delete card.effectiveName;
+        return card;
     },
 
     formatCard(card) {
@@ -253,4 +401,41 @@ export class GameEndedError extends Error {
         this.name = 'GameEndedError';
         this.isGameEnded = true;  // 标识字段，便于快速判断
     }
+}
+
+/**
+ * 卡牌使用失败类型（区分两类失败场景）
+ *
+ * 场景区分：
+ * - INVALID_RULE：不符合规则的失败（应回退手牌）
+ *   例：不能出杀而出杀、不能指定而指定、目标已死、距离不够、次数已用尽
+ *   说明：游戏逻辑完善时不应发生，发生则回退卡牌到手牌
+ *
+ * - TARGET_CANCELLED：符合规则的失败（卡牌进弃牌堆）
+ *   例：暗将亮将后拥有帷幕/空城/谦逊，使原本可指定的目标变得不可指定
+ *   说明：操作在规则上允许，但后续触发技能导致目标无效，卡牌已使用不回退
+ */
+export const CARD_FAILURE_TYPES = {
+    INVALID_RULE: 'invalid_rule',           // 不符合规则，回退手牌
+    TARGET_CANCELLED: 'target_cancelled'    // 目标被技能取消，进弃牌堆
+};
+
+/**
+ * 构造卡牌使用失败结果（公共辅助函数）
+ *
+ * 统一各子系统（ShaUseSystem/ImmediateTrickSystem/AOETrickSystem/DelayTrickSystem）
+ * 返回 error 时的格式，避免各处重复构造对象。
+ *
+ * @param {string} type - 失败类型（CARD_FAILURE_TYPES.INVALID_RULE / TARGET_CANCELLED）
+ * @param {string} message - 失败原因描述
+ * @param {object} extra - 额外字段（可选）
+ * @returns {{ success: boolean, error: string, failureType: string }}
+ */
+export function makeCardFailureResult(type, message, extra = {}) {
+    return {
+        success: false,
+        error: message,
+        failureType: type,
+        ...extra
+    };
 }

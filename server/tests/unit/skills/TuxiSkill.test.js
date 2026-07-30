@@ -189,8 +189,9 @@ describe('TuxiSkill - onBeforeDraw_SkipPhase（AI 路径）', () => {
     it('AI 自动跳过（无有效目标）', async () => {
         const player = makePlayer('p1', { isAI: true });
         const e = makeEngine({ players: [player] });
-        const context = { drawCount: 2, skip: false };
-        const skill = new TuxiSkill(TUXI_META, e);
+        const context = { player, drawCount: 2, skip: false };
+        e.skillRegistry.attachToPlayer(player, ['tuxi']);
+        const skill = e.skillRegistry.getPlayerSkill(player, 'tuxi');
         await skill.onBeforeDraw_SkipPhase(context, player);
         expect(context.skip).toBe(false);
         expect(e.takeCardFromHand).not.toHaveBeenCalled();
@@ -201,8 +202,9 @@ describe('TuxiSkill - onBeforeDraw_SkipPhase（AI 路径）', () => {
         const t1 = makePlayer('t1', { handCards: [makeCard(), makeCard(), makeCard()] });
         const t2 = makePlayer('t2', { handCards: [makeCard(), makeCard()] });
         const e = makeEngine({ players: [player, t1, t2] });
-        const context = { drawCount: 2, skip: false };
-        const skill = new TuxiSkill(TUXI_META, e);
+        const context = { player, drawCount: 2, skip: false };
+        e.skillRegistry.attachToPlayer(player, ['tuxi']);
+        const skill = e.skillRegistry.getPlayerSkill(player, 'tuxi');
         await skill.onBeforeDraw_SkipPhase(context, player);
         expect(context.skip).toBe(true);
         expect(context.skipReason).toBe('tuxi');
@@ -213,8 +215,9 @@ describe('TuxiSkill - onBeforeDraw_SkipPhase（AI 路径）', () => {
         const player = makePlayer('p1', { isAI: true });
         const t1 = makePlayer('t1', { handCards: [] });  // 0 张手牌，不是有效目标
         const e = makeEngine({ players: [player, t1] });
-        const context = { drawCount: 2, skip: false };
-        const skill = new TuxiSkill(TUXI_META, e);
+        const context = { player, drawCount: 2, skip: false };
+        e.skillRegistry.attachToPlayer(player, ['tuxi']);
+        const skill = e.skillRegistry.getPlayerSkill(player, 'tuxi');
         await skill.onBeforeDraw_SkipPhase(context, player);
         expect(context.skip).toBe(false);
     });
@@ -227,8 +230,9 @@ describe('TuxiSkill - onBeforeDraw_SkipPhase（人类玩家路径）', () => {
         const t1 = makePlayer('t1', { handCards: [makeCard()] });
         const e = makeEngine({ players: [player, t1] });
         e.waitForResponse = vi.fn().mockResolvedValue({ response: 'cancel' });
-        const context = { drawCount: 2, skip: false };
-        const skill = new TuxiSkill(TUXI_META, e);
+        const context = { player, drawCount: 2, skip: false };
+        e.skillRegistry.attachToPlayer(player, ['tuxi']);
+        const skill = e.skillRegistry.getPlayerSkill(player, 'tuxi');
         await skill.onBeforeDraw_SkipPhase(context, player);
         expect(context.skip).toBe(false);
     });
@@ -238,8 +242,9 @@ describe('TuxiSkill - onBeforeDraw_SkipPhase（人类玩家路径）', () => {
         const t1 = makePlayer('t1', { handCards: [makeCard(), makeCard()] });
         const e = makeEngine({ players: [player, t1] });
         e.waitForResponse = vi.fn().mockResolvedValue({ response: 'tuxi' });
-        const context = { drawCount: 2, skip: false };
-        const skill = new TuxiSkill(TUXI_META, e);
+        const context = { player, drawCount: 2, skip: false };
+        e.skillRegistry.attachToPlayer(player, ['tuxi']);
+        const skill = e.skillRegistry.getPlayerSkill(player, 'tuxi');
         await skill.onBeforeDraw_SkipPhase(context, player);
         expect(context.skip).toBe(true);
         expect(e.takeCardFromHand).toHaveBeenCalled();
@@ -253,8 +258,9 @@ describe('TuxiSkill - onBeforeDraw_SkipPhase（人类玩家路径）', () => {
         e.waitForResponse = vi.fn()
             .mockResolvedValueOnce({ response: 'tuxi' })
             .mockResolvedValueOnce({ response: 'tuxi_target', targetIds: ['t1', 't2'] });
-        const context = { drawCount: 2, skip: false };
-        const skill = new TuxiSkill(TUXI_META, e);
+        const context = { player, drawCount: 2, skip: false };
+        e.skillRegistry.attachToPlayer(player, ['tuxi']);
+        const skill = e.skillRegistry.getPlayerSkill(player, 'tuxi');
         await skill.onBeforeDraw_SkipPhase(context, player);
         expect(e.takeCardFromHand).toHaveBeenCalledTimes(2);
     });
@@ -276,7 +282,7 @@ describe('TuxiSkill - 与 SkillRegistry 集成', () => {
         const e = makeEngine({ players: [player, t1, t2], skillMigration: { tuxi: true } });
         e.skillRegistry.attachToPlayer(player, ['tuxi']);
 
-        const context = { drawCount: 2, skip: false };
+        const context = { player, drawCount: 2, skip: false };
         // 关键：使用流程节点时点 beforeDraw_skipPhase 而非以技能名命名的专属时点
         await e.skillRegistry.dispatchTiming('beforeDraw_skipPhase', context, player);
         expect(context.skip).toBe(true);
@@ -289,7 +295,7 @@ describe('TuxiSkill - 与 SkillRegistry 集成', () => {
         const e = makeEngine({ players: [player, t1], skillMigration: { tuxi: true } });
         e.skillRegistry.attachToPlayer(player, ['tuxi']);
 
-        const context = { drawCount: 2, skip: false };
+        const context = { player, drawCount: 2, skip: false };
         // 旧专属时点已废弃，应该不会触发任何东西
         await e.skillRegistry.dispatchTiming('beforeDrawPhaseTuxi', context, player);
         expect(context.skip).toBe(false);

@@ -94,6 +94,43 @@ export class AIBrain {
     }
 
     /**
+     * 决斗出杀决策：AI 在决斗中是否出杀
+     *
+     * 架构修复（C3，2026-07-27）：
+     *   原问题：决斗 AI 队友保护逻辑硬编码在 ImmediateTrickSystem.executeJuedou 内部，
+     *         且位置在无双 needShaCount 查询之前，导致：
+     *         1. 日志硬编码"需要1张"，无双时不显示实际需要张数
+     *         2. 绕过了无双技能查询接口，技能激活/亮将路径不完整
+     *   修复：把决策逻辑提取到 AIBrain，由 ImmediateTrickSystem 在无双查询后调用，
+     *         保证 AI 不出杀时也经过完整的技能查询路径。
+     *
+     * 决策策略：当 attacker 与 defender 是队友时，按以下优先级决策：
+     *   1. defender 是主公 → 不出杀（attacker 自己承受伤害，保护主公不被杀死）
+     *   2. attacker 是主公 → 出杀（让队友承受伤害，保护主公）
+     *   3. 都不是主公 → 血量高的一方承受伤害（attacker.hp > defender.hp 时不出杀）
+     *
+     * @param {Player} attacker - 当前需要出杀的一方
+     * @param {Player} defender - 当前的防守方（被杀的一方）
+     * @returns {boolean} true=出杀；false=不出杀（自己承受伤害）
+     */
+    shouldPlayShaInJuedou(attacker, defender) {
+        if (!attacker || !defender) return true;
+        if (attacker.id === defender.id) return true;
+        if (!this.isAlly(attacker, defender)) return true;
+
+        const attackerIsLord = attacker.role === 'lord';
+        const defenderIsLord = defender.role === 'lord';
+
+        if (defenderIsLord) {
+            return false;
+        }
+        if (!attackerIsLord && attacker.hp > defender.hp) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
      * 无懈可击决策（统一入口）
      *
      * 决策流程：

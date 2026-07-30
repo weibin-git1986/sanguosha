@@ -118,6 +118,8 @@ describe('MashuSkill - getDistanceModifier', () => {
         skill = new MashuSkill(MASHU_META, e);
         from = makePlayer('p1', { name: '马超' });
         to = makePlayer('p2', { name: '关羽' });
+        // 2026-07-26 修复（Bug 3）：通过 onAttach 设置 _owner，使 isOwnedBy 检查通过
+        skill.onAttach(from);
     });
 
     it('from 存活 + from != to → 距离 -1', () => {
@@ -139,6 +141,16 @@ describe('MashuSkill - getDistanceModifier', () => {
     it('接受 ctx 参数（不抛错）', () => {
         const ctx = { phase: 'use' };
         expect(() => skill.getDistanceModifier(from, to, ctx)).not.toThrow();
+    });
+
+    // 2026-07-26 新增（Bug 3 回归测试）：非技能拥有者不获得距离修正
+    it('非技能拥有者 → 0（Bug 3 修复：owner 检查）', () => {
+        // skill 的 owner 是 from（马超），但传入 otherPlayer 作为起点
+        // 修复前：缺少 isOwnedBy 检查，otherPlayer 也能获得 -1 距离修正
+        // 修复后：仅技能拥有者享受距离修正
+        const otherPlayer = makePlayer('p3', { name: '黄月英' });
+        const result = skill.getDistanceModifier(otherPlayer, to, {});
+        expect(result).toBe(0);
     });
 });
 

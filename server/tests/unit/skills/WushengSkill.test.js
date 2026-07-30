@@ -154,9 +154,11 @@ describe('WushengSkill - onActivateSkill 时点逻辑', () => {
         ctx.additionalData = { cardId: 'h1' };
         ctx.targets = [enemy];
         await new WushengSkill(WUSHENG_META, e).onActivateSkill(ctx, player);
+        // 2026-07-28 修复：新增 fromEquip 参数（与国色装备源牌模式对齐）
         expect(e.useCard).toHaveBeenCalledWith('p1', 'h1', ['p2'], {
             useAs: 'sha',
-            convertedBy: 'wusheng'
+            convertedBy: 'wusheng',
+            fromEquip: false  // h1 是手牌
         });
     });
 
@@ -227,7 +229,8 @@ describe('WushengSkill - 与 SkillRegistry 集成', () => {
         expect(e.askSkillUse).toHaveBeenCalled();
         expect(e.useCard).toHaveBeenCalledWith('p1', 'h1', ['p2'], {
             useAs: 'sha',
-            convertedBy: 'wusheng'
+            convertedBy: 'wusheng',
+            fromEquip: false  // 2026-07-28 修复：新增 fromEquip 参数
         });
         // P47：checkAndRevealForSkill 已由 activateSkill 入口统一处理，skill 类内不再调用
         expect(e.checkAndRevealForSkill).not.toHaveBeenCalled();

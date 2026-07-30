@@ -252,7 +252,8 @@ class LordSkill extends Skill {
 
     canUse() {
         if (!this.enabled) return false;
-        if (!this.player.isLord) return false;
+        // 主公技挂载时已通过SkillRegistry过滤（身份场仅主公，2v2场所有人）
+        // 此处不再重复检查身份
         return super.canUse();
     }
 

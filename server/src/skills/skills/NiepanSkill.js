@@ -107,7 +107,7 @@ export class NiepanSkill extends LimitedSkill {
 
         // 第 31 批修复（2026-07-10）：技能声明日志在所有效果之前输出（与 JizhiSkill 第 27 批修复一致）
         // 原问题：汇总日志在弃牌+翻面+摸牌+回血之后输出，导致摸牌日志先于技能声明日志
-        e.log(`${e.getPlayerLogName(player)} 发动【涅槃】`, 'skill', {
+        e.log(`${e.getPlayerLogName(player)} 发动限定技【涅槃】`, 'skill', {
             playerId: player.id,
             skill: 'niepan'
         });

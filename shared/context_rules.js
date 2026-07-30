@@ -362,17 +362,18 @@
             modifier: () => ({ playBonus: 1.5, keepBonus: 0.8, reason: 'taoyuan_no_ally_boost' })
         },
 
-        // ===== 闪电规则（Bug 11，2026-07-25）=====
-        // 用户需求：当队友的人员数量少于敌方时，提高闪电适用度
+        // ===== 闪电规则（Bug 11，2026-07-25 + H6优化 2026-07-27）=====
+        // 用户需求：当队友的人员数量少于或等于敌方时，提高闪电适用度
         // 战略逻辑：闪电是随机性延时锦囊，平均分配伤害但方差大
-        //   - 队友数 < 敌方数时，玩家方处于劣势，闪电的不确定性更有利于弱势方
-        //   - 闪电可视为"以小博大"的战略牌：劣势方期待随机性带来转机
+        //   - 队友数 < 敌方数时（劣势）：闪电的不确定性更有利于弱势方，提权较高
+        //   - 队友数 = 敌方数时（均势）：闪电的随机性可打破僵局，适度提权
+        //   - 闪电可视为"以小博大"的战略牌：劣势/均势方期待随机性带来转机
         //   - 优势方应避免闪电（不确定性会损失优势）
         // 复用：context.allies + context.enemies（由 AIBrain 注入）
-        //   不含自己的 allies 数量 < enemies 数量时触发
+        //   不含自己的 allies 数量 <= enemies 数量时触发
         //   未注入 allies/enemies 时跳过（非 AI 场景）
         // 注：闪电基础 playFit=0.5 + keepFit=0.5 均较低，此规则通过 playBonus 提升
-        //   劣势越明显（差距越大）提权越大，但单次上限 +1.0 避免过度激进
+        //   劣势越明显（差距越大）提权越大，均势局适度提权（+0.3）
         {
             id: 'shandian_fewer_allies_boost',
             cardKey: 'shandian',
@@ -384,15 +385,24 @@
                 if (!Array.isArray(allies) || !Array.isArray(enemies)) return false;
                 const aliveAllies = allies.filter(a => !a.isDead).length;
                 const aliveEnemies = enemies.filter(e => !e.isDead).length;
-                return aliveAllies < aliveEnemies;
+                // H6 优化（2026-07-27）：覆盖均势局（aliveAllies === aliveEnemies）
+                return aliveAllies <= aliveEnemies;
             },
             modifier: (gameState, owner, context) => {
                 const allies = context?.allies || [];
                 const enemies = context?.enemies || [];
                 const aliveAllies = allies.filter(a => !a.isDead).length;
                 const aliveEnemies = enemies.filter(e => !e.isDead).length;
-                // 差距越大提权越高：差距 1 → +0.6，差距 2 → +0.8，差距 ≥3 → +1.0（上限）
                 const diff = aliveEnemies - aliveAllies;
+                // H6 优化（2026-07-27）：
+                //   - 均势局（diff=0）：+0.3 适度提权，打破僵局
+                //   - 劣势 1（diff=1）：+0.6
+                //   - 劣势 2（diff=2）：+0.8
+                //   - 劣势 ≥3（diff≥3）：+1.0（上限）
+                if (diff === 0) {
+                    return { playBonus: 0.3, keepBonus: 0.15, reason: 'shandian_balanced_boost' };
+                }
+                // 劣势局：差距越大提权越高
                 const bonus = Math.min(0.4 + diff * 0.2, 1.0);
                 return { playBonus: bonus, keepBonus: bonus * 0.5, reason: 'shandian_fewer_allies_boost' };
             }
@@ -444,7 +454,10 @@
         //   手牌≥6 → playBonus +0.5（对应回退路径 ×1.6 的优势增量）
         //   手牌≥4 → playBonus +0.3（对应 ×1.3 的优势增量）
         //   手牌≥3 → playBonus +0.1（对应 ×1.1 的轻微优势）
-        // 注：花色覆盖不足的降权已由 card_synergy.js 的 huogong_suit_coverage_low(-0.5) 处理
+        // 注：花色覆盖不足的降权已由 card_synergy.js 的火攻分档降权规则处理
+        //   - huogong_suit_coverage_critical（花色≤1, -1.5）
+        //   - huogong_suit_coverage_low（花色=2, -0.8）
+        //   - 花色≥3 不降权（命中率≥58%）
         // 注：火攻目标的铁索传导风险已由 target_rules.js 的 huogong_chain_* 规则处理
         {
             id: 'huogong_hand_count_bonus',
@@ -674,9 +687,22 @@
 
         // ===== B10 修复2（2026-07-22）：装备替换成本规则 =====
         // 问题：原评估体系不考虑装备槽已占用的情况，AI 可能用差装备替换好装备
-        // 修复：当装备槽已占用时，新装备 playBonus 扣减旧装备的 effectValue（替换成本）
-        // 复用：__CARD_TABLE 查询旧装备价值，不硬编码装备价值数值
+        // 修复：当装备槽已占用时，新装备 playBonus 扣减旧装备的完整价值（替换成本）
+        // 复用：__CARD_TABLE 查询新装备 effectValue（单位对齐用），不硬编码装备价值数值
         // 设计：仅在出牌场景生效（self_play），弃牌/留存场景不影响
+        //
+        // L1+M1/M2 修复（2026-07-29，用户方案）：老装备完整走规则算价值
+        // 原方案：只用 effectValue 简化版，未反映 playFit/keepFit/局势规则的综合价值
+        //   → 仁王盾(2.0) 被白银狮子(1.9) 替换时成本仅 -2.0，叠加低血加成后误替换
+        // 新方案：老装备完整价值 = SkillRegistry 注入的 oldEquipFullValue（含 context_rules + 技能钩子）
+        //   - 老装备会自动走 armor_low_hp_boost/weapon_no_sha_devalue 等局势规则
+        //   - 同 key 装备自然不会替换（新老装备完整价值相同，净收益为 0 或负）
+        //   - 不同装备在特定场景下通过规则差异自然区分优劣
+        // 单位对齐：playBonus 是 playFit 系数，老装备完整价值是 EVU
+        //   playBonus = -oldFullValue / newEffectValue
+        //   新装备最终价值 = newEffectValue × (newPlayFit - oldFullValue/newEffectValue)
+        //                 = newEffectValue × newPlayFit - oldFullValue（净收益）
+        // fallback：客户端或无 SkillRegistry 注入时，用 effectValue 简化版（兼容双端）
         {
             id: 'equip_slot_occupied_penalty',
             cardKey: '*',
@@ -686,6 +712,8 @@
                 if (context.card.type !== 'equip') return false;
                 // 仅出牌场景生效
                 if (context?.scenario === 'self_discard' || context?.scenario === 'self_keep') return false;
+                // L1+M1/M2 修复（2026-07-29）：递归评估老装备时跳过（避免老装备扣减自己价值）
+                if (context?._skipEquipPenalty === true) return false;
                 const slot = context.card.subtype;
                 return slot && owner.equipments?.[slot]; // 槽位已占用才触发
             },
@@ -693,7 +721,23 @@
                 const slot = context.card.subtype;
                 const oldEquip = owner.equipments?.[slot];
                 if (!oldEquip) return {};
-                // 复用 __CARD_TABLE 查询旧装备价值（马匹按 subtype 查，与 BaseSkill.evaluateCardValue 一致）
+                // 复用 __CARD_TABLE 查询新装备 effectValue（单位对齐用）
+                const newEntry = __CARD_TABLE[context.card.key] || __CARD_TABLE[context.card.subtype];
+                const newEffectValue = newEntry?.effectValue || 1.5;
+                // 优先用 SkillRegistry 注入的老/新装备完整价值（含 context_rules + 技能钩子）
+                // 升级判定（新>老）：不扣减，让新装备自然通过阈值（避免阻止有益升级）
+                // 降级/同级（新<=老）：扣减老装备完整价值，使净收益为 0 或负
+                if (typeof context.oldEquipFullValue === 'number' &&
+                    typeof context.newEquipFullValue === 'number') {
+                    if (context.newEquipFullValue > context.oldEquipFullValue) {
+                        return { playBonus: 0, reason: 'equip_upgrade_no_penalty' };
+                    }
+                    return {
+                        playBonus: -context.oldEquipFullValue / newEffectValue,
+                        reason: 'equip_slot_occupied_penalty'
+                    };
+                }
+                // fallback：客户端或无 SkillRegistry 场景，用 effectValue 简化版
                 const oldEntry = __CARD_TABLE[oldEquip.key] || __CARD_TABLE[oldEquip.subtype];
                 const oldValue = oldEntry?.effectValue || 1.5;
                 return { playBonus: -oldValue, reason: 'equip_slot_occupied_penalty' };
@@ -779,6 +823,67 @@
                 return context?.scenario === 'self_anti_waste';
             },
             modifier: () => ({ playBonus: 0.3, reason: 'anti_waste_soft_boost' })
+        },
+
+        // ===== M3 修复（2026-07-27）：制衡/弃牌场景下关键牌保留修饰器 =====
+        // 根因分析：
+        //   - 制衡调用 pickLowestValueCards(handCards, player, count, { scenario: 'self_discard' })
+        //   - _evaluateCardInternal 在 self_discard 场景下 baseFit = adjustedKeepFit
+        //   - 计算公式：value = effectValue × keepFit
+        //   - 关键锦囊和装备牌的 keepFit 较低（设计为"打出即生效，不留手牌"）：
+        //     * 无中生有: keepFit=1.0, value=1.5×1.0=1.5（易被错误弃置）
+        //     * 诸葛连弩: keepFit=0.6, value=2.5×0.6=1.5（易被错误弃置）
+        //     * 决斗:     keepFit=1.0, value=1.0×1.0=1.0（易被错误弃置）
+        //   - 制衡选最低价值弃 → 关键牌被识别为"低价值"优先弃置
+        // 修复策略（遵循硬性规则 1/6：不硬编码，通过规则表配置 AI 决策）：
+        //   - 规则1：self_discard 场景下装备牌保留修饰器（通过 card.type === 'equip' 识别）
+        //     装备牌应装备而非弃置（弃装备会破坏已装备状态，影响战局）
+        //   - 规则2：self_discard 场景下高价值增益锦囊保留修饰器
+        //     （通过 effectType='buff' && effectValue>=1.5 识别，覆盖无中生有/桃园等摸牌类锦囊）
+        //     "打出即获取收益"的锦囊弃置会损失净收益（无中生有净+1牌）
+        // 注：仅 self_discard 场景生效，不影响 self_play（出牌）和 self_keep（留存）场景
+        // 注：攻击类锦囊（决斗/火攻/顺手/过河）不在此规则范围，它们弃置是合理的（需合适目标才能发挥）
+
+        // M3 规则1：装备牌在弃牌场景下保留修饰器
+        // 复用 __CARD_TABLE 查询卡牌属性，不硬编码卡牌名
+        {
+            id: 'equip_self_discard_keep',
+            cardKey: '*',
+            priority: 5,
+            condition: (gameState, owner, context) => {
+                if (!owner || !context?.card) return false;
+                // 仅弃牌场景生效
+                if (context?.scenario !== 'self_discard') return false;
+                // 通过 card.type 识别装备牌（通用，不硬编码装备名）
+                return context.card.type === 'equip';
+            },
+            modifier: () => ({ keepBonus: 1.0, reason: 'equip_self_discard_keep' })
+        },
+
+        // M3 规则2：高价值增益锦囊在弃牌场景下保留修饰器
+        // 通过 effectType='buff' && effectValue>=1.5 识别"打出即获取收益"的锦囊
+        //   - 无中生有: effectValue=1.5, effectType='buff' ✓
+        //   - 桃园结义: effectValue=1.0, effectType='buff' ✗（不在范围，桃园需要队友配合）
+        //   - 五谷丰登: effectValue=1.1, effectType='buff' ✗（不在范围，五谷双方都摸）
+        //   - 桃:        effectValue=2.0, effectType='buff' ✓（已在 keepFit=1.8 高价值，叠加保留）
+        {
+            id: 'high_value_buff_trick_self_discard_keep',
+            cardKey: '*',
+            priority: 5,
+            condition: (gameState, owner, context) => {
+                if (!owner || !context?.card) return false;
+                // 仅弃牌场景生效
+                if (context?.scenario !== 'self_discard') return false;
+                // 装备牌已有专用规则，此处跳过避免叠加
+                if (context.card.type === 'equip') return false;
+                // 复用 __CARD_TABLE 查询卡牌属性（不硬编码卡牌名）
+                const cardKey = context.card.key || context.card.name;
+                const entry = __CARD_TABLE[cardKey];
+                if (!entry) return false;
+                // 高价值增益锦囊：effectType='buff' 且 effectValue >= 1.5
+                return entry.effectType === 'buff' && entry.effectValue >= 1.5;
+            },
+            modifier: () => ({ keepBonus: 0.8, reason: 'high_value_buff_trick_self_discard_keep' })
         }
     ];
 

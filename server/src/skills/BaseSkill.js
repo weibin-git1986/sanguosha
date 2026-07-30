@@ -277,6 +277,66 @@ export class BaseSkill {
     }
 
     /**
+     * 检查技能拥有者是否是指定玩家（拥有者检查公共辅助函数）
+     *
+     * 用途（2026-07-25 架构修复）：
+     * triggerTiming 阶段2 按座次逆时针遍历所有玩家，对每个玩家调用 dispatchTiming。
+     * 对于"特定玩家时点"（如 canRespondShan 只有出杀者触发铁骑），
+     * 技能类必须在 onXxx 方法开头调用此函数，确保只有技能拥有者才执行逻辑。
+     *
+     * 设计原则：
+     * - 不硬编码技能名/字段名，仅比较 _owner.id 与 player.id
+     * - 复用此公共函数避免每个技能类重复写 id 比较
+     * - 与 CixiongSkill.onAfterTargeted 中 `source.id !== player.id` 模式统一
+     *
+     * @param {Player} player - 被遍历的玩家（dispatchTiming 第三参数）
+     * @returns {boolean} true = 技能拥有者是该玩家
+     */
+    isOwnedBy(player) {
+        return !!(this._owner && player && this._owner.id === player.id);
+    }
+
+    /**
+     * 暗将状态下是否允许时点触发（架构统一守卫 2026-07-25）
+     *
+     * 设计背景：
+     * _collectTimingCandidates 与查询接口（getShaUsageLimit/isShaDisabled 等 15 处）保持
+     * 架构一致，统一在时点分发入口加 isHidden() 守卫，避免暗将未亮将的技能实例被错误
+     * 触发（如铁骑/潜袭在未亮将时被其他玩家出杀错误触发）。
+     *
+     * 默认规则（2026-07-28 修复：原"非锁定技默认拦截"导致时点触发型技能遗漏亮将）：
+     * - 锁定技（type=locked）：返回 true
+     *   理由：锁定技的亮将时机就是触发时机（帷幕/空城/谦逊在被指定时亮将、无双在被决斗
+     *         时亮将、完杀在濒死时亮将）。这些技能的 onXxx 方法内部负责"暗将时触发亮将
+     *         + 已亮将时执行效果"。无 onXxx 方法的锁定技（如马术，纯查询式）不受影响
+     *         （_collectTimingCandidates 因无 onXxx 方法自动跳过）。
+     * - 有 triggers 时点订阅的非锁定技：返回 true
+     *   理由：官方规则——双暗将模式下技能未亮将时不发挥作用，但满足触发条件时玩家可选择
+     *         发动并亮将。时点触发型技能（如雷击/突袭/奸雄/遗计/涅槃/急救/激将/护驾等）
+     *         的 onXxx 方法内部通过 checkAndRevealForSkill 执行亮将，需先放行时点分发。
+     *         安全性保证：所有时点触发型技能的 onXxx 方法内部通过 isOwnedBy 或等价检查
+     *         过滤非拥有者触发，不会误触发（2026-07-28 已对 58 个技能逐一验证）。
+     * - 无 triggers 的纯主动技（phaseUse，如制衡/苦肉/反间等）：返回 false
+     *   理由：纯主动技走 onActivateSkill 时点，亮将在 activateSkill 入口统一执行（P47 修复），
+     *         到 _collectTimingCandidates 时玩家已亮将，isHidden() 返回 false，守卫不拦截。
+     *         此默认值仅作为语义兜底，不影响实际行为。
+     *
+     * 子类可按需重写自定义行为（如需要更细粒度的暗将触发控制）。
+     *
+     * @returns {boolean} true = 暗将状态下允许触发时点；false = 暗将状态下被守卫过滤
+     */
+    shouldDispatchWhenHidden() {
+        // 锁定技默认允许暗将触发（亮将时机=触发时机）
+        if (this.type === SKILL_TYPES.LOCKED) return true;
+        // 有 triggers 时点订阅的非锁定技默认允许暗将触发（官方规则：满足触发条件时亮将）
+        // 2026-07-28 修复：原默认拦截导致雷击/突袭/涅槃/急救/激将/护驾等时点触发型技能
+        // 在暗将状态下无法触发亮将，玩家被迫"先亮将再触发"违反官方规则
+        if (this.triggers && this.triggers.length > 0) return true;
+        // 无 triggers 的纯主动技默认拦截（走 onActivateSkill 入口，亮将由 activateSkill 统一处理）
+        return false;
+    }
+
+    /**
      * 回合开始时调用（所有技能统一入口）
      * 子类可重写以重置回合状态
      */
@@ -682,6 +742,44 @@ export class BaseSkill {
         return filtered.filter(p =>
             registry.canBeTargetedByCard(p, 'sha', null, { source: player, useCardType: 'basic' })
         );
+    }
+
+    /**
+     * 获取当前玩家可对其使用指定锦囊的有效目标列表（公共辅助方法）
+     *
+     * 过滤规则（复用 GameEngine.getValidTargets 统一入口）：
+     *   1. 存活的其他玩家
+     *   2. 距离合法性（基于 CARD_TABLE[cardKey].range 数据驱动）
+     *   3. 通过 SkillRegistry.canBeTargetedByCard 过滤空城/帷幕/谦逊等锁定技
+     *   4. 延时锦囊同名过滤（hasSameDelayTrick）
+     *   5. 卡牌特定前置条件（如火攻目标必须有手牌）
+     *
+     * Bug2 修复（2026-07-27）：提取锦囊类目标过滤公共方法
+     *   根因：奇袭（转过河拆桥）/国色（转乐不思蜀）在 onActivateSkill 内部
+     *   选目标时仅用 `!p.isDead && p.id !== player.id` 过滤，绕过 canBeTargetedByCard
+     *   公共设施，导致目标选择阶段选到应被锁定技保护的目标，useCard 阶段才兜底拒绝
+     *   产生回滚开销和"已选目标 → 被拒"的不良体验。
+     *   修复：提取公共方法复用 GameEngine.getValidTargets（已含全部过滤），
+     *   与 getValidShaTargets 形成对称设计（杀类 vs 锦囊类）。
+     *   规则 2（复用已有基础设施）+ 规则 3（责权明确）+ 规则 5（提取公共函数）。
+     *
+     * @param {Player} player - 当前玩家（锦囊使用者）
+     * @param {string} cardKey - 锦囊卡牌 key（如 'guohe'/'shunshou'/'lebusishu'）
+     * @param {object} [card] - 卡牌对象（可选，用于 canBeTargetedByCard 上下文）
+     * @returns {Player[]} 合法锦囊目标列表（已过滤锁定技 + 距离 + 延时同名）
+     */
+    getValidTrickTargets(player, cardKey, card = null) {
+        const engine = this.engine;
+        if (!engine || !player || !cardKey) return [];
+        // 复用 GameEngine.getValidTargets 统一入口（已含距离+锁定技+延时同名过滤）
+        // 该方法是所有单目标卡牌的目标过滤基础设施，ActionDecisionEngine._getValidCardTargets 也复用
+        if (typeof engine.getValidTargets !== 'function') return [];
+        const validTargets = engine.getValidTargets(player.id, cardKey, card);
+        if (!validTargets || validTargets.length === 0) return [];
+        // getValidTargets 返回 { id, name, distance }，转换为 Player 对象
+        return validTargets
+            .map(t => engine.getPlayer(t.id))
+            .filter(p => p && !p.isDead && p.id !== player.id);
     }
 
     /**
@@ -1555,25 +1653,12 @@ export class LockedSkill extends BaseSkill {
  * LordSkill - 主公技
  *
  * 主公技特性：
- * - 仅当玩家身份为主公时生效
- * - 友方（忠臣）也可在主公存活时使用
+ * - 身份场：仅主公才能拥有（挂载时通过 SkillRegistry._canPlayerOwnLordSkill 过滤）
+ * - 2v2场：所有人都可以拥有主公技（2v2特殊规则）
  */
 export class LordSkill extends BaseSkill {
     constructor(meta, engine) {
         super({ ...meta, type: SKILL_TYPES.LORD }, engine);
-    }
-
-    /**
-     * 检查主公技是否生效（主公存活 + 玩家身份符合）
-     */
-    isLordSkillActive(player, context) {
-        const lord = this.engine?.players?.find(p => p.role === 'lord' && !p.isDead);
-        if (!lord) return false;
-        // 主公自己
-        if (player.id === lord.id) return true;
-        // 忠臣：主公存活时可使用主公技
-        if (player.role === 'loyalist' && context?.allowAlly !== false) return true;
-        return false;
     }
 
     onAttach(player) {

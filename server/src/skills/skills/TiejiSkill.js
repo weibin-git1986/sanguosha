@@ -21,11 +21,12 @@
  * 时点路由说明（#10 统一 dispatchTiming 签名，2026-06-27）：
  * - 铁骑的真实时点应该是"使用杀后 + 目标响应闪前"——即 canRespondShan 时点
  * - 触发者（sourcePlayer）的铁骑，影响目标（target）的响应能力
- * - dispatchTiming 标准签名：player 参数 = 技能拥有者（sourcePlayer）
- *   - GameEngine 调用：dispatchTiming('canRespondShan', context, sourcePlayer)
- *   - TiejiSkill.onCanRespondShan 第二个参数 _owner 就是 sourcePlayer（即"自己"）
- *   - 目标通过 context.player 获取
- * - 不再需要 _isOwnedBy 检查（dispatchTiming 已路由到正确的技能实例）
+ *
+ * 拥有者检查（2026-07-25 架构修复）：
+ * - triggerTiming 阶段2 按座次逆时针遍历所有玩家，对每个玩家调用 dispatchTiming
+ * - 必须在 onCanRespondShan 开头检查 this.isOwnedBy(_owner)，确保只有铁骑拥有者
+ *   （即出杀者）才执行逻辑，避免场上其他玩家的铁骑实例被错误触发
+ * - 复用 BaseSkill.isOwnedBy 公共辅助函数
  *
  * 旧实现位置（已下沉到本类，GameEngine 内联代码已删除）：
  * - GameEngine.handleTimingCanRespondShan (GameEngine.js, 铁骑分支)
@@ -50,16 +51,26 @@ export class TiejiSkill extends ActiveSkill {
     }
 
     /**
+     * 暗将状态下允许时点触发（2026-07-25 架构修复）
+     * 铁骑亮将时机=出杀时询问发动（玩家选择发动时由 checkAndRevealForSkill 亮将）
+     * 重写返回 true，让 _collectTimingCandidates 的 isHidden 守卫放行
+     * isOwnedBy 检查确保只有出杀者（铁骑拥有者）才执行逻辑
+     */
+    shouldDispatchWhenHidden() {
+        return true;
+    }
+
+    /**
      * canRespondShan 时点：铁骑发动逻辑
      * 完美复刻 GameEngine.handleTimingCanRespondShan 中铁骑的处理
      *
-     * #10 统一 dispatchTiming 签名（2026-06-27）：
-     * - _owner 参数 = 技能拥有者 = sourcePlayer（出杀者）
-     * - 目标从 context.player 获取
-     * - 不再需要 _isOwnedBy 检查
+     * 拥有者检查（2026-07-25 架构修复）：
+     * - triggerTiming 阶段2 按座次遍历所有玩家，每个玩家的铁骑实例都会被调用
+     * - 必须检查 this.isOwnedBy(_owner)，确保只有出杀者（铁骑拥有者）才执行逻辑
+     * - _owner 参数 = 被遍历的玩家（dispatchTiming 第三参数）
      *
      * @param {object} context - { player(目标), sourcePlayer(出杀者), card, responded, reason, ... }
-     * @param {Player} _owner - 技能拥有者（即 sourcePlayer，本技能不直接使用，但接口要求）
+     * @param {Player} _owner - 被遍历的玩家（应等于 sourcePlayer 才执行）
      */
     async onCanRespondShan(context, _owner) {
         const e = this.engine;
@@ -75,8 +86,13 @@ export class TiejiSkill extends ActiveSkill {
         //   复用 isShaCard 公共辅助函数（shared 层统一杀判定）
         if (!card || !isShaCard(card)) return;
 
-        // #10 统一 dispatchTiming：dispatchTiming 已路由到 sourcePlayer 的技能实例，
-        // 不再需要 _isOwnedBy 检查
+        // 拥有者检查（2026-07-25 架构修复）：
+        // triggerTiming 阶段2 遍历所有玩家，每个玩家的铁骑实例都会被调用
+        // 必须检查 this.isOwnedBy(sourcePlayer)，确保只有出杀者（铁骑拥有者）才执行
+        // 注意：不能检查 this.isOwnedBy(_owner)，因为 _owner 参数 = 被遍历的玩家 = this._owner，
+        //       该检查恒为 true，无法过滤非拥有者触发的场景
+        // 复用 BaseSkill.isOwnedBy 公共辅助函数
+        if (!this.isOwnedBy(sourcePlayer)) return;
 
         // 询问 sourcePlayer 是否发动铁骑
         const useTieji = await e.askSkillUse(sourcePlayer, {

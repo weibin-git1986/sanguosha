@@ -55,6 +55,10 @@ export class JizhiSkill extends ActiveSkill {
         const { card, cardKey } = ctx || {};
         if (!card) return;
 
+        // 架构修复（P1）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 集智只对"使用锦囊的玩家"生效，非使用锦囊玩家的集智实例直接跳过
+        if (!this.isOwnedBy(ctx.player)) return;
+
         // 2. **官方规则限制：仅普通锦囊触发**（修复 v2:227 bug）
         //    - card.trickType === 'normal' → 普通锦囊
         //    - card.trickType === 'delay'  → 延时锦囊（不含）

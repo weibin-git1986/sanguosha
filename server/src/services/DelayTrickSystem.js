@@ -14,6 +14,8 @@
 
 // 修复（2026-07-21 Bug 10）：提取 DELAY_TRICK_KEYS 常量，避免在 GameEngine/DelayTrickSystem 等多处硬编码
 // 复用原则：所有"判断是否延时锦囊"的场景都应使用此常量，禁止再硬编码 ['lebusishu', 'bingliang', 'shandian']
+import { CARD_FAILURE_TYPES, makeCardFailureResult } from '../utils/Utils.js';
+
 export const DELAY_TRICK_KEYS = ['lebusishu', 'bingliang', 'shandian'];
 const DELAY_TRICK_KEYS_SET = new Set(DELAY_TRICK_KEYS);
 
@@ -76,27 +78,26 @@ export class DelayTrickSystem {
         const beforeTargetCtx = { source: player, target, cardKey, card, cancelled: false };
         await e.triggerTiming('beforeTargeted', beforeTargetCtx);
         if (beforeTargetCtx.cancelled) {
-            return { success: false, error: beforeTargetCtx.cancelReason || '目标不可被指定' };
+            // 符合规则的失败（Type 2）：暗将亮将后帷幕/谦逊等技能在 beforeTargeted 时点取消目标
+            // 卡牌已使用，不回退手牌，直接进弃牌堆
+            return makeCardFailureResult(CARD_FAILURE_TYPES.TARGET_CANCELLED, beforeTargetCtx.cancelReason || '目标不可被指定');
         }
 
         // 放置到目标判定区
-        // 修复（2026-07-21）：转化技场景下源牌 key 不是 cardKey（如国色用方块闪当乐不思蜀，
-        //   源牌 key='shan'）。若直接 push 源牌，JudgeSystem.performJudge 按 judgeCard.key
-        //   判定时无法识别为乐不思蜀/兵粮寸断/闪电，导致判定失效。
-        //   根因：useCard 转化分支只修改 card.isConvertedCard/convertedBy/convertedCards/
-        //   effectiveName，未修改 card.key。装备源牌分支同样存在此问题。
-        // 修复方案：push 时以 cardKey 为准构造判定区牌，覆盖源牌 key/name，
-        //   保留源牌的花色/点数/转化标记，确保判定逻辑正确。
+        // 修复（2026-07-29）：转化技场景下 useCard 现在创建 effectiveCard（不修改原 card），
+        //   传入的 card 已是 effectiveCard（key=useAs，如 'lebusishu'）。
+        //   判定区需要以 cardKey 为准（与 effectiveCard.key 相同），保留转化标记 + convertedCards 原始快照，
+        //   判定后进弃牌堆前由 JudgeSystem 调用 Utils.restoreCardAttributes 还原为原 card 属性。
+        //   删除 originalKey 死字段（全项目 0 处读取，convertedCards[0].key 已包含原始 key）。
         const judgeList = e.judgeCards.get(target.id) || [];
-        const isConverted = card.isConvertedCard === true || card.key !== cardKey;
+        const isConverted = card.isConvertedCard === true;
         const judgeCard = {
             ...card,
-            key: cardKey,                              // 以 cardKey 为准（转化场景覆盖源牌 key）
+            key: cardKey,                              // 以 cardKey 为准（与 effectiveCard.key 相同）
             name: this._getCardName(cardKey),          // 以 cardKey 对应牌名为准
             ownerId: target.id,
             isConvertedCard: isConverted,
-            convertedBy: card.convertedBy || null,
-            originalKey: isConverted ? card.key : undefined
+            convertedBy: card.convertedBy || null
         };
         judgeList.push(judgeCard);
         e.judgeCards.set(target.id, judgeList);

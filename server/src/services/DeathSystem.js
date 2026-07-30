@@ -120,10 +120,20 @@ export class DeathSystem {
 
         if (e.gameState === 'ended') return;
 
-        await e.checkAndPromptRevealHero(target, 'dying_start');
+        // Bug 4 修复（2026-07-29）：跟踪本次濒死事件是否发生过濒死亮将
+        //   脱离濒死状态后设置 _dyingRevealUsed，后续濒死事件不再触发濒死亮将
+        let dyingRevealHappened = false;
+
+        const revealedAtStart = await e.checkAndPromptRevealHero(target, 'dying_start');
+        if (revealedAtStart) dyingRevealHappened = true;
 
         if (target.hp > 0) {
-            e.log(`${e.getPlayerLogName(target)} 亮将后体力恢复至${target.hp}，脱离濒死状态`, 'heal', { playerId: target.id, currentHp: target.hp });
+            // 日志完善（2026-07-26）：明确说明"亮将导致体力上限变化"是脱离濒死的机制
+            //   双暗将模式下，濒死时亮将可能使 maxHp 增加（亮出更高血量武将），
+            //   hp 随之增加从而脱离濒死状态（非桃/酒救援）
+            // Bug 4 修复：发生过濒死亮将且脱离濒死 → 标记已用，后续濒死不再亮将
+            if (dyingRevealHappened) target._dyingRevealUsed = true;
+            e.log(`${e.getPlayerLogName(target)} 亮将后体力上限变化，体力恢复至${target.hp}，脱离濒死状态`, 'heal', { playerId: target.id, currentHp: target.hp, reason: 'reveal_hero' });
             e.emit('player_saved', { playerId: target.id, currentHp: target.hp, reason: 'reveal_hero', gameState: e.getGameState() });
             return;
         }
@@ -223,12 +233,13 @@ export class DeathSystem {
                 //   canSaveAgain=true → emit response_required → 客户端无酒诗按钮 → 超时 → 循环）
                 // 修复（2026-07-21 Bug 11）：同上，复用 hasRedCardForJijiu 覆盖装备区
                 const stillHasRedCard = hasRedCardForJijiu(player);
-                // 修复：同上，改用 player.hasSkill() + SkillRegistry 的 LimitedSkill.canUse()
-                const currentNiepanInstance = isSelf && typeof e.skillRegistry?.getPlayerSkill === 'function'
-                    ? e.skillRegistry.getPlayerSkill(player, 'niepan') : null;
-                const stillHasNiepan = isSelf && player.hasSkill('niepan') &&
-                    (!currentNiepanInstance || (typeof currentNiepanInstance.canUse === 'function' && currentNiepanInstance.canUse(player)));
-                const canSaveAgain = stillHasPeach || stillHasJiu || (hasJijiu && isNotPlayerTurn && stillHasRedCard) || stillHasNiepan;
+                // 修复（2026-07-29）：移除 stillHasNiepan（涅槃由 onDyingAskSpecialty 时点完整处理，
+                //   进入 while 循环时涅槃已询问过，玩家取消则不应再作为可救援选项）。
+                //   与 stillHasJiushi 移除原因对称：避免"canSaveAgain=true → emit response_required →
+                //   客户端无涅槃按钮 → 超时 → 循环"的无意义等待，以及"hasNiepanOption=true →
+                //   客户端显示涅槃按钮 → 重复询问"的双重询问 bug。
+                //   涅盘分支已于 P35c 删除，真实逻辑在 onDyingAskSpecialty 时点由 NiepanSkill 处理。
+                const canSaveAgain = stillHasPeach || stillHasJiu || (hasJijiu && isNotPlayerTurn && stillHasRedCard);
 
                 if (!canSaveAgain) break;
 
@@ -254,7 +265,10 @@ export class DeathSystem {
                         ? `你濒死，是否使用桃或酒自救？（还需${neededPeaches}点体力）`
                         : `${target.name || target.id}濒死，是否使用桃救助？（还需${neededPeaches}点体力）`,
                     dyingPlayerId: target.id,
-                    hasNiepanOption: stillHasNiepan,
+                    // 修复（2026-07-29）：hasNiepanOption 置 false（涅槃由 onDyingAskSpecialty 时点
+                    //   完整处理，通用 tao 弹窗不再显示涅槃按钮，避免重复询问）。
+                    //   与 hasJiushiOption: false 对称设计（P35c 已删除 while 循环中的涅槃处理逻辑）。
+                    hasNiepanOption: false,
                     // 修复（2026-07-22 B01）：hasJiushiOption 置 false（酒诗由 onDyingAskCard 时点
                     //   完整处理，通用 tao 弹窗不再显示酒诗按钮，避免客户端发送酒诗响应后服务端无处理导致死循环）
                     hasJiushiOption: false,
@@ -330,10 +344,16 @@ export class DeathSystem {
         e._dyingPlayerId = null;
 
         if (target.hp <= 0 && !target.isDead) {
-            await e.checkAndPromptRevealHero(target, 'dying_end');
+            const revealedAtEnd = await e.checkAndPromptRevealHero(target, 'dying_end');
+            if (revealedAtEnd) dyingRevealHappened = true;
 
             if (target.hp > 0) {
-                e.log(`${e.getPlayerLogName(target)} 亮将后体力恢复至${target.hp}，脱离濒死状态`, 'heal', { playerId: target.id, currentHp: target.hp });
+                // 日志完善（2026-07-26）：明确说明"亮将导致体力上限变化"是脱离濒死的机制
+                //   双暗将模式下，濒死时亮将可能使 maxHp 增加（亮出更高血量武将），
+                //   hp 随之增加从而脱离濒死状态（非桃/酒救援）
+                // Bug 4 修复：发生过濒死亮将且脱离濒死 → 标记已用，后续濒死不再亮将
+                if (dyingRevealHappened) target._dyingRevealUsed = true;
+                e.log(`${e.getPlayerLogName(target)} 亮将后体力上限变化，体力恢复至${target.hp}，脱离濒死状态`, 'heal', { playerId: target.id, currentHp: target.hp, reason: 'reveal_hero' });
                 e.emit('player_saved', { playerId: target.id, currentHp: target.hp, reason: 'reveal_hero', gameState: e.getGameState() });
             } else {
                 target.isDead = true;
@@ -341,6 +361,10 @@ export class DeathSystem {
                 // 并等待行殇/断肠等技能结算完毕,才能让铁索连环传导伤害继续到下一名玩家
                 await this.processPlayerDeath(target, source);
             }
+        } else if (target.hp > 0 && dyingRevealHappened) {
+            // Bug 4 修复：救援循环中脱离濒死状态（如桃/酒救援），且本次濒死事件发生过濒死亮将
+            //   → 标记已用，后续濒死事件不再触发濒死亮将
+            target._dyingRevealUsed = true;
         }
     }
 
@@ -496,7 +520,14 @@ export class DeathSystem {
         }
 
         // === 步骤 6：onDeath 时点（官方第2步：行殇/断肠）===
-        await e.triggerTiming('onDeath', { player, killer, allCardsToDiscard });
+        // 架构统一（2026-07-25）：由 triggerTiming 阶段2 统一按座次逆时针遍历
+        //   - includeDead: true（包含当前死亡玩家，断肠触发）
+        //   - skipPredicate: 跳过其他已死亡玩家（非当前死亡者，其技能不触发）
+        //   技能类自行判断触发条件（行殇/断肠/挥泪等）
+        await e.triggerTiming('onDeath', { player, killer, allCardsToDiscard }, {
+            includeDead: true,
+            skipPredicate: (p) => p.id !== player.id && p.isDead
+        });
 
         // === 步骤 6.5：清理死亡角色派生的共享子技能（第 38 批新增）===
         // 用户硬约束：父技能拥有者死亡后，派生的子技能应全部失去
@@ -750,45 +781,9 @@ export class DeathSystem {
         }
     }
 
-    /**
-     * onDeath 时点（薄分发到 SkillRegistry）
-     * - 行殇：存活玩家（其他角色死亡时）
-     * - 断肠：死亡玩家自己（自己死亡时）
-     *
-     * 官方规则对齐（2026-07-25 Bug 5）：
-     *   当一名角色死亡时，若有多名角色的技能在同一时机（"死亡时"）触发，
-     *   从当前正进行回合的角色开始，按逆时针方向（座位次序）依次决定是否发动/触发技能。
-     *
-     * 修复（2026-07-25 Bug 5）：原实现先遍历其他存活玩家（行殇），再单独触发死亡玩家（断肠），
-     *   无论座位次序如何，断肠总是最后触发，违反官方规则。
-     *   根因分析：
-     *     (a) 非架构造成——dispatchTiming 统一入口设计正确
-     *     (b) 非辅助函数造成——getCounterClockwiseTargets 工具方法设计合理
-     *     (c) 影响范围：仅 dispatchOnDeath 的遍历顺序，不影响技能类自身的触发条件判断
-     *   修复：从当前回合角色开始按座位次序遍历，死亡玩家（断肠）和存活玩家（行殇）
-     *         统一参与座次排序；移除 allCardsToDiscard.length === 0 的 break
-     *         （断肠不依赖 allCardsToDiscard，不应因行殇拿完牌而跳过后续座次的 onDeath 触发）
-     *
-     * 修复（2026-07-13）：移除硬编码技能名守卫（原 hasSkill('行殇')/hasSkill('断肠')），
-     *   改为无条件 dispatch。dispatchTiming 内部会自动跳过无订阅者。
-     */
-    async dispatchOnDeath(context) {
-        const e = this.engine;
-        const { player } = context;
-        if (!player) return;
-        if (!e.skillRegistry) return;
-
-        // 从当前正进行回合的角色开始，按逆时针方向（座位次序）依次 dispatch
-        const currentPlayer = e.getCurrentPlayer();
-        const startIndex = currentPlayer ? e.players.indexOf(currentPlayer) : 0;
-
-        for (let i = 0; i < e.players.length; i++) {
-            const idx = (startIndex + i) % e.players.length;
-            const p = e.players[idx];
-            // 包含：当前死亡玩家（断肠触发） + 存活玩家（行殇等触发）
-            // 跳过：其他已死亡玩家（非当前死亡者，其技能不触发）
-            if (p.id !== player.id && p.isDead) continue;
-            await e.skillRegistry.dispatchTiming('onDeath', context, p);
-        }
-    }
+    // 注：原 dispatchOnDeath 方法已删除（2026-07-25 死代码清理）
+    //   原因：processPlayerDeath 步骤 6 已改用 e.triggerTiming('onDeath', ...) 统一入口，
+    //         由 triggerTiming 阶段2 按座次逆时针遍历所有玩家，dispatchOnDeath 不再被生产代码调用。
+    //   语义等价：triggerTiming('onDeath', ctx, { includeDead: true, skipPredicate: (p) => p.id !== player.id && p.isDead })
+    //   覆盖原 dispatchOnDeath 的所有功能（含座次遍历 + 包含死亡者 + 跳过其他已死亡者）。
 }

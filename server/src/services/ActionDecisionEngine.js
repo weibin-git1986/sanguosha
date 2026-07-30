@@ -483,6 +483,14 @@ export class ActionDecisionEngine {
         } else if (card.needTarget === false || card.type === 'equip') {
             // 无目标卡牌：目标是自己
             candidates = [player];
+            // 架构修复（P0，2026-07-26）：自目标延时锦囊（闪电）补 hasSameDelayTrick 检查
+            //   根因：闪电 needTarget=false，本分支不调用 getValidTargets，绕过了
+            //   DelayTrickSystem.hasSameDelayTrick 检查，导致 AI 反复选闪电叠加失败
+            //   修复：复用 DelayTrickSystem 公共方法，自身判定区已有同名延时锦囊时返回空候选
+            const delaySys = this.engine.trickSystem?.delayTrickSystem;
+            if (delaySys?.isDelayTrick(card.key) && delaySys.hasSameDelayTrick(player, card.key)) {
+                return [];
+            }
         } else if (card.key === 'tiesuo') {
             // 铁索连环：所有其他存活玩家（无距离限制）
             candidates = this.engine.players.filter(p =>

@@ -19,7 +19,7 @@
 //   - 跨系统调用：executeShanResponse（闪响应） / dealDamageAsync（伤害）
 //   - 时点监听器通过 ShaUseSystem.engine 注册（用 lambda 转发，让 `this` 在监听器内是 engine）
 
-import { Utils } from '../utils/Utils.js';
+import { Utils, CARD_FAILURE_TYPES, makeCardFailureResult } from '../utils/Utils.js';
 import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
 import { GAME_PHASES } from './GameEngine.js'; // 第 24 批（2026-06-12）：补 import；line 62 e.GAME_PHASES 误用修复
 
@@ -75,7 +75,9 @@ export class ShaUseSystem {
             // 但 ShaUseSystem 路径的 tengjia 防护已迁移到 beforeShaResolve（更贴合"杀是否有效"语义）
             // AOE 路径的 tengjia 防护由 GameEngine.executeAOE 单独 dispatch beforeTargeted 给 target
             if (beforeTargetCtx.cancelled) {
-                return { success: false, error: beforeTargetCtx.cancelReason || '目标不可被指定' };
+                // 符合规则的失败（Type 2）：暗将亮将后帷幕/空城等技能在 beforeTargeted 时点取消目标
+                // 卡牌已使用，不回退手牌，直接进弃牌堆
+                return makeCardFailureResult(CARD_FAILURE_TYPES.TARGET_CANCELLED, beforeTargetCtx.cancelReason || '目标不可被指定');
             }
 
             await e.triggerTiming('onTargeted', { source: attacker, target, cardKey: 'sha', card: additionalData.card });
@@ -96,12 +98,12 @@ export class ShaUseSystem {
                 return await e.executeSha(attacker, afterTargetCtx.newTarget, { ...additionalData, liuliRedirected: true }, shaCard);
             }
 
-            // P25 批次 3：雌雄双股剑效果（CixiongSkill.onAfterTargeted，attacker 视角 dispatch）
-            // 修复（2026-07-13）：移除硬编码技能名守卫，改为无条件 dispatch。
-            //   原代码 if (hasPlayerSkill(attacker, 'cixiong')) 硬编码技能名，
-            //   违反规则 #1（不硬编码），且阻断未来其他订阅 afterTargeted 的技能。
-            //   dispatchTiming 内部会自动跳过无订阅者，守卫是多余的。
-            await e.skillRegistry.dispatchTiming('afterTargeted', afterTargetCtx, attacker);
+            // 架构统一（2026-07-25）：移除显式 dispatchTiming 调用
+            //   原实现：在第 84 行 triggerTiming('afterTargeted') 之后又显式 dispatchTiming 给 attacker
+            //   问题：与阶段2 重复派发，导致 CixiongSkill.onAfterTargeted 被调用两次
+            //   修复：阶段2 已自动按座次逆时针遍历所有玩家（含 attacker 自己）
+            //   技能类自行判断触发条件：
+            //     - CixiongSkill.onAfterTargeted: self === ctx.source（attacker 视角）+ 卡牌为杀
         }
 
         // 触发时点：杀结算前
@@ -221,12 +223,17 @@ export class ShaUseSystem {
                         }
 
                         // 构造虚拟杀（合牌）
+                        // 修复（2026-07-28）：花色点数继承对齐官方规则，复用 Utils.deriveVirtualCardAttributes
+                        // 原实现：suit='special', rank=0（全部丢失）— 违反官方规则
+                        // 修正：2 张源牌 → 按规则推导（同花色→继承，同点数→继承，同颜色→继承，不同→null）
+                        const qinglongAttrs = Utils.deriveVirtualCardAttributes(continueCards);
                         const virtualSha = {
                             key: 'sha',
                             name: '杀',
                             type: 'basic',
-                            suit: 'special',
-                            rank: 0,
+                            suit: qinglongAttrs.suit,     // 按规则推导
+                            rank: qinglongAttrs.rank,     // 按规则推导
+                            color: qinglongAttrs.color,   // 按规则推导
                             id: 'qinglong_combine_sha_' + Date.now(),
                             isConvertedCard: true,
                             convertedBy,
@@ -341,20 +348,17 @@ export class ShaUseSystem {
      *  - 八卦阵不在此时点处理，统一在 ShanResponseSystem 的 producingShan 时点处理
      */
     async handleTimingBeforeShaResolve(context) {
-        const e = this.engine;
-        const { attacker, target } = context;
+        const { attacker } = context;
         if (!attacker || attacker.isDead) return;
 
-        // P25 批次 1：装备技能（青釭剑/仁王盾/藤甲）由 SkillRegistry dispatch
-        // P37 防错：dispatch 给 attacker 和 target 双方，由各技能类内部按 perspective 过滤
-        //   - 武器类（青釭剑）→ 在 onBeforeShaResolve 中检查 player === ctx.attacker
-        //   - 防具类（仁王盾/藤甲）→ 在 onBeforeShaResolve 中检查 player === ctx.target
-        if (e.skillRegistry) {
-            await e.skillRegistry.dispatchTiming('beforeShaResolve', context, attacker);
-            if (target && !target.isDead && target !== attacker) {
-                await e.skillRegistry.dispatchTiming('beforeShaResolve', context, target);
-            }
-        }
+        // 架构统一（2026-07-25）：移除显式 dispatchTiming 调用，由 triggerTiming 阶段2 统一派发
+        //   原实现：dispatchTiming('beforeShaResolve', ctx, attacker) + dispatchTiming('beforeShaResolve', ctx, target)
+        //   问题：与阶段2 重复派发（阶段2 已遍历所有玩家，含 attacker 和 target）
+        //   修复：阶段2 自动按座次逆时针遍历所有玩家
+        //   技能类自行判断触发条件：
+        //     - QinggangSkill.onBeforeShaResolve: self === ctx.attacker + 装备青釭剑
+        //     - RenwangSkill.onBeforeShaResolve: self === ctx.target + 装备仁王盾
+        //     - TengjiaSkill.onBeforeShaResolve: self === ctx.target + 装备藤甲
 
         // 八卦阵：不在此时点触发。八卦阵是"出闪时"装备效果，应在 producingShan 时点处理（详见 GameEngine.handleTimingProducingShan）
         // 否则会与闪响应流程中的八卦阵判定重复触发。
@@ -374,24 +378,20 @@ export class ShaUseSystem {
      * 监听器：贯石斧/青龙偃月刀/猛进
      */
     async handleTimingAfterShaDodged(context) {
-        const e = this.engine;
-        const { attacker, target, card, damageElement } = context;
+        const { attacker } = context;
         if (!attacker || attacker.isDead) return;
 
-        // P25 批次 3：贯石斧（GuanshiSkill.onAfterShaDodged，attacker 视角 dispatch）
-        if (e.skillRegistry?.hasPlayerSkill(attacker, 'guanshi')) {
-            await e.skillRegistry.dispatchTiming('afterShaDodged', context, attacker);
-            if (context.forceHit) return;
-        }
-
-        // P25 批次 3：青龙偃月刀（QinglongSkill.onAfterShaDodged，attacker 视角 dispatch）
-        if (e.skillRegistry?.hasPlayerSkill(attacker, 'qinglong')) {
-            await e.skillRegistry.dispatchTiming('afterShaDodged', context, attacker);
-        }
-
-        // 猛进（MengjinSkill.onAfterShaDodged）— 统一走 SkillRegistry
-        // dispatchTiming 内部自动跳过无订阅者
-        await e.skillRegistry?.dispatchTiming('afterShaDodged', context, attacker);
+        // 架构统一（2026-07-25）：移除显式 dispatchTiming 调用 + 硬编码技能名守卫
+        //   原实现：hasPlayerSkill(attacker, 'guanshi') + hasPlayerSkill(attacker, 'qinglong') + dispatchTiming
+        //   问题1：硬编码技能名违反规则 #1（不硬编码）
+        //   问题2：与阶段2 重复派发
+        //   修复：阶段2 自动按座次逆时针遍历所有玩家（含 attacker 自己）
+        //   技能类自行判断触发条件：
+        //     - GuanshiSkill.onAfterShaDodged: self === ctx.attacker + 装备贯石斧 + 询问是否强制命中
+        //     - QinglongSkill.onAfterShaDodged: self === ctx.attacker + 装备青龙偃月刀 + 询问是否追加杀
+        //     - MengjinSkill.onAfterShaDodged: self === ctx.attacker + 神吕蒙 + 弃置目标牌
+        //   注：贯石斧的 forceHit 短路逻辑由 GuanshiSkill.onAfterShaDodged 内部设置 ctx.forceHit，
+        //       后续技能类自行检查 ctx.forceHit 跳过（或由调用方在 triggerTiming 后判断）
     }
 
     /**
@@ -402,14 +402,12 @@ export class ShaUseSystem {
      *   - 旧 SkillExecutor.askSkillUse 依赖已删除
      */
     async handleTimingBeforeShaHit(context) {
-        const e = this.engine;
-        const { attacker, target, damage, damageElement } = context;
+        const { attacker } = context;
         if (!attacker || attacker.isDead) return;
 
-        // P25 批次 2：装备技能（寒冰剑）由 SkillRegistry dispatch
-        if (e.skillRegistry) {
-            await e.skillRegistry.dispatchTiming('beforeShaHit', context, attacker);
-        }
+        // 架构统一（2026-07-25）：移除显式 dispatchTiming 调用，由 triggerTiming 阶段2 统一派发
+        //   技能类自行判断触发条件：
+        //     - HanbingSkill.onBeforeShaHit: self === ctx.attacker + 装备寒冰剑 + ctx.skipDamage = true + 弃2张目标牌
     }
 
     /**
@@ -419,13 +417,11 @@ export class ShaUseSystem {
      *   - 麒麟弓：QilinSkill.onAfterShaHit（attacker 视角，弃置目标坐骑）
      */
     async handleTimingAfterShaHit(context) {
-        const e = this.engine;
-        const { attacker, target, damage, element } = context;
+        const { attacker } = context;
         if (!attacker || attacker.isDead) return;
 
-        // P25 批次 2：装备技能（麒麟弓）由 SkillRegistry dispatch
-        if (e.skillRegistry) {
-            await e.skillRegistry.dispatchTiming('afterShaHit', context, attacker);
-        }
+        // 架构统一（2026-07-25）：移除显式 dispatchTiming 调用，由 triggerTiming 阶段2 统一派发
+        //   技能类自行判断触发条件：
+        //     - QilinSkill.onAfterShaHit: self === ctx.attacker + 装备麒麟弓 + 弃置目标坐骑
     }
 }

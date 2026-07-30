@@ -14,9 +14,12 @@
  * 4. 与 SkillRegistry 集成
  * 5. 端到端：通过 SkillRegistry.dispatchTiming 触发完整流程
  *
- * #10 统一 dispatchTiming 签名（2026-06-27）：
- * - _isOwnedBy 检查已删除（dispatchTiming 路由层负责）
- * - sourcePlayer 没铁骑的场景由 dispatchTiming 自动跳过
+ * #10 统一 dispatchTiming 签名（2026-06-27）+ 2026-07-25 架构修复：
+ * - isOwnedBy 检查已下沉到技能类内部（BaseSkill.isOwnedBy 公共辅助函数）
+ *   原因：triggerTiming 阶段2 按座次遍历所有玩家，每个玩家的实例都会被调用，
+ *         必须在 onXxx 开头过滤"非拥有者触发"的场景，避免场上其他玩家的实例被误触发
+ * - 测试用例必须通过 attachToPlayer + getPlayerSkill 获取已 attach 的实例，
+ *   确保实例的 _owner 被正确赋值，isOwnedBy 检查才能通过
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -98,7 +101,13 @@ describe('TiejiSkill - onCanRespondShan', () => {
         target = makePlayer('p2', { name: '关羽' });
         e = makeEngine({ players: [sourcePlayer, target] });
         e.skillRegistry.attachToPlayer(sourcePlayer, ['tieji']);
-        skill = new TiejiSkill(TIEJI_META, e);
+        // 修复（2026-07-25）：通过 getPlayerSkill 获取已 attach 的实例
+        //   根因：原 `new TiejiSkill(TIEJI_META, e)` 直接 new 的实例未经过 onAttach，
+        //         _owner 为 undefined，导致源码第 95 行 isOwnedBy(sourcePlayer) 检查恒为 false，
+        //         所有期望 askSkillUse 被调用的用例都会失败
+        //   修复：复用 attachToPlayer + getPlayerSkill 公共流程，确保 _owner = sourcePlayer
+        //   责权：BaseSkill.isOwnedBy 检查依赖 _owner，必须通过 attachToPlayer 才能正确赋值
+        skill = e.skillRegistry.getPlayerSkill(sourcePlayer, 'tieji');
         context = {
             player: target,
             sourcePlayer: sourcePlayer,
@@ -119,17 +128,15 @@ describe('TiejiSkill - onCanRespondShan', () => {
         expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
-    it('sourcePlayer 没有铁骑 → 不触发（dispatchTiming 路由层已处理）', async () => {
-        // #10 统一 dispatchTiming：sourcePlayer 没挂铁骑 → dispatchTiming 不会路由到 TiejiSkill
-        // 本用例验证：若手动调用了别人的 TiejiSkill 实例（不应发生），不会误触发
-        // 构造一个不挂铁骑的玩家作为 sourcePlayer
+    it('sourcePlayer 没有铁骑 → 不触发（isOwnedBy 检查拦截非拥有者）', async () => {
+        // 2026-07-25 架构修复后：isOwnedBy 检查已下沉到技能类内部
+        // 本用例验证：若手动调用了绑定到 sourcePlayer(p1) 的铁骑实例，但 ctx.sourcePlayer 改为别人(sp2)，
+        //   isOwnedBy(sp2) 返回 false，源码会提前 return，不会调用 askSkillUse
+        // 这是预期行为：避免场上其他玩家的铁骑实例被错误触发（triggerTiming 阶段2 遍历所有玩家）
         const sp2 = makePlayer('p3', { name: '关羽', skills: ['武圣'] });
         context.sourcePlayer = sp2;
-        // 注意：实际场景下 dispatchTiming 不会调用 TiejiSkill.onCanRespondShan
-        // 这里手动调用并期望 askSkillUse 仍会执行（因为 _isOwnedBy 检查已下沉到 dispatchTiming 层）
-        // 这是预期行为：技能类内部不再做拥有者检查，由 dispatchTiming 路由层负责
         await skill.onCanRespondShan(context, target);
-        expect(e.askSkillUse).toHaveBeenCalled();  // 改为toHaveBeenCalled
+        expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('玩家取消 → 不发动', async () => {

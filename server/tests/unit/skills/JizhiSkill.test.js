@@ -98,34 +98,38 @@ describe('JizhiSkill - 构造与元数据', () => {
 
 // ==================== 2. onUseTrick 时点逻辑（核心）====================
 describe('JizhiSkill - onUseTrick 触发逻辑', () => {
-    let e, player;
+    let e, player, skill;
     beforeEach(() => {
         player = makePlayer('p1', { name: '黄月英' });
         e = makeEngine({ players: [player] });
+        // 修复（2026-07-25）：通过 attachToPlayer + getPlayerSkill 获取已 attach 的实例
+        //   确保 _owner = player，isOwnedBy(ctx.player) 检查才能通过
+        e.skillRegistry.attachToPlayer(player, ['jizhi']);
+        skill = e.skillRegistry.getPlayerSkill(player, 'jizhi');
     });
 
     it('**P1 bug 修复**：使用延时锦囊（lebusishu）→ 不触发', async () => {
         const card = makeCard({ key: 'lebusishu', name: '乐不思蜀', trickType: 'delay' });
-        await new JizhiSkill(JIZHI_META, e).onUseTrick({ card, cardKey: 'lebusishu' }, player);
+        await skill.onUseTrick({ player, card, cardKey: 'lebusishu' }, player);
         expect(e.askSkillUse).not.toHaveBeenCalled();
         expect(e.drawCardsAsync).not.toHaveBeenCalled();
     });
 
     it('**P1 bug 修复**：使用延时锦囊（bingliang）→ 不触发', async () => {
         const card = makeCard({ key: 'bingliang', name: '兵粮寸断', trickType: 'delay' });
-        await new JizhiSkill(JIZHI_META, e).onUseTrick({ card, cardKey: 'bingliang' }, player);
+        await skill.onUseTrick({ player, card, cardKey: 'bingliang' }, player);
         expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('**P1 bug 修复**：使用延时锦囊（shandian）→ 不触发', async () => {
         const card = makeCard({ key: 'shandian', name: '闪电', trickType: 'delay' });
-        await new JizhiSkill(JIZHI_META, e).onUseTrick({ card, cardKey: 'shandian' }, player);
+        await skill.onUseTrick({ player, card, cardKey: 'shandian' }, player);
         expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('使用普通锦囊（wuzhong 无中生有）→ 询问 + 摸 1 张', async () => {
         const card = makeCard({ key: 'wuzhong', name: '无中生有', trickType: 'normal' });
-        await new JizhiSkill(JIZHI_META, e).onUseTrick({ card, cardKey: 'wuzhong' }, player);
+        await skill.onUseTrick({ player, card, cardKey: 'wuzhong' }, player);
         expect(e.askSkillUse).toHaveBeenCalledWith(player, expect.objectContaining({
             responseType: 'jizhi',
             skillName: '集智'
@@ -135,27 +139,27 @@ describe('JizhiSkill - onUseTrick 触发逻辑', () => {
 
     it('使用普通锦囊（juedou 决斗）→ 触发', async () => {
         const card = makeCard({ key: 'juedou', name: '决斗', trickType: 'normal' });
-        await new JizhiSkill(JIZHI_META, e).onUseTrick({ card, cardKey: 'juedou' }, player);
+        await skill.onUseTrick({ player, card, cardKey: 'juedou' }, player);
         expect(e.askSkillUse).toHaveBeenCalled();
     });
 
     it('玩家不发动 → 不摸牌', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(false);
         const card = makeCard({ key: 'wuzhong', trickType: 'normal' });
-        await new JizhiSkill(JIZHI_META, e).onUseTrick({ card, cardKey: 'wuzhong' }, player);
+        await skill.onUseTrick({ player, card, cardKey: 'wuzhong' }, player);
         expect(e.drawCardsAsync).not.toHaveBeenCalled();
     });
 
     it('玩家已死亡 → 不触发', async () => {
         player.isDead = true;
         const card = makeCard({ key: 'wuzhong', trickType: 'normal' });
-        await new JizhiSkill(JIZHI_META, e).onUseTrick({ card, cardKey: 'wuzhong' }, player);
+        await skill.onUseTrick({ player, card, cardKey: 'wuzhong' }, player);
         expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('发动后应亮将 + emit skill_activated', async () => {
         const card = makeCard({ key: 'wuzhong', trickType: 'normal' });
-        await new JizhiSkill(JIZHI_META, e).onUseTrick({ card, cardKey: 'wuzhong' }, player);
+        await skill.onUseTrick({ player, card, cardKey: 'wuzhong' }, player);
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '集智');
         expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({
             playerId: player.id, skillId: 'jizhi'

@@ -24,10 +24,10 @@ import { HeroStateSystem } from './HeroStateSystem.js';
 // 第 35 批 P34+P35 合并（2026-06-15）：死亡系统（濒死救援 + 死亡清理合并为单一类）
 import { DeathSystem } from './DeathSystem.js';
 import { SkillRegistry } from '../skills/SkillRegistry.js';
-import { SHA_KEYS, isShaCard, DISTANCE_LIMITED_CARDS } from '../skills/BaseSkill.js';
+import { SHA_KEYS, isShaCard, DISTANCE_LIMITED_CARDS, isTrickCard } from '../skills/BaseSkill.js';
 import { CARD_TABLE } from '../../../shared/card_values.js';
 import { SKILL_REGISTRY_BOOTSTRAP } from '../skills/bootstrap.js';
-import { Utils } from '../utils/Utils.js';
+import { Utils, CARD_FAILURE_TYPES } from '../utils/Utils.js';
 import { TIMEOUT_CONFIG } from '../config/timeout_config.js';
 import { secureShuffle, secureShuffledCopy } from '../utils/SecureRandom.js';
 
@@ -913,14 +913,15 @@ export class GameEngine extends EventEmitter {
         //   horsePlus（+1 马）：to = 装备者时，距离 +1（HorsePlusSkill.onModifyDistance 处理）
         //   horseMinus（-1 马）：from = 装备者时，距离 -1（HorseMinusSkill.onModifyDistance 处理）
         //   旧内联代码已删除
-        // 调用方同时 dispatch from 和 to，让两个方向的坐骑技能都能被检查
+        // 架构统一（2026-07-25）：移除显式 dispatchTiming 调用，由 triggerTimingSync 阶段2 统一派发
+        //   原实现：triggerTimingSync('modifyDistance') + dispatchTiming('modifyDistance', from) + dispatchTiming('modifyDistance', to)
+        //   问题：与阶段2 重复派发（阶段2 已遍历所有玩家，含 from 和 to）
+        //         会导致 -1马/+1马 被计算两次（distance 多 -1 / 多 +1）
+        //   修复：阶段2 自动按座次逆时针遍历所有玩家
+        //         HorsePlusSkill.onModifyDistance 内部判断 ctx.to === self（仅 to 装备者触发）
+        //         HorseMinusSkill.onModifyDistance 内部判断 ctx.from === self（仅 from 装备者触发）
         const distContext = { from, to, distance };
         this.triggerTimingSync('modifyDistance', distContext);
-        // dispatchTiming 需要传入具体的 player 参数，让 SkillRegistry 找到该玩家的技能实例
-        // horsePlus 仅在 to 上触发（ctx.to === player），horseMinus 仅在 from 上触发（ctx.from === player）
-        // 不会造成 double counting
-        this.skillRegistry?.dispatchTiming('modifyDistance', distContext, from);
-        this.skillRegistry?.dispatchTiming('modifyDistance', distContext, to);
         distance = distContext.distance;
 
         return Math.max(1, distance);
@@ -978,50 +979,52 @@ export class GameEngine extends EventEmitter {
         return this.turnManager.recordSkillUsed(playerId, skillId);
     }
 
-    async triggerTiming(timing, context = {}) {
+    async triggerTiming(timing, context = {}, options = {}) {
         // 第 25 批守卫（2026-07-09）：游戏结束后不再触发任何时点
         // 设计：统一在时点入口拦截，避免技能类各自检查 gameState 漏检
         if (this.gameState === 'ended') return;
         this.emit('timing', { timing, ...context });
 
+        // ===== 阶段 1：系统级 timingHandlers（公共逻辑/占位/特殊拦截）=====
+        // 这层不再负责多玩家遍历，只做系统级公共处理（如桃救援完杀拦截、聚合接口等）
         const handlers = this.timingHandlers[timing];
-        if (!handlers || handlers.length === 0) return;
-        
-        // 根据上下文进行座次排序（仅针对有 playerId 的 handlers）
-        const sortedHandlers = [...handlers];
-        if (context && context.source) {
-            const currentPlayerIndex = this.currentPlayerIndex;
-            
-            sortedHandlers.sort((a, b) => {
-                // 优先执行有 playerId 的 handlers
-                if (a.playerId && !b.playerId) return -1;
-                if (!a.playerId && b.playerId) return 1;
-                
-                // 如果都有 playerId，按逆时针顺序排序
-                if (a.playerId && b.playerId) {
-                    const playerA = this.players.find(p => p.id === a.playerId);
-                    const playerB = this.players.find(p => p.id === b.playerId);
-                    
-                    if (!playerA || !playerB) return 0;
-                    
-                    const indexA = this.players.indexOf(playerA);
-                    const indexB = this.players.indexOf(playerB);
-                    
-                    // 计算到当前回合角色的逆时针距离
-                    const distA = (currentPlayerIndex - indexA + this.players.length) % this.players.length;
-                    const distB = (currentPlayerIndex - indexB + this.players.length) % this.players.length;
-                    
-                    return distA - distB;
-                }
-                
-                return 0;
-            });
+        if (handlers && handlers.length > 0) {
+            for (const handlerInfo of [...handlers]) {
+                const handler = typeof handlerInfo === 'function' ? handlerInfo : handlerInfo.handler;
+                await handler.call(this, context);
+                if (context && context.cancelled) return;
+            }
         }
-        
-        for (const handlerInfo of sortedHandlers) {
-            const handler = typeof handlerInfo === 'function' ? handlerInfo : handlerInfo.handler;
-            await handler.call(this, context);
-            if (context && context.cancelled) break;
+
+        // ===== 阶段 2：按座次逆时针遍历玩家，调 dispatchTiming（统一多玩家分发）=====
+        // 官方规则对齐（2026-07-25 架构修复）：
+        //   当一名角色死亡/受到伤害/进入濒死等时机，若有多名角色的技能在同一时机触发，
+        //   从当前正进行回合的角色开始，按逆时针方向（座位次序）依次决定是否发动/触发技能。
+        //   本架构一次实现：所有 triggerTiming 调用自动按座次遍历，未来注册新技能无需改架构。
+        //   技能类内部自行判断是否触发（避免系统层硬编码技能名/条件）。
+        //
+        // options 参数：
+        //   - includeDead: 是否包含已死亡玩家（onDeath 时为 true，包含当前死亡者）
+        //   - skipPredicate: 额外跳过判断 (player) => boolean
+        //   - startPlayer: 起始玩家（默认当前回合角色）
+        //   - skipPlayerDispatch: 是否跳过玩家遍历（纯系统级时点用，如 onActivateSkill）
+        if (options.skipPlayerDispatch) return;
+        if (context && context.cancelled) return;
+        if (!this.skillRegistry?.dispatchTiming) return;
+
+        const includeDead = options.includeDead === true;
+        const skipPredicate = options.skipPredicate;
+        const startPlayer = options.startPlayer || this.getCurrentPlayer();
+        const startIndex = startPlayer ? this.players.indexOf(startPlayer) : 0;
+        const playersCount = this.players.length;
+
+        for (let i = 0; i < playersCount; i++) {
+            const idx = (startIndex + i) % playersCount;
+            const p = this.players[idx];
+            if (!includeDead && p.isDead) continue;
+            if (typeof skipPredicate === 'function' && skipPredicate(p)) continue;
+            await this.skillRegistry.dispatchTiming(timing, context, p);
+            if (context && context.cancelled) return;
         }
     }
 
@@ -1286,6 +1289,14 @@ export class GameEngine extends EventEmitter {
                         // 钩子异常保守放行（不因技能查询异常误拦合法卡牌）
                     }
                 }
+                // 架构修复（P0，2026-07-26）：自目标延时锦囊（闪电）补 hasSameDelayTrick 检查
+                //   根因：闪电 needTarget=false，canUseCard 自目标分支只查 canBeTargetedByCard，
+                //   漏查 hasSameDelayTrick，导致 AI/玩家在判定区已有闪电时仍能通过 canUseCard 校验
+                //   修复：复用 DelayTrickSystem 公共方法，与 getValidTargets 路径对齐
+                const delaySys = this.trickSystem?.delayTrickSystem;
+                if (delaySys?.isDelayTrick(effectiveKey) && delaySys.hasSameDelayTrick(player, effectiveKey)) {
+                    return { ok: false, reason: '自身判定区已有相同延时锦囊，无法叠加' };
+                }
             }
         }
 
@@ -1474,9 +1485,14 @@ export class GameEngine extends EventEmitter {
         // P1 完成版（2026-06-13）：方天画戟改为 dispatchTiming
         // FangtianSkill.onSelectTargets_Filter 处理 handCards.length === 1 判定
         // 旧内联代码已删除（GameEngine.js:1354-1362）
-        // 该时点是项目 P3 3.3 之前沿用的 modifier 列表模式，dispatch 接收 { player, handCards, modifiers }
+        // 架构统一（2026-07-25）：改为 triggerTimingSync 入口，由阶段2 统一派发
+        //   原实现：直接 dispatchTiming('selectTargets_filter', filterCtx, player)
+        //   问题：绕过 triggerTiming 入口，违反统一入口原则
+        //   修复：改用 triggerTimingSync（FangtianSkill.onSelectTargets_Filter 是 sync 方法），
+        //         阶段2 自动按座次逆时针遍历所有玩家（含 player 自己）
+        //         FangtianSkill.onSelectTargets_Filter 内部判断 self === ctx.player + handCards.length === 1
         const filterCtx = { player, handCards: player.handCards, modifiers };
-        this.skillRegistry?.dispatchTiming('selectTargets_filter', filterCtx, player);
+        this.triggerTimingSync('selectTargets_filter', filterCtx);
 
         return modifiers;
     }
@@ -1669,6 +1685,36 @@ export class GameEngine extends EventEmitter {
 
         const targets = (targetIds || []).map(tid => this.getPlayer(tid)).filter(p => p);
 
+        // 架构修复（P0，2026-07-26）：目标存活前置校验
+        //   根因：activateSkill 入口和 useCard 入口解析 targetIds 时仅过滤 null，未过滤 isDead，
+        //   导致客户端/AI 传入死亡 targetId 时，源牌被 useCardFromHand 消耗后才被
+        //   ShaUseSystem.execute 等子系统拦截，造成回滚副作用（卡牌属性污染、时点不可逆）
+        //   修复：在源牌消耗前统一拦截，覆盖所有走 useCard 的卡牌（含转化技/未来新增）
+        //   桃/急救的濒死救援场景（isDying=true）目标 hp 可能为 0 但 isDead=false，不受影响
+        if (targets.length > 0 && targets.some(t => t.isDead)) {
+            return { success: false, error: '目标已死亡' };
+        }
+
+        // 架构修复（H4，2026-07-27 + H1，2026-07-29）：自身使用类卡牌（usageType==='self'）目标校验
+        //   H4 根因：桃、酒等自身使用卡牌的 useCard 入口缺少目标校验，
+        //         AI 决策或客户端传入他人 targetId 时，会错误地对他人使用桃/酒。
+        //         官方规则：桃只能对自己使用（出牌阶段），酒只能对自己使用。
+        //   H1 根因（2026-07-29）：转化技（奇袭/连环/国色/武圣）源牌可能是 酒/桃/无中生有
+        //         （usageType='self'），但转化后目标卡牌 usageType 是 'target'/'delay'。
+        //         原校验用 card.usageType（源牌）会错误拒绝转化技（40 场测试 17 次误拒）。
+        //   修复：用 effectiveKey 查询 CARD_TEMPLATES 获取转化后卡牌的 usageType。
+        //         复用 CARD_TEMPLATES（Deck.js）数据驱动，不硬编码卡牌 key。
+        //         与 canUseCard 第 1228-1229 行的 effectiveKey 模式对齐（统一入口统一模式）。
+        //         濒死场景（isDying=true）允许对他人使用桃/急救（官方规则：濒死时桃可救任何角色）。
+        const isDying = additionalData.isDying === true;
+        const effectiveUsageType = (useAs && CARD_TEMPLATES[useAs]?.usageType) || card.usageType;
+        if (effectiveUsageType === 'self' && targets.length > 0 && !isDying) {
+            const invalidTarget = targets.find(t => t.id !== playerId);
+            if (invalidTarget) {
+                return { success: false, error: `${card.name || card.key}只能对自己使用` };
+            }
+        }
+
         // Bug #7 修复（2026-07-15）：AOE 卡牌使用时填充受影响目标到 targetIds
         // 原问题：AOE 卡牌 needTarget=false，调用方不传 targetIds，导致 card_use 事件 targets 字段为空
         //   （99.3% AOE 记录的 targetRoles 缺失）
@@ -1715,6 +1761,11 @@ export class GameEngine extends EventEmitter {
         // ZhuqueSkill.onUseShaConvert 处理 card.key === 'sha' 路径，AI/人类分支由技能类自行处理
         // 旧内联代码已删除（GameEngine.js:1534-1556）
         // 设计：通过共享 ctx 对象让技能类修改 useAs/convertedBy/zhuqueConverted
+        // 架构统一（2026-07-25）：改为 triggerTiming 入口，由阶段2 统一派发
+        //   原实现：直接 dispatchTiming('useShaConvert', zhuqueCtx, player)
+        //   问题：绕过 triggerTiming 入口，违反统一入口原则
+        //   修复：改用 triggerTiming，阶段2 自动按座次逆时针遍历所有玩家（含 player 自己）
+        //         ZhuqueSkill.onUseShaConvert 内部判断 self === ctx.player + 装备朱雀羽扇
         if (!useAs && card.key === 'sha') {
             const zhuqueCtx = {
                 player,
@@ -1723,7 +1774,7 @@ export class GameEngine extends EventEmitter {
                 convertedBy,
                 zhuqueConverted: false
             };
-            await this.skillRegistry?.dispatchTiming('useShaConvert', zhuqueCtx, player);
+            await this.triggerTiming('useShaConvert', zhuqueCtx);
             // 技能类若决定转化，则同步到局部变量
             if (zhuqueCtx.zhuqueConverted) {
                 useAs = zhuqueCtx.useAs;
@@ -1735,6 +1786,16 @@ export class GameEngine extends EventEmitter {
                 if (zhuqueCtx.element) additionalData.element = zhuqueCtx.element;
             }
         }
+
+        // 修复（2026-07-29，转化牌永久改变属性 bug）：
+        //   官方规则：转化效果仅限一次使用，卡牌进弃牌堆后应恢复原属性。
+        //   原问题：原地修改 card.key/name/element 导致卡牌永久变成转化后的属性，
+        //          进弃牌堆被回收重抽后成"损坏卡"（如永久变成火杀的普通杀）；
+        //          奸雄获得"造成伤害的牌"也会拿到错误的卡牌。
+        //   修复：复用 Utils.createConvertedCard 公共辅助函数创建新对象 effectiveCard，
+        //         原 card 保持原属性进弃牌堆；下游使用 effectiveCard（含转化后属性 + convertedCards 原始快照）。
+        //   影响范围：所有单卡转化技（武圣/龙胆/奇袭/国色/连环/朱雀羽扇）
+        let effectiveCard = card;  // 非转化场景默认指向原 card
 
         if (useAs && useAs !== cardKey) {
             cardKey = useAs;
@@ -1752,13 +1813,10 @@ export class GameEngine extends EventEmitter {
                 'tao': '桃'
             };
             effectiveCardName = targetCardNames[useAs] || useAs;
-            card.isConvertedCard = true;
-            card.convertedBy = convertedBy;
-            card.convertedCards = [{ id: card.id, key: card.key, name: card.name, suit: card.suit, rank: card.rank }];
-            // 第 27 批修复（2026-07-09）：记录转化后牌名供下游响应系统使用
-            // 原问题：ShanResponseSystem/ShaResponseSystem 日志中使用 card.name 显示原始牌名（如"闪"），
-            //   而非转化后牌名（如"杀"），导致"响应【闪】"而非"响应【杀】"
-            card.effectiveName = effectiveCardName;
+
+            const targetTemplate = CARD_TEMPLATES[useAs];
+            effectiveCard = Utils.createConvertedCard(card, useAs, convertedBy, targetTemplate);
+
             // 修复（2026-07-09）：转化技日志补充目标信息，替代被跳过的"使用了"日志
             const convertedTargetNames = this._formatTargetsWithDistance(player, targets);
             this.log(`${this.getPlayerLogName(player)} 发动【${skillName}】，将${Utils.formatCard(card)}当【${effectiveCardName}】使用${convertedTargetNames ? '，目标：' + convertedTargetNames : ''}`, 'skill', {
@@ -1776,23 +1834,9 @@ export class GameEngine extends EventEmitter {
                 useAs: useAs,
                 targets: targets.map(t => t.id)
             });
-
-            // 修复（2026-07-25 Bug 3）：龙胆/武圣等转化技转换后 card.key/card.name 未更新
-            //   原问题：仅更新局部变量 cardKey，card.key/name 保持原值（如龙胆闪→杀时 card.key 仍为 'shan'），
-            //   导致下游 DamageSystem.dealDamageAsync 日志/emit 元数据 cardKey/cardName 显示原始牌名
-            //   （如"受到来自XX的1点伤害（来自闪）"而非"（来自杀）"）
-            //   根因分析：
-            //     (a) 非架构造成——转化分支已正确传递 cardKey 局部变量给 executeCardEffect
-            //     (b) 非辅助函数造成——Utils.formatCardSimple 通用读取 card.name 是合理设计
-            //     (c) 影响范围：仅转化技场景（龙胆/武圣/朱雀羽扇）的下游伤害日志/emit 元数据
-            //   修复：在 convertedCards（line 1749 已记录原始 key/name）+ 转化日志 + skill_activated emit
-            //         （originalCardKey 已读取原值）之后，同步更新 card.key/name 为转换后的值
-            //         原始信息已保存在 card.convertedCards 中，下游可通过 isConvertedCard + convertedCards 追溯
-            card.key = useAs;
-            card.name = effectiveCardName;
         }
 
-        const beforeUseCardCtx = { player, card, targets, useAs, convertedBy, cardKey };
+        const beforeUseCardCtx = { player, card: effectiveCard, targets, useAs, convertedBy, cardKey };
         await this.triggerTiming('beforeUseCard', beforeUseCardCtx);
         if (beforeUseCardCtx.cancelled) {
             return { success: false, error: beforeUseCardCtx.cancelReason || '无法使用此牌' };
@@ -1852,7 +1896,7 @@ export class GameEngine extends EventEmitter {
         } else if (fromEquip) {
             await this.discardEquip(player, card, 'use');
         }
-        player.lastUsedCard = card;
+        player.lastUsedCard = effectiveCard;
         player.cardsUsedThisTurn = (player.cardsUsedThisTurn || 0) + 1;
 
         const targetNames = this._formatTargetsWithDistance(player, targets);
@@ -1875,7 +1919,7 @@ export class GameEngine extends EventEmitter {
         this.emit('card_played', {
             playerId,
             cardId,
-            card: card.toJSON ? card.toJSON() : card,
+            card: effectiveCard.toJSON ? effectiveCard.toJSON() : effectiveCard,
             targets: targetIds,
             useAs: useAs,
             convertedBy: convertedBy,
@@ -1885,16 +1929,21 @@ export class GameEngine extends EventEmitter {
         });
 
         // Check for wuxie before executing trick effect
-        const isTrickCard = card.type === 'trick' || ['guohe', 'shunshou', 'juedou', 'wuzhong', 'huogong', 'jiedao', 'nanman', 'wanjian', 'lebusishu', 'bingliang', 'shandian', 'tiesuo', 'taoyuan', 'wuxie'].includes(cardKey);
+        // 修复（2026-07-28）：复用 shared 层 isTrickCard 公共函数，删除本地硬编码清单
+        //   根因：原硬编码 13 种锦囊 key 清单与 shared/card_keys.js 的 TRICK_KEYS 重复定义，
+        //   违反"不硬编码"+"不重复造轮子"规则，shared 层新增锦囊时不会自动同步
+        //   修复：从 BaseSkill 导入 isTrickCard（已加载 shared 层），一处定义惠及所有调用方
         // Bug #7 修复（2026-07-15）：移除冗余的卡牌 key 硬编码，统一使用 card.usageType 数据驱动判断
         // nanman/wanjian 的 CARD_TEMPLATES 已设置 usageType:'aoe'，硬编码清单冗余且违反"不硬编码"规则
         const isAOE = card.usageType === 'aoe';
         const isMultiTarget = cardKey === 'tiesuo';
-        const needWuxie = isTrickCard && cardKey !== 'wuxie' && !isAOE && !isDelay && !isMultiTarget;
+        // 调用 shared 层 isTrickCard 公共函数（替代原硬编码清单）
+        const isTrickCardFlag = isTrickCard(card, cardKey);
+        const needWuxie = isTrickCardFlag && cardKey !== 'wuxie' && !isAOE && !isDelay && !isMultiTarget;
         const targetPlayer = targets.length > 0 ? targets[0] : null;
         let isCancelled = false;
 
-        if (isTrickCard) {
+        if (isTrickCardFlag) {
             await this.triggerTiming('onUseTrick', { player, card, cardKey });
         }
 
@@ -1925,7 +1974,7 @@ export class GameEngine extends EventEmitter {
             this.emit('card_use', {
                 playerId,
                 cardId,
-                card: card.toJSON ? card.toJSON() : card,
+                card: effectiveCard.toJSON ? effectiveCard.toJSON() : effectiveCard,
                 targets: targetIds,
                 result: { cancelled: true },
                 gameState: this.getGameState(),
@@ -1947,7 +1996,7 @@ export class GameEngine extends EventEmitter {
             }
         }
 
-        const result = await this.executeCardEffect(cardKey, player, targets, additionalData, card);
+        const result = await this.executeCardEffect(cardKey, player, targets, additionalData, effectiveCard);
 
         if (result && result.error) {
             // 第 24 批修复（2026-07-09）：卡牌效果执行失败时输出说明性日志
@@ -1955,14 +2004,33 @@ export class GameEngine extends EventEmitter {
             //   若延时锦囊同名检查失败等场景返回 error，日志中只看到"使用了闪电"
             //   却看不到失败原因，造成"闪电叠加"等误判
             // 修复：补充一条失败日志，明确说明使用被拒绝（通用，不硬编码特定卡牌）
-            this.log(`${this.getPlayerLogName(player)} 使用${Utils.formatCard(card)}失败：${result.error}`, 'card', {
+            this.log(`${this.getPlayerLogName(player)} 使用${Utils.formatCard(effectiveCard)}失败：${result.error}`, 'card', {
                 playerId,
                 cardKey,
                 cardId: card.id,
                 error: result.error
             });
-            // 虚拟牌不入弃牌堆、不入手牌，跳过回滚
-            if (!isVirtualCardUse) {
+
+            // 卡牌使用失败类型区分（2026-07-26 用户需求）：
+            //   - TARGET_CANCELLED（符合规则失败）：暗将亮将后帷幕/空城/谦逊等技能在 beforeTargeted
+            //     时点取消目标。卡牌已使用，不回退，直接进弃牌堆。
+            //   - INVALID_RULE 或未设置 failureType（不符合规则失败）：游戏逻辑完善时不应发生，
+            //     发生则回退卡牌到手牌。当前处于找 bug 阶段，通过这种回退暴露问题。
+            //   注：虚拟牌（转化技）本就未入弃牌堆，无需回退处理
+            const isTargetCancelled = result.failureType === CARD_FAILURE_TYPES.TARGET_CANCELLED;
+            if (isTargetCancelled) {
+                // 符合规则的失败：卡牌进弃牌堆，不回退
+                // 延时锦囊场景修复（2026-07-26）：useCardFromHand 时 destination=null（未进弃牌堆），
+                //   TARGET_CANCELLED 失败时卡牌会丢失（既不在手牌也不在弃牌堆）。
+                //   修复：手动将延时锦囊牌加入弃牌堆，与其他卡牌类型行为统一。
+                //   非延时卡牌（杀/立刻锦囊/AOE/装备源牌）已在 useCardFromHand/discardEquip 时进弃牌堆，无需处理。
+                if (isDelay && !isVirtualCardUse && !fromEquip && this.deck && typeof this.deck.discard === 'function') {
+                    this.deck.discard(card);
+                }
+            } else if (!isVirtualCardUse) {
+                // 不符合规则的失败：回退卡牌到手牌
+                // 延时锦囊场景：卡牌未进弃牌堆（destination=null），findIndex 找不到，直接 push 回手牌
+                // 其他场景：从弃牌堆移除并 push 回手牌
                 const discardIndex = this.deck.discardPile.findIndex(c => c.id === cardId);
                 if (discardIndex !== -1) {
                     this.deck.discardPile.splice(discardIndex, 1);
@@ -1972,7 +2040,7 @@ export class GameEngine extends EventEmitter {
             this.emit('card_use', {
                 playerId,
                 cardId,
-                card: card.toJSON ? card.toJSON() : card,
+                card: effectiveCard.toJSON ? effectiveCard.toJSON() : effectiveCard,
                 targets: targetIds,
                 result,
                 gameState: this.getGameState(),
@@ -1983,17 +2051,17 @@ export class GameEngine extends EventEmitter {
             return { success: false, error: result.error, result };
         }
 
-        if (isTrickCard && !(result && result.cancelled)) {
-            await this.triggerTiming('afterTrickUsed', { player, card, cardKey });
+        if (isTrickCardFlag && !(result && result.cancelled)) {
+            await this.triggerTiming('afterTrickUsed', { player, card: effectiveCard, cardKey });
         }
 
         const finalResult = { success: true, result };
-        await this.triggerTiming('afterUseCard', { player, card, targets, useAs, result: finalResult });
+        await this.triggerTiming('afterUseCard', { player, card: effectiveCard, targets, useAs, result: finalResult });
 
         this.emit('card_use', {
             playerId,
             cardId,
-            card: card.toJSON ? card.toJSON() : card,
+            card: effectiveCard.toJSON ? effectiveCard.toJSON() : effectiveCard,
             targets: targetIds,
             result,
             gameState: this.getGameState(),
@@ -2599,16 +2667,26 @@ export class GameEngine extends EventEmitter {
     }
 
     async checkAndPromptRevealHero(player, timing) {
-        if (!player.isDualHeroMode || player.dualHeroSubMode !== 'an') return;
-        if (player.isDead) return;
+        if (!player.isDualHeroMode || player.dualHeroSubMode !== 'an') return false;
+        if (player.isDead) return false;
+
+        // 修复（2026-07-29，Bug 4 濒死双亮将过度恢复体力）：
+        //   用户确认：当脱离濒死状态之后，不应再进行第二个武将的濒死亮将
+        //   根因：rescueDyingAsync 在 dying_start/dying_end 两时点各调一次本方法，
+        //         每次 revealHero 若 maxHp 增加则 hp 随之增加可脱离濒死；
+        //         跨多次濒死事件时玩家可亮出两个武将各回血一次（过度恢复）
+        //   修复：_dyingRevealUsed 标记在 rescueDyingAsync 结束时设置（若亮将发生过且玩家存活），
+        //         后续濒死事件跳过濒死亮将，避免第二次免费回血
+        //   影响范围：仅暗双将模式的濒死亮将路径（dying_start/dying_end）
+        if (player._dyingRevealUsed) return false;
 
         const hiddenHeroes = player.heroes.filter(h => h.status === 'hidden');
-        if (hiddenHeroes.length === 0) return;
+        if (hiddenHeroes.length === 0) return false;
 
         if (player.isAI) {
             const heroToReveal = hiddenHeroes[0];
-            await this.revealHeroForPlayer(player, heroToReveal.slot, timing);
-            return;
+            const result = await this.revealHeroForPlayer(player, heroToReveal.slot, timing);
+            return result;
         }
 
         this.emit('reveal_hero_prompt', {
@@ -2622,9 +2700,11 @@ export class GameEngine extends EventEmitter {
         if (resp.response === 'reveal_hero' && resp.heroSlot) {
             const heroInfo = player.heroes.find(h => h.slot === resp.heroSlot && h.status === 'hidden');
             if (heroInfo) {
-                await this.revealHeroForPlayer(player, heroInfo.slot, timing);
+                const result = await this.revealHeroForPlayer(player, heroInfo.slot, timing);
+                return result;
             }
         }
+        return false;
     }
 
     async revealHeroForPlayer(player, slot, reason) {
@@ -2895,7 +2975,12 @@ export class GameEngine extends EventEmitter {
                     player, skill.id, context, this.getGameState?.() || {}
                 );
                 if (result?.activate === true) {
-                    await this.checkAndRevealHiddenSkill(player, skill);
+                    // 修复（2026-07-27 C3）：checkAndRevealHiddenSkill 期望 skill 数据对象（含 hidden/slot 字段），
+                    // 而此处 skill 是 BaseSkill 子类实例（无这些字段），导致 !skill.hidden 直接 return，
+                    // 亮将未触发（影响无双/马术等锁定技在使用杀/决斗时的主动亮将）。
+                    // 通过 player.findSkillByNameOrId 获取 skill 数据对象传入。
+                    const skillData = player.findSkillByNameOrId(skill.id);
+                    await this.checkAndRevealHiddenSkill(player, skillData);
                 }
                 continue;
             }
@@ -4129,9 +4214,13 @@ export class GameEngine extends EventEmitter {
             additionalData,
             source: this._lastDamageSource
         };
-        // P47 修复：亮将提前到 activateSkill 入口（技能类执行前）
-        // 新流程下客户端先收集参数再广播，亮将应在服务端收到广播时立即执行，而非技能类内部
-        this.checkAndRevealForSkill(player, skillId);
+        // P47 修复（2026-07-29 修正）：亮将移到"技能执行成功后"
+        //   原实现：checkAndRevealForSkill 在 triggerTiming 之前调用（入口亮将），
+        //     当技能因 shaCount 超限/无目标/玩家取消等原因失败时，亮将已不可撤销执行，
+        //     同时触发暗双将 maxHp/hp 重算副作用（用户可见血量变化）。
+        //   官方规则：亮将只有在技能能发动成功时才触发。
+        //   修复：移到 cancelled 检查之后，确保仅技能成功时才亮将。
+        //   保留 P47 核心精神：亮将统一在 activateSkill 内处理，不散落在各技能类内部。
 
         // testMode：技能执行前输出预选目标（Bug 14 2026-07-25 日志完善）
         //   原日志在 await 之后输出，导致伤害/死亡日志混入；提前到 triggerTiming 之前保证顺序
@@ -4143,8 +4232,10 @@ export class GameEngine extends EventEmitter {
             });
         }
 
-        await this.triggerTiming('onActivateSkill', activateCtx);
-        // handleTimingOnActivateSkill 内部已路由到 skillRegistry.dispatchTiming
+        await this.triggerTiming('onActivateSkill', activateCtx, { skipPlayerDispatch: true });
+        // onActivateSkill 是"玩家主动发动特定技能"事件，不是"广播给所有技能"事件
+        // handleTimingOnActivateSkill 内部已通过 getPlayerSkill 精准路由到 skillId 对应的技能实例
+        // skipPlayerDispatch=true 跳过阶段2，避免对其他玩家做无意义的 dispatchTiming
         // P45 修复：技能可通过设置 activateCtx.cancelled = true 取消发动
         // （如限一次命中、玩家取消 askSkillUse、超时、未选牌等提前 return 路径）
         if (activateCtx.cancelled) {
@@ -4157,6 +4248,12 @@ export class GameEngine extends EventEmitter {
             });
             return { success: false, error: rawReason };
         }
+
+        // P47 修复（2026-07-29 修正）：技能执行成功后才亮将
+        //   官方规则：亮将只有在能发动成功时才触发。
+        //   位置说明：cancelled 检查之后、skill_activated emit 之前，
+        //   确保客户端收到 skill_activated 时亮将已完成。
+        this.checkAndRevealForSkill(player, skillId);
 
         // 技能可选择性通过 activateCtx.result 传回执行结果
         let result = activateCtx.result || { success: true, message: `技能 ${skillId} 由新类执行` };
@@ -4182,11 +4279,16 @@ export class GameEngine extends EventEmitter {
         //   技能内部可能重选目标，预选目标与实际不一致时输出差值
         //   仅当技能通过 ctx.result.targetId 回传了实际目标，且与预选不同时输出
         //   去除 [测试] 前缀（testMode 本身已是测试输出，前缀冗余污染日志）
+        // Bug7 修复（2026-07-27）：日志时序问题
+        //   根因：技能执行过程中目标可能死亡，日志在技能结束后打印时显示"(已死亡)"
+        //   误导审计以为"对死亡目标发动技能"。实际上技能发动时目标存活，是正常击杀
+        //   修复：日志使用目标名字+ID，不调用 _formatTargetsWithDistance（会追加死亡标记）
+        //   死亡状态通过 result.targetWasAlive 字段记录（技能类执行开始时的快照）
         if (this.testMode && result?.targetId) {
             const actualTarget = this.getPlayer(result.targetId);
             if (actualTarget && !targets.find(t => t.id === actualTarget.id)) {
-                const actualDistInfo = this._formatTargetsWithDistance(player, [actualTarget]);
-                this.log(`${this.getPlayerLogName(player)} 发动【${this._getSkillDisplayName(skillId)}】实际目标：${actualDistInfo}`, 'skill', {
+                const targetName = this.getPlayerLogName(actualTarget);
+                this.log(`${this.getPlayerLogName(player)} 发动【${this._getSkillDisplayName(skillId)}】实际目标：${targetName}`, 'skill', {
                     playerId, skillId, targetIds: [actualTarget.id]
                 });
             }
@@ -4195,57 +4297,6 @@ export class GameEngine extends EventEmitter {
         return result;
     }
 
-    /**
-     * 按座次顺序触发技能（逆时针方向）
-     * @param {string} timing - 时点名称
-     * @param {object} context - 上下文对象
-     * @param {string} playerIdKey - 上下文中包含玩家ID的键名（如 'source' 或 'target'）
-     */
-    async triggerTimingBySeatOrder(timing, context, playerIdKey = 'source') {
-        this.emit('timing', { timing, ...context });
-        
-        const handlers = this.timingHandlers[timing];
-        if (!handlers || handlers.length === 0) return;
-        
-        const currentPlayerIndex = this.currentPlayerIndex;
-        const sourcePlayer = context[playerIdKey];
-        
-        const relevantHandlers = handlers.filter(h => {
-            if (!h.playerId) return true;
-            const player = this.players.find(p => p.id === h.playerId);
-            return player && !player.isDead;
-        });
-        
-        const sortedHandlers = [...relevantHandlers];
-        sortedHandlers.sort((a, b) => {
-            if (a.playerId && !b.playerId) return -1;
-            if (!a.playerId && b.playerId) return 1;
-            
-            if (a.playerId && b.playerId) {
-                const playerA = this.players.find(p => p.id === a.playerId);
-                const playerB = this.players.find(p => p.id === b.playerId);
-                
-                if (!playerA || !playerB) return 0;
-                
-                const indexA = this.players.indexOf(playerA);
-                const indexB = this.players.indexOf(playerB);
-                
-                const distA = (currentPlayerIndex - indexA + this.players.length) % this.players.length;
-                const distB = (currentPlayerIndex - indexB + this.players.length) % this.players.length;
-                
-                return distA - distB;
-            }
-            
-            return 0;
-        });
-        
-        for (const handlerInfo of sortedHandlers) {
-            const handler = typeof handlerInfo === 'function' ? handlerInfo : handlerInfo.handler;
-            await handler.call(this, context);
-            if (context && context.cancelled) break;
-        }
-    }
-    
     registerTimingHandler(timing, handler, options = {}) {
         if (!this.timingHandlers[timing]) {
             this.timingHandlers[timing] = [];
@@ -4274,46 +4325,47 @@ export class GameEngine extends EventEmitter {
         });
     }
 
-    triggerTimingSync(timing, context) {
+    triggerTimingSync(timing, context, options = {}) {
+        if (this.gameState === 'ended') return;
         this.emit('timing', { timing, ...context });
+
+        // ===== 阶段 1：系统级 timingHandlers（聚合/占位/特殊处理）=====
         const handlers = this.timingHandlers[timing];
-        if (!handlers || handlers.length === 0) return;
-        
-        // 根据上下文进行座次排序（仅针对有 playerId 的 handlers）
-        const sortedHandlers = [...handlers];
-        if (context && context.source) {
-            const currentPlayerIndex = this.currentPlayerIndex;
-            
-            sortedHandlers.sort((a, b) => {
-                // 优先执行有 playerId 的 handlers
-                if (a.playerId && !b.playerId) return -1;
-                if (!a.playerId && b.playerId) return 1;
-                
-                // 如果都有 playerId，按逆时针顺序排序
-                if (a.playerId && b.playerId) {
-                    const playerA = this.players.find(p => p.id === a.playerId);
-                    const playerB = this.players.find(p => p.id === b.playerId);
-                    
-                    if (!playerA || !playerB) return 0;
-                    
-                    const indexA = this.players.indexOf(playerA);
-                    const indexB = this.players.indexOf(playerB);
-                    
-                    // 计算到当前回合角色的逆时针距离
-                    const distA = (currentPlayerIndex - indexA + this.players.length) % this.players.length;
-                    const distB = (currentPlayerIndex - indexB + this.players.length) % this.players.length;
-                    
-                    return distA - distB;
-                }
-                
-                return 0;
-            });
+        if (handlers && handlers.length > 0) {
+            for (const handlerInfo of [...handlers]) {
+                const handler = typeof handlerInfo === 'function' ? handlerInfo : handlerInfo.handler;
+                handler.call(this, context);
+                if (context && context.cancelled) return;
+            }
         }
-        
-        for (const handlerInfo of sortedHandlers) {
-            const handler = typeof handlerInfo === 'function' ? handlerInfo : handlerInfo.handler;
-            handler.call(this, context);
-            if (context && context.cancelled) break;
+
+        // ===== 阶段 2：按座次逆时针遍历玩家，调 dispatchTimingSync（统一多玩家分发）=====
+        // 架构统一（2026-07-25）：与 triggerTiming 阶段2 对齐
+        //   同步时点的技能方法必须是 sync（如 onModifyHealAmount/onModifyCardRange/onDying）
+        //   若未来有 async 技能监听同步时点，应改用 triggerTiming（async）而非 triggerTimingSync
+        //
+        // options 参数（与 triggerTiming 一致）：
+        //   - includeDead: 是否包含已死亡玩家
+        //   - skipPredicate: 额外跳过判断 (player) => boolean
+        //   - startPlayer: 起始玩家（默认当前回合角色）
+        //   - skipPlayerDispatch: 是否跳过玩家遍历（纯系统级时点用）
+        if (options.skipPlayerDispatch) return;
+        if (context && context.cancelled) return;
+        if (!this.skillRegistry?.dispatchTimingSync) return;
+
+        const includeDead = options.includeDead === true;
+        const skipPredicate = options.skipPredicate;
+        const startPlayer = options.startPlayer || this.getCurrentPlayer();
+        const startIndex = startPlayer ? this.players.indexOf(startPlayer) : 0;
+        const playersCount = this.players.length;
+
+        for (let i = 0; i < playersCount; i++) {
+            const idx = (startIndex + i) % playersCount;
+            const p = this.players[idx];
+            if (!includeDead && p.isDead) continue;
+            if (typeof skipPredicate === 'function' && skipPredicate(p)) continue;
+            this.skillRegistry.dispatchTimingSync(timing, context, p);
+            if (context && context.cancelled) return;
         }
     }
 
@@ -4380,11 +4432,15 @@ export class GameEngine extends EventEmitter {
         // 方案 E：技能类化迁移（第 9 批 2026-06-11）
         // cardLost_after 时点真实路由到 SkillRegistry，连营(LianyingSkill.onCardLostAfter) 等技能挂这里
         // 第 23 批（2026-06-12）：移除 skillMigration 守卫，直接路由
+        // 架构统一（2026-07-25）：移除内部 dispatchTiming 调用，由 triggerTiming 阶段2 统一派发
+        //   原实现：registerTimingHandler('cardLost_after') 内部 dispatchTiming('cardLost_after', ctx, player)
+        //   问题：与阶段2 重复派发（阶段2 已遍历所有玩家，含 player 自己）
+        //   修复：阶段2 自动按座次逆时针遍历所有玩家
+        //   技能类自行判断触发条件：
+        //     - LianyingSkill.onCardLost_After: self === ctx.player + 手牌数 === 0（连营）
         this.registerTimingHandler('cardLost_after', (ctx) => {
-            if (!this.skillRegistry) return;
             const { player } = ctx || {};
             if (!player || player.isDead) return;
-            return this.skillRegistry.dispatchTiming('cardLost_after', ctx, player);
         });
         this.registerTimingHandler('cardGain_before', () => {});     // 占位
         this.registerTimingHandler('cardGain_after', () => {});      // 占位
@@ -4417,7 +4473,9 @@ export class GameEngine extends EventEmitter {
         this.registerTimingHandler('onDying', this.handleTimingOnDying); // 新增：死亡前
         this.registerTimingHandler('onDyingAskCard', this.dispatchOnDyingAskCard); // 新增：濒死救援卡时点（2026-06-11 第 8 批补正）
         this.registerTimingHandler('onDyingAskSpecialty', this.dispatchOnDyingAskSpecialty); // 新增：濒死特殊技能时点（2026-06-11 第 8 批补正）
-        this.registerTimingHandler('onDeath', this.dispatchOnDeath); // 新增：死亡后
+        // 注：原 registerTimingHandler('onDeath', this.dispatchOnDeath) 已移除（2026-07-25 死代码清理）
+        //   onDeath 时点改由 processPlayerDeath 步骤 6 直接调用 e.triggerTiming('onDeath', ...) 统一入口
+        //   阶段1 系统级 handler 无需注册，阶段2 自动按座次遍历派发到技能类
         
         // 新增：卡牌和装备相关时点
         this.registerTimingHandler('beforeUseCard', this.handleTimingBeforeUseCard); // 新增：使用牌前
@@ -4455,49 +4513,37 @@ export class GameEngine extends EventEmitter {
     }
 
     async handleTimingAfterCardDiscarded(context) {
-        const { cards, player, reason } = context;
+        const { cards } = context;
         if (!cards || !Array.isArray(cards) || cards.length === 0) return;
 
-        // 第 23 批（2026-06-12）：完全走 SkillRegistry（移除 skillMigration 守卫 + 旧实现）
-        // 落英(LuoyingSkill.onAfterCardDiscarded) 内部自动遍历所有"非自己弃"的落英持有者
-        if (!this.skillRegistry) return;
-        for (const p of this.players) {
-            if (p.isDead || p.id === player?.id) continue;
-            if (!this.skillRegistry.hasPlayerSkill(p, 'luoying')) continue;
-            await this.skillRegistry.dispatchTiming('afterCardDiscarded', context, p);
-        }
+        // 架构统一（2026-07-25）：移除多玩家遍历 + 硬编码 luoying 守卫
+        //   triggerTiming 阶段2 已按座次逆时针遍历所有玩家，对每个玩家调
+        //   dispatchTiming('afterCardDiscarded', context, p)
+        //   落英(LuoyingSkill.onAfterCardDiscarded) 内部自行判断 player.id !== sourcePlayer.id
+        //   未来其他监听 afterCardDiscarded 的技能也无需改架构
     }
 
     async handleTimingAfterJudgeResolved(context) {
-        const { judgeCard, resultCard, player, takenByTiandu } = context;
+        // 架构统一（2026-07-25）：移除硬编码 tiandu/songwei 守卫 + 移除手动查找主公逻辑
+        //   原实现：hasPlayerSkill(player, 'tiandu') + 手动查找曹丕主公 + hasPlayerSkill(lord, 'songwei')
+        //   问题：硬编码技能名 + 仅派发给特定玩家，未来新技能监听同时点无法触达
+        //   修复：通过 triggerTiming 派发 judgeAfter/afterJudge 时点
+        //         阶段2自动按座次逆时针遍历所有玩家
+        //   技能类自行判断触发条件：
+        //     - TianduSkill.onJudgeAfter: 仅自己判定(player.id === self.id) + 防重复(takenByTiandu)
+        //     - SongweiSkill.onAfterJudge: 仅主公(self.role==='lord') + 其他魏势力角色判定 + 黑色判定牌
+        //
+        // 注意：TianduSkill 注册在 judgeAfter 时点，SongweiSkill 注册在 afterJudge 时点
+        //   需分别 triggerTiming 触发，让各自订阅者收到
+        //   judgeAfter 时点 TurnManager 也会触发（仅含 player/judgeCard），
+        //   但 TianduSkill 内部判断 resultCard 存在性，无 resultCard 时早返回，不会重复触发
 
-        // 第 23 批（2026-06-12）：完全走 SkillRegistry（移除 skillMigration 守卫 + 旧实现）
-        // 天妒(TianduSkill.onJudgeAfter) 路由到 dispatchTiming('judgeAfter')
-        if (this.skillRegistry?.hasPlayerSkill(player, 'tiandu')) {
-            await this.skillRegistry.dispatchTiming('judgeAfter', context, player);
-        }
+        // judgeAfter: 天妒监听（自己判定获得判定牌）
+        await this.triggerTiming('judgeAfter', context);
+        if (context && context.cancelled) return;
 
-        // 第 15 批（2026-06-12）：颂威迁移到 SongweiSkill.onAfterJudge
-        // 完全删除旧颂威内联代码（line 4988-5020）
-        // 新流程：判定牌为黑 + 玩家是魏势力 → 找曹丕主公 → dispatchTiming('afterJudge', ctx, lord)
-        // SongweiSkill.onAfterJudge 内部完成所有守卫 + 询问 + 摸牌流程
-        const isBlack = resultCard.suit === 'spade' || resultCard.suit === 'club';
-        if (isBlack && player.faction === 'wei') {
-            const lord = this.players.find(p =>
-                !p.isDead && p.hasSkill('颂威') && p.id !== player.id && p.role === 'lord'
-            );
-            if (lord && this.skillRegistry?.hasPlayerSkill(lord, 'songwei')) {
-                await this.skillRegistry.dispatchTiming('afterJudge', context, lord);
-            }
-        }
-
-        // 修复（2026-07-15 Bug #1）：删除重复触发 afterCardDiscarded
-        //   原代码：if (!context.takenByTiandu) { await this.triggerTiming('afterCardDiscarded', ...); }
-        //   根因：JudgeSystem.performJudge 第 258 行 engine.discardCards([finalResultCard], player, 'judge')
-        //   已经把判定牌移到弃牌堆并触发 afterCardDiscarded（第一次）。
-        //   此处再次触发 afterCardDiscarded（第二次）会导致落英等"弃置梅花获得"类技能被重复询问，
-        //   可能出现"拿了两张相同的卡牌"的异常（两次询问并发时都从 discardPile 找到同一张牌）。
-        //   修复：删除此处的重复触发，afterCardDiscarded 仅由 discardCards 内部触发一次。
+        // afterJudge: 颂威监听（主公对其他魏势力黑色判定摸牌）
+        await this.triggerTiming('afterJudge', context);
     }
 
     async handleTimingAfterFlipOrChain(context) {
@@ -4524,18 +4570,12 @@ export class GameEngine extends EventEmitter {
      * 第 19 批（2026-06-12）：法恩迁移 — 改挂 afterFlip
      */
     async handleTimingAfterFlip(context) {
-        // 第 23 批（2026-06-12）：完全走 SkillRegistry（移除 skillMigration 守卫 + 旧实现）
-        // 法恩(FaenSkill.onAfterFlip) 路由到 dispatchTiming('afterFlip', context, p)
         const { player } = context;
         if (!player || player.isDead) return;
-        if (!this.skillRegistry) return;
-        for (const p of this.players) {
-            if (p.isDead || !p.hasSkill('法恩')) continue;
-            if (this.skillRegistry.hasPlayerSkill(p, 'faen')) {
-                await this.skillRegistry.dispatchTiming('afterFlip', context, p);
-                break; // 法恩只有 1 个（陈群），发动后即结束
-            }
-        }
+        // 架构统一（2026-07-25）：移除多玩家遍历 + 硬编码 faen 守卫
+        //   triggerTiming 阶段2 已按座次逆时针遍历所有玩家，对每个玩家调
+        //   dispatchTiming('afterFlip', context, p)
+        //   法恩(FaenSkill.onAfterFlip) 内部自行判断 target 存活 + isAlly
     }
 
     /**
@@ -4554,18 +4594,12 @@ export class GameEngine extends EventEmitter {
      * **法恩迁移**：陈群在任意其他角色横置后可令其摸 1 张
      */
     async handleTimingAfterChain(context) {
-        // 第 23 批（2026-06-12）：完全走 SkillRegistry（移除 skillMigration 守卫 + 旧实现）
-        // 法恩(FaenSkill.onAfterChain) 路由到 dispatchTiming('afterChain', context, p)
         const { player } = context;
         if (!player || player.isDead) return;
-        if (!this.skillRegistry) return;
-        for (const p of this.players) {
-            if (p.isDead || !p.hasSkill('法恩')) continue;
-            if (this.skillRegistry.hasPlayerSkill(p, 'faen')) {
-                await this.skillRegistry.dispatchTiming('afterChain', context, p);
-                break; // 法恩只有 1 个（陈群），发动后即结束
-            }
-        }
+        // 架构统一（2026-07-25）：移除多玩家遍历 + 硬编码 faen 守卫
+        //   triggerTiming 阶段2 已按座次逆时针遍历所有玩家，对每个玩家调
+        //   dispatchTiming('afterChain', context, p)
+        //   法恩(FaenSkill.onAfterChain) 内部自行判断 target 存活 + isAlly
     }
 
     /**
@@ -4594,13 +4628,14 @@ export class GameEngine extends EventEmitter {
         const player = this.players.find(p => p.id === playerId);
         if (!player || player.isDead) return;
 
-        // P1 完成版（2026-06-13）：
-        // 1. 白银狮子改为 dispatchTiming（BaiyinSkill.onAfterEquipLost 处理 lostCard.key === 'baiyin' 判断）
-        // 2. 枭姬保持 dispatchTiming 路径
-        // 3. 其他 afterEquipLost 监听者也可通过 dispatchTiming 统一路由
-        // 注意：白银狮子技能实例在 afterEquipLost 时点时仍挂载在玩家上（_detachEquipmentSkill 在 triggerTiming 之后执行）
-        // 所以 dispatchTiming 自然能找到 BaiyinSkill
-        await this.skillRegistry?.dispatchTiming('afterEquipLost', context, player);
+        // 架构统一（2026-07-25）：移除显式 dispatchTiming 调用，由 triggerTiming 阶段2 统一派发
+        //   原实现：dispatchTiming('afterEquipLost', context, player) 仅派发给装备丢失者
+        //   修复：阶段2 自动按座次逆时针遍历所有玩家（含 player 自己）
+        //   技能类自行判断触发条件：
+        //     - BaiyinSkill.onAfterEquipLost: lostCard.key === 'baiyin'（装备者身上触发）
+        //     - XiaojiSkill.onAfterEquipLost: 装备被弃置时摸牌（装备者身上触发）
+        //   注：白银狮子技能实例在 afterEquipLost 时点时仍挂载在玩家上
+        //       （_detachEquipmentSkill 在 triggerTiming 之后执行），阶段2 自然能找到 BaiyinSkill
     }
 
     async handleTimingAfterHandCardLost(context) {
@@ -4616,24 +4651,24 @@ export class GameEngine extends EventEmitter {
         const { target } = context;
         if (!target || target.isDead) return;
 
-        // 谦逊/空城/帷幕：统一走 dispatchTiming('beforeTargeted')
-        // 副作用（reveal/log/emit/cancelled）已下沉到各技能类的 onBeforeTargeted 方法
-        // dispatchTiming 内部自动跳过无订阅者
-        await this.skillRegistry?.dispatchTiming('beforeTargeted', context, target);
+        // 架构统一（2026-07-25）：移除显式 dispatchTiming 调用，由 triggerTiming 阶段2 统一派发
+        //   原实现：dispatchTiming('beforeTargeted', context, target) 仅派发给目标玩家
+        //   修复：阶段2 自动按座次逆时针遍历所有玩家（含 target 自己）
+        //   技能类自行判断触发条件：
+        //     - QianxunSkill/KongchengSkill/WeimuSkill.onBeforeTargeted: 内部判断 self === target + 卡牌类型
+        //   副作用（reveal/log/emit/cancelled）已下沉到各技能类的 onBeforeTargeted 方法
     }
 
     async handleTimingOnTargeted(context) {
     }
 
     async handleTimingAfterTargeted(context) {
-        const { source, target, cardKey } = context;
+        const { target } = context;
         if (!target || target.isDead) return;
-
-        // 第 23 批（2026-06-12）：完全走 SkillRegistry（移除 skillMigration 守卫 + 旧实现）
-        // 流离(LiuliSkill.onAfterTargeted) 路由到 dispatchTiming('afterTargeted', context, target)
-        if (this.skillRegistry?.hasPlayerSkill(target, 'liuli')) {
-            await this.skillRegistry.dispatchTiming('afterTargeted', context, target);
-        }
+        // 架构统一（2026-07-25）：移除硬编码 liuli 守卫
+        //   triggerTiming 阶段2 已按座次逆时针遍历所有玩家，对每个玩家调
+        //   dispatchTiming('afterTargeted', context, p)
+        //   流离(LiuliSkill.onAfterTargeted) 内部通过 ctx.cardKey === 'sha' 等自行判断
     }
 
     async handleTimingAfterTrickUsed(context) {
@@ -4645,10 +4680,13 @@ export class GameEngine extends EventEmitter {
         const { player, card, cardKey } = context;
         if (!player || player.isDead) return;
 
-        // 修复（2026-07-16）：移除硬编码 jizhi 检查，改用通用 dispatchTiming
-        // 原实现仅路由给 jizhi，其他监听 onUseTrick 的技能被排除
-        // 同时配合 AOETrickSystem 的 onUseTrick 补触发，确保技能转化虚拟牌路径也能触发
-        await this.skillRegistry?.dispatchTiming('onUseTrick', context, player);
+        // 架构统一（2026-07-25）：移除显式 dispatchTiming 调用，由 triggerTiming 阶段2 统一派发
+        //   原实现：dispatchTiming('onUseTrick', context, player) 仅派发给使用锦囊者
+        //   修复：阶段2 自动按座次逆时针遍历所有玩家（含 player 自己）
+        //   技能类自行判断触发条件：
+        //     - JizhiSkill.onOnUseTrick: self === player + 锦囊牌使用时摸牌
+        //   注：AOETrickSystem 中 onUseTrick 的补触发由各 TrickSystem 自行调用 triggerTiming('onUseTrick')
+        //       走阶段1 handleTimingOnUseTrick + 阶段2 自动派发，无需在此重复调用
     }
 
     handleTimingModifyDistance(context) {
@@ -4672,37 +4710,27 @@ export class GameEngine extends EventEmitter {
     }
 
     handleTimingModifyCardRange(context) {
-        const { player, cardKey, card } = context;
-        if (!player || player.isDead) return;
-
-        // 第 23 批（2026-06-12）：完全走 SkillRegistry（移除 skillMigration 守卫 + 旧实现）
-        // 2026-07-16 双暗将模式修复：移除硬编码 hasPlayerSkill(player, 'qicai') 守卫
-        //   - 改为 dispatchTiming('modifyCardRange') 路由，技能类自行处理 isHidden 守卫
-        //   - 符合"时点由技能类自行决定"设计原则（dispatchTiming 不加 isHidden 守卫）
-        //   - 亮将逻辑由 askRevealHiddenSkillsForCardUse 在用牌前询问统一处理
-        //   - 当前监听者：QicaiSkill.onModifyCardRange（锦囊牌设置 noDistanceLimit）
-        this.skillRegistry?.dispatchTiming('modifyCardRange', context, player);
+        // 架构统一（2026-07-25）：移除 dispatchTiming 调用，由 triggerTimingSync 阶段2 统一派发
+        //   原实现：dispatchTiming('modifyCardRange', context, player) 仅派发给当前玩家
+        //   修复：阶段2 自动按座次逆时针遍历所有玩家
+        //   技能类自行判断触发条件：
+        //     - QicaiSkill.onModifyCardRange: 锦囊牌设置 noDistanceLimit（内部判断 cardKey）
     }
 
     /**
      * 修改回复血量时点（modifyHealAmount）
-     * 第 21 批（2026-06-12）：补全项目级 bug + skillMigration.jiuyuan 守卫
-     * - 旧代码 registerTimingHandler 引用本函数但**未定义**（项目级 bug）
-     * - 修复：补全函数实现 + 路由到 SkillRegistry
-     * - 当前唯一监听器：主公技【救援】
-     *   - 仅孙权主公 + 仅吴势力其他角色对孙权用桃 + 仅濒死时
-     *   - 触发时 +1 体力
+     * 第 21 批（2026-06-12）：补全项目级 bug（原函数未定义）
+     *
+     * 架构统一（2026-07-25）：移除硬编码 jiuyuan 守卫 + 移除 dispatchTiming 调用
+     *   原实现：hasPlayerSkill(target || player, 'jiuyuan') + dispatchTiming(..., target || player)
+     *   问题：硬编码技能名 + 仅派发给特定玩家，未来新技能监听同时点无法触达
+     *   修复：triggerTimingSync 阶段2 自动按座次逆时针遍历所有玩家
+     *   技能类自行判断触发条件：
+     *     - JiuyuanSkill.onModifyHealAmount: 仅孙权主公 + 吴势力其他角色用桃 + 濒死状态
      */
     handleTimingModifyHealAmount(context) {
-        const { player, target, healAmount, source } = context;
-        if (!player || player.isDead) return;
-
-        // 第 23 批（2026-06-12）：完全走 SkillRegistry（移除 skillMigration 守卫）
-        // 救援(JiuyuanSkill) 路由到 dispatchTiming('modifyHealAmount')
-        if (this.skillRegistry?.hasPlayerSkill(target || player, 'jiuyuan')) {
-            this.skillRegistry.dispatchTiming('modifyHealAmount', context, target || player);
-        }
-        // 未来其他 modifyHealAmount 类型技能可在此处加守卫（暗合白银狮子等）
+        // 阶段2 自动 dispatchTimingSync('modifyHealAmount', context, p) 遍历所有玩家
+        // JiuyuanSkill 内部通过 _canTrigger 自行判断 player.role/source.faction/hp 等条件
     }
 
     async handleTimingModifyShaLimit(context) {
@@ -4721,11 +4749,12 @@ export class GameEngine extends EventEmitter {
             context.shaLimit = skillLimit;
         }
 
-        // P1 完成版（2026-06-13）：诸葛连弩改为 dispatchTiming
-        // 通过 ZhugeSkill.onModifyShaLimit 触发（旧内联代码已删除）
-        // 注意：仅当玩家装备诸葛连弩时，_attachEquipmentSkill 才会挂载 ZhugeSkill 实例
-        // 所以 dispatchTiming 自然只对装备者生效，无需在此处再做装备判断
-        await this.skillRegistry?.dispatchTiming('modifyShaLimit', context, player);
+        // 架构统一（2026-07-25）：移除 dispatchTiming 调用，由 triggerTimingSync 阶段2 统一派发
+        //   原实现：await dispatchTiming('modifyShaLimit', context, player) 仅派发给当前玩家
+        //   修复：阶段2 自动按座次逆时针遍历所有玩家
+        //   技能类自行判断触发条件：
+        //     - ZhugeSkill.onModifyShaLimit: 装备诸葛连弩时设置 shaLimit = Infinity
+        //       (isEquipped 守卫由 _collectTimingCandidates 内部处理)
     }
 
     // 第 24 批（2026-06-12）：2 个空 stub 函数，消除 registerTimingHandler 引用未定义函数崩溃
@@ -4772,10 +4801,11 @@ export class GameEngine extends EventEmitter {
         const { player } = context;
         if (!player || player.isDead) return;
 
-        // 路由到 SkillRegistry：调用所有挂在 playPhaseBegin 时点的技能
-        if (this.skillRegistry) {
-            await this.skillRegistry.dispatchTiming('playPhaseBegin', context, player);
-        }
+        // 架构统一（2026-07-25）：移除显式 dispatchTiming 调用，由 triggerTiming 阶段2 统一派发
+        //   原实现：dispatchTiming('playPhaseBegin', context, player) 仅派发给当前回合玩家
+        //   修复：阶段2 自动按座次逆时针遍历所有玩家（含 player 自己）
+        //   当前无技能挂 playPhaseBegin 时点（主动发动型已改挂 onActivateSkill）
+        //   保留作为扩展点
     }
 
     /**
@@ -4803,57 +4833,50 @@ export class GameEngine extends EventEmitter {
     }
 
     async handleTimingPlayAfter(context) {
-        // 第 24 批（2026-06-12）：修复 this.engine 误用（同上）
         const { player } = context;
         if (!player || player.isDead) return;
-
-        // ==================== 精策：阶段结束触发型主动技 ====================
-        // 精策（郭淮/孙资）：出牌阶段结束时，若本回合使用牌数 >= 体力值，可摸两张牌
-        // 时点设计：playAfter（出牌阶段结束时点，已存在）
-        // 不需要玩家主动发动，是"阶段结束自动检测 + 条件满足时询问"
-        // 第 23 批（2026-06-12）：完全走 SkillRegistry（移除 skillMigration 守卫 + 旧实现）
-        // 精策(JingceSkill.onPlayAfter) 路由到 dispatchTiming('playAfter', context, player)
-        if (this.skillRegistry?.hasPlayerSkill(player, 'jingce')) {
-            await this.skillRegistry.dispatchTiming('playAfter', context, player);
-        }
+        // 架构统一（2026-07-25）：移除硬编码 jingce 守卫
+        //   triggerTiming 阶段2 已按座次逆时针遍历所有玩家，对每个玩家调
+        //   dispatchTiming('playAfter', context, p)
+        //   精策(JingceSkill.onPlayAfter) 内部通过 cardsUsedThisTurn >= player.hp 自行判断
     }
 
     async handleTimingTurnEndBefore(context) {
         const { player } = context;
         if (!player || player.isDead) return;
 
-        // 第 23 批（2026-06-12）：完全走 SkillRegistry（移除 skillMigration 守卫 + 旧实现）
-        // 闭月(BiyueSkill.onTurnEndBefore) + 绝策(JueceSkill.onTurnEndBefore) 路由到 dispatchTiming
-        if (!this.skillRegistry) return;
-        await this.skillRegistry.dispatchTiming('turnEndBefore', context, player);
+        // 架构统一（2026-07-25）：移除显式 dispatchTiming 调用，由 triggerTiming 阶段2 统一派发
+        //   原实现：dispatchTiming('turnEndBefore', context, player) 仅派发给当前回合玩家
+        //   修复：阶段2 自动按座次逆时针遍历所有玩家（含 player 自己）
+        //   技能类自行判断触发条件：
+        //     - BiyueSkill.onTurnEndBefore: self === player（仅回合玩家自己）
+        //     - JueceSkill.onTurnEndBefore: self !== currentPlayer（其他玩家）
     }
 
     async handleTimingTurnEndOn(context) {
         const { player } = context;
         if (!player || player.isDead) return;
-        // 修复（2026-07-14）：补全 dispatchTiming 调用，让 turnEndOn 时点能路由到技能类
-        // 原实现为空函数，导致 onTurnEndOn 钩子无法触达任何技能实例
-        if (!this.skillRegistry) return;
-        await this.skillRegistry.dispatchTiming('turnEndOn', context, player);
+        // 架构统一（2026-07-25）：移除显式 dispatchTiming 调用，由 triggerTiming 阶段2 统一派发
+        //   阶段2 自动按座次逆时针遍历所有玩家，触发 onTurnEndOn 钩子
     }
 
     async handleTimingTurnEndAfter(context) {
         const { player } = context;
         if (!player || player.isDead) return;
-        // 修复（2026-07-14）：补全 dispatchTiming 调用，让 turnEndAfter 时点能路由到技能类
-        // 原实现为空函数，导致 onTurnEndAfter 钩子无法触达任何技能实例
-        // 受影响技能：咆哮/完杀/黄天/灭计 等依赖 onTurnEndAfter 清除状态的技能
-        if (!this.skillRegistry) return;
-        await this.skillRegistry.dispatchTiming('turnEndAfter', context, player);
+        // 架构统一（2026-07-25）：移除显式 dispatchTiming 调用，由 triggerTiming 阶段2 统一派发
+        //   阶段2 自动按座次逆时针遍历所有玩家
+        //   受影响技能：咆哮/完杀/黄天/灭计 等依赖 onTurnEndAfter 清除状态的技能
     }
 
     // 第 23 批（2026-06-12）：观星守卫 + 旧实现已完全迁移到 GuanxingSkill
-    // 走 SkillRegistry.dispatchTiming('turnStartOn', context, player) 路由
     async handleTimingTurnStartOn(context) {
         const { player } = context;
         if (!player || player.isDead) return;
-        if (!this.skillRegistry) return;
-        await this.skillRegistry.dispatchTiming('turnStartOn', context, player);
+        // 架构统一（2026-07-25）：移除显式 dispatchTiming 调用，由 triggerTiming 阶段2 统一派发
+        //   阶段2 自动按座次逆时针遍历所有玩家
+        //   技能类自行判断触发条件：
+        //     - GuanxingSkill.onTurnStartOn: self === player（仅回合玩家自己）
+        //     - LuoshenSkill.onTurnStartOn: self === player
     }
 
     // 第 5 批（2026-06-10）：handleTimingJudgeAfter 函数补加
@@ -4887,29 +4910,17 @@ export class GameEngine extends EventEmitter {
     }
 
     async handleTimingAfterDamage(context) {
-        const { target, source, amount, type } = context;
+        const { target } = context;
         if (!target || target.isDead) return;
-
-        // 第 23 批（2026-06-12）：完全走 SkillRegistry（移除 skillMigration 守卫 + 旧 switch 循环）
-        // dispatchTiming 内部自动遍历该玩家所有监听 afterDamage 的技能（fankui/ganglie/jianxiong/yiji/fangzhu/jiushi）
-        // 注意：若 target 自己拥有悲歌（如蔡文姬受杀伤害），此处已触发一次悲歌
-        if (this.skillRegistry) {
-            await this.skillRegistry.dispatchTiming('afterDamage', context, target);
-        }
-
-        // 悲歌：遍历所有玩家检查是否有"任意角色响应"型技能
-        // 第 36 批修复（2026-07-10）：跳过 target 自身，避免悲歌被触发两次
-        //   原问题：target 自己有悲歌时，第一次 dispatch 已触发悲歌，for 循环再次 dispatch 导致重复触发
-        //   修复：for 循环中跳过 target（p.id === target.id），只处理其他玩家的悲歌
-        if (this.skillRegistry && (target.lastDamageCard?.key === 'sha' || target.lastDamageCard?.key === 'huosha' || target.lastDamageCard?.key === 'leisha')) {
-            for (const p of this.players) {
-                if (p.isDead) continue;
-                if (p.id === target.id) continue;  // 跳过 target（已在上面 dispatch 中处理）
-                if (p.handCards.length === 0 && Object.values(p.equipments || {}).filter(e => e !== null).length === 0) continue;
-                if (!this.skillRegistry.hasPlayerSkill(p, 'beige')) continue;
-                await this.skillRegistry.dispatchTiming('afterDamage', { ...context, responder: p }, p);
-            }
-        }
+        // 架构统一（2026-07-25）：移除显式 dispatch + 多玩家遍历 + 硬编码 beige 守卫
+        //   triggerTiming 阶段2 已按座次逆时针遍历所有玩家（含 target 自己），对每个玩家调
+        //   dispatchTiming('afterDamage', context, p)
+        //   悲歌(BeigeSkill.onAfterDamage) 内部自行判断：
+        //     - ctx.target.lastDamageCard.key 是否为 sha/huosha/leisha
+        //     - self.id !== ctx.target.id（蔡文姬 != 受伤者时才作为"响应者"发动）
+        //     - self 有可弃的牌
+        //   target 自己有悲歌时也会被分发到（self === target），技能类内部守卫处理
+        //   第 36 批"跳过 target 自身避免重复触发"的问题已由技能类内部守卫解决
     }
 
     async handleTimingBeforeHeal(context) {
@@ -4923,19 +4934,13 @@ export class GameEngine extends EventEmitter {
     }
 
     async handleTimingOnDying(context) {
-        const { player, source } = context;
+        const { player } = context;
         if (!player) return;
-
-        // 2026-07-16 双暗将模式：分发 onDying 时点到所有存活玩家
-        // 完杀(WanshaSkill.onOnDying) 需要在自己回合内有人濒死时亮将
-        // 完杀拥有者可能是任意玩家（不一定是濒死角色），所以需向所有存活玩家分发
-        // 技能类内部通过 this._owner + 回合判断自行过滤
-        if (this.skillRegistry) {
-            for (const p of this.players) {
-                if (p.isDead) continue;
-                await this.skillRegistry.dispatchTiming('onDying', context, p);
-            }
-        }
+        // 架构统一（2026-07-25）：移除多玩家遍历
+        //   triggerTiming 阶段2 已按座次逆时针遍历所有存活玩家，对每个玩家调
+        //   dispatchTiming('onDying', context, p)
+        //   完杀(WanshaSkill.onDying) 内部通过 this._owner + 回合判断自行过滤
+        //   完杀拥有者可能是任意玩家（不一定是濒死角色），阶段2 自动覆盖
     }
 
     /**
@@ -4963,10 +4968,10 @@ export class GameEngine extends EventEmitter {
         return this.deathSystem.dispatchOnDyingAskSpecialty(context);
     }
 
-    async dispatchOnDeath(context) {
-        // 第 35 批 P34+P35 合并 + P35b 命名一致性（2026-06-15）：薄委托到 DeathSystem.dispatchOnDeath
-        return this.deathSystem.dispatchOnDeath(context);
-    }
+    // 注：原 dispatchOnDeath 薄委托已删除（2026-07-25 死代码清理）
+    //   原因：DeathSystem.dispatchOnDeath 已删除，onDeath 时点改由 processPlayerDeath 步骤 6
+    //         直接调用 e.triggerTiming('onDeath', ...) 统一入口处理。
+    //   registerTimingHandler('onDeath', ...) 也已移除，避免引用不存在的方法。
 
     // ==================== 卡牌和装备相关时点处理函数 ====================
     
@@ -4986,8 +4991,11 @@ export class GameEngine extends EventEmitter {
             }
         }
 
-        // 分发 beforeUseCard 时点到技能类（让无双等技能能监听该时点）
-        await this.skillRegistry?.dispatchTiming('beforeUseCard', context, player);
+        // 架构统一（2026-07-25）：移除显式 dispatchTiming 调用，由 triggerTiming 阶段2 统一派发
+        //   原实现：dispatchTiming('beforeUseCard', context, player) 仅派发给用牌玩家
+        //   修复：阶段2 自动按座次逆时针遍历所有玩家（含 player 自己）
+        //   技能类自行判断触发条件：
+        //     - WushuangSkill.onBeforeUseCard: self === player + 卡牌为杀/决斗
     }
 
     async handleTimingAfterUseCard(context) {
@@ -5016,14 +5024,12 @@ export class GameEngine extends EventEmitter {
     }
 
     async handleTimingAfterShanPlayed(context) {
-        const { player, card } = context;
+        const { player } = context;
         if (!player || player.isDead) return;
-
-        // 第 23 批（2026-06-12）：完全走 SkillRegistry（移除 skillMigration 守卫）
-        // 雷击(LeijiSkill.onAfterShanPlayed) 路由到 dispatchTiming
-        if (this.skillRegistry?.hasPlayerSkill(player, 'leiji')) {
-            await this.skillRegistry.dispatchTiming('afterShanPlayed', context, player);
-        }
+        // 架构统一（2026-07-25）：移除硬编码 leiji 守卫
+        //   triggerTiming 阶段2 已按座次逆时针遍历所有玩家，对每个玩家调
+        //   dispatchTiming('afterShanPlayed', context, p)
+        //   雷击(LeijiSkill.onAfterShanPlayed) 内部通过 self === ctx.player 自行判断
     }
 
     /**
@@ -5039,11 +5045,13 @@ export class GameEngine extends EventEmitter {
         if (!sourcePlayer || sourcePlayer.isDead) return;
         if (context.responded === false) return; // 已被前面的监听器拒绝
 
-        // 第 23 批（2026-06-12）+ #10 铁骑统一 dispatchTiming（2026-06-27）：
-        // 铁骑拥有者是 sourcePlayer（出杀者），技能效果作用于目标能否响应闪
-        // dispatchTiming 标准签名：player 参数 = 技能拥有者
-        // TiejiSkill.onCanRespondShan 通过 context.player 获取目标
-        await this.skillRegistry?.dispatchTiming('canRespondShan', context, sourcePlayer);
+        // 架构统一（2026-07-25）：移除显式 dispatchTiming 调用，由 triggerTiming 阶段2 统一派发
+        //   原实现：dispatchTiming('canRespondShan', context, sourcePlayer) 仅派发给出杀者
+        //   修复：阶段2 自动按座次逆时针遍历所有玩家（含 sourcePlayer 自己）
+        //   技能类自行判断触发条件：
+        //     - TiejiSkill.onCanRespondShan: self === sourcePlayer + 装备铁骑 + 判定红色
+        //   注：铁骑拥有者是 sourcePlayer（出杀者），技能效果作用于目标能否响应闪
+        //       TiejiSkill.onCanRespondShan 通过 context.player 获取目标
     }
 
     /**
@@ -5054,15 +5062,13 @@ export class GameEngine extends EventEmitter {
      * - 第一个响应的角色出的闪 → 视为 player 出的虚拟闪
      */
     async handleTimingAskingForShan(context) {
-        const { player, sourcePlayer, card } = context;
+        const { player } = context;
         if (context.responded) return; // 已有帮助者
         if (!player || player.isDead) return;
-
-        // 第 23 批（2026-06-12）：完全走 SkillRegistry（移除 skillMigration 守卫 + 旧实现）
-        // 护驾(HujiaSkill.onAskingForShan) 路由到 dispatchTiming('askingForShan', context, player)
-        if (this.skillRegistry?.hasPlayerSkill(player, 'hujia')) {
-            await this.skillRegistry.dispatchTiming('askingForShan', context, player);
-        }
+        // 架构统一（2026-07-25）：移除硬编码 hujia 守卫
+        //   triggerTiming 阶段2 已按座次逆时针遍历所有玩家，对每个玩家调
+        //   dispatchTiming('askingForShan', context, p)
+        //   护驾(HujiaSkill.onAskingForShan) 内部通过 _isValidLord 自行判断
     }
 
     /**
@@ -5080,8 +5086,12 @@ export class GameEngine extends EventEmitter {
         const { player } = context;
         if (!player || player.isDead) return;
 
-        // 八卦阵技能实例仅在装备时挂载，dispatchTiming 自然只对装备者生效
-        await this.skillRegistry?.dispatchTiming('producingShan', context, player);
+        // 架构统一（2026-07-25）：移除显式 dispatchTiming 调用，由 triggerTiming 阶段2 统一派发
+        //   原实现：dispatchTiming('producingShan', context, player) 仅派发给求闪者
+        //   修复：阶段2 自动按座次逆时针遍历所有玩家（含 player 自己）
+        //   技能类自行判断触发条件：
+        //     - BaguaSkill.onProducingShan: self === player + 装备八卦阵 + 判定红色视为出闪
+        //   八卦阵技能实例仅在装备时挂载（isEquipped 守卫由 _collectTimingCandidates 处理）
     }
 
     /**
@@ -5105,11 +5115,11 @@ export class GameEngine extends EventEmitter {
         if (!player || player.isDead) return;
         if (context.responded) return;  // 已有响应者
 
-        // 第 23 批（2026-06-12）：完全走 SkillRegistry（移除 skillMigration 守卫）
-        // 激将(JijiangSkill) 路由到 dispatchTiming('askingForSha', context, player)
-        if (this.skillRegistry) {
-            await this.skillRegistry.dispatchTiming('askingForSha', context, player);
-        }
+        // 架构统一（2026-07-25）：移除显式 dispatchTiming 调用，由 triggerTiming 阶段2 统一派发
+        //   原实现：dispatchTiming('askingForSha', context, player) 仅派发给求杀者
+        //   修复：阶段2 自动按座次逆时针遍历所有玩家（含 player 自己）
+        //   技能类自行判断触发条件：
+        //     - JijiangSkill.onAskingForSha: self === player + 蜀势力主公 + 询问其他蜀势力角色出杀
     }
 
     /**
@@ -5142,8 +5152,6 @@ export class GameEngine extends EventEmitter {
         const slot = Object.keys(player.equipments).find(key => player.equipments[key] && player.equipments[key].id === card.id);
         if (!slot) return false;
         player.equipments[slot] = null;
-        // P1+P2 合并（2026-06-13）：zhangba 装备被弃置时移除 skill 实例
-        this._detachEquipmentSkill(player, card);
         await this.discardCards([card], player, reason);
         this.emit('equip_change', {
             playerId: player.id,
@@ -5151,7 +5159,13 @@ export class GameEngine extends EventEmitter {
             card: null,
             timestamp: Date.now()
         });
+        // 架构修复（M5，2026-07-27）：afterEquipLost 时点必须在卸载技能之前触发
+        //   根因：_detachEquipmentSkill 先于 triggerTiming 执行，
+        //         导致白银狮子等"失去装备时触发"的装备技能已被卸载，无法响应时点。
+        //   修复：先触发 afterEquipLost 时点，再卸载技能实例，
+        //         与 executeEquip 替换装备路径的顺序保持一致。
         await this.triggerTiming('afterEquipLost', { playerId: player.id, slot, lostCard: card });
+        this._detachEquipmentSkill(player, card);
         return true;
     }
 
@@ -5800,10 +5814,13 @@ export class GameEngine extends EventEmitter {
 
         target.equipments[slot] = null;
 
-        // P1+P2 合并（2026-06-13）：zhangba 装备被夺走时移除 skill 实例
-        this._detachEquipmentSkill(target, equip);
-
+        // 架构修复（M5，2026-07-27）：afterEquipLost 时点必须在卸载技能之前触发
+        //   根因：_detachEquipmentSkill 先于 triggerTiming 执行，
+        //         导致白银狮子等"失去装备时触发"的装备技能已被卸载，无法响应时点。
+        //   修复：先触发 afterEquipLost 时点，再卸载技能实例，
+        //         与 executeEquip 替换装备路径的顺序保持一致。
         await this.triggerTiming('afterEquipLost', { playerId: target.id, slot, lostCard: equip });
+        this._detachEquipmentSkill(target, equip);
 
         // 第 5 批 Step 3（2026-06-10）卡牌转移系统：走 gainCardsToHandAsync 统一入口
         await this.gainCardsToHandAsync(taker, [equip], {
@@ -5837,6 +5854,13 @@ export class GameEngine extends EventEmitter {
         const judgeList = this.judgeCards.get(target.id) || [];
         this.judgeCards.set(target.id, judgeList.filter(c => (c.id || c.key) !== (card.id || card.key)));
         target.judgeCards = target.judgeCards.filter(c => (c.id || c.key) !== (card.id || card.key));
+
+        // 修复（2026-07-29，转化牌离开判定区未恢复原属性 bug）：
+        //   官方规则：转化技（国色/奇袭）把源牌当延时锦囊使用，离开判定区时应恢复为原牌属性。
+        //   场景：对方判定区贴着国色转化的乐不思蜀（原方块杀），被【顺手牵羊】拿走时应变回【杀】。
+        //   根因：takeCardFromJudge 直接转移 card 对象，未调用 restoreCardAttributes。
+        //   修复：转移前复用 Utils.restoreCardAttributes 公共辅助函数还原原属性，与 JudgeSystem 判定后弃置对齐。
+        Utils.restoreCardAttributes(card);
 
         // 第 5 批 Step 3（2026-06-10）卡牌转移系统：走 gainCardsToHandAsync 统一入口
         await this.gainCardsToHandAsync(taker, [card], {

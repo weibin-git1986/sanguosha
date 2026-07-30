@@ -95,15 +95,19 @@ describe('LianyingSkill - 构造与元数据', () => {
 
 // ==================== 2. onCardLost_After 时点逻辑（核心）====================
 describe('LianyingSkill - onCardLost_After 触发逻辑', () => {
-    let e, player;
+    let e, player, skill;
     beforeEach(() => {
         player = makePlayer('p1', { name: '陆逊', handCards: [] });
         e = makeEngine({ players: [player] });
+        // 修复（2026-07-25）：通过 attachToPlayer + getPlayerSkill 获取已 attach 的实例
+        //   确保 _owner = player，isOwnedBy(ctx.player) 检查才能通过
+        e.skillRegistry.attachToPlayer(player, ['lianying']);
+        skill = e.skillRegistry.getPlayerSkill(player, 'lianying');
     });
 
     it('失去最后一张手牌（handCards.length=0）→ 询问 + 摸 1 张', async () => {
         const cards = [makeCard({ key: 'sha' })];
-        await new LianyingSkill(LIANYING_META, e).onCardLost_After({ player, cards }, player);
+        await skill.onCardLost_After({ player, cards }, player);
         expect(e.askSkillUse).toHaveBeenCalledWith(player, expect.objectContaining({
             responseType: 'lianying',
             skillName: '连营'
@@ -114,32 +118,32 @@ describe('LianyingSkill - onCardLost_After 触发逻辑', () => {
     it('**官方规则触发条件**：还有手牌 → 不触发', async () => {
         player.handCards = [makeCard({ key: 'shan' })];
         const cards = [makeCard({ key: 'sha' })];
-        await new LianyingSkill(LIANYING_META, e).onCardLost_After({ player, cards }, player);
+        await skill.onCardLost_After({ player, cards }, player);
         expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('玩家不发动 → 不摸牌', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(false);
         const cards = [makeCard({ key: 'sha' })];
-        await new LianyingSkill(LIANYING_META, e).onCardLost_After({ player, cards }, player);
+        await skill.onCardLost_After({ player, cards }, player);
         expect(e.drawCardsAsync).not.toHaveBeenCalled();
     });
 
     it('玩家已死亡 → 不触发', async () => {
         player.isDead = true;
         const cards = [makeCard({ key: 'sha' })];
-        await new LianyingSkill(LIANYING_META, e).onCardLost_After({ player, cards }, player);
+        await skill.onCardLost_After({ player, cards }, player);
         expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('cards 为空数组 → 不触发', async () => {
-        await new LianyingSkill(LIANYING_META, e).onCardLost_After({ player, cards: [] }, player);
+        await skill.onCardLost_After({ player, cards: [] }, player);
         expect(e.askSkillUse).not.toHaveBeenCalled();
     });
 
     it('发动后应亮将 + emit skill_activated', async () => {
         const cards = [makeCard({ key: 'sha' })];
-        await new LianyingSkill(LIANYING_META, e).onCardLost_After({ player, cards }, player);
+        await skill.onCardLost_After({ player, cards }, player);
         expect(e.checkAndRevealForSkill).toHaveBeenCalledWith(player, '连营');
         expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({
             playerId: player.id, skillId: 'lianying'

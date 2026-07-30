@@ -53,6 +53,10 @@ export class JingceSkill extends ActiveSkill {
     async onPlayAfter(phaseCtx, player) {
         const e = this.engine;
 
+        // 架构修复（P2）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 精策只对"当前回合玩家"生效，非回合玩家的精策实例直接跳过
+        if (!this.isOwnedBy(phaseCtx.player)) return;
+
         // 1. 触发条件：本回合使用牌数 >= 体力值
         const cardsUsedThisTurn = player.cardsUsedThisTurn || 0;
         if (cardsUsedThisTurn < player.hp) return;

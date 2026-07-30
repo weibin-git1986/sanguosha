@@ -296,12 +296,17 @@ export class ShaResponseSystem {
         const e = this.engine;
 
         // 构造虚拟杀
+        // 修复（2026-07-28）：花色点数继承对齐官方规则，复用 Utils.deriveVirtualCardAttributes
+        // 原实现：suit='special', rank=0（全部丢失）— 违反官方规则
+        // 修正：2 张源牌 → 按规则推导（同花色→继承，同点数→继承，同颜色→继承，不同→null）
+        const combineAttrs = Utils.deriveVirtualCardAttributes(combineCards);
         const virtualSha = {
             key: 'sha',
             name: '杀',
             type: 'basic',
-            suit: 'special',
-            rank: 0,
+            suit: combineAttrs.suit,     // 按规则推导
+            rank: combineAttrs.rank,     // 按规则推导
+            color: combineAttrs.color,   // 按规则推导
             id: 'zhangba_combine_sha_' + Date.now(),
             isConvertedCard: true,
             convertedBy,
@@ -311,7 +316,8 @@ export class ShaResponseSystem {
             toJSON() {
                 return {
                     key: 'sha', name: '杀', type: 'basic',
-                    id: this.id, isConvertedCard: true, convertedBy: this.convertedBy,
+                    id: this.id, suit: this.suit, rank: this.rank, color: this.color,
+                    isConvertedCard: true, convertedBy: this.convertedBy,
                     convertedCards: this.convertedCards
                 };
             }

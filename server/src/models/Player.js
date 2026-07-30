@@ -177,6 +177,16 @@ export class Player {
                 this.maxHp = 3;
                 this.hp = 3;
                 this.heroDisplayName = '???/???';
+                // 修复（2026-07-28）：全未亮时仍需设置 faction/gender（服务端游戏状态）
+                //   根因：原代码在全未亮分支不设置 faction，导致 shareSkillsToPlayers
+                //         无法找到同势力玩家（黄天无法共享给其他群势力角色），
+                //         以及 JiuyuanSkill 等依赖 source.faction 的技能无法触发
+                //   设计原则：faction 是服务端游戏状态，由主将势力决定（官方规则），
+                //             不受亮将状态影响；serializeState 不包含 faction，无信息泄露
+                //   责权划分：势力判定归 Player（setDualHeroes/revealHero），
+                //             客户端可见性归 GameEngine.getGameState
+                this.faction = primaryHero.faction;
+                this.gender = primaryHero.gender;
             }
         } else {
             const hp1 = primaryHero.hp;
@@ -439,7 +449,11 @@ export class Player {
                     convertFilter: s.convertFilter || null,
                     convertSourceLabel: s.convertSourceLabel || null,
                     convertRecastable: s.convertRecastable || false,
-                    revealBehavior: s.revealBehavior || 'prompt'
+                    revealBehavior: s.revealBehavior || 'prompt',
+                    // 2026-07-25 修复：锁定技可主动亮将标记（如马术）
+                    //   客户端 _buildSkillsHtml 依赖此字段判断是否显示"亮将"按钮
+                    //   buildServerHeroes 已包含此字段，但 serializeState 遗漏导致联机模式下丢失
+                    manualReveal: s.manualReveal || false
                 };
             }),
             isDead: this.isDead,

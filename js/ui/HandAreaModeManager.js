@@ -250,10 +250,20 @@ class HandAreaModeManager {
     /**
      * 切换某张手牌的选中状态
      * @param {Object} card
-     * @returns {boolean} true=选中，false=取消选中，null=未操作（达到上限）
+     * @returns {boolean} true=选中，false=取消选中，null=未操作（达到上限或不可选）
      */
     toggleCard(card) {
         if (this._mode === HAND_AREA_MODES.NORMAL) return null;
+        // 修复（2026-07-25）：选牌模式下检查卡牌是否可选
+        //   根因：原 toggleCard 不检查 isCardSelectable，导致 selectableFilter 判定为 false 的卡牌
+        //   仍可被点击切换选中状态，与渲染时的 disabled 视觉状态不一致
+        //   场景：响应杀时，非杀非闪的锦囊牌 selectableFilter 返回 false，但点击仍可被选中并打出
+        //   修复：在切换前检查 isCardSelectable，不可选直接 return null
+        //   责权：HandAreaModeManager 自身保证状态一致性，所有调用方受益
+        const player = this.game.humanPlayer;
+        if (player && this.isCardSelectable(card, player) === false) {
+            return null;
+        }
         return this._toggleKey(card.id);
     }
 
@@ -261,10 +271,14 @@ class HandAreaModeManager {
      * 切换某张装备卡的选中状态
      * @param {Object} equipCard
      * @param {string} slot
-     * @returns {boolean} true=选中，false=取消选中，null=未操作（达到上限）
+     * @returns {boolean} true=选中，false=取消选中，null=未操作（达到上限或不可选）
      */
     toggleEquip(equipCard, slot) {
         if (this._mode === HAND_AREA_MODES.NORMAL) return null;
+        // 修复（2026-07-25）：与 toggleCard 一致，切换前检查装备卡是否可选
+        if (!this.isEquipSelectable(equipCard, slot)) {
+            return null;
+        }
         const key = makeEquipKey(slot, equipCard.id);
         return this._toggleKey(key);
     }

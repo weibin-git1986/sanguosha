@@ -61,6 +61,10 @@ export class TuxiSkill extends ActiveSkill {
     async onBeforeDraw_SkipPhase(phaseCtx, player) {
         const e = this.engine;
 
+        // 架构修复（P0）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 突袭只对"当前回合玩家"生效，非回合玩家的突袭实例直接跳过
+        if (!this.isOwnedBy(phaseCtx.player)) return;
+
         // 1. 筛选有效目标（其他存活且手牌数 > 0 的角色）
         const validTargets = e.players.filter(p =>
             !p.isDead && p.id !== player.id && p.handCards.length > 0

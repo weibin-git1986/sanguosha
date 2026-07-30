@@ -56,6 +56,11 @@ export class XiaojiSkill extends ActiveSkill {
         const { lostCard } = ctx || {};
         if (!lostCard) return;
 
+        // 架构修复（P1）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 枭姬只对"失去装备的玩家"生效，非失去装备玩家的枭姬实例直接跳过
+        // 注：afterEquipLost 时点 ctx 仅含 playerId（无 player 对象），用 id 比较
+        if (ctx.playerId && player.id !== ctx.playerId) return;
+
         // 2. **天然修复 v2:281 P0 bug**：
         //    - 旧实现可能用 card.type === 'equip' 判断（错 — 应判"装备区"）
         //    - 新类用 afterEquipLost 时点，时点已隐含"装备区失去牌"语义
@@ -109,21 +114,38 @@ export class XiaojiSkill extends ActiveSkill {
     }
 
     /**
-     * 卡牌价值修饰器：枭姬联动提高装备牌的适用度和留存度
+     * 卡牌价值修饰器：枭姬联动提高装备牌的适用度和留存度（场景感知）
      *
-     * 原因：装备可主动替换/卸下触发枭姬摸 2 张牌，装备牌对枭姬玩家有额外价值
-     * - playBonus: +0.5（更倾向出牌阶段装备，装备后未来可触发枭姬摸牌）
-     * - keepBonus: +0.8（更倾向保留装备，不轻易弃掉，留待替换时触发枭姬）
+     * 用户方案（2026-07-29）：
+     * - isEquipped=true（替换场景）：已有装备占用槽位，新装备替换会触发枭姬摸2张牌
+     *   大幅提高新装备适用度，促使替换触发摸牌效果（净收益对应"摸2张牌"约 2.0 EVU）
+     * - isEquipped=false（初次装备）：平时也稍微提高装备适用度和留存度，让枭姬玩家更重视装备
+     *
+     * context.isEquipped 由 SkillRegistry._evaluateCardInternal 注入
+     * 评估老装备时强制 isEquipped=false（算固有价值，非替换场景）
      *
      * 复用 SkillRegistry.collectCardValueModifiers 统一收集机制，
      * 由 BaseSkill.evaluateCardValueWithModifiers 合并到最终卡牌价值中
      */
     getCardValueModifiers(card, owner, context) {
         if (!card || card.type !== 'equip') return [];
+
+        const isEquipped = context?.isEquipped === true;
+        if (isEquipped) {
+            // 替换场景：老装备被替换会触发枭姬摸2张牌（即时收益约 2.0 EVU）
+            // 提高新装备适用度，促使替换触发摸牌效果
+            return [{
+                playBonus: 2.0,    // 较高加成（反映摸2张牌即时收益，鼓励替换）
+                keepBonus: 0.5,    // 替换场景下留存价值适度提高
+                reason: 'xiaoji_equip_replace_boost'
+            }];
+        }
+        // 初次装备场景：稍微提高装备适用度和留存度（重视装备）
+        // 未来失去装备时可触发枭姬，所以有额外价值
         return [{
-            playBonus: 0.5,
-            keepBonus: 0.8,
-            reason: 'xiaoji_equip_synergy'
+            playBonus: 0.5,    // 稍微提高（未来失去可触发枭姬）
+            keepBonus: 0.8,    // 稍微提高（更倾向保留装备牌）
+            reason: 'xiaoji_equip_normal_boost'
         }];
     }
 }

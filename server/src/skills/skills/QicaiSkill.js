@@ -55,6 +55,12 @@ export class QicaiSkill extends LockedSkill {
         if (!player || player.isDead) return;
         // 暗将守卫：未亮将时奇才不生效（符合"时点由技能类自行决定"设计原则）
         if (this.isHidden()) return;
+        // 架构修复（H3，2026-07-27）：添加 owner 检查
+        //   根因：triggerTiming 阶段2 按座次遍历所有玩家的技能实例，QicaiSkill 缺少 owner 检查，
+        //         导致场上任何玩家亮将黄月英后，所有玩家使用锦囊牌都无视距离限制
+        //         （日志证据：AI1 在 AI2 亮将黄月英后，对距离5的 AI5 使用兵粮寸断成功）
+        //   修复：奇才只对技能拥有者本人的用牌生效，与 HorseSkill.onModifyDistance 的 owner 检查同构
+        if (!this.isOwnedBy(ctx.player)) return;
         // 修复（2026-07-21 Bug 2）：复用 shared 层 isTrickCard 公共辅助函数
         //   原实现：本类自有 _isTrickCard 方法，与 WeimuSkill 重复，违反硬性规则 5/6
         //   修复：删除 _isTrickCard，直接用 isTrickCard，与 WeimuSkill 同源

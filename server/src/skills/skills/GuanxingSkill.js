@@ -55,6 +55,9 @@ export class GuanxingSkill extends ActiveSkill {
      */
     async onTurnStartOn(ctx, player) {
         if (!player || player.isDead) return;
+        // 架构修复（P2）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 观星只对"当前回合玩家"生效，非回合玩家的观星实例直接跳过
+        if (!this.isOwnedBy(ctx.player)) return;
         const e = this.engine;
 
         // 1. 计算 X = min(存活角色数, 5)

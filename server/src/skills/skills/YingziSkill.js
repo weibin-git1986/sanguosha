@@ -49,6 +49,10 @@ export class YingziSkill extends ActiveSkill {
     async onBeforeDrawPhase(phaseCtx, player) {
         const e = this.engine;
 
+        // 架构修复（P0）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 英姿只对"当前回合玩家"生效，非回合玩家的英姿实例直接跳过
+        if (!this.isOwnedBy(phaseCtx.player)) return;
+
         // 询问发动（复用 SkillExecutor 通用网络基础设施）
         // 注意：timeout 参数为毫秒，不传则使用默认 RESPONSE_TIMEOUTS.DEFAULT (30000ms)
         const useYingzi = await e.askSkillUse(player, {

@@ -174,6 +174,15 @@ export class LongdanSkill extends ActiveSkill {
 
         // 5. 选目标（杀的目标：攻击范围内的其他角色）
         let target = ctx.targets?.[0];
+        // 架构修复（P0）：预选目标已死亡时取消发动（对齐 ZhangbaSkill.js:212 模板）
+        //   根因：activateSkill 入口（GameEngine.js:4111）和 useCard 入口（GameEngine.js:1678）
+        //   解析 targetIds 时仅过滤 null，未过滤 isDead，导致客户端传入死亡 targetId 时
+        //   跳过 getValidShaTargets 的 isDead 过滤，源牌消耗后才被 ShaUseSystem 拦截，造成回滚副作用
+        if (target && target.isDead) {
+            ctx.cancelled = true;
+            ctx.cancelReason = 'target_already_dead';
+            return;
+        }
         if (!target) {
             // 修复（2026-07-13）：复用 getValidShaTargets 公共辅助方法
             //   （含 canBeTargetedByCard 过滤，避免对空城诸葛亮发动后被取消）

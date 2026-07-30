@@ -245,8 +245,13 @@ export class LianhuanSkill extends ActiveSkill {
         let targets = ctx.targets?.filter(t => !t.isDead) || [];
 
         if (targets.length === 0) {
-            // 2026-06-11 补正：包含自己（铁索连环可以对自己使用）
-            const validTargets = e.players.filter(p => !p.isDead);
+            // 修复（2026-07-28）：复用 getValidTrickTargets 公共方法预过滤锁定技（帷幕等）
+            //   根因：原用 `e.players.filter(p => !p.isDead)` 绕过 canBeTargetedByCard，
+            //   可选中帷幕目标，后续 useCard 阶段兜底拒绝，导致源牌已消耗但目标无效
+            //   修复：走 getValidTrickTargets（内部含 canBeTargetedByCard 过滤），与奇袭/国色对齐
+            //   注意：铁索连环可对自己使用，需把自身加入候选（getValidTrickTargets 默认排除自身）
+            const trickValidTargets = this.getValidTrickTargets(player, 'tiesuo', selectedCard);
+            const validTargets = player.isDead ? trickValidTargets : [player, ...trickValidTargets];
             if (validTargets.length === 0) {
                 e.log(`${e.getPlayerLogName(player)} 没有可使用【连环】的目标`, 'skill');
                 ctx.cancelled = true;

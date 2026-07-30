@@ -4498,7 +4498,8 @@ class Game {
             await Utils.delay(1000);
             
             if (player.isAI) {
-                player.aiThink();
+                // 修复（2026-07-29）：添加 await，确保 AI 完整回合（含弃牌+结束阶段）执行完毕
+                await player.aiThink();
             } else {
                 await this.startHumanTurn(player);
             }
@@ -5738,14 +5739,13 @@ class Game {
             await player.useCardFromHand(card, this, { reason: 'use', toDiscardPile: false });
         }
 
-        const originalCardInfo = { id: card.id, key: card.key, name: card.name, suit: card.suit, rank: card.rank };
+        const originalCardInfo = { id: card.id, key: card.key, name: card.name, suit: card.suit, rank: card.rank, element: card.element, color: card.color };
         card.key = 'lebusishu';
         card.name = '乐不思蜀';
         card.data = { ...CARD_DATABASE['lebusishu'] };
         card.isConvertedCard = true;
         card.convertedBy = 'guose';
         card.convertedCards = [originalCardInfo];
-        card.originalKey = originalCardInfo.key;
 
         target.judging.push(card);
 
@@ -11369,8 +11369,9 @@ class Game {
             }
             
             await this.triggerTiming('discardAfter', { player });
-            
-            this.proceedToEndPhase(player);
+
+            // 修复（2026-07-29）：添加 await，确保结束阶段（含闭月）完整执行后再释放 _isProcessing
+            await this.proceedToEndPhase(player);
         } finally {
             this._isProcessing = false;
         }
@@ -11418,6 +11419,9 @@ class Game {
         player.currentPhase = 'end';
         player.shaCount = 0;
         player.jiuUsedInPhase = '';
+
+        // 修复（2026-07-29）：阶段切换后立即更新 UI，确保用户看到"结束阶段"再触发闭月
+        this.updateUI();
 
         for (const p of this.players) {
             p.tianyiActive = false;

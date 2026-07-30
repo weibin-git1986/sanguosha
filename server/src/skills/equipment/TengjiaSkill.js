@@ -119,6 +119,10 @@ export class TengjiaSkill extends EquipmentSkill {
         if (!ctx || !player) return;
         if (ctx.cancelled) return;
 
+        // 架构修复（P0）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 藤甲只对"被指定的目标"生效，非目标玩家的藤甲实例直接跳过
+        if (!this.isOwnedBy(ctx.target)) return;
+
         // 仅处理 AOE 路径（南蛮入侵 / 万箭齐发），杀路径走 onBeforeShaResolve
         if (ctx.cardKey !== 'nanman' && ctx.cardKey !== 'wanjian') return;
 

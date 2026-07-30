@@ -52,17 +52,40 @@ export class LiuliSkill extends BaseSkill {
     }
 
     /**
+     * 暗将状态下允许时点触发（2026-07-25 架构修复）
+     * 流离亮将时机=成为杀目标时询问发动（玩家选择发动时由 checkAndRevealForSkill 亮将）
+     * 重写返回 true，让 _collectTimingCandidates 的 isHidden 守卫放行
+     * isOwnedBy 检查确保只有被杀目标（流离拥有者）才执行逻辑
+     */
+    shouldDispatchWhenHidden() {
+        return true;
+    }
+
+    /**
      * 杀成为目标时点
      * 完美复刻 官方规则"当你成为【杀】的目标后，你可以弃置一张牌并选择你攻击范围内的一名其他角色，将此【杀】转移给该角色"
      *
+     * 拥有者检查（2026-07-25 架构修复）：
+     * - triggerTiming 阶段2 按座次遍历所有玩家，每个玩家的流离实例都会被调用
+     * - 必须检查 this.isOwnedBy(player)，确保只有流离拥有者（被杀目标）才执行逻辑
+     * - player 参数 = 被遍历的玩家（dispatchTiming 第三参数）
+     *
      * @param {object} ctx - afterTargeted context
      *   { source, target, cardKey, card, redirected, newTarget }
-     * @param {Player} player - 杀的目标（大乔）
+     * @param {Player} player - 被遍历的玩家（应等于 ctx.target 即被杀目标才执行）
      */
     async onAfterTargeted(ctx, player) {
         if (!ctx || !player || player.isDead) return;
         if (ctx.cardKey !== 'sha') return;
         if (ctx.redirected) return;  // 已被流离转移过的不再处理（避免循环）
+
+        // 拥有者检查（2026-07-25 架构修复）：
+        // triggerTiming 阶段2 遍历所有玩家，每个玩家的流离实例都会被调用
+        // 必须检查 this.isOwnedBy(ctx.target)，确保只有被杀目标（流离拥有者）才执行
+        // 注意：不能检查 this.isOwnedBy(player)，因为 player 参数 = 被遍历的玩家 = this._owner，
+        //       该检查恒为 true，无法过滤非拥有者触发的场景
+        // 复用 BaseSkill.isOwnedBy 公共辅助函数
+        if (!this.isOwnedBy(ctx.target)) return;
 
         const source = ctx.source;
         if (!source || source.id === player.id) return;
@@ -188,7 +211,12 @@ export class LiuliSkill extends BaseSkill {
 
     /**
      * AI 是否应该发动
-     * 条件：成为杀目标 + 有可弃的牌 + 攻击范围内有可转移的角色
+     * M8 优化（2026-07-27）：增加阵营判断
+     *   - 有敌人可转移 → 发动（优先伤害敌人）
+     *   - 只有队友可转移 → 谨慎：
+     *       - 队友是主公 → 不发动（不能害主公）
+     *       - 队友血量比自己高很多 → 可考虑（队友更能扛）
+     *       - 其他情况 → 不发动（避免伤害队友）
      */
     aiShouldActivate(player, context, gameState) {
         const handCards = player.handCards || [];
@@ -199,7 +227,36 @@ export class LiuliSkill extends BaseSkill {
         if (!gameState?.validTargets || gameState.validTargets.length === 0) {
             return { activate: false, reason: 'no_valid_targets' };
         }
-        // 智能：仅在攻击范围内有 hp 比我少的目标时发动（避免转移给更强的敌人）
+        const e = this.engine;
+        const aiBrain = e?.aiBrain;
+
+        if (aiBrain) {
+            const enemies = gameState.validTargets.filter(p => aiBrain.isEnemy(player, p));
+            const allies = gameState.validTargets.filter(p => aiBrain.isAlly(player, p));
+
+            // 有敌人可转移 → 发动（优先选敌人中最弱的）
+            if (enemies.length > 0) {
+                return { activate: true, reason: 'has_enemy_targets' };
+            }
+
+            // 只有队友可转移 → 谨慎判断
+            if (allies.length > 0) {
+                // 队友中有主公 → 不发动（不能害主公）
+                const hasLord = allies.some(p => p.role === 'lord');
+                if (hasLord) {
+                    return { activate: false, reason: 'only_lord_ally_target' };
+                }
+                // 队友血量都比自己高 2 点以上 → 可考虑转移（队友更能扛）
+                const muchStrongerAllies = allies.filter(p => p.hp >= player.hp + 2);
+                if (muchStrongerAllies.length > 0) {
+                    return { activate: true, reason: 'much_stronger_ally' };
+                }
+                // 其他情况：不发动（避免伤害队友）
+                return { activate: false, reason: 'only_ally_targets' };
+            }
+        }
+
+        // 兜底：无 aiBrain 时按原逻辑
         const weakerTargets = gameState.validTargets.filter(p => p.hp <= player.hp);
         if (weakerTargets.length === 0) {
             return { activate: false, reason: 'no_weaker_targets' };

@@ -247,15 +247,19 @@ export class RendeSkill extends ActiveSkill {
 
     /**
      * AI 选择目标（hp 缺口最大 + 手牌最少）
+     * M9 修复（2026-07-27）：始终过滤盟友，不给敌人/非队友
+     *   根因：candidates 有值时直接使用，未过滤盟友，
+     *         导致内奸（无盟友）或其他身份可能把仁德给敌人。
+     *   修复：无论 candidates 是否有值，都用 isAlly 过滤，确保只给队友。
+     *         内奸无盟友 → allies 为空 → 返回 null → 不发动仁德。
      */
     aiSelectTarget(player, candidates, context, gameState) {
         const e = this.engine;
-        // 修复（2026-07-13）：原用硬编码 faction/team 检查，身份局中误判敌我
-        //   改用 this.isAlly() 走 AIBrain 统一敌我判断（基于 role/identity）
-        const allies = candidates?.length > 0 ? candidates : e.players.filter(p =>
-            !p.isDead && p.id !== player.id &&
-            this.isAlly(player, p)
+        // M9 修复：始终用 isAlly 过滤，确保只给队友
+        const allCandidates = candidates?.length > 0 ? candidates : e.players.filter(p =>
+            !p.isDead && p.id !== player.id
         );
+        const allies = allCandidates.filter(p => this.isAlly(player, p));
         if (allies.length === 0) return null;
         const sorted = [...allies].sort((a, b) => {
             const hpDiffA = (a.maxHp || 4) - a.hp;
@@ -275,6 +279,9 @@ export class RendeSkill extends ActiveSkill {
      */
     onPlayPhaseBegin(ctx, player) {
         if (!player) return;
+        // 架构修复（P2）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 仁德只对"当前回合玩家"生效，非回合玩家的仁德实例直接跳过
+        if (!this.isOwnedBy(ctx.player)) return;
         if (!player.markers) player.markers = {};
         player.markers.rende = { cardsGivenThisTurn: 0 };
     }
@@ -290,6 +297,9 @@ export class RendeSkill extends ActiveSkill {
      */
     onPlayAfter(ctx, player) {
         if (!player) return;
+        // 架构修复（P2）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 仁德只对"当前回合玩家"生效，非回合玩家的仁德实例直接跳过
+        if (!this.isOwnedBy(ctx.player)) return;
         this.clearMarkers(player);
     }
 }

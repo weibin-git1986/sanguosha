@@ -32,6 +32,7 @@
  */
 
 import { ActiveSkill, SKILL_SOURCES, SKILL_BEHAVIORS } from '../BaseSkill.js';
+import { Utils } from '../../utils/Utils.js';
 
 export class JianxiongSkill extends ActiveSkill {
     constructor(meta, engine) {
@@ -41,6 +42,15 @@ export class JianxiongSkill extends ActiveSkill {
             behavior: SKILL_BEHAVIORS.ACTIVE,
             triggers: ['afterDamage']  // 受伤害后时点
         }, engine);
+    }
+
+    /**
+     * 暗将状态下允许时点触发（2026-07-25 架构修复）
+     * 奸雄亮将时机=自己受到伤害后询问发动（onAfterDamage 内部 checkAndRevealForSkill 亮将）
+     * 重写返回 true，让 _collectTimingCandidates 的 isHidden 守卫放行
+     */
+    shouldDispatchWhenHidden() {
+        return true;
     }
 
     /**
@@ -62,7 +72,39 @@ export class JianxiongSkill extends ActiveSkill {
         const damageCard = target.lastDamageCard;
         if (!damageCard) return;
 
-        // 2. 询问发动
+        // 2. 虚拟卡牌检查（2026-07-28 用户硬约束 bug 修复）
+        //    官方规则：奸雄获得"对玩家造成伤害的牌"，必须是实际存在的卡牌
+        //    - 实体卡牌（如杀/决斗/南蛮入侵）→ 可获得
+        //    - 转化牌（如武圣红牌当杀、乱击2张同花色当万箭齐发）→ 取 convertedCards 中的源牌
+        //    - 虚拟卡牌无关联牌（如离间虚拟决斗、酒诗虚拟酒）→ 不可获得（无实际造成伤害的牌）
+        //    离间弃置的牌是 cost（发动代价），不是转化牌的源牌，故虚拟决斗无 convertedCards
+        //    原实现未检查此场景，会走兜底分支凭空生成虚拟决斗牌给曹操（bug）
+        const isVirtualWithoutSource = (damageCard.isVirtual || damageCard.isConvertedCard)
+            && (!damageCard.convertedCards || damageCard.convertedCards.length === 0);
+
+        // 3. 计算"造成这次伤害的牌"（按一次伤害事件为单位）
+        //    - damageCard.convertedCards: 转化牌的原始牌列表（如乱击 2 张同花色当万箭齐发）
+        //    - target.lastDamageSourceCards: 备用字段（兼容其他伤害路径）
+        //    - 虚拟卡牌无关联牌 → 不可获得（如离间虚拟决斗）
+        //    - 都不是 → 单张 damageCard
+        const convertedCards = damageCard.convertedCards
+            || (target.lastDamageSourceCards && target.lastDamageSourceCards.length > 0
+                ? target.lastDamageSourceCards
+                : null);
+
+        // 虚拟卡牌无关联牌 → 奸雄无法获得（无实际造成伤害的牌可取）
+        if (isVirtualWithoutSource) {
+            e.log(`${e.getPlayerLogName(target)} 无法发动【奸雄】：造成伤害的${Utils.formatCardSimple(damageCard)}是虚拟卡牌（无关联实体牌）`, 'skill', {
+                playerId: target.id,
+                skill: 'jianxiong',
+                damageCardKey: damageCard.key,
+                damageCardName: damageCard.name,
+                reason: 'virtual_card_without_source'
+            });
+            return;
+        }
+
+        // 4. 询问发动
         const useJianxiong = await e.askSkillUse(target, {
             responseType: 'jianxiong',
             skillName: '奸雄',
@@ -71,33 +113,27 @@ export class JianxiongSkill extends ActiveSkill {
         });
         if (!useJianxiong) return;
 
-        // 3. 暗双将亮将
+        // 5. 暗双将亮将
         e.checkAndRevealForSkill(target, '奸雄');
-
-        // 4. 计算"造成这次伤害的牌"（按一次伤害事件为单位）
-        //    - damageCard.convertedCards: 转化牌的原始牌列表（如乱击 2 张同花色当万箭齐发）
-        //    - target.lastDamageSourceCards: 备用字段（兼容其他伤害路径）
-        //    - 都不是 → 单张 damageCard
-        const convertedCards = damageCard.convertedCards
-            || (target.lastDamageSourceCards && target.lastDamageSourceCards.length > 0
-                ? target.lastDamageSourceCards
-                : null);
 
         const handBefore = target.handCards.length;
 
         if (convertedCards && convertedCards.length > 0) {
-            // 5a. 转化牌场景：取所有转化牌
+            // 6a. 转化牌场景：取所有转化牌
             const gainedCards = [];
             for (const srcCard of convertedCards) {
                 const gained = await this._gainCardFromDiscardOrDirect(target, srcCard);
                 if (gained) gainedCards.push(gained);
             }
             target.lastDamageSourceCards = null;
-            e.log(`${e.getPlayerLogName(target)} 发动【奸雄】，获得造成伤害的${gainedCards.length}张牌`, 'skill', {
+            // 日志完善（2026-07-28）：记录具体获得的卡牌名称
+            const gainedCardsDesc = gainedCards.map(c => Utils.formatCard(c)).join('、');
+            e.log(`${e.getPlayerLogName(target)} 发动【奸雄】，获得造成伤害的${gainedCards.length}张牌：${gainedCardsDesc}`, 'skill', {
                 playerId: target.id,
                 skill: 'jianxiong',
                 handBefore,
-                gainedCount: gainedCards.length
+                gainedCount: gainedCards.length,
+                gainedCardNames: gainedCards.map(c => c.name || c.key)
             });
             e.emit('skill_activated', {
                 playerId: target.id,
@@ -115,13 +151,16 @@ export class JianxiongSkill extends ActiveSkill {
                 reason: 'jianxiong'
             });
         } else {
-            // 5b. 单张伤害牌场景：取 damageCard
+            // 6b. 单张伤害牌场景：取 damageCard
             const gained = await this._gainCardFromDiscardOrDirect(target, damageCard);
-            e.log(`${e.getPlayerLogName(target)} 发动【奸雄】，获得造成伤害的${gained ? 1 : 0}张牌`, 'skill', {
+            // 日志完善（2026-07-28）：记录具体获得的卡牌名称
+            const gainedCardDesc = gained ? Utils.formatCard(gained) : '无';
+            e.log(`${e.getPlayerLogName(target)} 发动【奸雄】，获得造成伤害的牌：${gainedCardDesc}`, 'skill', {
                 playerId: target.id,
                 skill: 'jianxiong',
                 handBefore,
-                gainedCardId: gained ? gained.id : null
+                gainedCardId: gained ? gained.id : null,
+                gainedCardName: gained ? (gained.name || gained.key) : null
             });
             e.emit('skill_activated', {
                 playerId: target.id,
@@ -193,11 +232,21 @@ export class JianxiongSkill extends ActiveSkill {
     /**
      * AI 决策（用户决定 2026-06-10：保持现状=总是发动）
      * 旧 executeJianxiong 没有 AI 决策，奸雄总是发动（无颜色限制）
+     *
+     * 修复（2026-07-28）：虚拟卡牌无关联牌时不发动（如离间虚拟决斗、酒诗虚拟酒）
+     *   原实现：只要有 damageCard 就发动，导致 AI 在虚拟卡牌场景下也走询问流程
+     *   修正：检查 isVirtual/isConvertedCard 且无 convertedCards → 不发动
      */
     aiShouldActivate(player, context, gameState) {
         const damageCard = player.lastDamageCard;
         if (!damageCard) {
             return { activate: false, reason: 'no_damage_card' };
+        }
+        // 虚拟卡牌无关联牌 → 无法获得，AI 不发动
+        const isVirtualWithoutSource = (damageCard.isVirtual || damageCard.isConvertedCard)
+            && (!damageCard.convertedCards || damageCard.convertedCards.length === 0);
+        if (isVirtualWithoutSource) {
+            return { activate: false, reason: 'virtual_card_without_source' };
         }
         return { activate: true, reason: 'have_damage_card' };
     }

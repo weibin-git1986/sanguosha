@@ -59,6 +59,10 @@ export class LianyingSkill extends ActiveSkill {
         const { cards } = ctx || {};
         if (!Array.isArray(cards) || cards.length === 0) return;
 
+        // 架构修复（P1）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 连营只对"失去手牌的玩家"生效，非失去牌玩家的连营实例直接跳过
+        if (!this.isOwnedBy(ctx.player)) return;
+
         // 2. **官方规则触发条件：失去最后一张手牌**
         //    失去 1 张及以上牌后，handCards 长度为 0（原来可能只有 cards.length 张）
         if (player.handCards.length !== 0) return;

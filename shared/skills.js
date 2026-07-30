@@ -800,7 +800,12 @@ const SKILL_DATABASE = {
         baseValue: 1.0,
         riskLevel: 1,
         priority: 3,
-        identityMultipliers: { lord: 1.5, loyalist: 0, rebel: 0, traitor: 0 },
+        // 修复（2026-07-28）：从发动者视角配置（黄天由其他群势力角色主动发动给主公）
+        //   原 config { lord: 1.5, loyalist: 0, rebel: 0, traitor: 0 } 从主公视角设计，
+        //   导致发动者（群势力忠臣/反贼/内奸）权重被乘以 0，AI 永远不会发动黄天
+        //   修正：主公自己不能发动（isSharedChild=false 拦截），忠臣应给主公交闪，
+        //         反贼不帮主公，内奸视情况
+        identityMultipliers: { lord: 0, loyalist: 1.2, rebel: 0, traitor: 0.5 },
         revealBehavior: 'prompt',
         description: '主公技，其他群势力角色可以在其出牌阶段交给你一张【闪】或【闪电】',
         isLordSkill: true

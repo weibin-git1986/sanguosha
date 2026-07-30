@@ -118,6 +118,14 @@ function makeEngine(opts = {}) {
         hasElementDamage: opts.hasElementDamage || vi.fn((p) =>
             p?.handCards?.some(c => ['huosha', 'leisha', 'icesha', 'huogong'].includes(c.key) || (c.element && c.element !== 'normal'))
         ),
+        // 2026-07-28 修复：连环目标选择改用 getValidTrickTargets，依赖 engine.getValidTargets
+        //   mock 行为：返回所有存活的其他玩家（模拟无锁定技过滤的场景）
+        getValidTargets: opts.getValidTargets || vi.fn((playerId, cardKey, card) => {
+            return e.players
+                .filter(p => !p.isDead && p.id !== playerId)
+                .map(p => ({ id: p.id, name: p.name, distance: 1 }));
+        }),
+        getPlayer: opts.getPlayer || vi.fn((id) => e.players.find(p => p.id === id)),
         // v4: aiBrain mock（用于 aiSelectTarget 阵营判定）
         aiBrain: opts.aiBrain || {
             isEnemy: (p1, p2) => p1.faction !== p2.faction,

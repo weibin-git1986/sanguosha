@@ -49,11 +49,26 @@ export class MengjinSkill extends ActiveSkill {
     }
 
     /**
+     * 暗将状态下允许时点触发（2026-07-25 架构修复）
+     * 猛进亮将时机=杀被闪抵消时询问发动（玩家选择发动时由 checkAndRevealForSkill 亮将）
+     * 重写返回 true，让 _collectTimingCandidates 的 isHidden 守卫放行
+     * isOwnedBy 检查确保只有出杀者（猛进拥有者）才执行逻辑
+     */
+    shouldDispatchWhenHidden() {
+        return true;
+    }
+
+    /**
      * 杀被闪抵消时点：猛进发动逻辑
      * 完美复刻 SkillExecutor.executeMengjin
      *
-     * @param {object} ctx - afterShaDodged 上下文 { source, target, shaCard }
-     * @param {Player} source - 杀的使用者（猛进持有者）
+     * 拥有者检查（2026-07-25 架构修复）：
+     * - triggerTiming 阶段2 按座次遍历所有玩家，每个玩家的猛进实例都会被调用
+     * - 必须检查 this.isOwnedBy(source)，确保只有猛进拥有者（出杀者）才执行逻辑
+     * - source 参数 = 被遍历的玩家（dispatchTiming 第三参数）
+     *
+     * @param {object} ctx - afterShaDodged 上下文 { attacker, target, card, damageElement, forceHit, ... }
+     * @param {Player} source - 被遍历的玩家（应等于杀的使用者即猛进持有者才执行）
      */
     async onAfterShaDodged(ctx, source) {
         // 1. 必传字段检查
@@ -61,6 +76,16 @@ export class MengjinSkill extends ActiveSkill {
         const { target } = ctx || {};
         if (!target || target.isDead) return;
         const e = this.engine;
+
+        // 1.1 拥有者检查（2026-07-25 架构修复，2026-07-28 修复字段名 bug）：
+        //     triggerTiming 阶段2 遍历所有玩家，每个玩家的猛进实例都会被调用
+        //     必须检查 this.isOwnedBy(ctx.attacker)，确保只有出杀者（猛进拥有者）才执行
+        //     注意：不能检查 this.isOwnedBy(source)，因为 source 参数 = 被遍历的玩家 = this._owner，
+        //           该检查恒为 true，无法过滤非拥有者触发的场景
+        //     复用 BaseSkill.isOwnedBy 公共辅助函数
+        //     修复：原代码用 ctx.source，但 afterShaDodged 时点 ctx 中字段名为 attacker（见 ShaUseSystem.js:177），
+        //           ctx.source 恒为 undefined → isOwnedBy(undefined) 恒为 false → 猛进永远不触发
+        if (!this.isOwnedBy(ctx.attacker)) return;
 
         // 2. 收集 target 的所有牌（手牌 + 装备）
         const allCards = [
@@ -73,10 +98,15 @@ export class MengjinSkill extends ActiveSkill {
         }
 
         // 3. 询问发动
+        // 修复（2026-07-28）：补传 extraEmitData.targetId，让 askSkillUse 能为 AI 构建
+        //   完整的 context（含 target），否则 aiShouldActivate 因 context.target 为 null
+        //   直接返回 { activate: false }，AI 永远不发动猛进
+        //   与潜袭（QianxiSkill.js:104）、铁骑（TiejiSkill.js:102）、法恩（FaenSkill.js:64）保持一致
         const useMengjin = await e.askSkillUse(source, {
             responseType: 'mengjin',
             skillName: '猛进',
-            reason: `是否发动【猛进】弃置${target.name}的一张牌？`
+            reason: `是否发动【猛进】弃置${target.name}的一张牌？`,
+            extraEmitData: { targetId: target.id }
         });
         if (!useMengjin) return;
 

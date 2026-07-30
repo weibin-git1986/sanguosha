@@ -64,6 +64,10 @@ export class GuanshiSkill extends EquipmentSkill {
         if (!ctx || !player || player.isDead) return;
         if (ctx.forceHit) return;  // 已被其他技能强制命中
 
+        // 架构修复（P0）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 贯石斧只对"攻击者"生效，非攻击者的贯石斧实例直接跳过
+        if (!this.isOwnedBy(ctx.attacker)) return;
+
         // 手牌 < 2：不能发动（贯石斧需弃 2 张牌）
         const handCards = player.handCards || [];
         if (handCards.length < 2) return;

@@ -56,6 +56,10 @@ export class JijiangSkill extends BaseSkill {
         if (ctx.responded) return;  // 已有帮助者
         if (ctx.viaSkill === '激将') return;  // 已是激将触发的
 
+        // 架构修复（triggerTiming 阶段2 按座次遍历所有玩家）：
+        // 仅当"需要出杀的玩家"是激将拥有者时才触发，避免主公在其他玩家需要出杀时误发动激将
+        if (!this.isOwnedBy(ctx.player)) return;
+
         // 仅刘备主公可发动激将
         if (!this._isValidLord(player)) return;
 
@@ -84,6 +88,14 @@ export class JijiangSkill extends BaseSkill {
 
             const response = await this._askHelperForSha(helper, player, ctx);
             if (response.playSha && response.shaCard) {
+                // 消耗 helper 的手牌（官方规则：帮助者实际打出该牌，卡牌进入弃牌堆）
+                // 修复无限循环 bug：原实现未消耗手牌，导致 helper 永远有杀可出，
+                //   决斗 while(true) 循环无限交替（日志显示激将触发 38 万次）
+                await this.engine.loseCardsFromHandAsync(helper, [response.shaCard], {
+                    reason: 'use',
+                    destination: 'discard',
+                    silent: true,
+                });
                 // 标记 context 已响应 + 虚拟杀信息
                 ctx.responded = true;
                 ctx.respondedBy = helper.id;

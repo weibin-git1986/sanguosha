@@ -4414,7 +4414,8 @@ class Game {
             await Utils.delay(1000);
             
             if (player.isAI) {
-                player.aiThink();
+                // 修复（2026-07-29）：添加 await，确保 AI 完整回合（含弃牌+结束阶段）执行完毕
+                await player.aiThink();
             } else {
                 await this.startHumanTurn(player);
             }
@@ -5457,6 +5458,43 @@ class Game {
             return;
         }
 
+        // 2026-07-26 修复（Bug 2）：可主动亮将锁定技（如马术）走专门路径
+        // 此类技能无主动效果，点击按钮仅触发亮将，亮将后由各自钩子（距离修正等）自然生效
+        // 根因：GameUI 已根据 skill.manualReveal 渲染"亮将"按钮，但 activateSkill 缺失对应分支，
+        //       导致点击走通用未亮将技能分支，亮将后调用 continueActivateSkill（马术无主动效果，看起来"不可用"）
+        // 修复：从 Game_check.js 迁移 manualReveal 专门处理逻辑到 Game.js（实际生产文件）
+        // 设计原则：
+        //   - 不硬编码技能名：通过 skill.manualReveal 字段判定
+        //   - 复用基础设施：走 askRevealForSkill 统一亮将询问入口
+        //   - 责权明确：本路径只管"亮将"，不调用 continueActivateSkill（无效果可执行）
+        //   - 入口统一：与主动技共用 activateSkill 入口，服务端同步识别 manualReveal
+        if (skill.manualReveal === true) {
+            if (player.isDualHeroMode && !player.canUseSkill(skill)) {
+                const heroInfo = player.heroes.find(h => h.key === skill.heroKey);
+                if (heroInfo && heroInfo.status === HERO_STATUS.HIDDEN) {
+                    this.skillManager.askRevealForSkill(player, skill, this).then(canUse => {
+                        if (canUse) {
+                            // 联机模式：发送 useSkill 到服务端，服务端识别 manualReveal 仅亮将不触发效果
+                            // 复用 networkAdapter.useSkill 统一入口（与主动技广播一致）
+                            if (this.isOnlineMode && this.networkAdapter) {
+                                this.networkAdapter.useSkill(skill.id, [], [], { manualReveal: true });
+                            }
+                            this.showTip(`${skill.name} 已亮将`);
+                            this.updateUI();
+                        } else {
+                            this.showTip('该武将尚未登场，无法亮将！');
+                        }
+                    });
+                    return;
+                }
+                this.showTip('该武将尚未登场，无法亮将！');
+                return;
+            }
+            // 已亮将：不应走到此分支（UI 不显示已亮将的 manualReveal 按钮），兜底提示
+            this.showTip(`${skill.name} 已亮将`);
+            return;
+        }
+
         // 出牌阶段：未亮将技能统一走亮将询问流程
         // 亮将成功后继续发动技能；亮将失败/拒绝则不发动
         // 覆盖所有可主动发动的技能（转化技 + phaseUse 主动技）
@@ -5917,14 +5955,13 @@ class Game {
             await player.useCardFromHand(card, this, { reason: 'use', toDiscardPile: false });
         }
 
-        const originalCardInfo = { id: card.id, key: card.key, name: card.name, suit: card.suit, rank: card.rank };
+        const originalCardInfo = { id: card.id, key: card.key, name: card.name, suit: card.suit, rank: card.rank, element: card.element, color: card.color };
         card.key = 'lebusishu';
         card.name = '乐不思蜀';
         card.data = { ...CARD_DATABASE['lebusishu'] };
         card.isConvertedCard = true;
         card.convertedBy = 'guose';
         card.convertedCards = [originalCardInfo];
-        card.originalKey = originalCardInfo.key;
 
         target.judging.push(card);
 
@@ -8539,6 +8576,24 @@ class Game {
     }
 
     async discardJudgeCard(card, player, reason = 'judge') {
+        // 修复（2026-07-29，转化牌永久改变属性 bug）：
+        //   官方规则：转化效果仅限一次使用，卡牌进弃牌堆后应恢复原属性。
+        //   国色/奇袭等转化技把源牌当延时锦囊使用，判定后进弃牌堆前需还原为原牌属性。
+        //   与服务端 Utils.restoreCardAttributes 对齐（服务端方案 A 创建新对象，客户端保持原地修改 + 弃置前还原）。
+        if (card && card.isConvertedCard && card.convertedCards && card.convertedCards.length > 0) {
+            const original = card.convertedCards[0];
+            card.key = original.key;
+            card.name = original.name;
+            if (original.element !== undefined) card.element = original.element;
+            if (original.color !== undefined) card.color = original.color;
+            delete card.isConvertedCard;
+            delete card.convertedBy;
+            delete card.convertedCards;
+            delete card.effectiveName;
+            if (card.data && original.key) {
+                card.data = { ...CARD_DATABASE[original.key] };
+            }
+        }
         await this.deck.discard(card, { type: 'player', player, from: 'judging' }, 'judge');
     }
 
@@ -8915,6 +8970,15 @@ class Game {
      */
     _getSkillsKey(player) {
         return this.ui._getSkillsKey(player);
+    }
+
+    /**
+     * 获取用于渲染的技能列表（委托给 GameUI）
+     * 修复（2026-07-28）：GameUI._buildSkillsHtml 与 _getSkillsKey 通过 g=this.game 调用本方法，
+     *   但 Game 缺少对应 wrapper 导致 TypeError（架构对接遗漏，非函数本身问题）
+     */
+    _getDisplaySkillsForRender(player, isSelf) {
+        return this.ui._getDisplaySkillsForRender(player, isSelf);
     }
     
     /**
@@ -11947,8 +12011,11 @@ class Game {
             }
             
             await this.triggerTiming('discardAfter', { player });
-            
-            this.proceedToEndPhase(player);
+
+            // 修复（2026-07-29）：添加 await，确保结束阶段（含闭月）完整执行后再释放 _isProcessing
+            //   原问题：未 await 导致 _isProcessing 立即释放，阶段切换与闭月动画异步执行，
+            //   UI 时序错乱（用户看到"闭月后又进入弃牌"）。
+            await this.proceedToEndPhase(player);
         } finally {
             this._isProcessing = false;
         }
@@ -12129,6 +12196,11 @@ class Game {
             const self = this;
 
             // 4. 存储响应上下文（供 activateSkill / renderSkillItem / confirmAction 读取）
+            // 2026-07-26 修复（Bug 2）：存储 _resolveFn 以便联机模式下兜底清理时能 resolve Promise
+            //   根因：联机模式下服务端超时后推进游戏（发送 turn_start/phase_change），
+            //         客户端 _responseHandSelect 未清理导致技能按钮在出牌阶段被禁用。
+            //         原 endResponseHandSelect 只清理状态不 resolve Promise，造成 pending Promise 泄漏。
+            //   修复：存储 resolve 函数，新增 forceEndResponseHandSelect 在回合/阶段切换时兜底清理
             this._responseHandSelect = {
                 responseType,
                 normalCards,
@@ -12140,12 +12212,22 @@ class Game {
                 extraButtons,
                 timer: null,
                 timeLeft: timeout,
+                _resolveFn: null,  // 兜底清理用：存储 Promise resolve 函数
+                _resolved: false,   // 防止重复 resolve
                 // 保留 config 供亮将后重新收集转化牌使用
                 _config: { responseType, title, message, player, hasSkill, context, extraCards, extraButtons }
             };
 
             // 响应上下文引用（供 onComplete/onCancel 回调访问 _pendingRevealSkill/revealableConverts/normalIds 等字段）
             const ctx = this._responseHandSelect;
+
+            // 2026-07-26 修复（Bug 2）：存储 resolve 函数（防重复 resolve 包装）
+            //   用途：联机模式下回合/阶段切换时 forceEndResponseHandSelect 可调用以 resolve Promise
+            ctx._resolveFn = (result) => {
+                if (ctx._resolved) return;  // 防止重复 resolve
+                ctx._resolved = true;
+                resolve(result);
+            };
 
             // 5. 清理完成方法（内部复用）
             const cleanup = () => {
@@ -12195,10 +12277,10 @@ class Game {
                         }
 
                         cleanup();
-                        resolve({ confirmed: true, card, convertInfo, timeout: false });
+                        ctx._resolveFn({ confirmed: true, card, convertInfo, timeout: false });
                     } else {
                         cleanup();
-                        resolve({ confirmed: false, card: null, convertInfo: null, timeout: false });
+                        ctx._resolveFn({ confirmed: false, card: null, convertInfo: null, timeout: false });
                     }
                 },
                 onCancel: () => {
@@ -12216,7 +12298,7 @@ class Game {
                         }
                     }
                     cleanup();
-                    resolve({ confirmed: false, card: null, convertInfo: null, timeout: false });
+                    ctx._resolveFn({ confirmed: false, card: null, convertInfo: null, timeout: false });
                 }
             });
 
@@ -12234,7 +12316,7 @@ class Game {
                     clearInterval(this._responseHandSelect.timer);
                     this._responseHandSelect.timer = null;
                     this.endResponseHandSelect();
-                    resolve({ confirmed: false, card: null, convertInfo: null, timeout: true });
+                    ctx._resolveFn({ confirmed: false, card: null, convertInfo: null, timeout: true });
                 }
             }, 1000);
 
@@ -12242,7 +12324,7 @@ class Game {
             if (extraButtons.length > 0) {
                 this._renderResponseExtraButtons(extraButtons, (actionId) => {
                     cleanup();
-                    resolve({ confirmed: false, card: null, convertInfo: null, extraAction: actionId, timeout: false });
+                    ctx._resolveFn({ confirmed: false, card: null, convertInfo: null, extraAction: actionId, timeout: false });
                 });
             }
 
@@ -12356,6 +12438,29 @@ class Game {
     }
 
     /**
+     * 强制结束响应手牌选牌模式（联机模式兜底清理）
+     *
+     * 2026-07-26 修复（Bug 2）：联机模式下服务端超时后推进游戏（发送 turn_start/phase_change），
+     *   客户端 _responseHandSelect 可能未清理，导致技能按钮在出牌阶段被禁用（isMyPlayPhase 判定失败）。
+     *   本方法在回合/阶段切换时被调用，强制 resolve Promise 并清理状态。
+     *
+     * 设计原则：
+     *   - 复用 endResponseHandSelect 清理状态（不重复造轮子）
+     *   - 责权明确：本方法只管"兜底清理"，正常流程仍走 endResponseHandSelect
+     *   - 防重复 resolve：通过 _resolved 标志避免 Promise 二次 resolve
+     */
+    forceEndResponseHandSelect() {
+        const ctx = this._responseHandSelect;
+        if (!ctx) return;
+        // 先 resolve Promise（在清理 _responseHandSelect 之前获取引用）
+        if (ctx._resolveFn && !ctx._resolved) {
+            ctx._resolveFn({ confirmed: false, card: null, convertInfo: null, timeout: false });
+        }
+        // 再清理状态
+        this.endResponseHandSelect();
+    }
+
+    /**
      * 渲染响应特殊按钮（酒诗/涅槃等）
      * @param {Array} buttons - [{id, label, className}]
      * @param {Function} onAction - 点击回调 (actionId) => void
@@ -12427,6 +12532,11 @@ class Game {
         player.currentPhase = 'end';
         player.shaCount = 0;
         player.jiuUsedInPhase = '';
+
+        // 修复（2026-07-29）：阶段切换后立即更新 UI，确保用户看到"结束阶段"再触发闭月
+        //   原问题：proceedToEndPhase 未被调用方 await，且 phase='end' 后未 updateUI，
+        //     导致 UI 仍显示"弃牌阶段"时闭月已触发，用户误以为"闭月后又进入弃牌"。
+        this.updateUI();
 
         for (const p of this.players) {
             // 修复（2026-07-14）：天义状态迁移到 markers.tianyi，清理改为 delete 命名空间
@@ -13654,6 +13764,13 @@ class Game {
             // 原 isChained 是 typo，chainIndicator / 横置传导判定都读 chained
             player.chained = true;
             this.showSkillEffect(player, '铁索', { skillName: '铁索连环' });
+            // 修复（2026-07-26 联机动画方向错误）：
+            //   根因：原 NetworkGameMixin.handleRemoteUseCard 对 tiesuo 总是播放 bind 动画，
+            //         无论目标实际是横置还是解除横置，导致动画方向错误且重复播放
+            //   修复：bind/unbind 动画由 chain_bind/chain_unbind 事件统一负责（责权明确、入口统一）
+            if (this.playChainBindAnimation) {
+                this.playChainBindAnimation(player);
+            }
         }
         this.updateUI();
     }
@@ -13664,6 +13781,10 @@ class Game {
         const player = this.players.find(p => p && p.id === playerId);
         if (player) {
             player.chained = false;
+            // 修复（2026-07-26 联机动画方向错误）：补齐 unbind 动画播放
+            if (this.playChainUnbindAnimation) {
+                this.playChainUnbindAnimation(player);
+            }
         }
         this.updateUI();
     }

@@ -25,7 +25,14 @@ export class DamageSystem {
         if (target.isDead) return { success: false, error: '目标已死亡' };
         if (e.gameState === 'ended') return { success: false, error: '游戏已结束' };
 
-        const wasChainedBeforeDeath = target.chained;
+        // 修复（2026-07-29）：传导判定改为"受伤时"横置状态，而非"dealDamageAsync 入口"状态
+        //   官方规则：只有受伤害者在"受到伤害的瞬间"处于横置状态，才触发铁索传导。
+        //   原实现：在 dealDamageAsync 最入口缓存 wasChainedBeforeDeath = target.chained，
+        //     但 beforeDamage / modifyDamageAmount / onCausingDamage / onReceivingDamage 等
+        //     时点可能改变 target.chained，导致"入口横置但受伤时已不横置"时仍错误传导。
+        //   修复：延迟到实际扣血前（target.hp -= amount）才捕获横置状态，
+        //     确保严格对齐"受伤瞬间"的横置判定。
+        let wasChainedWhenDamaged = false;
 
         const beforeContext = { target, source, amount, type, cancelled: false };
         await e.triggerTiming('beforeDamage', beforeContext);
@@ -41,37 +48,39 @@ export class DamageSystem {
         // 攻击方加成（裸衣/古锭刀等）不应重复生效，但防御方减伤（白银狮子）和
         // 防御方防具效果（藤甲火伤+1）应独立结算
         const damageContext = { source, target, amount, type, card, fromChain };
-        e.triggerTimingSync('modifyDamageAmount', damageContext);
+        // 架构统一（2026-07-25）：modifyDamageAmount 是聚合查询型时点
+        //   阶段1 handleTimingModifyDamageAmount 调用 SkillRegistry.modifyDamage 聚合接口
+        //   （getDamageBonuses + getDamageReductions），不走事件派发
+        //   skipPlayerDispatch: true 跳过阶段2，避免无技能订阅时冗余遍历
+        e.triggerTimingSync('modifyDamageAmount', damageContext, { skipPlayerDispatch: true });
         amount = damageContext.amount;
 
         // onCausingDamage 时点（攻击方装备加成，如古锭刀）
         // 传导伤害时跳过（避免攻击方装备加成重复生效）
         if (!fromChain) {
-            const onCausingCtx = { source, target, amount, type, card, skillType: 'hero' };
+            // Bug1 修复（2026-07-27）：合并为单次 triggerTiming 调用
+            //   根因：阶段2（triggerTiming 第 999-1027 行）已自动按座次逆时针遍历所有玩家
+            //   （含 source 自己），装备技能（古锭刀）通过 isOwnedBy(ctx.source) 自行判断触发
+            //   原3次调用（skillType: 'hero'/'equip'/'other'）导致同一技能被触发3次
+            //   （无技能检查 skillType 字段，全局搜索确认）
+            //   修复：单次调用即可，amount 通过 ctx 引用同步修改
+            const onCausingCtx = { source, target, amount, type, card };
             await e.triggerTiming('onCausingDamage', onCausingCtx);
-            if (source && source.equipments) {
-                const equipCtx = { source, target, amount, type, card, skillType: 'equip' };
-                await e.triggerTiming('onCausingDamage', equipCtx);
-                // 装备技能（古锭刀）由 SkillRegistry dispatch
-                await e.skillRegistry?.dispatchTiming('onCausingDamage', equipCtx, source);
-                // 同步 dispatch 修改后的 amount 回局部变量
-                amount = equipCtx.amount;
-            }
+            amount = onCausingCtx.amount;
         }
 
-        await e.triggerTiming('onReceivingDamage', { target, source, amount, type, skillType: 'hero' });
-        if (target && target.equipments) {
-            const equipCtx = { target, source, amount, type, card, skillType: 'equip' };
-            await e.triggerTiming('onReceivingDamage', equipCtx);
-            // 装备技能（藤甲火伤+1）由 SkillRegistry dispatch
-            await e.skillRegistry?.dispatchTiming('onReceivingDamage', equipCtx, target);
-            // 同步 dispatch 修改后的 amount 回局部变量
-            amount = equipCtx.amount;
-        }
-        await e.triggerTiming('onReceivingDamage', { target, source, amount, type, skillType: 'other' });
+        // onReceivingDamage 时点（防御方装备效果，如藤甲火伤+1、白银狮子减伤）
+        // Bug1 修复（2026-07-27）：合并为单次 triggerTiming 调用
+        //   阶段2 自动遍历所有玩家（含 target 自己），装备技能通过 isOwnedBy(ctx.target)
+        //   或 ctx.target === player 自行判断触发，无需按 skillType 分发
+        const onReceivingCtx = { target, source, amount, type, card };
+        await e.triggerTiming('onReceivingDamage', onReceivingCtx);
+        amount = onReceivingCtx.amount;
 
         const wasFlippedBeforeDamage = target.flipped;
         const damageTypeName = { normal: '普通', fire: '火焰', thunder: '雷电', poison: '毒' }[type] || '普通';
+        // 修复（2026-07-29）：在实际扣血前捕获横置状态（对齐"受伤瞬间"语义）
+        wasChainedWhenDamaged = target.chained;
         target.hp -= amount;
         target.lastDamageSource = source;
         target.lastDamageCard = card;
@@ -142,7 +151,7 @@ export class DamageSystem {
 
         // 铁索传导：在原始目标完整结算（濒死 + afterCausingDamage + afterDamage）之后
         // 官方规则：即使原始目标死亡，传导仍继续；每个传导目标受伤害后也即时濒死结算
-        if (!fromChain && wasChainedBeforeDeath && (type === 'fire' || type === 'thunder')) {
+        if (!fromChain && wasChainedWhenDamaged && (type === 'fire' || type === 'thunder')) {
             e.ignoreArmorInDamage.delete(source?.id);
             await this.propagateChainDamage(target, source, amount, type);
         }

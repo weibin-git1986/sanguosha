@@ -64,6 +64,11 @@ export class ZhuqueSkill extends EquipmentSkill {
      */
     async onUseShaConvert(ctx, player) {
         if (!ctx || !player || player.isDead) return;
+
+        // 架构修复（P0）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 朱雀羽扇只对"出杀的玩家"生效，非出杀玩家的朱雀羽扇实例直接跳过
+        if (!this.isOwnedBy(ctx.player)) return;
+
         // 只处理普通【杀】→ 火杀
         if (!ctx.card || ctx.card.key !== 'sha') return;
 

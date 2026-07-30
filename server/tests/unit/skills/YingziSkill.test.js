@@ -95,41 +95,45 @@ describe('YingziSkill - 构造与元数据', () => {
 
 // ==================== 2. onBeforeDrawPhase 时点逻辑 ====================
 describe('YingziSkill - onBeforeDrawPhase（与裸衣共用时点）', () => {
-    let e, player, context;
+    let e, player, skill, context;
     beforeEach(() => {
         player = makePlayer('p1', { name: '周瑜' });
         e = makeEngine({ players: [player] });
-        context = { drawCount: 2, skip: false };
+        // 修复（2026-07-25）：通过 attachToPlayer + getPlayerSkill 获取已 attach 的实例
+        //   确保 _owner = player，isOwnedBy(phaseCtx.player) 检查才能通过
+        e.skillRegistry.attachToPlayer(player, ['yingzi']);
+        skill = e.skillRegistry.getPlayerSkill(player, 'yingzi');
+        context = { player, drawCount: 2, skip: false };
     });
 
     it('玩家确认发动 → drawCount += 1', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(true);
-        await new YingziSkill(YINGZI_META, e).onBeforeDrawPhase(context, player);
+        await skill.onBeforeDrawPhase(context, player);
         expect(context.drawCount).toBe(3);
     });
 
     it('玩家取消发动 → drawCount 不变', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(false);
         const initialCount = context.drawCount;
-        await new YingziSkill(YINGZI_META, e).onBeforeDrawPhase(context, player);
+        await skill.onBeforeDrawPhase(context, player);
         expect(context.drawCount).toBe(initialCount);
     });
 
     it('发动时调用暗双将亮将', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(true);
-        await new YingziSkill(YINGZI_META, e).onBeforeDrawPhase(context, player);
+        await skill.onBeforeDrawPhase(context, player);
         expect(e.revealHiddenSkillIfNeeded).toHaveBeenCalledWith(player, '英姿');
     });
 
     it('不发动时不调用暗双将亮将', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(false);
-        await new YingziSkill(YINGZI_META, e).onBeforeDrawPhase(context, player);
+        await skill.onBeforeDrawPhase(context, player);
         expect(e.revealHiddenSkillIfNeeded).not.toHaveBeenCalled();
     });
 
     it('发动时输出日志和 emit 事件', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(true);
-        await new YingziSkill(YINGZI_META, e).onBeforeDrawPhase(context, player);
+        await skill.onBeforeDrawPhase(context, player);
         expect(e.log).toHaveBeenCalled();
         expect(e.emit).toHaveBeenCalledWith('skill_activated', expect.objectContaining({
             playerId: 'p1',
@@ -140,13 +144,12 @@ describe('YingziSkill - onBeforeDrawPhase（与裸衣共用时点）', () => {
 
     it('玩家取消时不应 emit', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(false);
-        await new YingziSkill(YINGZI_META, e).onBeforeDrawPhase(context, player);
+        await skill.onBeforeDrawPhase(context, player);
         expect(e.emit).not.toHaveBeenCalled();
     });
 
     it('drawCount 累加（连续 2 次发动）', async () => {
         e.askSkillUse = vi.fn().mockResolvedValue(true);
-        const skill = new YingziSkill(YINGZI_META, e);
         await skill.onBeforeDrawPhase(context, player);
         await skill.onBeforeDrawPhase(context, player);
         expect(context.drawCount).toBe(4);
@@ -155,7 +158,7 @@ describe('YingziSkill - onBeforeDrawPhase（与裸衣共用时点）', () => {
     it('drawCount 最小为 1 时仍能累加', async () => {
         context.drawCount = 1;
         e.askSkillUse = vi.fn().mockResolvedValue(true);
-        await new YingziSkill(YINGZI_META, e).onBeforeDrawPhase(context, player);
+        await skill.onBeforeDrawPhase(context, player);
         expect(context.drawCount).toBe(2);
     });
 });
@@ -194,7 +197,7 @@ describe('YingziSkill - 与 SkillRegistry 集成', () => {
         const player = makePlayer('p1');
         e.skillRegistry.attachToPlayer(player, ['yingzi']);
 
-        const context = { drawCount: 2 };
+        const context = { player, drawCount: 2 };
         // 关键：使用共用时点 beforeDrawPhase 而非专属时点
         await e.skillRegistry.dispatchTiming('beforeDrawPhase', context, player);
 
@@ -212,7 +215,7 @@ describe('YingziSkill - 与 SkillRegistry 集成', () => {
         const player = makePlayer('p1', { isAI: true });
         e.skillRegistry.attachToPlayer(player, ['yingzi']);
 
-        const context = { drawCount: 2 };
+        const context = { player, drawCount: 2 };
         await e.skillRegistry.dispatchTiming('beforeDrawPhase', context, player);
         expect(context.drawCount).toBe(3);
     });
@@ -223,7 +226,7 @@ describe('YingziSkill - 与 SkillRegistry 集成', () => {
         const player = makePlayer('p1');
         e.skillRegistry.attachToPlayer(player, ['yingzi']);
 
-        const context = { drawCount: 2 };
+        const context = { player, drawCount: 2 };
         // 旧专属时点已废弃，应该不会触发任何东西
         await e.skillRegistry.dispatchTiming('beforeDrawPhaseYingzi', context, player);
         expect(context.drawCount).toBe(2);

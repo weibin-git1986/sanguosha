@@ -118,6 +118,39 @@ function makeEngine(opts = {}) {
                 return { success: true, healed: actualHealed, currentHp: target.hp };
             })
         },
+        // 修复（2026-07-27 Bug4）：添加 flipStateSystem mock
+        // 酒诗翻面改走 FlipStateSystem 统一入口，测试 mock 需同步提供
+        // Mock 行为：设 player.flipped + emit('player_flip') + 触发 afterFlip（与真实系统一致）
+        flipStateSystem: {
+            flipPlayerAsync: opts.flipPlayerAsync || vi.fn().mockImplementation(async (player, options = {}) => {
+                if (!player || player.isDead) return { success: false, flipped: false, reason: 'invalid' };
+                if (player.flipped === true) return { success: true, flipped: true, reason: 'already_flipped' };
+                player.flipped = true;
+                const playerName = e.getPlayerLogName ? e.getPlayerLogName(player) : player.name;
+                e.log(`${playerName} 武将牌翻面`, 'system', { playerId: player.id, reason: options.reason });
+                e.emit('player_flip', { playerId: player.id, flipped: true, timestamp: Date.now() });
+                if (typeof e.triggerTiming === 'function') {
+                    await e.triggerTiming('afterFlip', { player, flipped: true, reason: options.reason });
+                }
+                return { success: true, flipped: true };
+            }),
+            unflipPlayerAsync: opts.unflipPlayerAsync || vi.fn().mockImplementation(async (player, options = {}) => {
+                if (!player || player.isDead) return { success: false, flipped: true, reason: 'invalid' };
+                if (player.flipped === false) return { success: true, flipped: false, reason: 'already_unflipped' };
+                player.flipped = false;
+                const playerName = e.getPlayerLogName ? e.getPlayerLogName(player) : player.name;
+                e.log(`${playerName} 武将牌翻回正面`, 'system', { playerId: player.id, reason: options.reason });
+                e.emit('player_flip', { playerId: player.id, flipped: false, timestamp: Date.now() });
+                if (typeof e.triggerTiming === 'function') {
+                    await e.triggerTiming('afterFlip', { player, flipped: false, reason: options.reason });
+                }
+                return { success: true, flipped: false };
+            }),
+            toggleFlipAsync: opts.toggleFlipAsync || vi.fn().mockImplementation(async (player, options = {}) => {
+                if (player?.flipped === true) return e.flipStateSystem.unflipPlayerAsync(player, options);
+                return e.flipStateSystem.flipPlayerAsync(player, options);
+            })
+        },
         ...opts
     };
     return e;
@@ -331,8 +364,12 @@ describe('JiushiSkill - onActivateSkill 时点逻辑', () => {
         const jiuUsedCalls = engine.emit.mock.calls.filter(c => c[0] === 'jiu_used');
         expect(jiuUsedCalls).toHaveLength(1);
         expect(jiuUsedCalls[0][1].fromSkill).toBe('jiushi');
-        // 触发 afterFlipOrChain 时点
-        expect(engine.triggerTiming).toHaveBeenCalledWith('afterFlipOrChain', { affectedPlayerId: 'p1' });
+        // 修复（2026-07-27 Bug4）：翻面改走 FlipStateSystem.flipPlayerAsync（不再触发 afterFlipOrChain）
+        // afterFlip 时点由 flipStateSystem.flipPlayerAsync 内部触发
+        expect(engine.flipStateSystem.flipPlayerAsync).toHaveBeenCalledWith(player, expect.objectContaining({
+            reason: 'jiushi_activate',
+            skill: 'jiushi'
+        }));
         // ctx.result 设置（activateSkill 会据此记录技能使用 + emit skill_activated）
         expect(ctx.result).toBeDefined();
         expect(ctx.result.success).toBe(true);

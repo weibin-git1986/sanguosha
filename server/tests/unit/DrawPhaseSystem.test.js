@@ -95,11 +95,28 @@ function makeEngine({
 
         emit: (event, data) => emitted.push({ event, data }),
 
-        triggerTiming: async (timing, ctx) => {
+        triggerTiming: async (timing, ctx, options = {}) => {
             timingCalls.push({ timing, ctx: { ...ctx } });
+            // 阶段1：系统级 handler
             const list = handlers[timing] || [];
             for (const h of list) {
                 await h(ctx);
+                if (ctx && ctx.cancelled) return;
+            }
+            // 阶段2：按座次逆时针遍历玩家，调用 skillRegistry.dispatchTiming
+            //   架构统一（2026-07-25）：与 GameEngine.triggerTiming 阶段2 行为对齐
+            if (options.skipPlayerDispatch) return;
+            if (ctx && ctx.cancelled) return;
+            if (!gameEngine.skillRegistry || typeof gameEngine.skillRegistry.dispatchTiming !== 'function') return;
+            const startPlayer = (typeof gameEngine.getCurrentPlayer === 'function' && gameEngine.getCurrentPlayer()) || gameEngine.players[0];
+            const startIndex = startPlayer ? gameEngine.players.indexOf(startPlayer) : 0;
+            for (let i = 0; i < gameEngine.players.length; i++) {
+                const idx = (startIndex + i) % gameEngine.players.length;
+                const p = gameEngine.players[idx];
+                if (p.isDead) continue;
+                if (typeof options.skipPredicate === 'function' && options.skipPredicate(p)) continue;
+                await gameEngine.skillRegistry.dispatchTiming(timing, ctx, p);
+                if (ctx && ctx.cancelled) return;
             }
         },
 

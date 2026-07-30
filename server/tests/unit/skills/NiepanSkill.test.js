@@ -107,6 +107,16 @@ function makeEngine(opts = {}) {
                 return { success: true, chained: false };
             })
         },
+        // Bug 12（2026-07-25）：NiepanSkill 改用 heroStateSystem.resetHeroCardAsync 统一入口
+        // 内部委托 flipStateSystem.unflipPlayerAsync + chainStateSystem.unchainPlayerAsync
+        heroStateSystem: opts.heroStateSystem || {
+            resetHeroCardAsync: vi.fn().mockImplementation(async (p, options = {}) => {
+                if (!p || p.isDead) return { success: false, flipped: true, chained: true };
+                if (p.flipped) await e.flipStateSystem.unflipPlayerAsync(p, options);
+                if (p.chained) await e.chainStateSystem.unchainPlayerAsync(p, options);
+                return { success: true, flipped: p.flipped, chained: p.chained };
+            })
+        },
         TIMEOUT_CONFIG: opts.TIMEOUT_CONFIG || {
             COUNTDOWN_TIMES: { DEFAULT: 15000 },
             RESPONSE_TIMEOUTS: { DEFAULT: 15000 }

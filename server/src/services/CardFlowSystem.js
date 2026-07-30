@@ -276,8 +276,11 @@ export class CardFlowSystem {
         // 1. 重铸前时点（可被技能拦截）
         await e.triggerTiming('recast_before', { player, card });
 
-        // 2. 从手牌移除并弃置原卡牌（走 executeDiscard 统一入口，触发弃牌时点）
-        player.removeCard(card.id);
+        // 2. 弃置原卡牌（走 executeDiscard 统一入口，内部处理手牌移除 + 弃牌时点）
+        // 修复（2026-07-26）：删除多余的 player.removeCard 调用
+        //   根因：先 removeCard 再 executeDiscard，导致 executeDiscard 内部 findIndex 找不到卡牌，
+        //         卡牌无法进入弃牌堆，弃牌动画也不触发（联机模式下连环重铸无弃牌现象）
+        //   修复：由 executeDiscard 统一处理卡牌移除与弃置（复用统一入口，责权明确）
         await this.executeDiscard(player, [card], { reason: 'recast' });
 
         // 3. 摸一张牌（走 executeDraw 统一入口，触发完整 6 时点）

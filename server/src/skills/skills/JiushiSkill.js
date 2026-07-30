@@ -61,6 +61,16 @@ export class JiushiSkill extends ActiveSkill {
     }
 
     /**
+     * 暗将状态下允许时点触发（2026-07-25 架构修复）
+     * 酒诗亮将时机=濒死自救/受伤翻回正面时询问发动（onDyingAskCard/onAfterDamage 内部 checkAndRevealForSkill 亮将）
+     * 重写返回 true，让 _collectTimingCandidates 的 isHidden 守卫放行
+     * 注意：onActivateSkill 时点由玩家主动点击发动，亮将由 activateSkill 入口统一处理，不依赖此钩子
+     */
+    shouldDispatchWhenHidden() {
+        return true;
+    }
+
+    /**
      * 濒死救援卡时点：酒诗发动逻辑
      *
      * GameEngine.rescueDyingAsync 在濒死时路由调用：
@@ -117,8 +127,13 @@ export class JiushiSkill extends ActiveSkill {
         if (!useJiushi) return;
 
         // 6. 翻面（flipped false → true，正面朝上 → 背面朝上）
-        player.flipped = true;
-        e.emit('player_flip', { playerId: player.id, flipped: true });
+        // 修复（2026-07-27 Bug4）：原直接操作 player.flipped 绕过 FlipStateSystem 统一入口，
+        //   违反"让入口尽量统一"硬约束；且不触发 beforeFlip/afterFlip 时点。
+        //   改为调 flipPlayerAsync（与 onAfterDamage 的 unflipPlayerAsync 对称）
+        await e.flipStateSystem.flipPlayerAsync(player, {
+            reason: 'jiushi_dying',
+            skill: 'jiushi'
+        });
 
         // P1-5 修复（2026-07-22）：补充技能激活日志
         // 原问题：useCard 虚拟酒牌分支（card.key='jiu' 且无 useAs）不进入转化日志块（L1718 条件 false），
@@ -154,8 +169,11 @@ export class JiushiSkill extends ActiveSkill {
 
         if (useResult && useResult.success === false) {
             // useCard 失败（如 beforeUseCard 被取消），回滚翻面
-            player.flipped = false;
-            e.emit('player_flip', { playerId: player.id, flipped: false });
+            // 修复（2026-07-27 Bug4）：走 unflipPlayerAsync 统一入口回滚翻面
+            await e.flipStateSystem.unflipPlayerAsync(player, {
+                reason: 'jiushi_dying_rollback',
+                skill: 'jiushi'
+            });
             e.log(`${e.getPlayerLogName(player)} 发动【酒诗】失败：${useResult.error || '使用酒流程被取消'}`, 'skill');
             return;
         }
@@ -192,8 +210,9 @@ export class JiushiSkill extends ActiveSkill {
             isVirtual: true
         });
 
-        // 12. 触发 afterFlipOrChain 时点（与旧实现一致）
-        await e.triggerTiming('afterFlipOrChain', { affectedPlayerId: player.id });
+        // 12. afterFlip 时点已由 FlipStateSystem.flipPlayerAsync 内部触发（无需重复触发 afterFlipOrChain）
+        //    修复（2026-07-27 Bug4）：原手动翻面后触发 afterFlipOrChain，改走 FlipStateSystem 后
+        //    系统内部自动触发 afterFlip（新时点），不再需要冗余的 afterFlipOrChain（旧时点）
 
         // 13. 记录技能使用（限一次/回合）
         const limit = e.getSkillLimit('jiushi');
@@ -252,8 +271,12 @@ export class JiushiSkill extends ActiveSkill {
         }
 
         // 4. 翻面（flipped false → true，正面朝上 → 背面朝上）
-        player.flipped = true;
-        e.emit('player_flip', { playerId: player.id, flipped: true });
+        // 修复（2026-07-27 Bug4）：原直接操作 player.flipped 绕过 FlipStateSystem 统一入口，
+        //   改为调 flipPlayerAsync（与 onDyingAskCard 一致）
+        await e.flipStateSystem.flipPlayerAsync(player, {
+            reason: 'jiushi_activate',
+            skill: 'jiushi'
+        });
 
         // P1-5 修复（2026-07-22）：补充技能激活日志
         // 与 onDyingAskCard 一致，按项目约定由技能类自行输出激活日志。
@@ -278,8 +301,11 @@ export class JiushiSkill extends ActiveSkill {
 
         if (useResult && useResult.success === false) {
             // useCard 失败（如 beforeUseCard 被取消），回滚翻面
-            player.flipped = false;
-            e.emit('player_flip', { playerId: player.id, flipped: false });
+            // 修复（2026-07-27 Bug4）：走 unflipPlayerAsync 统一入口回滚翻面
+            await e.flipStateSystem.unflipPlayerAsync(player, {
+                reason: 'jiushi_activate_rollback',
+                skill: 'jiushi'
+            });
             ctx.cancelled = true;
             ctx.cancelReason = useResult.error || 'use_card_failed';
             e.log(`${e.getPlayerLogName(player)} 发动【酒诗】失败：${useResult.error || '使用酒流程被取消'}`, 'skill');
@@ -290,8 +316,8 @@ export class JiushiSkill extends ActiveSkill {
         //    useCard 已 emit card_played/card_use，但不 emit jiu_used，需补齐
         e.emit('jiu_used', { playerId: player.id, fromSkill: 'jiushi' });
 
-        // 8. 触发 afterFlipOrChain 时点（与旧实现一致）
-        await e.triggerTiming('afterFlipOrChain', { affectedPlayerId: player.id });
+        // 8. afterFlip 时点已由 FlipStateSystem.flipPlayerAsync 内部触发（无需重复触发 afterFlipOrChain）
+        //    修复（2026-07-27 Bug4）：与 onDyingAskCard 一致，移除冗余的 afterFlipOrChain 触发
 
         // 9. 设置 ctx.result（activateSkill 会根据 result 记录技能使用 + emit skill_activated）
         ctx.result = {
@@ -324,6 +350,10 @@ export class JiushiSkill extends ActiveSkill {
      */
     async onAfterDamage(ctx, player) {
         const e = this.engine;
+
+        // 架构修复（P1）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 酒诗只对"受到伤害的 target"生效，非 target 玩家的酒诗实例直接跳过
+        if (!this.isOwnedBy(ctx.target)) return;
 
         // 1. 守卫：受伤前武将牌必须背面朝上（官方规则：受到伤害时背面朝上才可翻回正面）
         //    ctx.wasFlippedBeforeDamage 由 DamageSystem 在受伤前记录，避免酒诗濒死自救翻面后被同一次伤害错误翻回
@@ -393,6 +423,9 @@ export class JiushiSkill extends ActiveSkill {
     _createVirtualJiuCard(player) {
         const proto = VIRTUAL_CARDS.jiu;
         const virtualId = `virtual_jiu_${player.id}_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+        // 修复（2026-07-28）：color 改为 null（虚拟牌无源牌 → 无色），与离间虚拟决斗对齐
+        //   原硬编码 color:'black' 违反"虚拟牌应表示无色"的架构一致性
+        //   酒是基本牌，帷幕/仁王盾/藤甲等颜色过滤技能都不适用于酒，故无功能性影响
         return {
             id: virtualId,
             key: proto.key,                    // 'jiu'
@@ -400,7 +433,9 @@ export class JiushiSkill extends ActiveSkill {
             type: 'basic',                     // 基本牌
             usageType: 'self',                 // 自己使用
             needTarget: false,                 // 不需要目标
-            color: 'black',
+            suit: null,                        // 虚拟牌无花色来源 → null
+            rank: null,                        // 虚拟牌无点数的来源 → null
+            color: null,                       // 虚拟牌无颜色来源 → null（无色）
             isVirtual: true,                   // 标记为虚拟牌
             fromSkill: 'jiushi',               // 来源技能
             element: proto.element || 'normal',
@@ -413,6 +448,8 @@ export class JiushiSkill extends ActiveSkill {
                     name: this.name,
                     type: this.type,
                     usageType: this.usageType,
+                    suit: this.suit,
+                    rank: this.rank,
                     color: this.color,
                     isVirtual: true,
                     fromSkill: 'jiushi',

@@ -81,6 +81,10 @@ export class WeimuSkill extends LockedSkill {
         if (!context || !player || player.isDead) return;
         if (context.cancelled) return;  // 已被其他技能取消
 
+        // 架构修复（P0）：triggerTiming 阶段2 按座次遍历所有玩家
+        // 帷幕只对"被指定的目标"生效，非目标玩家的帷幕实例直接跳过
+        if (!this.isOwnedBy(context.target)) return;
+
         const { cardKey, card } = context;
         if (this.canBeTargetedByCard(player, cardKey, card, context)) return;  // 可以成为目标 → 不处理
 
