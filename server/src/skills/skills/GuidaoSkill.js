@@ -341,6 +341,6 @@ export const GUIDAO_META = {
     behavior: SKILL_BEHAVIORS.ACTIVE,
     targetType: null,
     triggers: ['judgeOn'],  // 判定进行时时点
-    revealBehavior: 'auto',
+    revealBehavior: 'auto',  // 与 shared/skills.js 对齐：handler 先询问"是否发动"，确认后再亮将
     description: '当一名角色的判定牌生效前，你可以打出一张黑色牌替换之。'
 };

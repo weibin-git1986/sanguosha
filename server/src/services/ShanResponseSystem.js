@@ -195,16 +195,8 @@ export class ShanResponseSystem {
             if (aiResp && aiResp.response === 'shan' && aiResp.cardId) {
                 const shanCard = player.handCards.find(c => c.id === aiResp.cardId);
                 if (shanCard) {
-                    const isConverted = aiResp.convertedBy && shanCard.key !== 'shan';
-                    const shaKeys = SHA_KEYS;
-                    const isLongdanSha = aiResp.convertedBy === 'longdan' && shaKeys.includes(shanCard.key);
-                    const isActuallyConverted = isConverted && !(isConverted && shaKeys.includes(shanCard.key) && isLongdanSha);
-                    if (isActuallyConverted) {
-                        const skillName = e._getSkillName(aiResp.convertedBy);
-                        e.log(`${e.getPlayerLogName(player)} 发动【${skillName}】将【${shanCard.name}】当【闪】打出`, 'skill');
-                    } else {
-                        e.log(`${e.getPlayerLogName(player)} 打出${Utils.formatCard(shanCard)}响应【${card?.effectiveName || card?.name || '此牌'}】`, 'card', { playerId: player.id, cardKey: 'shan', responseTo: isAoe || 'sha' });
-                    }
+                    const { isConverted, effectiveName } = this._detectShanConversion(shanCard, aiResp.convertedBy);
+                    this._logShanPlay(player, shanCard, aiResp.convertedBy, isConverted, card, isAoe);
                     await e.playCardFromHand(player, shanCard, { reason: 'play' });
                     e.emit('player_response', {
                         playerId: player.id,
@@ -212,11 +204,11 @@ export class ShanResponseSystem {
                         card: shanCard.toJSON ? shanCard.toJSON() : shanCard,
                         useAs: isConverted ? 'shan' : undefined,
                         convertedBy: isConverted ? aiResp.convertedBy : undefined,
-                        effectiveCardName: isConverted ? '闪' : undefined,
+                        effectiveCardName: isConverted ? effectiveName : undefined,
                         actionType: ACTION_TYPES.PLAY,
                         gameState: e.getGameState()
                     });
-                    return { success: true, card: shanCard, convertedBy: aiResp.convertedBy };
+                    return { success: true, card: shanCard, convertedBy: isConverted ? aiResp.convertedBy : undefined };
                 }
             }
             return { success: false, reason: 'ai_no_shan' };
@@ -235,37 +227,71 @@ export class ShanResponseSystem {
 
         const resp = await e.waitForResponse(player.id, 'shan', TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT);
         if (resp.response === 'shan' || resp.response === 'use' || resp.response === 'play') {
-            const shaKeys = SHA_KEYS;
             let shanCard = resp.cardId ? player.handCards.find(c => c.id === resp.cardId) : null;
             if (!shanCard) {
                 shanCard = player.handCards.find(c => c.key === 'shan');
             }
             if (shanCard) {
-                const isConverted = resp.convertedBy && shanCard.key !== 'shan';
-                const isLongdanSha = resp.convertedBy === 'longdan' && shaKeys.includes(shanCard.key);
-                const effectiveKey = (isConverted || isLongdanSha) ? 'shan' : shanCard.key;
-                const effectiveName = (isConverted || isLongdanSha) ? '闪' : shanCard.name;
-                if (isConverted || isLongdanSha) {
-                    const skillName = e._getSkillName(resp.convertedBy);
-                    e.log(`${e.getPlayerLogName(player)} 发动【${skillName}】将【${shanCard.name}】当【闪】打出`, 'skill');
-                } else {
-                    e.log(`${e.getPlayerLogName(player)} 打出${Utils.formatCard(shanCard)}响应【${card?.effectiveName || card?.name || '此牌'}】`, 'card', { playerId: player.id, cardKey: 'shan', responseTo: isAoe || 'sha' });
-                }
+                const { isConverted, effectiveName } = this._detectShanConversion(shanCard, resp.convertedBy);
+                this._logShanPlay(player, shanCard, resp.convertedBy, isConverted, card, isAoe);
                 await e.playCardFromHand(player, shanCard, { reason: 'play' });
                 e.emit('player_response', {
                     playerId: player.id,
                     responseType: 'shan',
                     card: shanCard.toJSON ? shanCard.toJSON() : shanCard,
-                    useAs: (isConverted || isLongdanSha) ? 'shan' : undefined,
-                    convertedBy: (isConverted || isLongdanSha) ? resp.convertedBy : undefined,
-                    effectiveCardName: (isConverted || isLongdanSha) ? effectiveName : undefined,
+                    useAs: isConverted ? 'shan' : undefined,
+                    convertedBy: isConverted ? resp.convertedBy : undefined,
+                    effectiveCardName: isConverted ? effectiveName : undefined,
                     actionType: ACTION_TYPES.PLAY,
                     gameState: e.getGameState()
                 });
-                return { success: true, card: shanCard, convertedBy: (isConverted || isLongdanSha) ? resp.convertedBy : undefined };
+                return { success: true, card: shanCard, convertedBy: isConverted ? resp.convertedBy : undefined };
             }
         }
         return { success: false, reason: 'pass' };
+    }
+
+    /**
+     * 检测杀→闪转化状态（公共辅助函数）
+     *
+     * Bug 6 修复（2026-07-30）：原 AI 路径使用 isActuallyConverted 反向逻辑，
+     * 导致龙胆杀→闪转化时不输出转化日志。提取为公共函数统一 AI/人类路径，
+     * 避免逻辑分歧（硬性规则第 5 条：重复代码必须提取）。
+     *
+     * @param {Object} shanCard - 打出的卡牌
+     * @param {string} convertedBy - 转化技能 ID（如 'longdan'）
+     * @returns {{ isConverted: boolean, effectiveName: string }}
+     */
+    _detectShanConversion(shanCard, convertedBy) {
+        const isConverted = convertedBy && shanCard.key !== 'shan';
+        const isLongdanSha = convertedBy === 'longdan' && SHA_KEYS.includes(shanCard.key);
+        const converted = isConverted || isLongdanSha;
+        return {
+            isConverted: converted,
+            effectiveName: converted ? '闪' : shanCard.name
+        };
+    }
+
+    /**
+     * 出闪日志输出（公共辅助函数）
+     *
+     * 统一 AI/人类玩家的出闪转化日志，避免逻辑分歧。
+     *
+     * @param {Object} player - 出闪玩家
+     * @param {Object} shanCard - 打出的卡牌
+     * @param {string} convertedBy - 转化技能 ID
+     * @param {boolean} isConverted - 是否为转化出闪
+     * @param {Object} sourceCard - 被响应的牌（杀/万箭齐发）
+     * @param {string} isAoe - AOE 标识
+     */
+    _logShanPlay(player, shanCard, convertedBy, isConverted, sourceCard, isAoe) {
+        const e = this.engine;
+        if (isConverted) {
+            const skillName = e._getSkillName(convertedBy);
+            e.log(`${e.getPlayerLogName(player)} 发动【${skillName}】将【${shanCard.name}】当【闪】打出`, 'skill');
+        } else {
+            e.log(`${e.getPlayerLogName(player)} 打出${Utils.formatCard(shanCard)}响应【${sourceCard?.effectiveName || sourceCard?.name || '此牌'}】`, 'card', { playerId: player.id, cardKey: 'shan', responseTo: isAoe || 'sha' });
+        }
     }
 
     _buildReason(player, sourcePlayer, card, index, isAoe) {

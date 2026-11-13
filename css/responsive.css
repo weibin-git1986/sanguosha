@@ -902,17 +902,20 @@
     body { background: white; color: black; }
 }
 
-/* 玩家面板选择状态 */
+/* Bug3 修复（2026-07-31）：玩家面板选择状态统一使用 CSS 变量
+   原因：原此处再次重复定义 .selectable / .selected-target，与 players.css 冲突；
+         现统一使用 UIStyleConfig 注入的 CSS 变量，确保跨设备一致。
+   注意：此处不带 !important，仅作为响应式场景的补充（动画频率加快到 1s）。 */
 .player-panel.selectable {
-    border-color: #3498db;
+    border-color: var(--ui-selectable-border, #3498db);
     cursor: pointer;
     animation: selectable-pulse 1s infinite;
-    box-shadow: 0 0 15px rgba(52, 152, 219, 0.5);
+    box-shadow: 0 0 15px var(--ui-selectable-shadow, rgba(52, 152, 219, 0.7));
 }
 
 .player-panel.selected-target {
-    border-color: #e74c3c;
-    box-shadow: 0 0 20px rgba(231, 76, 60, 0.8);
+    border-color: var(--ui-selected-target-border, #e74c3c);
+    box-shadow: 0 0 20px var(--ui-selected-target-shadow, rgba(231, 76, 60, 0.8));
     transform: scale(1.05);
 }
 

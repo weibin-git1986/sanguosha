@@ -93,7 +93,7 @@ export const QICAI_META = {
     behavior: SKILL_BEHAVIORS.PASSIVE,
     targetType: 'SELF',
     triggers: ['modifyCardRange'],  // 监听 modifyCardRange 时点
-    revealBehavior: 'prompt',  // 主动亮将：使用锦囊牌时由 askRevealHiddenSkillsForCardUse 询问
+    revealBehavior: 'prompt',  // 主动亮将：使用锦囊牌时由 askRevealHiddenSkillsForCardUse 询问（与 shared/skills.js 对齐）
     description: '锁定技，你使用锦囊牌无距离限制。',
     heroId: 'huangyueying'
 };

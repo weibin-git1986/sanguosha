@@ -990,6 +990,14 @@
 
     <script src="js/config/constants.js"></script>
     <script src="js/config/UIStyleConfig.js"></script>
+    <script>
+        // Bug3/Bug4 修复（2026-07-31）：UIStyleConfig 加载后立即注入 CSS 变量
+        // 设计目的：让 UIStyleConfig 作为单一数据源，CSS 通过 var(--ui-xxx) 引用
+        // 时序说明：必须在 CSS 文件加载前注入，确保 CSS 解析时变量已存在
+        if (typeof window !== 'undefined' && window.UIStyleConfig && typeof window.UIStyleConfig.injectCssVariables === 'function') {
+            window.UIStyleConfig.injectCssVariables();
+        }
+    </script>
     <script src="js/config/animation-constants.js"></script>
     <script src="js/config/skill-id-map.js"></script>
     <script src="js/config/cards.js"></script>

@@ -362,7 +362,7 @@ class Game {
         });
     }
 
-    handleRemoteUseCard(data) {
+    async handleRemoteUseCard(data) {
         console.log('[Game] handleRemoteUseCard:', data);
         const { playerId, card, cardId, targets, result } = data;
         const player = this.players.find(p => p.id === playerId);
@@ -379,7 +379,9 @@ class Game {
 
             const playerEl = this.getPlayerElement(player);
             if (playerEl) {
-                this.animateCardFly(card, playerEl, null, 800, targetPlayers, player);
+                // Bug6 修复：await 卡牌飞行动画，确保动画完成后再返回（让 _onCardUsed 的 handler 正确等待动画）
+                //   原实现不 await，导致卡牌飞行尚未完成就进入下一个事件（如伤害/回血），视觉顺序错乱
+                await this.animateCardFly(card, playerEl, null, 800, targetPlayers, player);
             }
         }
 
@@ -397,7 +399,7 @@ class Game {
         }
     }
 
-    handleRemoteCardTransfer(data) {
+    async handleRemoteCardTransfer(data) {
         const { fromId, toId, cards, reason } = data;
         const fromPlayer = (fromId && fromId !== 'discard' && fromId !== 'deck') ? this.players.find(p => p.id === fromId) : null;
         const toPlayer = this.players.find(p => p.id === toId);
@@ -439,14 +441,15 @@ class Game {
         }
 
         if (this.animateCardFlyFromTo) {
-            (async () => {
-                for (const card of enrichedCards) {
-                    await this.animateCardFlyFromTo(card, actualFromEl, toEl, 500);
-                }
-                if (isTempElement && actualFromEl && actualFromEl.parentNode) {
-                    actualFromEl.parentNode.removeChild(actualFromEl);
-                }
-            })();
+            // Bug 修复：原 IIFE fire-and-forget，多张转移时卡与卡之间存在"零动画间隙"，
+            //   动作队列可能在间隙判定动画已清空而提前处理下一个事件，导致动画重叠；
+            //   改为直接 await 顺序播放（每张已由 playCardFlyFromToAnimation 内部注册追踪）
+            for (const card of enrichedCards) {
+                await this.animateCardFlyFromTo(card, actualFromEl, toEl, 500);
+            }
+            if (isTempElement && actualFromEl && actualFromEl.parentNode) {
+                actualFromEl.parentNode.removeChild(actualFromEl);
+            }
         }
     }
 
@@ -657,7 +660,7 @@ class Game {
         this.updateUI();
     }
 
-    handleRemoteDamage(data) {
+    async handleRemoteDamage(data) {
         console.log('[Game] handleRemoteDamage:', data);
         const { playerId, targetId, damage, amount, sourceId, damageType } = data;
         const effectivePlayerId = playerId || targetId;
@@ -667,7 +670,8 @@ class Game {
         if (!player) return;
 
         player.hp = Math.max(0, player.hp - damageAmount);
-        this.showDamage(player, damageAmount, type);
+        // Bug6 修复：await showDamage 确保伤害动画完成后再返回（让 _onDamage 的 handler 正确等待动画）
+        await this.showDamage(player, damageAmount, type);
 
         if (this.onlineUI) {
             this.onlineUI.showDamagePopup(player.id, damageAmount, type);
@@ -764,7 +768,7 @@ class Game {
         return this.skillAnimationManager.playJudgeAnimation(player, card);
     }
 
-    handleRemoteResponse(data) {
+    async handleRemoteResponse(data) {
         console.log('[Game] handleRemoteResponse:', data);
         const { playerId, response, cardId, card, responseType, useAs, convertedBy, effectiveCardName } = data;
         const player = this.players.find(p => p && p.id === playerId);
@@ -776,7 +780,11 @@ class Game {
                     const convertedType = ['sha', 'shan', 'tao', 'jiu', 'huosha', 'leisha', 'bing_sha'].includes(effectiveKey) ? 'basic' : 'trick';
                     responseCard = { ...responseCard, key: effectiveKey, name: effectiveCardName || effectiveKey, type: convertedType };
                 }
-                this.animateResponseCard(responseCard, player);
+                // Bug7 修复：await animateResponseCard 确保飞牌动画完成后再 updateUI
+                //   原实现不 await，updateUI 在动画启动后立即调用，可能重新渲染玩家面板
+                //   导致 card-animation-layer 中的飞牌元素被影响，动画不可见
+                //   与 _onCardUsed await handleRemoteUseCard / _onDamage await handleRemoteDamage 模式一致
+                await this.animateResponseCard(responseCard, player);
                 if (typeof soundManager !== 'undefined') {
                     if (effectiveKey === 'sha' || ['huosha', 'leisha', 'bing_sha'].includes(effectiveKey)) {
                         soundManager.playSha();
@@ -4431,13 +4439,21 @@ class Game {
     }
     
     aiShouldRevealSecondaryHero(player) {
+        return this.aiShouldRevealHeroForSkill(player, player.getSecondaryHero());
+    }
+
+    /**
+     * AI 是否愿意为发动技能亮将（主将/副将通用）。
+     * 原实现只支持副将，导致暗双将模式下 AI 主将的时点触发型技能无法亮将。
+     * @param {Player} player
+     * @param {Object|null} heroInfo - player.heroes 中的武将信息
+     */
+    aiShouldRevealHeroForSkill(player, heroInfo) {
         if (!player.isDualHeroMode) return false;
-        if (player.isHeroRevealed(HERO_SLOT.SECONDARY)) return false;
-        
-        const secondaryHero = player.getSecondaryHero();
-        if (!secondaryHero || !secondaryHero.data || !secondaryHero.data.skills) return false;
-        
-        const hasUsefulSkill = secondaryHero.data.skills.some(skill => {
+        if (!heroInfo || !heroInfo.data || !heroInfo.data.skills) return false;
+        if (player.isHeroRevealed(heroInfo.slot)) return false;
+
+        const hasUsefulSkill = heroInfo.data.skills.some(skill => {
             const trigger = skill.trigger;
             return trigger === 'phaseUse' || 
                    trigger === 'drawPhase' || 
@@ -4463,29 +4479,38 @@ class Game {
     }
 
     async triggerStartPhase(player) {
+        // 观星：时点触发型非锁定技，暗将时需先询问亮将（Fix 2a，2026-08-01）
         const guanxing = player.skills.find(s => s.name === '观星');
-        if (guanxing && player.canUseSkill(guanxing)) {
-            const aliveCount = this.players.filter(p => !p.isDead).length;
-            const viewCount = Math.min(aliveCount, 5);
-
-            let shouldUse = true;
-            if (!player.isAI) {
-                shouldUse = await this.askForYesNo('观星', `是否发动【观星】，观看牌堆顶的${viewCount}张牌？`);
+        if (guanxing) {
+            let canUseGuanxing = player.canUseSkill(guanxing);
+            if (!canUseGuanxing && player.isDualHeroMode && this.skillManager) {
+                canUseGuanxing = await this.skillManager.askRevealForSkill(player, guanxing, this);
             }
+            if (canUseGuanxing) {
+                const aliveCount = this.players.filter(p => !p.isDead).length;
+                const viewCount = Math.min(aliveCount, 5);
 
-            if (shouldUse) {
-                this.log(`${player.name} 发动【观星】`, 'skill');
-                this.showSkillEffect(player, '观星');
-
-                const cards = this.deck.draw(viewCount);
-                if (cards.length > 0) {
-                    if (!player.isAI) {
-                        await this.handleGuanxingHuman(player, cards);
-                    } else {
-                        await this.handleGuanxingAI(player, cards);
-                    }
+                let shouldUse = true;
+                if (!player.isAI) {
+                    shouldUse = await this.askForYesNo('观星', `是否发动【观星】，观看牌堆顶的${viewCount}张牌？`);
                 }
-                this.updateUI();
+
+                if (shouldUse) {
+                    // revealBehavior='auto'：确认发动后亮将（亮将时机=发动时机）
+                    if (this.skillManager) this.skillManager.ensureSkillRevealed(player, guanxing);
+                    this.log(`${player.name} 发动【观星】`, 'skill');
+                    this.showSkillEffect(player, '观星');
+
+                    const cards = this.deck.draw(viewCount);
+                    if (cards.length > 0) {
+                        if (!player.isAI) {
+                            await this.handleGuanxingHuman(player, cards);
+                        } else {
+                            await this.handleGuanxingAI(player, cards);
+                        }
+                    }
+                    this.updateUI();
+                }
             }
         }
     }
@@ -4993,10 +5018,17 @@ class Game {
         player.jiuUsedInPhase = '';
         this.showPhase('draw', player);
         
+        // 突袭/裸衣：时点触发型非锁定技，暗将时需先询问亮将（Fix 2b/2c，2026-08-01）
         const hasTuxi = player.skills.find(s => s.name === '突袭');
         const hasLuoyi = player.skills.find(s => s.name === '裸衣');
-        const canUseTuxi = hasTuxi && player.canUseSkill(hasTuxi);
-        const canUseLuoyi = hasLuoyi && player.canUseSkill(hasLuoyi);
+        let canUseTuxi = hasTuxi ? player.canUseSkill(hasTuxi) : false;
+        if (!canUseTuxi && hasTuxi && player.isDualHeroMode && this.skillManager) {
+            canUseTuxi = await this.skillManager.askRevealForSkill(player, hasTuxi, this);
+        }
+        let canUseLuoyi = hasLuoyi ? player.canUseSkill(hasLuoyi) : false;
+        if (!canUseLuoyi && hasLuoyi && player.isDualHeroMode && this.skillManager) {
+            canUseLuoyi = await this.skillManager.askRevealForSkill(player, hasLuoyi, this);
+        }
 
         let useSkill = null;
 
@@ -5009,6 +5041,8 @@ class Game {
                 );
                 if (result) {
                     useSkill = 'tuxi';
+                    // revealBehavior='auto'：确认发动后亮将（亮将时机=发动时机）
+                    if (this.skillManager) this.skillManager.ensureSkillRevealed(player, hasTuxi);
                 }
             }
         }
@@ -5020,6 +5054,8 @@ class Game {
             );
             if (result) {
                 useSkill = 'luoyi';
+                // revealBehavior='auto'：确认发动后亮将（亮将时机=发动时机）
+                if (this.skillManager) this.skillManager.ensureSkillRevealed(player, hasLuoyi);
             }
         }
         
@@ -5066,13 +5102,20 @@ class Game {
             
         } else {
             let count = 2;
+            // 英姿：时点触发型非锁定技，暗将时需先询问亮将（Fix 2d，2026-08-01）
             const yingzi = player.skills.find(s => s.name === '英姿');
-            if (yingzi && player.canUseSkill(yingzi)) {
+            let canUseYingzi = yingzi ? player.canUseSkill(yingzi) : false;
+            if (!canUseYingzi && yingzi && player.isDualHeroMode && this.skillManager) {
+                canUseYingzi = await this.skillManager.askRevealForSkill(player, yingzi, this);
+            }
+            if (canUseYingzi) {
                 let useYingzi = true;
                 if (!player.isAI && !player.isRemote) {
                     useYingzi = await this.askForYesNo('英姿', '是否发动【英姿】多摸一张牌？');
                 }
                 if (useYingzi) {
+                    // revealBehavior='auto'：确认发动后亮将（亮将时机=发动时机）
+                    if (this.skillManager) this.skillManager.ensureSkillRevealed(player, yingzi);
                     count = 3;
                     this.log('发动【英姿】多摸一张牌', 'skill');
                     this.showSkillEffect(player, '英姿');
@@ -5183,8 +5226,11 @@ class Game {
         for (const p of playersInOrder) {
             if (p.isDead || judgeModified) continue;
 
-            const guicaiSkill = this.skillManager.getPlayerSkill(p, 'guicai');
-            if (guicaiSkill && p.hand.length > 0) {
+            // 鬼才：档 2 时点触发型非锁定技 —— 暗将时先询问亮将（联机模式由服务端驱动）
+            const guicaiSkill = p.hand.length > 0
+                ? await this.skillManager.getPlayerSkillWithReveal(p, 'guicai', this)
+                : null;
+            if (guicaiSkill) {
                 if (!p.isAI) {
                     const effectLabel = judgeEffectName ? `【${judgeEffectName}】` : '';
                     const result = await this.askForYesNo(
@@ -5224,12 +5270,15 @@ class Game {
                 continue;
             }
 
-            const guidaoSkill = this.skillManager.getPlayerSkill(p, 'guidao');
             // 防御性过滤：确保卡牌对象有 isBlack 方法（防止网络反序列化遗漏）
             const handBlackCards = p.hand.filter(c => typeof c.isBlack === 'function' ? c.isBlack() : c.suit?.color === 'black');
             const equipBlackCards = Object.values(p.equips).filter(e => e && (typeof e.isBlack === 'function' ? e.isBlack() : e.suit?.color === 'black'));
             const blackCards = [...handBlackCards, ...equipBlackCards];
-            if (guidaoSkill && blackCards.length > 0 && !judgeModified) {
+            // 鬼道：档 2 时点触发型非锁定技 —— 暗将时先询问亮将（联机模式由服务端驱动）
+            const guidaoSkill = (blackCards.length > 0 && !judgeModified)
+                ? await this.skillManager.getPlayerSkillWithReveal(p, 'guidao', this)
+                : null;
+            if (guidaoSkill) {
                 if (!p.isAI) {
                     const effectLabel = judgeEffectName ? `【${judgeEffectName}】` : '';
                     const result = await this.askForYesNo(
@@ -5509,6 +5558,10 @@ class Game {
                     } else {
                         this.showTip('该武将尚未登场，无法发动技能！');
                     }
+                }).catch(err => {
+                    // Bug1/Bug2 修复（方案B）：捕获 askRevealForSkill 异常，避免 Promise reject 被静默吞没
+                    console.error('[Game] askRevealForSkill error:', err);
+                    this.showTip('亮将失败，无法发动技能！');
                 });
                 return;
             } else {
@@ -5907,7 +5960,10 @@ class Game {
             if (p === player || p.isDead) return false;
             if (p.judging.some(j => j.key === 'lebusishu')) return false;
             const qianxun = p.skills.find(s => s.name === '谦逊');
-            if (qianxun && p.canUseSkill(qianxun)) return false;
+            if (qianxun && p.canUseSkill(qianxun)) {
+                this.skillManager.ensureSkillRevealed(p, qianxun);  // 锁定技：亮将时机=触发时机
+                return false;
+            }
             return true;
         });
 
@@ -8514,49 +8570,9 @@ class Game {
     }
 
     animateDiscardCardFaceDown(card, playerOrElement, duration = 800) {
-        if (!playerOrElement) return;
-        const animationLayer = document.getElementById('card-animation-layer');
-        const discardArea = document.getElementById('discard-area');
-        if (!animationLayer || !discardArea) return;
-
-        let playerElement;
-        if (playerOrElement instanceof HTMLElement) {
-            playerElement = playerOrElement;
-        } else if (playerOrElement && typeof playerOrElement === 'object') {
-            playerElement = this.getPlayerElement(playerOrElement);
-        }
-
-        if (!playerElement) return;
-
-        const flyingCard = document.createElement('div');
-        flyingCard.className = 'flying-card';
-
-        flyingCard.innerHTML = this.renderCardBack();
-
-        const fromRect = playerElement.getBoundingClientRect();
-        const discardRect = discardArea.getBoundingClientRect();
-
-        const startX = fromRect.left + fromRect.width / 2 - 40;
-        const startY = fromRect.top + fromRect.height / 2 - 56;
-        const endX = discardRect.left + discardRect.width / 2 - 40;
-        const endY = discardRect.top + discardRect.height / 2 - 56;
-
-        flyingCard.style.left = `${startX}px`;
-        flyingCard.style.top = `${startY}px`;
-
-        animationLayer.appendChild(flyingCard);
-
-        requestAnimationFrame(() => {
-            flyingCard.style.transition = `all ${duration}ms ease-in`;
-            flyingCard.style.left = `${endX}px`;
-            flyingCard.style.top = `${endY}px`;
-            flyingCard.style.opacity = '0.3';
-            flyingCard.style.transform = 'scale(0.4)';
-
-            setTimeout(() => {
-                if (flyingCard.parentNode) flyingCard.remove();
-            }, duration + 100);
-        });
+        // 统一入口：委托给 SkillAnimationManager.playDiscardAnimation（faceDown 模式）
+        // 原裸 DOM 实现未注册 AnimationManager（动作队列不等待），且与 playDiscardAnimation 重复
+        return this.ui.animateDiscardCardFaceDown(card, playerOrElement, duration);
     }
 
     async animateCardTransfer(card, fromPlayer, toPlayer) {
@@ -8597,7 +8613,15 @@ class Game {
         await this.deck.discard(card, { type: 'player', player, from: 'judging' }, 'judge');
     }
 
-    async animateCardsToDiscard(cards, fromElement) {
+    animateCardsToDiscard(cards, fromElement) {
+        // Bug 修复：注册到 AnimationManager 统一管理
+        //   原实现未注册，部分调用方（handleRemoteDiscard / NetworkGameMixin 弃牌流程）fire-and-forget，
+        //   动作队列（_processActionQueue 的 isQueueEmpty 检查）不会等待多张弃牌飞行动画，导致时序错乱
+        const p = this._animateCardsToDiscardImpl(cards, fromElement);
+        return (this.animationManager && this.animationManager.track) ? this.animationManager.track(p) : p;
+    }
+
+    async _animateCardsToDiscardImpl(cards, fromElement) {
         if (!Array.isArray(cards) || cards.length === 0) return;
         
         const discardArea = document.getElementById('discard-area');
@@ -9874,6 +9898,7 @@ class Game {
         
         const duanchang = deadPlayer.skills.find(s => s.name === '断肠');
         if (duanchang && deadPlayer.canUseSkill(duanchang) && killer && killer !== deadPlayer && !killer.isDead) {
+            this.skillManager.ensureSkillRevealed(deadPlayer, duanchang);  // 锁定技：亮将时机=触发时机
             this.log(`${deadPlayer.name} 发动【断肠】！`, 'skill');
             this.showSkillEffect(deadPlayer, '断肠');
             
@@ -10410,24 +10435,27 @@ class Game {
                 recastBtn.remove();
                 if (originalConfirmOnclick) confirmBtn.setAttribute('onclick', originalConfirmOnclick);
                 if (originalCancelOnclick) cancelBtn.setAttribute('onclick', originalCancelOnclick);
-                this.closeResponseDialog();
+                // Bug1/Bug2 修复（方案B）：先 resolve 再 close
                 resolve('use');
+                this.closeResponseDialog();
             };
-            
+
             recastBtn.onclick = () => {
                 recastBtn.remove();
                 if (originalConfirmOnclick) confirmBtn.setAttribute('onclick', originalConfirmOnclick);
                 if (originalCancelOnclick) cancelBtn.setAttribute('onclick', originalCancelOnclick);
-                this.closeResponseDialog();
+                // Bug1/Bug2 修复（方案B）：先 resolve 再 close
                 resolve('recast');
+                this.closeResponseDialog();
             };
-            
+
             cancelBtn.onclick = () => {
                 recastBtn.remove();
                 if (originalConfirmOnclick) confirmBtn.setAttribute('onclick', originalConfirmOnclick);
                 if (originalCancelOnclick) cancelBtn.setAttribute('onclick', originalCancelOnclick);
-                this.closeResponseDialog();
+                // Bug1/Bug2 修复（方案B）：先 resolve 再 close
                 resolve('cancel');
+                this.closeResponseDialog();
             };
             
             if (overlay) {
@@ -10550,8 +10578,9 @@ class Game {
                     }
 
                     if (timeLeft <= 0) {
-                        this.closeResponseDialog();
+                        // Bug1/Bug2 修复（方案B）：先 resolve 再 close，避免 closeResponseDialog 抢先用 cancelled resolve
                         resolve(false);
+                        this.closeResponseDialog();
                     }
                 }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.FLOAT_REMOVE_DELAY) || 1000);
             } else {
@@ -10775,8 +10804,11 @@ class Game {
 
                 case 'enemyInDistance1':
                     const qicai = currentPlayer.skills.find(s => s.name === '奇才');
+                    // 暗将奇才不生效：可用时自动亮将（锁定技，亮将时机=触发时机）
+                    const qicaiActive = !!qicai && currentPlayer.canUseSkill(qicai);
+                    if (qicaiActive && this.skillManager) this.skillManager.ensureSkillRevealed(currentPlayer, qicai);
                     const isTrickCard = card.type === CARD_TYPES.TRICK;
-                    if (qicai && isTrickCard) {
+                    if (qicaiActive && isTrickCard) {
                         isValid = player !== currentPlayer;
                     } else {
                         isValid = player !== currentPlayer && Utils.calculateDistance(game, currentPlayer, player) === 1;
@@ -10786,9 +10818,12 @@ class Game {
                 case 'enemyInDistance1WithCards':
                     // 顺手牵羊目标：距离为1且有牌（手牌/装备/判定区）的敌人
                     const qicai2 = currentPlayer.skills.find(s => s.name === '奇才');
+                    // 暗将奇才不生效：可用时自动亮将
+                    const qicai2Active = !!qicai2 && currentPlayer.canUseSkill(qicai2);
+                    if (qicai2Active && this.skillManager) this.skillManager.ensureSkillRevealed(currentPlayer, qicai2);
                     const isTrickCard2 = card.type === CARD_TYPES.TRICK;
                     let distanceValid2;
-                    if (qicai2 && isTrickCard2) {
+                    if (qicai2Active && isTrickCard2) {
                         distanceValid2 = true;
                     } else {
                         distanceValid2 = Utils.calculateDistance(game, currentPlayer, player) === 1;
@@ -10817,6 +10852,9 @@ class Game {
                     
                 case 'enemyInDistance1WithoutDelay':
                     const qicai3 = currentPlayer.skills.find(s => s.name === '奇才');
+                    // 暗将奇才不生效：可用时自动亮将
+                    const qicai3Active = !!qicai3 && currentPlayer.canUseSkill(qicai3);
+                    if (qicai3Active && this.skillManager) this.skillManager.ensureSkillRevealed(currentPlayer, qicai3);
                     const isTrickCard3 = card.type === CARD_TYPES.TRICK;
                     
                     let hasDelayCheck = false;
@@ -10828,7 +10866,7 @@ class Game {
                         hasDelayCheck = player.judging.some(c => c.key === 'shandian');
                     }
                     
-                    if (qicai3 && isTrickCard3) {
+                    if (qicai3Active && isTrickCard3) {
                         isValid = player !== currentPlayer && !hasDelayCheck;
                     } else {
                         isValid = player !== currentPlayer 
@@ -10846,6 +10884,7 @@ class Game {
                 const isShaOrJuedou = [...SHA_KEYS, 'juedou'].includes(card.key);
 
                 if (kongcheng && isShaOrJuedou && player.hand.length === 0 && player.canUseSkill(kongcheng)) {
+                    this.skillManager.ensureSkillRevealed(player, kongcheng);  // 锁定技：亮将时机=触发时机
                     isValid = false;
                 }
             }
@@ -10855,6 +10894,7 @@ class Game {
                 const isLebusishuOrShunshou = ['lebusishu', 'shunshou'].includes(card.key);
 
                 if (qianxun && isLebusishuOrShunshou && player.canUseSkill(qianxun)) {
+                    this.skillManager.ensureSkillRevealed(player, qianxun);  // 锁定技：亮将时机=触发时机
                     isValid = false;
                 }
             }
@@ -10866,6 +10906,7 @@ class Game {
                 const isBlackCard = card.suit === SUITS.SPADE || card.suit === SUITS.CLUB;
 
                 if (weimu && isTrickCard && isBlackCard && player.canUseSkill(weimu)) {
+                    this.skillManager.ensureSkillRevealed(player, weimu);  // 锁定技：亮将时机=触发时机
                     isValid = false;
                 }
             }
@@ -12547,7 +12588,8 @@ class Game {
 
         if (typeof eventManager !== 'undefined' && typeof EVENT_TYPES !== 'undefined' && this.skillManager) {
             const context = { player, game: this };
-            await this.skillManager.triggerHooksSync('game:turnEndBefore', context);
+            // 使用异步触发，使闭月等结束阶段时点触发型非锁定技在暗将时可先询问亮将
+            await this.skillManager.triggerHooks('game:turnEndBefore', context);
         } else {
             const biyue = player.skills.find(s => s.name === '闭月');
             if (biyue && player.canUseSkill(biyue)) {

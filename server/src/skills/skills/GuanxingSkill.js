@@ -212,6 +212,6 @@ export const GUANXING_META = {
     behavior: SKILL_BEHAVIORS.ACTIVE,
     targetType: null,
     triggers: ['turnStartOn'],  // 回合开始时 = 准备阶段
-    revealBehavior: 'auto',
+    revealBehavior: 'auto',  // 与 shared/skills.js 对齐：handler 先询问"是否发动"，确认后再亮将
     description: '准备阶段，你可以观看牌堆顶的 X 张牌（X 为存活角色数且最多为 5），将其中任意数量的牌以任意顺序置于牌堆顶，其余的以任意顺序置于牌堆底。'
 };

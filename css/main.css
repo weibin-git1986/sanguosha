@@ -3001,34 +3001,20 @@ body {
 
 /* damageFloat 动画已在 sanguosha-theme.css 中定义（增强版），此处移除旧版避免冲突 */
 
-@keyframes turnPulse {
-    0%, 100% { box-shadow: 0 0 5px rgba(39,174,96,0.5); }
-    50% { box-shadow: 0 0 20px rgba(39,174,96,0.8); }
-}
+/* Bug3/Bug4 修复（2026-07-31）：移除 turnPulse keyframes
+   原因：唯一引用者 .player-panel.current-turn 已确认为死代码并被移除，
+        该 keyframes 不再被任何样式引用，属于死代码。 */
 
 @keyframes responseUrgent {
     0%, 100% { transform: scale(1); }
     50% { transform: scale(1.05); }
 }
 
-.online-game-active .player-panel.current-turn {
-    animation: turnPulse 2s ease-in-out infinite;
-    border-color: #27ae60 !important;
-}
-
-.online-game-active .player-panel.remote-player {
-    opacity: 0.85;
-    transition: opacity 0.3s;
-}
-
-.online-game-active .player-panel.remote-player:hover {
-    opacity: 1;
-}
-
-.online-game-active .player-panel.local-player {
-    border: 2px solid var(--color-gold);
-    box-shadow: 0 0 10px rgba(212,175,55,0.3);
-}
+/* Bug3/Bug4 修复（2026-07-31）：移除死代码
+   原因：.current-turn / .remote-player / .local-player 三个类
+        从未被任何 JS 代码添加到玩家面板，属于历史遗留死代码。
+        实际生效的当前玩家标志是 .active 类（见 players.css）。
+   修复：移除死代码，避免误导后续维护者。 */
 
 .online-response-urgent {
     animation: responseUrgent 0.5s ease-in-out infinite;

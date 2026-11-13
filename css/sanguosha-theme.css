@@ -213,13 +213,10 @@ body {
     border-radius: 8px 8px 0 0;
 }
 
-/* 激活态 - 金光边框 */
-.player-panel.active {
-    border-color: var(--color-gold);
-    box-shadow: 
-        0 0 15px rgba(212, 175, 55, 0.5),
-        var(--shadow-panel);
-}
+/* Bug4 修复（2026-07-31）：移除 .player-panel.active 的重复定义
+   原因：players.css 中已有统一定义（使用 UIStyleConfig 注入的 CSS 变量，
+        含多层阴影 + "回合"角标），此处重复定义会因 CSS 加载顺序覆盖 players.css。
+   修复：统一以 players.css 为单一来源，此处仅保留 ::before 顶部金线装饰。 */
 
 .player-panel.active::before {
     background: linear-gradient(90deg, transparent, var(--color-gold-bright), transparent);
@@ -231,33 +228,17 @@ body {
     border-color: rgba(160, 82, 45, 0.85);
 }
 
-/* 可选择态 */
-.player-panel.selectable {
-    border-color: rgba(52, 152, 219, 0.7);
-    cursor: pointer;
-    animation: selectable-glow 1.5s ease-in-out infinite;
-}
-
-@keyframes selectable-glow {
-    0%, 100% { box-shadow: 0 0 8px rgba(52, 152, 219, 0.3), var(--shadow-panel); }
-    50% { box-shadow: 0 0 20px rgba(52, 152, 219, 0.6), var(--shadow-panel); }
-}
-
-.player-panel.selected-target {
-    border-color: var(--color-gold-bright);
-    box-shadow: 0 0 20px rgba(255, 215, 0, 0.6), var(--shadow-panel);
-}
+/* Bug3 修复（2026-07-31）：移除 .selectable / .selected-target / .current-turn 的重复定义
+   原因：players.css 中已有统一定义（使用 UIStyleConfig 注入的 CSS 变量），
+        此处重复定义会导致颜色冲突（players.css 是红色，sanguosha-theme.css 是金色），
+        且因 CSS 加载顺序 sanguosha-theme.css 后加载会覆盖 players.css。
+   修复：统一以 players.css 为单一来源，sanguosha-theme.css 不再重复定义。
+   死代码 .current-turn 同步移除（JS 从未添加该类）。 */
 
 /* 死亡面板 */
 .player-panel.dead {
     opacity: 0.45;
     filter: grayscale(0.8);
-}
-
-/* 当前回合玩家 */
-.player-panel.current-turn {
-    border-color: var(--color-gold);
-    box-shadow: 0 0 12px rgba(212, 175, 55, 0.4), var(--shadow-panel);
 }
 
 /* ==================== HP圆点增强 ==================== */

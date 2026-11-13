@@ -2,7 +2,7 @@
 // 覆盖：
 // 1) playJudgeAnimation / playJudgeResultAnimation 已在 SkillAnimationManager.js 中实现
 // 2) 6 个原方法均改为 thin wrapper 或调用统一入口:
-//    - Game.js / Game_check.js: showJudgmentAnimation
+//    - Game.js: showJudgmentAnimation
 //    - NetworkGameMixin.js: showJudgeAnimation / showJudgeResultAnimation
 //    - Player.js: executeDingpin 内部不再直接 DOM
 //    - SkillManager.js: executeQianxi / executeDingpin 内部不再直接 DOM
@@ -71,10 +71,10 @@ describe('阶段 8 判定动画统一到 SkillAnimationManager', () => {
     });
 
     // =====================================================================
-    // 2) Game.js / Game_check.js showJudgmentAnimation 是 thin wrapper
+    // 2) Game.js showJudgmentAnimation 是 thin wrapper
     // =====================================================================
     describe('showJudgmentAnimation 改为 thin wrapper', () => {
-        for (const file of ['js/core/Game.js', 'js/core/Game_check.js']) {
+        for (const file of ['js/core/Game.js']) {
             it(`${file} showJudgmentAnimation 委托到 playJudgeAnimation`, () => {
                 const code = read(file);
                 const re = /showJudgmentAnimation\(player, judgeCard, resultCard\) \{[\s\S]*?\n    \}/;
@@ -163,22 +163,6 @@ describe('阶段 8 判定动画统一到 SkillAnimationManager', () => {
             expect(judgeMatch[0]).not.toContain("getElementById('judge-");
             // 必须调用统一入口
             expect(judgeMatch[0]).toContain('this.skillAnimationManager.playJudgeAnimation');
-        });
-    });
-
-    // =====================================================================
-    // 5) Game_check.js 与 Game.js 同步
-    // =====================================================================
-    describe('Game_check.js 同步', () => {
-        it('Game_check.js showJudgmentAnimation 与 Game.js 相同', () => {
-            const game = read('js/core/Game.js');
-            const check = read('js/core/Game_check.js');
-            const re = /showJudgmentAnimation\(player, judgeCard, resultCard\) \{[\s\S]*?\n    \}/;
-            const gm = game.match(re);
-            const cm = check.match(re);
-            expect(gm).toBeTruthy();
-            expect(cm).toBeTruthy();
-            expect(gm[0]).toBe(cm[0]);
         });
     });
 });

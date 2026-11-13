@@ -192,6 +192,6 @@ export const LUOYI_META = {
     behavior: SKILL_BEHAVIORS.ACTIVE,
     targetType: 'SELF',
     triggers: ['beforeDrawPhase', 'turnEndBefore'],
-    revealBehavior: 'auto',  // 暗双将模式自动亮将（不需玩家选择）
+    revealBehavior: 'auto',  // 与 shared/skills.js 对齐：handler 先询问"是否发动"，确认后再亮将
     description: '摸牌阶段摸牌时，可以少摸一张牌，然后本回合你造成的伤害+1。'
 };

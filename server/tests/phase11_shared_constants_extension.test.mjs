@@ -5,7 +5,7 @@
 // 2) 8 个文件都含 ANIMATION_CONFIG.X 引用
 // 3) 8 个文件替换次数 > 0
 // 4) 降级值与原硬编码一致（行为不变）
-// 5) Game.js 和 Game_check.js 同步替换（双副本一致）
+// 5) Game.js 同步替换（原 Game_check.js 镜像已删除）
 
 import { describe, it, expect } from 'vitest';
 import fs from 'fs';
@@ -18,7 +18,6 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8').replace(/\r\n/g,
 
 const TARGET_FILES = [
     'js/core/Game.js',
-    'js/core/Game_check.js',
     'js/core/Player.js',
     'js/managers/SkillManager.js',
     'js/network/NetworkGameMixin.js',
@@ -40,7 +39,7 @@ function stripCommentLines(code) {
         .join('\n');
 }
 
-describe('阶段 11 共享常量扩展（8 个文件）', () => {
+describe('阶段 11 共享常量扩展（7 个文件）', () => {
     // =====================================================================
     // 1) 0 处硬编码 setTimeout 2000/1500/2500
     // =====================================================================
@@ -147,25 +146,14 @@ describe('阶段 11 共享常量扩展（8 个文件）', () => {
     });
 
     // =====================================================================
-    // 5) Game.js 和 Game_check.js 同步替换
+    // 5) Game.js 中 ANIMATION_CONFIG 引用不为空（原 Game_check.js 镜像已删除）
     // =====================================================================
-    describe('Game.js 和 Game_check.js 双副本一致', () => {
+    describe('Game.js ANIMATION_CONFIG 引用', () => {
         const gameCode = read('js/core/Game.js');
-        const checkCode = read('js/core/Game_check.js');
 
-        it('两文件 ANIMATION_CONFIG 引用次数一致', () => {
-            const gameCount = (gameCode.match(/ANIMATION_CONFIG\.\w+/g) || []).length;
-            const checkCount = (checkCode.match(/ANIMATION_CONFIG\.\w+/g) || []).length;
-            expect(gameCount, `Game.js: ${gameCount}, Game_check.js: ${checkCount}`).toBe(checkCount);
-        });
-
-        it('两文件 ANIMATION_CONFIG 引用类型集合一致', () => {
-            const gameKeys = new Set((gameCode.match(/ANIMATION_CONFIG\.\w+/g) || []).map(s => s.split('.')[1]));
-            const checkKeys = new Set((checkCode.match(/ANIMATION_CONFIG\.\w+/g) || []).map(s => s.split('.')[1]));
-            const onlyInGame = [...gameKeys].filter(k => !checkKeys.has(k));
-            const onlyInCheck = [...checkKeys].filter(k => !gameKeys.has(k));
-            expect(onlyInGame, `Game.js 独有: ${onlyInGame.join(',')}`).toEqual([]);
-            expect(onlyInCheck, `Game_check.js 独有: ${onlyInCheck.join(',')}`).toEqual([]);
+        it('Game.js 至少引用一次 ANIMATION_CONFIG', () => {
+            const gameKeys = new Set((gameCode.match(/ANIMATION_CONFIG\.\w+/g) || []));
+            expect(gameKeys.size).toBeGreaterThan(0);
         });
     });
 

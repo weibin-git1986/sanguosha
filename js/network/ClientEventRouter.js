@@ -17,6 +17,27 @@ class ClientEventRouter {
         this._reauthInProgress = false;
     }
 
+    /**
+     * Bug6 修复：判断交互事件是否针对本地玩家
+     *   方案A 修复（response_required/discard_required/guanxing_cards/reveal_hero_prompt
+     *   不走 queueAction）后，原实现对所有事件都 blockActionStream，但 onXxx 方法内部
+     *   对非本地玩家直接 return（此时 unblockActionStream 无效，因为还没 block），
+     *   导致 block 后永远不 unblock，后续事件（如 damage）永远阻塞在 _waitForUnblock。
+     *   修复：只有本地玩家需要响应时才 block。
+     *   判断逻辑与 NetworkGameMixin.onResponseRequired 内部一致（playerId/yourPlayerId
+     *   匹配 localPlayerId 或 humanPlayer.id）。
+     */
+    _isLocalPlayerInteraction(data) {
+        const playerId = data.playerId;
+        const yourPlayerId = data.yourPlayerId;
+        const localPlayerId = this.game.localPlayerId;
+        const humanPlayerId = this.game.humanPlayer?.id;
+        return playerId === localPlayerId ||
+               playerId === humanPlayerId ||
+               yourPlayerId === localPlayerId ||
+               yourPlayerId === humanPlayerId;
+    }
+
     registerAll(networkClient) {
         // 简单转发（只调 this.game.onXxx）
         const simpleEvents = {
@@ -277,7 +298,9 @@ class ClientEventRouter {
                     this.game.confirmOptimisticUpdate?.(playerId, cardId);
                 }
             }
-            this.game.handleRemoteUseCard?.(data);
+            // Bug6 修复：await handleRemoteUseCard 确保卡牌飞行动画完成后再处理下一个事件
+            //   原实现不 await，导致卡牌使用动画与后续伤害/回血动画顺序错乱
+            await this.game.handleRemoteUseCard?.(data);
             this.game.handleRemoteCardUse?.(data);
         });
     }
@@ -321,8 +344,9 @@ class ClientEventRouter {
     _onCardTransfer(data) {
         this.queueAction('card_transfer', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-            this.game.handleRemoteCardTransfer?.(data);
-            this.game.handleCardTransfer?.(data);
+            // Bug 修复：await 转移动画完成后再处理下一个事件（与 _onCardUsed 模式一致）
+            //   同时移除死调用 handleCardTransfer（全工程无任何定义）
+            await this.game.handleRemoteCardTransfer?.(data);
             this.game.updateUI();
         });
     }
@@ -367,14 +391,16 @@ class ClientEventRouter {
     _onDamage(data) {
         this.queueAction('damage', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-            this.game.handleRemoteDamage?.(data);
+            // Bug6 修复：await handleRemoteDamage 确保伤害动画完成后再处理下一个事件
+            await this.game.handleRemoteDamage?.(data);
         });
     }
 
     _onPlayerDamaged(data) {
         this.queueAction('player_damaged', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-            this.game.handleRemoteDamage?.(data);
+            // Bug6 修复：await handleRemoteDamage 确保伤害动画完成后再处理下一个事件
+            await this.game.handleRemoteDamage?.(data);
         });
     }
 
@@ -399,7 +425,9 @@ class ClientEventRouter {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
             const amount = data.amount || 1;
             const player = this.game.players.find(p => p && p.id === targetId);
-            if (player && this.game.showHeal) this.game.showHeal(player, amount);
+            // Bug6 修复：await showHeal 确保回血动画完成后再处理下一个事件
+            //   原实现不 await，导致回血动画与后续卡牌动画顺序错乱（如桃动画后才显示回血）
+            if (player && this.game.showHeal) await this.game.showHeal(player, amount);
             if (this.game.onlineUI && data.source === 'tao' && targetId !== this.game.localPlayerId) {
                 this.game.onlineUI.hideWaitingIndicator();
             }
@@ -478,10 +506,23 @@ class ClientEventRouter {
         try {
             this.adapter.pendingResponse = data;
             if (data.shownCard) data.shownCard = GameNetworkAdapter.enrichCard(data.shownCard);
-            this.queueAction('response_required', async () => {
-                if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-                this.game.onResponseRequired?.(data);
-            }, { blocking: true });
+            // Bug4/Bug5 修复（方案A）：response_required 是需要玩家立即响应的交互事件，
+            // 不应被动画队列阻塞。之前走 queueAction 会被排在前面的 damage 动画（~1s）阻塞，
+            // 导致客户端倒计时（从弹窗显示开始）与服务端超时（从 emit 开始）存在 ~1s 不可见偏差，
+            // 玩家以为还剩 1s 时服务端已超时，遗计/濒死选酒被判无效。
+            // 修复：直接同步处理，不走 queueAction。gameState 同步和 onResponseRequired 立即执行，
+            // 动画在后台继续播放，不影响玩家响应交互。
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.onResponseRequired?.(data);
+            // Bug6 修复：只有本地玩家需要响应时才阻塞动作流。
+            //   原实现：无论是否本地玩家都 blockActionStream，但 onResponseRequired 对非本地玩家
+            //   直接 return（其内部 unblockActionStream 此时无效，因为还没 block），
+            //   导致其他玩家的 response_required（如南蛮入侵时其他玩家需出杀）block 后永远不 unblock，
+            //   后续 damage 事件永远阻塞在 _waitForUnblock，表现为"对方受伤完全没有动画"。
+            //   修复：只有本地玩家需要响应时才 block，玩家响应后 sendResponse → unblock。
+            if (this._isLocalPlayerInteraction(data)) {
+                this.adapter.blockActionStream();
+            }
         } catch (error) {
             console.error('[GameNetworkAdapter] response_required handler error:', error);
             this.adapter.networkClient.sendResponse('pass', null);
@@ -494,7 +535,10 @@ class ClientEventRouter {
         this.queueAction('player_response', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
             this.game.onlineUI?.hideWaitingIndicator?.();
-            this.game.handleRemoteResponse?.(data);
+            // Bug7 修复：await handleRemoteResponse 确保响应卡牌飞牌动画完成后再处理下一个事件
+            //   原实现不 await，与 _onCardUsed/​_onDamage/​_onHeal 模式不一致，
+            //   导致 updateUI 在动画启动后立即调用，可能影响飞牌元素可见性
+            await this.game.handleRemoteResponse?.(data);
         });
     }
 
@@ -519,10 +563,13 @@ class ClientEventRouter {
     }
 
     _onDiscardRequired(data) {
-        this.queueAction('discard_required', async () => {
-            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-            this.game.onDiscardRequired?.(data);
-        }, { blocking: true });
+        // Bug4/Bug5 修复（方案A）：discard_required 是需要玩家立即响应的交互事件，不应被动画队列阻塞
+        if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+        this.game.onDiscardRequired?.(data);
+        // Bug6 修复：只有本地玩家需要弃牌时才阻塞动作流（同 _onResponseRequired）
+        if (this._isLocalPlayerInteraction(data)) {
+            this.adapter.blockActionStream();
+        }
     }
 
     _onEquipEffect(data) {
@@ -557,10 +604,13 @@ class ClientEventRouter {
 
     _onGuanxingCards(data) {
         if (data.cards) data.cards = data.cards.map(c => GameNetworkAdapter.enrichCard(c)).filter(c => c);
-        this.queueAction('guanxing_cards', async () => {
-            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-            this.game.handleRemoteGuanxingCards?.(data);
-        }, { blocking: true });
+        // Bug4/Bug5 修复（方案A）：guanxing_cards 是需要玩家立即响应的交互事件，不应被动画队列阻塞
+        if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+        this.game.handleRemoteGuanxingCards?.(data);
+        // Bug6 修复：只有本地玩家观星时才阻塞动作流（同 _onResponseRequired）
+        if (this._isLocalPlayerInteraction(data)) {
+            this.adapter.blockActionStream();
+        }
     }
 
     _onTiming(data) {
@@ -570,13 +620,32 @@ class ClientEventRouter {
     }
 
     _onGameEnd(data) {
-        this.adapter._actionQueue = [];
+        // Bug5 修复：game_end 事件到达时，客户端动作队列可能仍有未处理完的事件（伤害/回血/卡牌飞行），
+        //   原实现直接清空 _actionQueue 导致动画中断，用户看到的结算画面莫名其妙。
+        //   修复策略（最小影响 + 入口统一）：
+        //     1. 先 unblock（防止 blocking 事件如 response_required 卡住队列，导致 game_end 永远不被处理）
+        //     2. 不清空动作队列，让 game_end 处理入队作为最后一个动作，_processActionQueue 会自然处理完前置事件
+        //     3. handler 内部先 await animationManager.waitForQueueEmpty()（带超时兜底）确保所有动画完成
+        //     4. 超时兜底防止动画卡死导致永远进不去结算画面
+        // 注意：unblock 不会中断正在执行的 blocking handler（如 onResponseRequired 弹窗），
+        //   handler 会继续执行直到完成（玩家响应或超时），之后 _processActionQueue 继续处理 game_end
         this.adapter._isBlocked = false;
         if (this.adapter._blockResolver) {
             this.adapter._blockResolver();
             this.adapter._blockResolver = null;
         }
-        this.game.onOnlineGameEnd?.(data);
+        this.queueAction('game_end', async () => {
+            const am = this.game && this.game.animationManager;
+            if (am && !am.isQueueEmpty()) {
+                const timeout = (typeof ANIMATION_CONFIG !== 'undefined' &&
+                    ANIMATION_CONFIG.GAME_END_ANIMATION_WAIT_TIMEOUT) || 8000;
+                await Promise.race([
+                    am.waitForQueueEmpty(),
+                    new Promise(resolve => setTimeout(resolve, timeout))
+                ]);
+            }
+            await this.game.onOnlineGameEnd?.(data);
+        });
     }
 
     _onGameLog(data) {
@@ -837,10 +906,14 @@ class ClientEventRouter {
     }
 
     _onRevealHeroPrompt(data) {
-        this.queueAction('reveal_hero_prompt', async () => {
-            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-            this.game.handleRevealHeroPrompt?.(data);
-        }, { blocking: true });
+        // Bug4/Bug5 修复（方案A）：reveal_hero_prompt 是需要玩家立即响应的交互事件，
+        // 与 response_required 同理，不应被动画队列阻塞。
+        if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+        this.game.handleRevealHeroPrompt?.(data);
+        // Bug6 修复：只有本地玩家需要亮将时才阻塞动作流（同 _onResponseRequired）
+        if (this._isLocalPlayerInteraction(data)) {
+            this.adapter.blockActionStream();
+        }
     }
 
     _onHeroRevealed(data) {

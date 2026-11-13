@@ -122,7 +122,7 @@ const SKILL_DATABASE = {
         riskLevel: 1,
         priority: 1,
         identityMultipliers: { lord: 1.0, loyalist: 1.1, rebel: 1.3, traitor: 1.2 },
-        revealBehavior: 'prompt',
+        revealBehavior: 'prompt',  // 锁定技但无触发时点：使用【杀】时单独询问亮将（对齐服务端）
         description: '锁定技，出牌阶段，你使用【杀】无次数限制',
         isLordSkill: false
     },
@@ -281,7 +281,7 @@ const SKILL_DATABASE = {
         riskLevel: 1,
         priority: 3,
         identityMultipliers: { lord: 1.0, loyalist: 1.0, rebel: 1.0, traitor: 1.0 },
-        revealBehavior: 'auto',
+        revealBehavior: 'auto',  // 可选技，但亮将时机=发动时机（handler 先询问"是否发动"，确认后再亮将）
         description: '摸牌阶段，你可以多摸一张牌',
         isLordSkill: false
     },
@@ -319,7 +319,7 @@ const SKILL_DATABASE = {
         riskLevel: 1,
         priority: 1,
         identityMultipliers: { lord: 1.0, loyalist: 1.1, rebel: 1.4, traitor: 1.3 },
-        revealBehavior: 'prompt',
+        revealBehavior: 'prompt',  // 锁定技但无触发时点：使用【杀】/【决斗】时单独询问亮将（对齐服务端）
         description: '锁定技，当你使用【杀】指定目标后，该角色需依次使用两张【闪】才能抵消；当你使用【决斗】指定目标后，该角色需依次打出两张【杀】才能响应',
         isLordSkill: false
     },
@@ -376,7 +376,7 @@ const SKILL_DATABASE = {
         riskLevel: 1,
         priority: 3,
         identityMultipliers: { lord: 1.0, loyalist: 1.0, rebel: 1.0, traitor: 1.3 },
-        revealBehavior: 'prompt',
+        revealBehavior: 'auto',  // 可选技，但亮将时机=发动时机（handler 先询问"是否发动"，确认后再亮将）
         description: '准备阶段，你可以观看牌堆顶的X张牌（X为存活角色数且至多5），然后将其中任意数量的牌以任意顺序置于牌堆顶，其余以任意顺序置于牌堆底',
         isLordSkill: false
     },
@@ -433,7 +433,7 @@ const SKILL_DATABASE = {
         riskLevel: 1,
         priority: 1,
         identityMultipliers: { lord: 1.0, loyalist: 1.0, rebel: 1.0, traitor: 1.0 },
-        revealBehavior: 'prompt',
+        revealBehavior: 'prompt',  // 锁定技但无触发时点：使用锦囊牌时单独询问亮将（对齐服务端）
         description: '锁定技，你使用锦囊牌无距离限制',
         isLordSkill: false
     },
@@ -494,7 +494,7 @@ const SKILL_DATABASE = {
         riskLevel: 2,
         priority: 3,
         identityMultipliers: { lord: 1.0, loyalist: 1.1, rebel: 1.4, traitor: 1.2 },
-        revealBehavior: 'prompt',
+        revealBehavior: 'auto',  // 可选技，但亮将时机=发动时机（handler 先询问"是否发动"，确认后再亮将）
         description: '摸牌阶段，你可以少摸一张牌，然后本回合你使用【杀】或【决斗】造成的伤害+1',
         isLordSkill: false
     },
@@ -513,7 +513,7 @@ const SKILL_DATABASE = {
         riskLevel: 1,
         priority: 3,
         identityMultipliers: { lord: 1.0, loyalist: 1.0, rebel: 1.0, traitor: 1.0 },
-        revealBehavior: 'prompt',
+        revealBehavior: 'auto',  // 可选技，但亮将时机=发动时机（handler 先询问"是否发动"，确认后再亮将）
         description: '当你的判定牌生效后，你可以获得此牌',
         isLordSkill: false
     },
@@ -782,7 +782,7 @@ const SKILL_DATABASE = {
         riskLevel: 2,
         priority: 3,
         identityMultipliers: { lord: 1.0, loyalist: 1.0, rebel: 1.0, traitor: 1.2 },
-        revealBehavior: 'prompt',
+        revealBehavior: 'auto',  // 可选技，但亮将时机=发动时机（handler 先询问"是否发动"，确认后再亮将）
         description: '当一名角色的判定牌生效前，你可以打出一张黑色牌替换之',
         isLordSkill: false
     },

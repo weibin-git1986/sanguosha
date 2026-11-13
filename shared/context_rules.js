@@ -362,18 +362,21 @@
             modifier: () => ({ playBonus: 1.5, keepBonus: 0.8, reason: 'taoyuan_no_ally_boost' })
         },
 
-        // ===== 闪电规则（Bug 11，2026-07-25 + H6优化 2026-07-27）=====
-        // 用户需求：当队友的人员数量少于或等于敌方时，提高闪电适用度
+        // ===== 闪电规则（Bug 11，2026-07-25 + H6优化 2026-07-27 + Bug 2 调整 2026-07-31）=====
+        // 用户需求：正常情况下当己方优势局才不使用闪电，否则的话都会提高闪电的适用度
         // 战略逻辑：闪电是随机性延时锦囊，平均分配伤害但方差大
         //   - 队友数 < 敌方数时（劣势）：闪电的不确定性更有利于弱势方，提权较高
-        //   - 队友数 = 敌方数时（均势）：闪电的随机性可打破僵局，适度提权
+        //   - 队友数 = 敌方数时（均势）：闪电的随机性可打破僵局，提权使其易被使用
         //   - 闪电可视为"以小博大"的战略牌：劣势/均势方期待随机性带来转机
         //   - 优势方应避免闪电（不确定性会损失优势）
         // 复用：context.allies + context.enemies（由 AIBrain 注入）
         //   不含自己的 allies 数量 <= enemies 数量时触发
         //   未注入 allies/enemies 时跳过（非 AI 场景）
         // 注：闪电基础 playFit=0.5 + keepFit=0.5 均较低，此规则通过 playBonus 提升
-        //   劣势越明显（差距越大）提权越大，均势局适度提权（+0.3）
+        //   Bug 2 调整（2026-07-31）：原提权幅度不足以让均势局使用闪电
+        //     （均势 +0.3 → finalFit=0.8 < MIN_CARD_PLAY_FIT=1.0，仍被过滤）。
+        //     现提权幅度确保均势局 finalFit >= 1.2（易被使用），劣势局更高。
+        //     优势局规则不触发（finalFit=0.5 < 1.0，不使用）。
         {
             id: 'shandian_fewer_allies_boost',
             cardKey: 'shandian',
@@ -394,16 +397,16 @@
                 const aliveAllies = allies.filter(a => !a.isDead).length;
                 const aliveEnemies = enemies.filter(e => !e.isDead).length;
                 const diff = aliveEnemies - aliveAllies;
-                // H6 优化（2026-07-27）：
-                //   - 均势局（diff=0）：+0.3 适度提权，打破僵局
-                //   - 劣势 1（diff=1）：+0.6
-                //   - 劣势 2（diff=2）：+0.8
-                //   - 劣势 ≥3（diff≥3）：+1.0（上限）
+                // Bug 2 调整（2026-07-31）：提权幅度确保均势/劣势局 finalFit >= 1.2
+                //   - 均势局（diff=0）：+0.7 → finalFit=1.2（易被使用，打破僵局）
+                //   - 劣势 1（diff=1）：+1.0 → finalFit=1.5
+                //   - 劣势 2（diff=2）：+1.3 → finalFit=1.8
+                //   - 劣势 ≥3（diff≥3）：+1.6（上限）→ finalFit=2.1
                 if (diff === 0) {
-                    return { playBonus: 0.3, keepBonus: 0.15, reason: 'shandian_balanced_boost' };
+                    return { playBonus: 0.7, keepBonus: 0.3, reason: 'shandian_balanced_boost' };
                 }
                 // 劣势局：差距越大提权越高
-                const bonus = Math.min(0.4 + diff * 0.2, 1.0);
+                const bonus = Math.min(0.7 + diff * 0.3, 1.6);
                 return { playBonus: bonus, keepBonus: bonus * 0.5, reason: 'shandian_fewer_allies_boost' };
             }
         },

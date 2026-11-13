@@ -808,7 +808,10 @@ class SkillAnimationManager {
      *   - warningDelay {number}: 闪烁持续 ms（默认 500）
      */
     async playJudgeAnimation(player, judgeCard, options = {}) {
-        return new Promise((resolve) => {
+        // Bug 修复：注册到 AnimationManager 统一管理
+        //   联机路径 handleRemoteJudge 为 fire-and-forget 调用，原实现未追踪，
+        //   动作队列不等待判定动画即推进后续事件（时序错乱）
+        const p = new Promise((resolve) => {
             const {
                 judgeEffectName = null,
                 flipDelay = (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.JUDGE_FLIP_DELAY) || 500,
@@ -884,6 +887,7 @@ class SkillAnimationManager {
                 resolve();
             }, finalCleanup);
         });
+        return this._trackAnimation(p);
     }
 
     /**
@@ -895,7 +899,8 @@ class SkillAnimationManager {
      * @param {string} judgeEffectName - 技能名（默认 null）
      */
     async playJudgeResultAnimation(player, card, effective, judgeEffectName = null) {
-        return new Promise((resolve) => {
+        // Bug 修复：注册到 AnimationManager 统一管理（与 playJudgeAnimation 同模式）
+        const p = new Promise((resolve) => {
             const container = document.getElementById('judge-animation-container');
             const judgeCardFront = document.getElementById('judge-card-front');
             const judgeInfo = document.getElementById('judge-info');
@@ -933,6 +938,7 @@ class SkillAnimationManager {
                 resolve();
             }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.JUDGE_CLEANUP_DELAY) || 2500);
         });
+        return this._trackAnimation(p);
     }
 
     // ==================== 通用 UI 动画（从 GameUI.js 移入，2026-06-07 阶段 10）====================
@@ -944,14 +950,44 @@ class SkillAnimationManager {
     }
 
     /**
+     * 将动画 Promise 注册到 AnimationManager 统一管理
+     * 设计理由（Bug6 修复）：原 AnimationManager 为空骨架，waitForQueueEmpty 永远立即返回，
+     *   导致 _processActionQueue 中的等待检查失效，回血/去血/卡牌飞行动画顺序错乱。
+     *   提取此公共辅助避免每个动画方法重复实现注册逻辑（硬性规则 5：可提取的公共辅助必须提取）。
+     * 调用约定：动画方法返回 Promise 前调用 this._trackAnimation(promise)；
+     *   若 animationManager 不存在则原样返回（向后兼容单机/测试场景）。
+     * @param {Promise|null|undefined} promise - 动画 Promise
+     * @returns {Promise|null|undefined} 原始 promise
+     */
+    _trackAnimation(promise) {
+        const am = this.game && this.game.animationManager;
+        if (!am || !promise || typeof promise.then !== 'function') {
+            return promise;
+        }
+        return am.track(promise);
+    }
+
+    /**
      * 摸牌动画（多张 stagger 飞行 deck → 玩家）
      * @param {Object} player - 玩家对象
      * @param {number} count - 摸几张
      */
     playDrawCardAnimation(player, count = 1) {
+        // Bug 修复：包装为 Promise 并注册到 AnimationManager 统一管理
+        //   原实现同步 fire-and-forget，动作队列（_processActionQueue）不会等待摸牌动画，
+        //   导致后续事件动画与摸牌飞行重叠（时序错乱）
+        const p = new Promise((resolve) => {
+            this._playDrawCardAnimationInner(player, count, resolve);
+        });
+        return this._trackAnimation(p);
+    }
+
+    _playDrawCardAnimationInner(player, count, resolve) {
+        // 防护：count <= 0 时无动画可播，直接 resolve（避免 Promise 永不完成导致队列死锁）
+        if (!count || count < 1) { resolve(); return; }
         const deckArea = document.getElementById('deck-area');
         const playerElement = this.game.getPlayerElement ? this.game.getPlayerElement(player) : this._resolvePlayerElement(player);
-        if (!deckArea || !playerElement) return;
+        if (!deckArea || !playerElement) { resolve(); return; }
 
         const deckRect = deckArea.getBoundingClientRect();
         const playerRect = playerElement.getBoundingClientRect();
@@ -990,6 +1026,7 @@ class SkillAnimationManager {
 
                 setTimeout(() => {
                     if (flyingCard.parentNode) flyingCard.remove();
+                    if (i === count - 1) resolve();
                 }, flyDuration);
             }, i * stagger);
         }
@@ -1001,34 +1038,41 @@ class SkillAnimationManager {
      * @param {number} playerIndex - 玩家索引
      */
     playCardToDeckAnimation(card, playerIndex) {
-        const playerEl = document.querySelector(`.player-area[data-index="${playerIndex}"]`);
-        const deckArea = document.getElementById('deck-area');
-        if (!playerEl || !deckArea) return;
+        // Bug 修复：包装为 Promise 并注册到 AnimationManager 统一管理（与 playDrawCardAnimation 同模式）
+        const p = new Promise((resolve) => {
+            const playerEl = document.querySelector(`.player-area[data-index="${playerIndex}"]`);
+            const deckArea = document.getElementById('deck-area');
+            if (!playerEl || !deckArea) { resolve(); return; }
 
-        const fromRect = playerEl.getBoundingClientRect();
-        const toRect = deckArea.getBoundingClientRect();
-        const flyingCard = document.createElement('div');
-        flyingCard.className = 'flying-card';
-        flyingCard.innerHTML = (this.game.renderCardFront ? this.game.renderCardFront(card) : '');
-        const transition = this._anim('CARD_TO_DECK_TRANSITION', 'all 0.5s ease-in-out');
-        const fadeOut = this._anim('CARD_TO_DECK_FADE_OUT', 600);
+            const fromRect = playerEl.getBoundingClientRect();
+            const toRect = deckArea.getBoundingClientRect();
+            const flyingCard = document.createElement('div');
+            flyingCard.className = 'flying-card';
+            flyingCard.innerHTML = (this.game.renderCardFront ? this.game.renderCardFront(card) : '');
+            const transition = this._anim('CARD_TO_DECK_TRANSITION', 'all 0.5s ease-in-out');
+            const fadeOut = this._anim('CARD_TO_DECK_FADE_OUT', 600);
 
-        flyingCard.style.cssText = `
-            position: fixed; left: ${fromRect.left + fromRect.width/2 - 40}px;
-            top: ${fromRect.top + fromRect.height/2 - 56}px;
-            z-index: 1000; pointer-events: none;
-            transition: ${transition};
-        `;
-        document.body.appendChild(flyingCard);
+            flyingCard.style.cssText = `
+                position: fixed; left: ${fromRect.left + fromRect.width/2 - 40}px;
+                top: ${fromRect.top + fromRect.height/2 - 56}px;
+                z-index: 1000; pointer-events: none;
+                transition: ${transition};
+            `;
+            document.body.appendChild(flyingCard);
 
-        requestAnimationFrame(() => {
-            flyingCard.style.left = `${toRect.left + toRect.width/2 - 40}px`;
-            flyingCard.style.top = `${toRect.top + toRect.height/2 - 56}px`;
-            flyingCard.style.transform = 'scale(0.5)';
-            flyingCard.style.opacity = '0';
+            requestAnimationFrame(() => {
+                flyingCard.style.left = `${toRect.left + toRect.width/2 - 40}px`;
+                flyingCard.style.top = `${toRect.top + toRect.height/2 - 56}px`;
+                flyingCard.style.transform = 'scale(0.5)';
+                flyingCard.style.opacity = '0';
+            });
+
+            setTimeout(() => {
+                if (flyingCard.parentNode) flyingCard.remove();
+                resolve();
+            }, fadeOut);
         });
-
-        setTimeout(() => { if (flyingCard.parentNode) flyingCard.remove(); }, fadeOut);
+        return this._trackAnimation(p);
     }
 
     /**
@@ -1101,61 +1145,72 @@ class SkillAnimationManager {
      * @param {Object|HTMLElement} playerOrElement - 玩家或玩家元素
      * @param {number} duration - 飞行时长 ms
      */
-    playDiscardAnimation(card, playerOrElement, duration = 800) {
-        if (!card) return;
-        const animationLayer = document.getElementById('card-animation-layer');
-        const discardArea = document.getElementById('discard-area');
-        if (!animationLayer || !discardArea) return;
+    playDiscardAnimation(card, playerOrElement, duration = 800, faceDown = false) {
+        // Bug 修复：包装为 Promise 并注册到 AnimationManager 统一管理
+        //   原实现同步 fire-and-forget，动作队列不会等待弃牌动画，导致时序错乱
+        // faceDown 参数：背面弃牌（如手牌被弃/阵亡弃手牌），统一原 Game.animateDiscardCardFaceDown 裸 DOM 实现
+        const p = new Promise((resolve) => {
+            if (!card) { resolve(); return; }
+            const animationLayer = document.getElementById('card-animation-layer');
+            const discardArea = document.getElementById('discard-area');
+            if (!animationLayer || !discardArea) { resolve(); return; }
 
-        let playerElement;
-        if (playerOrElement instanceof HTMLElement) {
-            playerElement = playerOrElement;
-        } else if (playerOrElement && typeof playerOrElement === 'object' && this.game.getPlayerElement) {
-            playerElement = this.game.getPlayerElement(playerOrElement);
-        }
-        if (!playerElement) return;
-
-        const flyingCard = document.createElement('div');
-        flyingCard.className = 'flying-card';
-
-        const cardData = card.suit
-            ? {
-                name: card.name || card.key || '?',
-                suit: typeof card.suit === 'string'
-                    ? { name: card.suit, color: { spade: '#333', club: '#333', heart: '#c44', diamond: '#c44' }[card.suit] || '#888' }
-                    : (card.suit || { name: '?', color: '#888' }),
-                rank: card.rank || '?'
+            let playerElement;
+            if (playerOrElement instanceof HTMLElement) {
+                playerElement = playerOrElement;
+            } else if (playerOrElement && typeof playerOrElement === 'object' && this.game.getPlayerElement) {
+                playerElement = this.game.getPlayerElement(playerOrElement);
             }
-            : card;
+            if (!playerElement) { resolve(); return; }
 
-        if (this.game.renderCardFront) {
-            flyingCard.innerHTML = this.game.renderCardFront(cardData);
-        }
+            const flyingCard = document.createElement('div');
+            flyingCard.className = 'flying-card';
 
-        const fromRect = playerElement.getBoundingClientRect();
-        const discardRect = discardArea.getBoundingClientRect();
-        const startX = fromRect.left + fromRect.width / 2 - 40;
-        const startY = fromRect.top + fromRect.height / 2 - 56;
-        const endX = discardRect.left + discardRect.width / 2 - 40;
-        const endY = discardRect.top + discardRect.height / 2 - 56;
-        const prefix = this._anim('DISCARD_TRANSITION_PREFIX', 'all');
-        const buffer = this._anim('DISCARD_FADE_OUT_BUFFER', 100);
+            if (faceDown) {
+                flyingCard.innerHTML = (this.game.renderCardBack ? this.game.renderCardBack() : '');
+            } else {
+                const cardData = card.suit
+                    ? {
+                        name: card.name || card.key || '?',
+                        suit: typeof card.suit === 'string'
+                            ? { name: card.suit, color: { spade: '#333', club: '#333', heart: '#c44', diamond: '#c44' }[card.suit] || '#888' }
+                            : (card.suit || { name: '?', color: '#888' }),
+                        rank: card.rank || '?'
+                    }
+                    : card;
 
-        flyingCard.style.left = `${startX}px`;
-        flyingCard.style.top = `${startY}px`;
-        animationLayer.appendChild(flyingCard);
+                if (this.game.renderCardFront) {
+                    flyingCard.innerHTML = this.game.renderCardFront(cardData);
+                }
+            }
 
-        requestAnimationFrame(() => {
-            flyingCard.style.transition = `${prefix} ${duration}ms ease-in`;
-            flyingCard.style.left = `${endX}px`;
-            flyingCard.style.top = `${endY}px`;
-            flyingCard.style.opacity = '0.3';
-            flyingCard.style.transform = 'scale(0.4)';
+            const fromRect = playerElement.getBoundingClientRect();
+            const discardRect = discardArea.getBoundingClientRect();
+            const startX = fromRect.left + fromRect.width / 2 - 40;
+            const startY = fromRect.top + fromRect.height / 2 - 56;
+            const endX = discardRect.left + discardRect.width / 2 - 40;
+            const endY = discardRect.top + discardRect.height / 2 - 56;
+            const prefix = this._anim('DISCARD_TRANSITION_PREFIX', 'all');
+            const buffer = this._anim('DISCARD_FADE_OUT_BUFFER', 100);
 
-            setTimeout(() => {
-                if (flyingCard.parentNode) flyingCard.remove();
-            }, duration + buffer);
+            flyingCard.style.left = `${startX}px`;
+            flyingCard.style.top = `${startY}px`;
+            animationLayer.appendChild(flyingCard);
+
+            requestAnimationFrame(() => {
+                flyingCard.style.transition = `${prefix} ${duration}ms ease-in`;
+                flyingCard.style.left = `${endX}px`;
+                flyingCard.style.top = `${endY}px`;
+                flyingCard.style.opacity = '0.3';
+                flyingCard.style.transform = 'scale(0.4)';
+
+                setTimeout(() => {
+                    if (flyingCard.parentNode) flyingCard.remove();
+                    resolve();
+                }, duration + buffer);
+            });
         });
+        return this._trackAnimation(p);
     }
 
     /**
@@ -1165,7 +1220,7 @@ class SkillAnimationManager {
      * @param {Object} toPlayer - 目标玩家
      */
     async playCardTransferAnimation(card, fromPlayer, toPlayer) {
-        return new Promise((resolve) => {
+        const p = new Promise((resolve) => {
             const animationLayer = document.getElementById('card-animation-layer');
             if (!animationLayer || !this.game.getPlayerElement) {
                 resolve();
@@ -1216,6 +1271,8 @@ class SkillAnimationManager {
                 }, highlightDelay);
             }, launchDelay);
         });
+        // Bug6 修复：注册到 AnimationManager 统一管理
+        return this._trackAnimation(p);
     }
 
     /**
@@ -1225,7 +1282,7 @@ class SkillAnimationManager {
      * @param {Object} toPlayer - 目标玩家
      */
     async playCardTransferFaceDownAnimation(card, fromPlayer, toPlayer) {
-        return new Promise((resolve) => {
+        const p = new Promise((resolve) => {
             const animationLayer = document.getElementById('card-animation-layer');
             if (!animationLayer || !this.game.getPlayerElement) {
                 resolve();
@@ -1276,6 +1333,8 @@ class SkillAnimationManager {
                 }, highlightDelay);
             }, launchDelay);
         });
+        // Bug6 修复：注册到 AnimationManager 统一管理
+        return this._trackAnimation(p);
     }
 
     /**
@@ -1313,25 +1372,34 @@ class SkillAnimationManager {
             avatar.classList.add('shake');
         }
 
-        await new Promise((resolve) => {
+        // Bug6 修复：将浮动数字的完整生命周期（震动 + 移除）纳入同一个 Promise，
+        //   并通过 _trackAnimation 注册到 AnimationManager 统一管理。
+        //   原实现 await 只等 shakeDuration，浮动数字 remove 在 setTimeout 之外，
+        //   导致调用方 await 完成时浮动数字尚未移除，与后续动画视觉重叠。
+        const p = new Promise((resolve) => {
             setTimeout(() => {
                 player.shaking = false;
                 if (avatar) {
                     avatar.classList.remove('shake');
                 }
-                resolve();
+                setTimeout(() => {
+                    anim.remove();
+                    resolve();
+                }, Math.max(removeDelay - shakeDuration, 0));
             }, shakeDuration);
         });
-
-        setTimeout(() => anim.remove(), removeDelay);
+        return this._trackAnimation(p);
     }
 
     /**
      * 治疗浮动
+     * Bug6 修复：改为 async 返回 Promise，并通过 _trackAnimation 注册到 AnimationManager 统一管理。
+     *   原同步实现不返回 Promise，导致 _onHeal 等调用方无法 await，回血动画与卡牌动画顺序错乱。
+     *   现在等待浮动数字动画完成（FLOAT_REMOVE_DELAY）后再 resolve，调用方可 await 确保时序。
      * @param {Object} player - 玩家
      * @param {number} amount - 治疗值
      */
-    playHealAnimation(player, amount) {
+    async playHealAnimation(player, amount) {
         if (!player) return;
         const panel = this.game.getPlayerElement ? this.game.getPlayerElement(player) : null;
         if (!panel) return;
@@ -1344,7 +1412,13 @@ class SkillAnimationManager {
         anim.style.top = '50%';
         panel.appendChild(anim);
 
-        setTimeout(() => anim.remove(), removeDelay);
+        const p = new Promise(resolve => {
+            setTimeout(() => {
+                anim.remove();
+                resolve();
+            }, removeDelay);
+        });
+        return this._trackAnimation(p);
     }
 
     /**
@@ -1423,7 +1497,7 @@ class SkillAnimationManager {
      */
     async playCardFlyAnimation(card, fromElement, toElement, stayDuration = 1000, targetPlayers = [], sourcePlayer = null) {
         const g = this.game;
-        return new Promise((resolve) => {
+        const p = new Promise((resolve) => {
             const animationLayer = document.getElementById('card-animation-layer');
             if (!animationLayer || !fromElement) {
                 resolve();
@@ -1491,6 +1565,8 @@ class SkillAnimationManager {
                 }, highlightDelay);
             }, launchDelay);
         });
+        // Bug6 修复：注册到 AnimationManager 统一管理，确保 _processActionQueue 能等待飞牌动画完成
+        return this._trackAnimation(p);
     }
 
     /**
@@ -1544,7 +1620,7 @@ class SkillAnimationManager {
      */
     async playCardFlyFromToAnimation(card, fromElement, toElement, duration = 1000) {
         const g = this.game;
-        return new Promise((resolve) => {
+        const p = new Promise((resolve) => {
             const animationLayer = document.getElementById('card-animation-layer');
             if (!animationLayer || !fromElement || !toElement) {
                 resolve();
@@ -1612,6 +1688,8 @@ class SkillAnimationManager {
                 }, duration);
             }, launchDelay);
         });
+        // Bug6 修复：注册到 AnimationManager 统一管理，确保 _processActionQueue 能等待卡牌转移动画完成
+        return this._trackAnimation(p);
     }
 
     // ==================== 联机 UI 动画（从 OnlineUIManager.js 移入，2026-06-08 阶段 12）====================

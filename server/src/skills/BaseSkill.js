@@ -264,13 +264,24 @@ export class BaseSkill {
      * - 触发亮将之后（如帷幕/空城），对方对他使用的卡牌不会回滚，而是会失去效果进入弃置
      * - 查询接口（AI 决策用）由 SkillRegistry 统一守卫；时点（实际触发用）由技能类自行决定
      *
-     * 复用 Player.findSkillByNameOrId 公共辅助函数查询 hidden 状态
+     * 复用 Player.findRevealedSkillByNameOrId / findSkillByNameOrId 公共辅助函数查询 hidden 状态
+     *
+     * Bug 4 修复（2026-07-30）：双武将同名技能暗将状态判定
+     *   场景：双暗将模式下主将和副将可能拥有同名技能（如马超/马岱共有"马术"）。
+     *   原实现：findSkillByNameOrId 返回第一个匹配项，若主将未亮将而副将已亮将，
+     *           会错误返回 true（取到主将的 hidden=true），导致已亮将的副将技能不生效。
+     *   修复：优先用 findRevealedSkillByNameOrId 查找已亮将的同名技能，
+     *         任一武将已亮将则视为已亮将（return false）。
+     *   规则对齐：双武将同名技能，任一武将已亮将则该技能视为已亮将（可生效）。
      *
      * @returns {boolean} true = 技能处于暗将状态（不生效），false = 正常生效
      */
     isHidden() {
         if (!this._owner) return false;
         if (!this._owner.isDualHeroMode || this._owner.dualHeroSubMode !== 'an') return false;
+        // Bug 4 修复：优先查找已亮将的同名技能（双武将同名技能场景）
+        const revealedSkill = this._owner.findRevealedSkillByNameOrId(this.id);
+        if (revealedSkill) return false;  // 任一武将已亮将则视为已亮将
         const skill = this._owner.findSkillByNameOrId(this.id);
         if (!skill || typeof skill === 'string') return false;
         return !!skill.hidden;

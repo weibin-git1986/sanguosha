@@ -206,22 +206,16 @@ class Player {
         this.heroData = heroInfo.data;
         this.faction = heroInfo.data.faction;
         this.gender = heroInfo.data.gender;
-        
+
         const secondaryHero = this.getSecondaryHero();
         this.name = this.customName || `${heroInfo.data.name}/${secondaryHero ? '???' : ''}`;
         this.heroDisplayName = `${heroInfo.data.name}/${secondaryHero && secondaryHero.data ? secondaryHero.data.name : '???'}`;
-        
+
         let newMaxHp = heroInfo.data.hp;
         if (this.role === 'lord') newMaxHp += 1;
-        const hpIncrease = newMaxHp - this.maxHp;
-        this.maxHp = newMaxHp;
-        if (hpIncrease > 0) {
-            this.hp += hpIncrease;
-        } else {
-            this.hp = Math.min(this.hp, this.maxHp);
-        }
+        this._adjustMaxHpForReveal(newMaxHp);
     }
-    
+
     _handleSecondaryHeroReveal(heroInfo, game) {
         const primaryHero = this.getPrimaryHero();
         // 增加 heroInfo.data 检查：联机模式下其他玩家的 heroes 信息可能被隐藏（data 为 null）
@@ -231,28 +225,45 @@ class Player {
         const heroesData = [primaryHero.data, heroInfo.data];
         let newMaxHp = calculateDualHeroHP(heroesData);
         if (this.role === 'lord') newMaxHp += 1;
-        
-        const hpIncrease = newMaxHp - this.maxHp;
-        this.maxHp = newMaxHp;
-        
-        if (hpIncrease > 0) {
-            this.hp += hpIncrease;
-            if (game) {
-                const logName = (this.isDualHeroMode && this.dualHeroSubMode === 'an')
-                    ? (this.customName || '玩家')
-                    : this.name;
-                game.log(`${logName} 副将登场，血量上限增加${hpIncrease}点！`, 'skill');
-            }
-        } else {
-            this.hp = Math.min(this.hp, this.maxHp);
+
+        const oldMaxHp = this.maxHp;
+        this._adjustMaxHpForReveal(newMaxHp);
+        const hpIncrease = newMaxHp - oldMaxHp;
+
+        if (hpIncrease > 0 && this.hp > 0 && game) {
+            const logName = (this.isDualHeroMode && this.dualHeroSubMode === 'an')
+                ? (this.customName || '玩家')
+                : this.name;
+            game.log(`${logName} 副将登场，血量上限增加${hpIncrease}点！`, 'skill');
         }
-        
+
         // 更新名字显示
         this.name = this.customName || `${primaryHero.data.name}/${heroInfo.data.name}`;
         this.heroDisplayName = `${primaryHero.data.name}/${heroInfo.data.name}`;
-        
+
         if (game) {
             game.updateUI();
+        }
+    }
+
+    /**
+     * 亮将时调整体力上限与当前体力的公共辅助函数
+     *
+     * 设计机制（2026-07-30 用户确认）：亮将导致体力上限变化时，hp 始终随 maxHp 同步增减，
+     * 不区分是否濒死状态。这是专门设计的"亮将脱离濒死"机制，为濒死状态提供另一条回血途径
+     *（除桃/酒/技能救援之外的第四种救援方式）。
+     *   - maxHp 增加：hp 同步增加（含濒死状态，hp 从 ≤0 增至 >0 可脱离濒死）
+     *   - maxHp 减少：hp 按新上限截断
+     *
+     * @param {number} newMaxHp - 亮将后的新体力上限
+     */
+    _adjustMaxHpForReveal(newMaxHp) {
+        const hpIncrease = newMaxHp - this.maxHp;
+        this.maxHp = newMaxHp;
+        if (hpIncrease > 0) {
+            this.hp += hpIncrease;
+        } else {
+            this.hp = Math.min(this.hp, this.maxHp);
         }
     }
     
@@ -261,16 +272,59 @@ class Player {
         return heroInfo && heroInfo.status === HERO_STATUS.REVEALED;
     }
     
+    /**
+     * 双武将同名技能判定：是否有任一已亮将武将持有同名技能。
+     * 对齐服务端 BaseSkill.isHidden 的 Bug 4 修复（任一已亮将则视为已亮将）。
+     * 场景：主将暗将、副将已亮将且两者拥有同名技能时，该技能本应可用。
+     *
+     * @param {string} skillName - 技能中文名
+     * @returns {boolean}
+     */
+    hasRevealedHeroWithSkill(skillName) {
+        if (!this.isDualHeroMode || !Array.isArray(this.heroes)) return false;
+        return this.heroes.some(h => h.status === HERO_STATUS.REVEALED &&
+            this.skills.some(s => s.heroKey === h.key && s.name === skillName));
+    }
+
+    /**
+     * 判断技能在双暗将模式下是否可用。
+     * 对齐服务端 BaseSkill.shouldDispatchWhenHidden 的三档守卫：
+     *   档 1：锁定技（type=LOCKED）/ revealBehavior='auto' → 放行（亮将时机=触发时机）
+     *   档 2：时点触发型非锁定技 → 由各入口走 askRevealForSkill 询问亮将后再放行
+     *   档 3：纯主动技（trigger=phaseUse）→ 由 activateSkill 入口统一亮将
+     *
+     * @param {Object} skill - 技能数据对象（含 heroKey / name / hidden 等字段）
+     * @returns {boolean}
+     */
     canUseSkill(skill) {
-        // 如果失去所有技能，则不能使用任何技能
         if (this.lostAllSkills) return false;
-        
         if (!this.isDualHeroMode) return true;
-        
+
         const heroInfo = this.heroes.find(h => h.key === skill.heroKey);
         if (!heroInfo) return false;
-        
-        return heroInfo.status === HERO_STATUS.REVEALED;
+
+        // 已亮将 → 全部技能放行
+        if (heroInfo.status === HERO_STATUS.REVEALED) return true;
+
+        // 双武将同名技能：另一武将已亮将持有同名技能 → 技能可用（无需再亮将）
+        if (this.hasRevealedHeroWithSkill(skill.name)) return true;
+
+        // 暗将 → 三档守卫
+        const skillId = typeof this.getSkillIdFromName === 'function'
+            ? this.getSkillIdFromName(skill.name)
+            : (skill.id || '');
+        const skillMeta = typeof SKILL_DATABASE !== 'undefined' ? SKILL_DATABASE[skillId] : null;
+
+        // 档 1：锁定技（SKILL_TYPES.LOCKED）/ revealBehavior='auto' 自动生效技 → 放行
+        // 优先 type 判定（语义真相源，对齐服务端 BaseSkill.shouldDispatchWhenHidden），
+        // revealBehavior 作为补充（处理完杀、救援等 type!=LOCKED 但需自动亮将的）。
+        if (skillMeta) {
+            if (skillMeta.type === SKILL_TYPES.LOCKED) return true;
+            if (skillMeta.revealBehavior === 'auto') return true;
+        }
+
+        // 档 2/3：非锁定技统一拦截，按各自入口走亮将后补
+        return false;
     }
     
     /**
@@ -286,6 +340,12 @@ class Player {
 
         // 检查技能是否可以使用
         if (this.canUseSkill(skill)) {
+            // 锁定技 / 自动生效技：亮将时机=触发时机，自动调 ensureSkillRevealed 亮将
+            // 此前此路径直接 return true 没调 ensureSkillRevealed，导致无双/咆哮等锁定技
+            // 在暗将状态下"生效了但武将没亮"（隐藏 bug！）
+            if (this.isDualHeroMode && game && game.skillManager) {
+                game.skillManager.ensureSkillRevealed(this, skill);
+            }
             return true;
         }
 
@@ -328,9 +388,15 @@ class Player {
      */
     _isSkillHidden(skillId) {
         if (!this.skills || !skillId || !this.isDualHeroMode) return false;
-        return this.skills.some(s =>
-            (s.id === skillId || s.name === skillId) && s.hidden === true
+        // Bug 4 修复（2026-07-30）：双武将同名技能，任一已亮将则视为已亮将
+        //   原实现：some(s => s.hidden === true) 返回 true 若任一同名技能未亮将，
+        //           导致主将未亮将而副将已亮将时，已亮将的副将转化技无法自动收集转化牌。
+        //   修复：所有同名技能都未亮将才视为暗将（every(s => s.hidden === true)）。
+        const sameNameSkills = this.skills.filter(s =>
+            (s.id === skillId || s.name === skillId)
         );
+        if (sameNameSkills.length === 0) return false;
+        return sameNameSkills.every(s => s.hidden === true);
     }
 
     /**
@@ -1908,6 +1974,10 @@ class Player {
             if (pao) {
                 if (this.isDualHeroMode) {
                     if (this.canUseSkill(pao)) {
+                        // 锁定技：亮将时机=触发时机
+                        if (typeof game !== 'undefined' && game.skillManager) {
+                            game.skillManager.ensureSkillRevealed(this, pao);
+                        }
                         return true;
                     }
                 } else {
@@ -4970,7 +5040,12 @@ class Player {
                 // 2026-07-07 流程对齐：目标卡牌已在无懈前预选，直接使用
                 if (target && !target.isDead && preselectedTargetCard) {
                     const qicai = this.skills.find(s => s.name === '奇才');
-                    if (!qicai && Utils.calculateDistance(game, this, target) !== 1) {
+                    // 暗将奇才不生效：可用时自动亮将（锁定技，亮将时机=触发时机）
+                    const qicaiActive = !!qicai && this.canUseSkill(qicai);
+                    if (qicaiActive && typeof game !== 'undefined' && game.skillManager) {
+                        game.skillManager.ensureSkillRevealed(this, qicai);
+                    }
+                    if (!qicaiActive && Utils.calculateDistance(game, this, target) !== 1) {
                         game.log(`${target.name} 距离太远，无法使用【顺手牵羊】`, 'system');
                         return;
                     }
@@ -5451,60 +5526,14 @@ class Player {
             }
         }
 
-        const wushuang = this.skills.find(s => s.name === '无双');
-
-        if (wushuang) {
-            // 检查无双技能是否可以使用（双武将模式下需要检查登场状态）
-            let canUseWushuang = true;
-            let wushuangHeroInfo = null;
-            
-            if (this.isDualHeroMode) {
-                canUseWushuang = this.canUseSkill(wushuang);
-                wushuangHeroInfo = this.heroes.find(h => h.key === wushuang.heroKey);
-                
-                // 如果无双是副将技能且副将未登场
-                if (!canUseWushuang && wushuangHeroInfo && 
-                    wushuangHeroInfo.slot === HERO_SLOT.SECONDARY && 
-                    wushuangHeroInfo.status === HERO_STATUS.HIDDEN) {
-                    
-                    // 询问玩家是否让吕布登场以发动无双
-                    let shouldReveal = false;
-                    
-                    if (!this.isAI) {
-                        const heroName = wushuangHeroInfo.data ? wushuangHeroInfo.data.name : '吕布';
-                        shouldReveal = await game.askForYesNo(
-                            '无双', 
-                            `副将${heroName}处于隐匿状态，是否将其切换为登场状态以发动【无双】技能？`,
-                            '是',
-                            '否',
-                            15 // 15秒超时
-                        );
-                    } else {
-                        // AI玩家自动决定是否登场
-                        shouldReveal = game.aiShouldRevealSecondaryHero(this);
-                    }
-                    
-                    if (shouldReveal) {
-                        // 播放登场动画
-                        const revealed = await game.revealSecondaryHero(this.id, true);
-                        if (revealed) {
-                            // 重新检查是否可以使用技能
-                            canUseWushuang = this.canUseSkill(wushuang);
-                            // 亮将动画已在 revealSecondaryHero 内 await 完成，无需额外 delay
-                        }
-                    } else {
-                        // 玩家选择不登场，不触发无双
-                        canUseWushuang = false;
-                    }
-                }
-            }
-            
-            if (canUseWushuang) {
-                game.log(`${this.name} 的【无双】触发，需要两张【闪】才能抵消`, 'skill');
-                game.showSkillEffect(this, '无双', { targets: [target] });
-                await this.handleWushuangSha(target, shaCard);
-                return;
-            }
+        // 无双：统一走 canUsePassiveSkill（已内嵌 ensureSkillRevealed + askRevealForSkill 亮将流程）
+        // 此前硬编码了"副将暗将才询问亮将"的特定逻辑，既绕过了统一入口，
+        // 又导致主将无双暗将时锁定技虽放行但武将没亮（Fix 1b，2026-08-01）
+        if (await this.canUsePassiveSkill('无双', game)) {
+            game.log(`${this.name} 的【无双】触发，需要两张【闪】才能抵消`, 'skill');
+            game.showSkillEffect(this, '无双', { targets: [target] });
+            await this.handleWushuangSha(target, shaCard);
+            return;
         }
 
         const hasQinggang = this.equips.weapon && this.equips.weapon.key === 'qinggang';
@@ -6038,46 +6067,15 @@ class Player {
     
     async handleJuedou(target, juedouCard) {
         const targetWushuang = target.skills.find(s => s.name === '无双');
-        const attackerWushuang = this.skills.find(s => s.name === '无双');
+        // attackerWushuang 在此处定义但实际在下方 while 循环里每次重新查找，
+        // 这里保留仅用于决斗开场日志（若 target 有双将就预查一次）
         
-        // 检查目标的无双技能是否可以使用（双武将模式下需要检查登场状态）
+        // 目标无双：统一走 canUsePassiveSkill（已内嵌 ensureSkillRevealed + askRevealForSkill）
+        // 此前硬编码了"副将暗将才询问亮将 + revealSecondaryHero 非通用 API"的特定逻辑，
+        // 主将无双暗将时锁定技虽放行但武将没亮（Fix 1c，2026-08-01）
         let targetCanUseWushuang = false;
         if (targetWushuang) {
-            if (target.isDualHeroMode) {
-                targetCanUseWushuang = target.canUseSkill(targetWushuang);
-                const wushuangHeroInfo = target.heroes.find(h => h.key === targetWushuang.heroKey);
-                
-                // 如果无双是副将技能且副将未登场，询问是否登场
-                if (!targetCanUseWushuang && wushuangHeroInfo && 
-                    wushuangHeroInfo.slot === HERO_SLOT.SECONDARY && 
-                    wushuangHeroInfo.status === HERO_STATUS.HIDDEN) {
-                    
-                    let shouldReveal = false;
-                    if (!target.isAI) {
-                        const heroName = wushuangHeroInfo.data ? wushuangHeroInfo.data.name : '吕布';
-                        shouldReveal = await game.askForYesNo(
-                            '无双', 
-                            `副将${heroName}处于隐匿状态，是否将其切换为登场状态以发动【无双】技能？`,
-                            '是',
-                            '否',
-                            15
-                        );
-                    } else {
-                        shouldReveal = game.aiShouldRevealSecondaryHero(target);
-                    }
-                    
-                    if (shouldReveal) {
-                        const revealed = await game.revealSecondaryHero(target.id, true);
-                        if (revealed) {
-                            targetCanUseWushuang = target.canUseSkill(targetWushuang);
-                            // 亮将动画已在 revealSecondaryHero 内 await 完成，无需额外 delay
-                        }
-                    }
-                }
-            } else {
-                targetCanUseWushuang = true;
-            }
-            
+            targetCanUseWushuang = await target.canUsePassiveSkill('无双', game);
             if (targetCanUseWushuang) {
                 game.log(`${target.name} 的【无双】触发，决斗时需要两张【杀】才能响应`, 'skill');
             }
@@ -6089,16 +6087,13 @@ class Player {
         game.log(`【决斗】开始！${target.name} 需要先出【杀】`, 'battle');
         
         while (true) {
-            let responderWushuang = currentResponder.skills.find(s => s.name === '无双');
             let attackerWushuang = currentAttacker.skills.find(s => s.name === '无双');
             let needTwoSha = false;
             
             if (attackerWushuang) {
-                if (currentAttacker.isDualHeroMode) {
-                    needTwoSha = currentAttacker.canUseSkill(attackerWushuang);
-                } else {
-                    needTwoSha = true;
-                }
+                // 统一走 canUsePassiveSkill（内嵌 ensureSkillRevealed + askRevealForSkill）
+                // 此前直接用 canUseSkill，锁定技放行但武将没亮（Fix 1c-循环，2026-08-01）
+                needTwoSha = await currentAttacker.canUsePassiveSkill('无双', game);
                 
                 if (needTwoSha) {
                     game.log(`${currentAttacker.name} 的【无双】触发，${currentResponder.name} 需要两张【杀】才能响应`, 'skill');

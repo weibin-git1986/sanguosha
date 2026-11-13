@@ -101,6 +101,12 @@ class GameUI {
         return this.game.skillAnimationManager.playDiscardAnimation(card, playerOrElement, duration);
     }
 
+    animateDiscardCardFaceDown(card, playerOrElement, duration = 800) {
+        // 统一入口：委托给 SkillAnimationManager.playDiscardAnimation（faceDown 模式）
+        // 原实现为 Game.js 内裸 DOM 代码，未注册 AnimationManager，且与 playDiscardAnimation 逻辑重复
+        return this.game.skillAnimationManager.playDiscardAnimation(card, playerOrElement, duration, true);
+    }
+
     async animateCardTransfer(card, fromPlayer, toPlayer) {
         return this.game.skillAnimationManager.playCardTransferAnimation(card, fromPlayer, toPlayer);
     }
@@ -481,6 +487,25 @@ class GameUI {
             }
         }
         return '';
+    }
+
+    /**
+     * 构建 2v2 队伍角标 HTML（Bug3 修复：增强分队辨识度）
+     * 设计：在玩家面板右上角添加队伍图标（盾/剑），让分队一目了然。
+     * 复用：颜色和图标符号从 UIStyleConfig.TEAM.colors 读取，不硬编码。
+     * @param {Player} player - 玩家对象
+     * @returns {string} 角标 HTML 字符串（非 2v2 模式或无队伍时返回空字符串）
+     */
+    _buildTeamCornerMarkHtml(player) {
+        const g = this.game;
+        if (g.gameMode !== '2v2' || !player.team) return '';
+        // 复用 UIStyleConfig.TEAM 配置（单一数据源）
+        const teamColor = (typeof UIStyleConfig !== 'undefined' && UIStyleConfig.TEAM)
+            ? UIStyleConfig.TEAM.getTeamColor(player.team)
+            : null;
+        const teamClass = player.team === 'blue' ? 'team-blue' : 'team-red';
+        const icon = teamColor ? teamColor.icon : (player.team === 'blue' ? '盾' : '剑');
+        return `<div class="team-corner-mark ${teamClass}">${icon}</div>`;
     }
 
     /**
@@ -1422,6 +1447,32 @@ class GameUI {
         } else {
             panel.classList.remove('team-blue', 'team-red');
         }
+
+        // Bug3 修复：同步更新队伍角标（右上角小图标）
+        //   复用 _buildTeamCornerMarkHtml 辅助函数，确保全量重建与增量更新逻辑一致
+        //   仅在队伍信息变化时操作 DOM，避免不必要的重绘
+        const existingCornerMark = panel.querySelector('.team-corner-mark');
+        const needCornerMark = g.gameMode === '2v2' && !!player.team;
+        if (needCornerMark) {
+            const newHtml = this._buildTeamCornerMarkHtml(player);
+            if (existingCornerMark) {
+                // 已有角标：检查内容是否变化（队伍切换或图标更新）
+                const teamClass = player.team === 'blue' ? 'team-blue' : 'team-red';
+                const hasCorrectClass = existingCornerMark.classList.contains(teamClass);
+                const teamColor = (typeof UIStyleConfig !== 'undefined' && UIStyleConfig.TEAM)
+                    ? UIStyleConfig.TEAM.getTeamColor(player.team) : null;
+                const expectedIcon = teamColor ? teamColor.icon : (player.team === 'blue' ? '盾' : '剑');
+                if (!hasCorrectClass || existingCornerMark.textContent !== expectedIcon) {
+                    existingCornerMark.outerHTML = newHtml;
+                }
+            } else {
+                // 无角标：在面板顶部插入（与 chainIndicator/timer 同级）
+                panel.insertAdjacentHTML('afterbegin', newHtml);
+            }
+        } else if (existingCornerMark) {
+            // 不需要角标但存在：移除
+            existingCornerMark.remove();
+        }
         
         // 更新双武将模式标记
         panel.classList.toggle('has-dual-hero', !!player.isDualHeroMode);
@@ -1712,6 +1763,8 @@ class GameUI {
         const judgingHtml = g._buildJudgingHtml(player);
         const skillsHtml = g._buildSkillsHtml(player, isSelf);
         const roleTeamBadge = g._buildRoleBadgeHtml(player, isSelf);
+        // Bug3 修复：构建队伍角标（右上角小图标，增强分队辨识度）
+        const teamCornerMarkHtml = this._buildTeamCornerMarkHtml(player);
         
         let extraClasses = '';
         if (player.flipped && !player.isDead) extraClasses += ' flipped';
@@ -1770,6 +1823,7 @@ class GameUI {
                 ${chainIndicatorHtml}
                 ${judgingHtml}
                 ${timerHtml}
+                ${teamCornerMarkHtml}
                 <div class="player-header" style="position:relative;z-index:2;">
                     ${avatarHtml}
                     ${flipIndicatorHtml}

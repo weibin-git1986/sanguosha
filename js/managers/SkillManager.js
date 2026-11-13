@@ -162,8 +162,70 @@ class SkillManager {
             if (!player.canUseSkill(skill)) {
                 return null;
             }
+            // 锁定技自动亮将：亮将时机=触发时机（对齐服务端 HeroStateSystem.revealHiddenSkillIfNeeded）
+            this.ensureSkillRevealed(player, skill);
         }
         return skill;
+    }
+
+    /**
+     * 获取玩家技能实例；若技能因暗将未亮将被 getPlayerSkill 拦截，
+     * 先询问玩家是否亮将，亮将成功后再返回技能实例。
+     *
+     * 用于"先判定技能拥有者是否存在"的流程（如判定阶段的鬼才/鬼道）。
+     * 联机模式返回 null：亮将/发动由服务端驱动，客户端不重复询问。
+     *
+     * @returns {Promise<Object|null>}
+     */
+    async getPlayerSkillWithReveal(player, skillId, game) {
+        const existing = this.getPlayerSkill(player, skillId);
+        if (existing) return existing;
+
+        const g = game || this.game;
+        if (!g || g.isOnlineMode || player.isRemote) return null;
+
+        const skillObj = player.skills.find(s => this.getSkillId(s.name) === skillId);
+        if (!skillObj) return null;
+
+        const revealed = await this.askRevealForSkill(player, skillObj, g);
+        return revealed ? this.getPlayerSkill(player, skillId) : null;
+    }
+
+    /**
+     * 锁定技暗将自动亮将（亮将时机=触发时机）。
+     * 仅当 skill 来自暗将武将且 revealBehavior='auto' 时，立即调 game.revealHeroBySlot 亮将。
+     * 非锁定技（revealBehavior='prompt'）由各入口（activateSkill / askRevealForSkill）走询问流程，
+     * 不走此自动路径。
+     */
+    ensureSkillRevealed(player, skill) {
+        if (!player.isDualHeroMode || !skill) return;
+        // 双武将同名技能：另一武将已亮将持有同名技能时无需再亮将
+        if (typeof player.hasRevealedHeroWithSkill === 'function' && player.hasRevealedHeroWithSkill(skill.name)) return;
+        const heroInfo = player.heroes.find(h => h.key === skill.heroKey);
+        if (!heroInfo || heroInfo.status !== HERO_STATUS.HIDDEN) return;
+
+        const skillMeta = typeof SKILL_DATABASE !== 'undefined'
+            ? SKILL_DATABASE[this.getSkillId(skill.name)]
+            : null;
+        // 锁定技 / revealBehavior='auto' 自动生效技 → 自动亮将（亮将时机=触发时机）
+        if (!skillMeta) return;
+        const isAutoReveal = skillMeta.type === SKILL_TYPES.LOCKED || skillMeta.revealBehavior === 'auto';
+        if (!isAutoReveal) return;
+
+        if (!this.game) return;
+
+        // 服务端对应入口：HeroStateSystem.revealHiddenSkillIfNeeded(player, skillName)
+        if (this.game.isOnlineMode) {
+            // 联机模式：发 reveal_hero 给服务端 + 乐观更新本地状态
+            // socket.io 保证同一连接消息顺序，reveal_hero 先于后续 use_skill 到达
+            if (this.game.networkAdapter && typeof this.game.networkAdapter.sendRevealHero === 'function') {
+                this.game.networkAdapter.sendRevealHero(heroInfo.slot);
+            }
+            player.revealHero(heroInfo.slot, this.game);
+        } else if (typeof this.game.revealHeroBySlot === 'function') {
+            // 单机模式：revealHeroBySlot 含动画、首亮奖励、分队检查
+            this.game.revealHeroBySlot(player.id, heroInfo.slot);  // 不 await，动画异步播放
+        }
     }
     
     /**
@@ -269,101 +331,68 @@ class SkillManager {
 
         this.skillHooks.forEach((hooks, eventType) => {
             eventManager.on(eventType, async (context) => {
-                const results = [];
-                const sortedHooks = [...hooks].sort((a, b) => (b.priority || 0) - (a.priority || 0));
-
-                for (const hook of sortedHooks) {
-                    if (eventType === EVENT_TYPES.DISTANCE_BONUS) {
-                        if (!context.from || !this.getPlayerSkill(context.from, hook.skillId)) {
-                            continue;
-                        }
-                    } else if (eventType === EVENT_TYPES.CARD_TARGET) {
-                        if (hook.skillId === 'qianxun') {
-                            if (!context.target || !this.getPlayerSkill(context.target, hook.skillId)) {
-                                continue;
-                            }
-                        } else if (context.player && !this.getPlayerSkill(context.player, hook.skillId)) {
-                            continue;
-                        }
-                    } else if (eventType === EVENT_TYPES.DAMAGE_BEFORE && hook.skillId === 'qianxi') {
-                        if (!context.source || !this.getPlayerSkill(context.source, hook.skillId)) {
-                            continue;
-                        }
-                    } else if (context.player && !this.getPlayerSkill(context.player, hook.skillId)) {
-                        continue;
-                    }
-
-                    if (hook.condition && !hook.condition(context)) {
-                        continue;
-                    }
-
-                    if (hook.handler) {
-                        try {
-                            const result = await hook.handler(context);
-                            if (result !== undefined) {
-                                results.push(result);
-                            }
-                        } catch (e) {
-                            console.error(`SkillManager hook error for ${hook.skillId}:`, e);
-                        }
-                    }
-                }
-
+                const results = await this._dispatchHooks(eventType, hooks, context);
                 return results.length > 0 ? results : undefined;
             });
         });
     }
-    
-    async triggerHooks(eventType, context) {
-        const hooks = this.getHooksForEvent(eventType);
-        const results = [];
 
+    /**
+     * 解析某个 hook 在当前时点应由哪位玩家触发，以及该玩家技能是否已可用（已亮将）。
+     * @returns {{ skillCheck: boolean, skillPlayer: Object|null }}
+     */
+    _resolveHookSkillCheck(eventType, hook, context) {
+        if (eventType === EVENT_TYPES.DISTANCE_BONUS) {
+            return { skillCheck: !!(context.from && this.getPlayerSkill(context.from, hook.skillId)), skillPlayer: context.from || null };
+        }
+        if (eventType === EVENT_TYPES.CARD_LOST || eventType === EVENT_TYPES.CARD_DISCARD_BEFORE) {
+            // 这两个时点没有固定技能拥有者，由 handler 内部自行判定
+            return { skillCheck: true, skillPlayer: null };
+        }
+        if (eventType === EVENT_TYPES.CARD_TARGET && hook.skillId === 'qianxun') {
+            return { skillCheck: !!(context.target && this.getPlayerSkill(context.target, hook.skillId)), skillPlayer: context.target || null };
+        }
+        if (eventType === EVENT_TYPES.DAMAGE_BEFORE && hook.skillId === 'qianxi') {
+            return { skillCheck: !!(context.source && this.getPlayerSkill(context.source, hook.skillId)), skillPlayer: context.source || null };
+        }
+        return { skillCheck: !!(context.player && this.getPlayerSkill(context.player, hook.skillId)), skillPlayer: context.player || null };
+    }
+
+    /**
+     * 档 2：时点触发型非锁定技的暗将亮将询问。
+     * 官方规则——技能未亮将时不发挥作用，但满足触发条件时玩家可选择发动并亮将，
+     * 因此不能像档 3（纯主动技）那样直接跳过。
+     *
+     * 联机模式跳过：亮将由服务端驱动（response_required / reveal_hero_prompt），
+     * 客户端本地 hook 分发不做本地询问，避免与服务端重复弹窗。
+     */
+    async _tryRevealForHiddenSkill(skillPlayer, skillId, context) {
+        if (!skillPlayer || !skillPlayer.isDualHeroMode) return false;
+        const activeGame = context.game || this.game || (typeof game !== 'undefined' ? game : null);
+        if (!activeGame || activeGame.isOnlineMode || skillPlayer.isRemote) return false;
+        const skillObj = skillPlayer.skills.find(s => this.getSkillId(s.name) === skillId);
+        if (!skillObj) return false;
+        if (!this.checkNeedRevealForSkill(skillPlayer, skillObj)) return false;
+        return await this.askRevealForSkill(skillPlayer, skillObj, activeGame);
+    }
+
+    /**
+     * 技能 hook 统一异步分发入口。
+     * eventManager 监听与 triggerHooks 共用同一实现，避免两条链路行为不一致
+     * （修复：eventManager 链路缺少档 2 亮将询问，导致暗将奸雄/反馈/刚烈/遗计/雷击等
+     *  时点触发型非锁定技被静默跳过，表现为"技能不触发"）。
+     */
+    async _dispatchHooks(eventType, hooks, context) {
+        const results = [];
         const sortedHooks = [...hooks].sort((a, b) => (b.priority || 0) - (a.priority || 0));
 
         for (const hook of sortedHooks) {
-            let skillCheck = true;
-            let skillPlayer = context.player;
-
-            if (eventType === EVENT_TYPES.DISTANCE_BONUS) {
-                skillCheck = context.from && this.getPlayerSkill(context.from, hook.skillId);
-                skillPlayer = context.from;
-            } else if (eventType === EVENT_TYPES.CARD_LOST) {
-            } else if (eventType === EVENT_TYPES.CARD_TARGET) {
-                if (hook.skillId === 'qianxun') {
-                    skillCheck = context.target && this.getPlayerSkill(context.target, hook.skillId);
-                    skillPlayer = context.target;
-                } else {
-                    skillCheck = context.player && this.getPlayerSkill(context.player, hook.skillId);
-                }
-            } else if (eventType === EVENT_TYPES.CARD_DISCARD_BEFORE) {
-                skillCheck = true;
-                skillPlayer = null;
-            } else if (eventType === EVENT_TYPES.DAMAGE_BEFORE && hook.skillId === 'qianxi') {
-                skillCheck = context.source && this.getPlayerSkill(context.source, hook.skillId);
-                skillPlayer = context.source;
-            } else {
-                skillCheck = context.player && this.getPlayerSkill(context.player, hook.skillId);
+            const { skillCheck, skillPlayer } = this._resolveHookSkillCheck(eventType, hook, context);
+            let allowed = !!skillCheck;
+            if (!allowed) {
+                allowed = await this._tryRevealForHiddenSkill(skillPlayer, hook.skillId, context);
             }
-
-            if (!skillCheck) {
-                if (skillPlayer && skillPlayer.isDualHeroMode) {
-                    const skillId = hook.skillId;
-                    const skillObj = skillPlayer.skills.find(s => this.getSkillId(s.name) === skillId);
-                    if (skillObj) {
-                        const heroInfo = this.checkNeedRevealForSkill(skillPlayer, skillObj);
-                        if (heroInfo) {
-                            const heroName = heroInfo.data ? heroInfo.data.name : '副将';
-                            const skillName = skillObj.name || skillId;
-                            const shouldReveal = await this.askRevealForSkill(skillPlayer, skillObj, context.game || (typeof game !== 'undefined' ? game : null));
-                            if (shouldReveal) {
-                                skillCheck = true;
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (!skillCheck) {
+            if (!allowed) {
                 continue;
             }
 
@@ -378,12 +407,16 @@ class SkillManager {
                         results.push(result);
                     }
                 } catch (e) {
-                    console.error(`SkillManager triggerHooks error for ${hook.skillId}:`, e);
+                    console.error(`SkillManager dispatch error for ${hook.skillId}:`, e);
                 }
             }
         }
 
         return results;
+    }
+    
+    async triggerHooks(eventType, context) {
+        return this._dispatchHooks(eventType, this.getHooksForEvent(eventType), context);
     }
     
     triggerHooksSync(eventType, context) {
@@ -493,16 +526,28 @@ class SkillManager {
                 15 // 15秒超时
             );
         } else {
-            // AI玩家自动决定是否登场
-            shouldReveal = game.aiShouldRevealSecondaryHero(player);
+            // AI 自动决定是否登场（按武将槽位判断，此前只判断副将，
+            // 导致暗将主将的时点触发型技能永远不会亮将 → "技能不触发"）
+            shouldReveal = game.aiShouldRevealHeroForSkill
+                ? game.aiShouldRevealHeroForSkill(player, heroInfo)
+                : game.aiShouldRevealSecondaryHero(player);
         }
         
         if (shouldReveal) {
             if (game.isOnlineMode) {
-                // 联机模式：乐观更新本地亮将状态（不触发首亮奖励/动画，由服务端兜底）
-                // player.revealHero 只更新 heroInfo.status 和 skill.hidden，不涉及 this.deck，安全
-                // 后续 handleMieji/handleFencheng 等方法中的 canUseSkill 检查需要本地状态已更新
-                // 首亮奖励、亮将动画、日志等由服务端通过 gameState 同步回客户端
+                // Bug 1 修复（2026-07-31）：联机模式必须发送 reveal_hero 给服务端
+                //   根因：原实现仅调用 player.revealHero 更新本地状态，未发送 reveal_hero 给服务端，
+                //     导致服务端 player 状态中技能仍为 hidden，activateSkill 入口防御性检查
+                //     isHidden() 返回 true，直接拒绝发动【制衡】等主动技。
+                //   修复：通过 networkAdapter.sendRevealHero 发送亮将消息给服务端，
+                //     服务端 revealHeroForPlayer 同步更新 player.heroes/skills 状态。
+                //     socket.io 保证同一连接消息顺序（reveal_hero 先于 use_skill 到达），
+                //     因此服务端处理 use_skill 时 isHidden() 已返回 false。
+                //   保留 player.revealHero 乐观更新本地状态（供 canUseSkill 检查和即时 UI 反馈）。
+                //   首亮奖励、亮将动画、日志等由服务端通过 hero_revealed 事件同步回客户端。
+                if (game.networkAdapter && typeof game.networkAdapter.sendRevealHero === 'function') {
+                    game.networkAdapter.sendRevealHero(heroInfo.slot);
+                }
                 player.revealHero(heroInfo.slot, game);
                 return player.canUseSkill(skill);
             }
@@ -513,7 +558,7 @@ class SkillManager {
                 return player.canUseSkill(skill);
             }
         }
-        
+
         return false;
     }
     

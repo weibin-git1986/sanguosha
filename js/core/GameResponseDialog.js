@@ -321,8 +321,9 @@ class GameResponseDialog {
                     font-weight: bold;
                 `;
                 jiushiBtn.onclick = () => {
-                    this.closeResponseDialog();
+                    // Bug1/Bug2 修复（方案B）：先 resolve 再 close
                     resolve({ confirmed: false, card: null, jiushi: true });
+                    this.closeResponseDialog();
                 };
                 cardsEl.appendChild(jiushiBtn);
             }
@@ -349,8 +350,9 @@ class GameResponseDialog {
                     font-weight: bold;
                 `;
                 niepanBtn.onclick = () => {
-                    this.closeResponseDialog();
+                    // Bug1/Bug2 修复（方案B）：先 resolve 再 close
                     resolve({ confirmed: false, card: null, niepan: true });
+                    this.closeResponseDialog();
                 };
                 cardsEl.appendChild(niepanBtn);
             }
@@ -377,8 +379,9 @@ class GameResponseDialog {
                 }
 
                 if (timeLeft <= 0) {
-                    this.closeResponseDialog();
+                    // Bug1/Bug2 修复（方案B）：先 resolve 再 close，避免 closeResponseDialog 抢先用 cancelled resolve
                     resolve({ confirmed: false, card: null, timeout: true });
+                    this.closeResponseDialog();
                 }
             }, 1000);
         });
@@ -626,8 +629,8 @@ class GameResponseDialog {
             return;
         }
 
-        this.closeResponseDialog();
-
+        // Bug1/Bug2 修复（方案B）：先 resolve Promise 再 close，避免 closeResponseDialog
+        //   抢先用 cancelled resolve 导致玩家点"是"却返回 cancelled 的回归
         if (callback) {
             if (isYesNoMode) {
                 callback(true);
@@ -639,6 +642,8 @@ class GameResponseDialog {
                 });
             }
         }
+
+        this.closeResponseDialog();
     }
 
     cancelResponse() {
@@ -648,8 +653,7 @@ class GameResponseDialog {
         const callback = g.responseCallback;
         const isYesNoMode = g.isYesNoMode || false;
 
-        this.closeResponseDialog();
-
+        // Bug1/Bug2 修复（方案B）：先 resolve Promise 再 close
         if (callback) {
             if (isYesNoMode) {
                 callback(false);
@@ -661,6 +665,8 @@ class GameResponseDialog {
                 });
             }
         }
+
+        this.closeResponseDialog();
     }
 
     closeResponseDialog() {
@@ -688,6 +694,16 @@ class GameResponseDialog {
         if (g.responseTimer) {
             clearInterval(g.responseTimer);
             g.responseTimer = null;
+        }
+
+        // Bug1/Bug2 修复（方案B）：closeResponseDialog 被"外部"调用时（如新 response_required 到达、
+        //   玩家死亡、askForYesNo 开头关闭前一个对话框），原实现直接置 null 吞没 Promise，
+        //   导致 askRevealForSkill 的 Promise 永远 pending，continueActivateSkill 不被调用。
+        //   修复：先 resolve cancelled 再置 null，让挂起的 Promise 正常 settle。
+        //   confirmResponse/cancelResponse 已改为先 resolve 再 close，此时 callback 已为 null，不会重复 resolve。
+        const callback = g.responseCallback;
+        if (callback) {
+            callback({ confirmed: false, card: null, timeout: false, cancelled: true, superseded: true });
         }
 
         g.responseCallback = null;
@@ -1351,6 +1367,10 @@ class GameResponseDialog {
                     }
                     g.animateResponseCard(animCard, localPlayer);
                 }
+            } else if (result.superseded) {
+                // Bug1/Bug2 修复（方案B）：对话框被外部 closeResponseDialog 取消（如新 response_required 到达），
+                //   不发送 pass，避免陈旧响应干扰服务端状态。服务端会自行超时处理。
+                console.log('[Game] Response dialog superseded, skipping sendResponse');
             } else {
                 g.log(`你选择不响应`, 'system');
                 if (g.networkAdapter) {

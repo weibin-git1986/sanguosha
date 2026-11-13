@@ -108,6 +108,6 @@ export const YINGZI_META = {
     behavior: SKILL_BEHAVIORS.ACTIVE,
     targetType: 'SELF',
     triggers: ['beforeDrawPhase'],  // 与裸衣共用同一时点
-    revealBehavior: 'auto',  // 暗双将模式自动亮将（revealHiddenSkillIfNeeded）
+    revealBehavior: 'auto',  // 与 shared/skills.js 对齐：handler 先询问"是否发动"，确认后再亮将
     description: '摸牌阶段，你可以多摸一张牌。'
 };

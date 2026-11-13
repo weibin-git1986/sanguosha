@@ -103,24 +103,68 @@
 .role-rebel { background: #e74c3c; color: white; }
 .role-traitor { background: #9b59b6; color: white; }
 
-/* 2v2队伍徽章 */
+/* ==================== 2v2 队伍徽章（Bug3 修复：美化 + 配置化） ====================
+   颜色来源：UIStyleConfig.TEAM.colors → 注入为 CSS 变量 --ui-team-{blue|red}-*
+   设计：渐变背景 + 双层阴影 + 微光晕，提升辨识度与精美度 */
 .role-badge-team {
-    display: inline-block;
-    padding: 2px 8px;
-    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 10px;
+    border-radius: 12px;
     font-size: 11px;
     font-weight: bold;
     margin-left: 5px;
+    border: 1px solid;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+    letter-spacing: 1px;
+    transition: all 0.3s ease;
 }
 
 .role-badge-team.team-blue {
-    background: #3498db;
-    color: white;
+    background: var(--ui-team-blue-gradient, linear-gradient(145deg, #3498db, #1f6fa8));
+    color: var(--ui-team-blue-text, #ffffff);
+    border-color: var(--ui-team-blue-border-active, #5dade2);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5), 0 0 6px var(--ui-team-blue-glow, rgba(52, 152, 219, 0.55));
 }
 
 .role-badge-team.team-red {
-    background: #e74c3c;
-    color: white;
+    background: var(--ui-team-red-gradient, linear-gradient(145deg, #e74c3c, #922b21));
+    color: var(--ui-team-red-text, #ffffff);
+    border-color: var(--ui-team-red-border-active, #ec7063);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5), 0 0 6px var(--ui-team-red-glow, rgba(231, 76, 60, 0.55));
+}
+
+/* 队伍角标（玩家面板右上角小图标，增强分队辨识度） */
+.team-corner-mark {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    font-weight: bold;
+    color: #fff;
+    border: 2px solid #fff;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+    z-index: 25;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+    pointer-events: none;
+}
+
+.team-corner-mark.team-blue {
+    background: var(--ui-team-blue-gradient, linear-gradient(145deg, #3498db, #1f6fa8));
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6), 0 0 8px var(--ui-team-blue-glow, rgba(52, 152, 219, 0.55));
+}
+
+.team-corner-mark.team-red {
+    background: var(--ui-team-red-gradient, linear-gradient(145deg, #e74c3c, #922b21));
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6), 0 0 8px var(--ui-team-red-glow, rgba(231, 76, 60, 0.55));
 }
 
 .player-panel {
@@ -179,42 +223,84 @@
     z-index: 101;
 }
 
+/* ==================== 当前玩家标志（Bug4 修复：增强辨识度 + 配置化） ====================
+   颜色来源：UIStyleConfig.CURRENT_PLAYER → 注入为 CSS 变量 --ui-current-player-*
+   设计：多层金色光晕 + 脉冲动画 + 专属"回合"角标，让当前玩家一眼可辨 */
 .player-panel.active {
-    border-color: #ffd700;
-    box-shadow: 0 0 15px rgba(255, 215, 0, 0.6);
+    border-color: var(--ui-current-player-border, #ffd700);
+    /* 多层叠加阴影：外层金色光晕 + 内层金色微光，比原来单层更明显 */
+    box-shadow: var(--ui-current-player-shadow, 0 0 18px rgba(255, 215, 0, 0.75), 0 0 6px rgba(255, 215, 0, 0.4) inset);
     animation: pulse 2s infinite;
+    z-index: 10;
 }
 
-/* ==================== 2v2模式队伍边框 - 敌友区分 ==================== */
+/* 当前玩家专属"回合"角标（左上角，金色渐变） */
+.player-panel.active::after {
+    content: '回合';
+    position: absolute;
+    top: -8px;
+    left: -8px;
+    padding: 2px 6px;
+    min-width: 26px;
+    text-align: center;
+    font-size: 11px;
+    font-weight: bold;
+    color: #2c1810;
+    background: linear-gradient(145deg, #ffd700, #d4af37);
+    border: 1px solid #b8860b;
+    border-radius: 4px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6), 0 0 10px rgba(255, 215, 0, 0.6);
+    z-index: 30;
+    pointer-events: none;
+    animation: turn-badge-pulse 1.5s ease-in-out infinite;
+    letter-spacing: 1px;
+}
+
+@keyframes turn-badge-pulse {
+    0%, 100% {
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6), 0 0 10px rgba(255, 215, 0, 0.6);
+        transform: scale(1);
+    }
+    50% {
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.7), 0 0 16px rgba(255, 215, 0, 0.9);
+        transform: scale(1.06);
+    }
+}
+
+/* ==================== 2v2 模式队伍边框（Bug3 修复：美化 + 配置化） ====================
+   颜色来源：UIStyleConfig.TEAM.colors → 注入为 CSS 变量 --ui-team-{blue|red}-*
+   设计：双层边框（深色边 + 队伍色发光），让分队一目了然 */
 .player-panel.team-blue {
-    border-color: #3498db;
-    box-shadow: 0 0 8px rgba(52, 152, 219, 0.5);
+    border-color: var(--ui-team-blue-border, #1f6fa8);
+    box-shadow: 0 0 8px var(--ui-team-blue-glow, rgba(52, 152, 219, 0.55));
 }
 
 .player-panel.team-blue.active {
-    border-color: #ffd700;
-    box-shadow: 0 0 15px rgba(255, 215, 0, 0.6), 0 0 8px rgba(52, 152, 219, 0.5);
+    border-color: var(--ui-current-player-border, #ffd700);
+    box-shadow: var(--ui-current-player-shadow, 0 0 18px rgba(255, 215, 0, 0.75), 0 0 6px rgba(255, 215, 0, 0.4) inset),
+                0 0 8px var(--ui-team-blue-glow, rgba(52, 152, 219, 0.55));
 }
 
 .player-panel.team-red {
-    border-color: #e74c3c;
-    box-shadow: 0 0 8px rgba(231, 76, 60, 0.5);
+    border-color: var(--ui-team-red-border, #922b21);
+    box-shadow: 0 0 8px var(--ui-team-red-glow, rgba(231, 76, 60, 0.55));
 }
 
 .player-panel.team-red.active {
-    border-color: #ffd700;
-    box-shadow: 0 0 15px rgba(255, 215, 0, 0.6), 0 0 8px rgba(231, 76, 60, 0.5);
+    border-color: var(--ui-current-player-border, #ffd700);
+    box-shadow: var(--ui-current-player-shadow, 0 0 18px rgba(255, 215, 0, 0.75), 0 0 6px rgba(255, 215, 0, 0.4) inset),
+                0 0 8px var(--ui-team-red-glow, rgba(231, 76, 60, 0.55));
 }
 
-/* 队伍边框发光动画 */
+/* 队伍边框发光动画（非当前玩家持续呼吸发光） */
 @keyframes team-glow-blue {
-    0%, 100% { box-shadow: 0 0 8px rgba(52, 152, 219, 0.5); }
-    50% { box-shadow: 0 0 15px rgba(52, 152, 219, 0.8); }
+    0%, 100% { box-shadow: 0 0 8px var(--ui-team-blue-glow, rgba(52, 152, 219, 0.55)); }
+    50% { box-shadow: 0 0 15px var(--ui-team-blue-glow-strong, rgba(52, 152, 219, 0.85)); }
 }
 
 @keyframes team-glow-red {
-    0%, 100% { box-shadow: 0 0 8px rgba(231, 76, 60, 0.5); }
-    50% { box-shadow: 0 0 15px rgba(231, 76, 60, 0.8); }
+    0%, 100% { box-shadow: 0 0 8px var(--ui-team-red-glow, rgba(231, 76, 60, 0.55)); }
+    50% { box-shadow: 0 0 15px var(--ui-team-red-glow-strong, rgba(231, 76, 60, 0.85)); }
 }
 
 .player-panel.team-blue:not(.active) {
@@ -353,16 +439,21 @@
     box-shadow: 0 0 15px rgba(155, 89, 182, 0.9);
 }
 
+/* ==================== 选目标外框（Bug3 配套：统一所有模式的选目标外框） ====================
+   颜色来源：UIStyleConfig.TARGET_SELECTOR → 注入为 CSS 变量 --ui-selectable-* / --ui-selected-target-*
+   设计：所有模式（单机/联机/2V2/身份场）共用同一套样式，确保选目标外框一致。
+        与分队边框、当前玩家边框完全解耦，互不影响。
+   优先级：使用 !important 确保选目标状态覆盖队伍色/当前玩家色边框。 */
 .player-panel.selectable {
-    border-color: #3498db !important;
+    border-color: var(--ui-selectable-border, #3498db) !important;
     cursor: pointer;
-    box-shadow: 0 0 15px rgba(52, 152, 219, 0.7) !important;
+    box-shadow: 0 0 15px var(--ui-selectable-shadow, rgba(52, 152, 219, 0.7)) !important;
     animation: selectable-pulse 1.5s infinite;
 }
 
 .player-panel.selected-target {
-    border-color: #e74c3c !important;
-    box-shadow: 0 0 20px rgba(231, 76, 60, 0.8) !important;
+    border-color: var(--ui-selected-target-border, #e74c3c) !important;
+    box-shadow: 0 0 20px var(--ui-selected-target-shadow, rgba(231, 76, 60, 0.8)) !important;
 }
 
 .player-panel.dead {
@@ -1105,12 +1196,10 @@
     margin: 0;
 }
 
-/* 当前回合玩家高亮 */
-.player-panel.current-turn {
-    border-color: #ffd700;
-    box-shadow: 0 0 20px rgba(255, 215, 0, 0.6);
-    z-index: 100;
-}
+/* Bug3/Bug4 修复（2026-07-31）：移除死代码 .current-turn
+   原因：JS 从未添加 current-turn 类，实际生效的是 .active 类。
+        该样式与 .active 重复且从未使用，属于历史遗留死代码。
+   修复：移除死代码，统一使用 .active 类（见 players.css 顶部）。 */
 
 /* 响应式下的玩家信息简化 */
 @media (max-width: 768px) {

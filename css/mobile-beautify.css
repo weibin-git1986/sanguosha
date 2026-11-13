@@ -1625,15 +1625,18 @@
 
 /* ==================== 玩家面板移动端点击反馈 ==================== */
 @media (max-width: 768px) {
+    /* Bug3 修复（2026-07-31）：移动端选目标外框统一使用 CSS 变量
+       原因：原移动端 .selected-target 是金色，与桌面端红色冲突；
+             现统一使用 UIStyleConfig 注入的 CSS 变量，确保跨设备一致。 */
     .player-panel.selectable {
         animation: none !important;
-        border-color: rgba(52, 152, 219, 0.7) !important;
-        box-shadow: 0 0 12px rgba(52, 152, 219, 0.5) !important;
+        border-color: var(--ui-selectable-border, #3498db) !important;
+        box-shadow: 0 0 12px var(--ui-selectable-shadow, rgba(52, 152, 219, 0.7)) !important;
     }
 
     .player-panel.selected-target {
-        border-color: rgba(255, 215, 0, 0.8) !important;
-        box-shadow: 0 0 15px rgba(255, 215, 0, 0.6) !important;
+        border-color: var(--ui-selected-target-border, #e74c3c) !important;
+        box-shadow: 0 0 15px var(--ui-selected-target-shadow, rgba(231, 76, 60, 0.8)) !important;
     }
 
     .player-panel.active {

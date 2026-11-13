@@ -248,7 +248,24 @@ export class ActionDecisionEngine {
                 }
             } else if (card.needTarget === false || card.type === 'equip') {
                 // 无目标卡牌：目标是自己（validTargets = [player]），取 sourceView(自己)
-                weight = this._evaluateCardNetValue(card, player, player, cardCtx);
+                // Bug 2 修复（2026-07-31）：自目标延时锦囊（闪电）走专用评估路径
+                //   根因：闪电 effectType='debuff'，evaluateCardImpactForTarget 会做符号反转，
+                //     将"对自己有 debuff 效果"翻转为负值 → _evaluateCardNetValue 返回负值 →
+                //     effectiveFit < MIN_CARD_PLAY_FIT → AI 永远不选闪电。
+                //   语义修正：闪电的效果是随机/延迟/可传递的，不应按"即时 debuff"评估。
+                //     其战略价值由 context_rules.shandian_fewer_allies_boost 规则驱动：
+                //     优势局规则不触发（finalFit=0.5 < 1.0，不使用），
+                //     均势/劣势局规则触发 playBonus（finalFit >= 1.0，使用）。
+                //   实现：自目标延时锦囊直接用 evaluateCardWithModifiers（含 context_rules
+                //     修饰器）作为权重，跳过 evaluateCardImpactForTarget 的 debuff 符号反转。
+                //   责权划分：本分支仅处理"自目标延时锦囊"的权重计算路径选择，
+                //     具体提权幅度由 context_rules 统一管理（不硬编码卡牌名/数值）。
+                const registry = this.engine.skillRegistry;
+                if (entry?.isDelayTrick === true && registry && typeof registry.evaluateCardWithModifiers === 'function') {
+                    weight = registry.evaluateCardWithModifiers(card, player, cardCtx);
+                } else {
+                    weight = this._evaluateCardNetValue(card, player, player, cardCtx);
+                }
             } else {
                 // 单目标卡牌：在合法目标中选 sourceView 最大的
                 if (card.key === 'jiedao') {

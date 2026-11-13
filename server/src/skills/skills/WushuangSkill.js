@@ -181,6 +181,6 @@ export const WUSHUANG_META = {
     behavior: SKILL_BEHAVIORS.PASSIVE,
     targetType: 'SELF',
     triggers: ['beforeTargeted'],  // 被决斗指定时亮将
-    revealBehavior: 'prompt',  // 主动亮将：使用杀/决斗时由 askRevealHiddenSkillsForCardUse 询问
+    revealBehavior: 'prompt',  // 主动亮将：使用杀/决斗时由 askRevealHiddenSkillsForCardUse 询问（与 shared/skills.js 对齐）
     description: '锁定技，你使用【杀】时，目标需使用两张【闪】才能抵消；与你【决斗】的角色每次需打出两张【杀】。'
 };

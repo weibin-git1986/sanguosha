@@ -4,7 +4,7 @@
 // 2) handleRemoteChainBind 写 chained 字段（BUG 修复）
 // 3) AnimationManager 瘦身：只保留骨架（waitForQueueEmpty / aiActionDelay / queue）
 // 4) SkillAnimationManager 瘦身：删除队列/状态机/未调用方法
-// 5) Game.js / Game_check.js 删 else if (this.animationManager) fallback
+// 5) Game.js 删 else if (this.animationManager) fallback
 
 import { describe, it, expect } from 'vitest';
 import fs from 'fs';
@@ -31,13 +31,6 @@ describe('阶段 6 动画系统重构', () => {
             // 不应再读 useNewAnimation
             expect(code.includes('options.useNewAnimation')).toBe(false);
         });
-
-        it('Game_check.js 同步修复', () => {
-            const code = read('js/core/Game_check.js');
-            const fnMatch = code.match(/showSkillEffect\(player, skillName, options = \{\}\) \{[\s\S]{0,200}/);
-            expect(fnMatch).toBeTruthy();
-            expect(fnMatch[0]).toContain('if (options.skipAnimation) return');
-        });
     });
 
     // =====================================================================
@@ -59,16 +52,8 @@ describe('阶段 6 动画系统重构', () => {
             expect(fnMatch[0]).toContain('player.chained = false');
         });
 
-        it('Game_check.js 同步修复', () => {
-            const code = read('js/core/Game_check.js');
-            const fnMatch = code.match(/handleRemoteChainBind\(data\) \{[\s\S]{0,500}/);
-            expect(fnMatch).toBeTruthy();
-            expect(fnMatch[0]).toContain('player.chained = true');
-            expect(fnMatch[0]).not.toContain('player.isChained');
-        });
-
         it('全代码库 0 处 isChained = 写入', () => {
-            const code = read('js/core/Game.js') + read('js/core/Game_check.js');
+            const code = read('js/core/Game.js');
             const matches = code.match(/\.isChained\s*=\s*(true|false)/g) || [];
             expect(matches).toHaveLength(0);
         });
@@ -187,9 +172,9 @@ describe('阶段 6 动画系统重构', () => {
     });
 
     // =====================================================================
-    // 5) Game.js / Game_check.js 删 else if (this.animationManager) fallback
+    // 5) Game.js 删 else if (this.animationManager) fallback
     // =====================================================================
-    describe('Game.js / Game_check.js 删 fallback', () => {
+    describe('Game.js 删 fallback', () => {
         it('Game.js 删除了 playRevealHeroAnimation 的 else if', () => {
             const code = read('js/core/Game.js');
             // 在 playRevealHeroAnimation 函数内不应该再有 else if (this.animationManager)
@@ -204,22 +189,17 @@ describe('阶段 6 动画系统重构', () => {
             expect(fnMatch).toBeTruthy();
             expect(fnMatch[0]).not.toContain('else if (this.animationManager)');
         });
-
-        it('Game_check.js 同步删除', () => {
-            const code = read('js/core/Game_check.js');
-            const fnMatch = code.match(/async playRevealHeroAnimation\(player, hero, heroType\) \{[\s\S]*?await this\.skillAnimationManager\.playRevealHeroAnimation[\s\S]*?\}\n    \}/);
-            expect(fnMatch).toBeTruthy();
-            expect(fnMatch[0]).not.toContain('else if (this.animationManager)');
-        });
     });
 
     // =====================================================================
     // 6) 行数变化（防止新增代码偷偷加回来）
     // =====================================================================
     describe('行数变化', () => {
-        it('AnimationManager.js 缩减到 50 行内（222 → 45）', () => {
+        it('AnimationManager.js 保持轻量骨架（≤150 行，phase6 后新增队列能力占用）', () => {
             const lines = read('js/managers/AnimationManager.js').split(/\r?\n/).length - 1;
-            expect(lines).toBeLessThan(50);
+            // phase6 时为 45 行；后续 phase 增加队列暂停/回调能力增长到 ~93 行。
+            // 阈值调整为 150，仍可防止把已迁移到 SkillAnimationManager 的播放逻辑加回来。
+            expect(lines).toBeLessThan(150);
         });
 
         it('SkillAnimationManager.js 行数控制（~1034 phase6-8 + ~424 phase10 + ~155 phase11 + ~117 phase12 + ~117 phase13 = ~1847）', () => {

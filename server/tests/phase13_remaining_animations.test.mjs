@@ -2,9 +2,9 @@
 //
 // 覆盖：
 // A1) GameUI.animateCardFlyFromTo 委托给 sam.playCardFlyFromToAnimation
-// A2) Game.js + Game_check.js.animateDiscardCard 改 thin wrapper 委托 ui.animateDiscardCard
-// A3) Game.js + Game_check.js.animateCardToDeck 改 thin wrapper 委托 ui.animateCardToDeck
-// A5) GameUI.animateCardToPlayer + Game.js + Game_check.js.animateCardToPlayer 委托
+// A2) Game.js.animateDiscardCard 改 thin wrapper 委托 ui.animateDiscardCard
+// A3) Game.js.animateCardToDeck 改 thin wrapper 委托 ui.animateCardToDeck
+// A5) GameUI.animateCardToPlayer + Game.js.animateCardToPlayer 委托
 // A4) Player.js L5219 流离取消按钮委托 playCancelButtonAnimation（带 options 扩展）
 // 新增：playCardFlyFromToAnimation 方法存在 + playCancelButtonAnimation 支持 options
 
@@ -69,15 +69,6 @@ describe('阶段 13 剩余 4 动画方法迁移', () => {
             expect(lineCount, `应 <= 5 行, got ${lineCount}`).toBeLessThanOrEqual(5);
             expect(wrapper).toContain('ui.animateDiscardCard');
         });
-
-        it('Game_check.js.animateDiscardCard 是 thin wrapper（<= 5 行）', () => {
-            const code = read('js/core/Game_check.js');
-            const wrapper = extract(code);
-            expect(wrapper).toBeTruthy();
-            const lineCount = wrapper.split('\n').length;
-            expect(lineCount, `应 <= 5 行, got ${lineCount}`).toBeLessThanOrEqual(5);
-            expect(wrapper).toContain('ui.animateDiscardCard');
-        });
     });
 
     // =====================================================================
@@ -92,15 +83,6 @@ describe('阶段 13 剩余 4 动画方法迁移', () => {
 
         it('Game.js.animateCardToDeck 是 thin wrapper（<= 5 行）', () => {
             const code = read('js/core/Game.js');
-            const wrapper = extract(code);
-            expect(wrapper).toBeTruthy();
-            const lineCount = wrapper.split('\n').length;
-            expect(lineCount, `应 <= 5 行, got ${lineCount}`).toBeLessThanOrEqual(5);
-            expect(wrapper).toContain('ui.animateCardToDeck');
-        });
-
-        it('Game_check.js.animateCardToDeck 是 thin wrapper', () => {
-            const code = read('js/core/Game_check.js');
             const wrapper = extract(code);
             expect(wrapper).toBeTruthy();
             const lineCount = wrapper.split('\n').length;
@@ -130,15 +112,6 @@ describe('阶段 13 剩余 4 动画方法迁移', () => {
 
         it('Game.js.animateCardToPlayer 委托给 ui（<= 5 行）', () => {
             const code = read('js/core/Game.js');
-            const wrapper = extract(code, 'animateCardToPlayer');
-            expect(wrapper).toBeTruthy();
-            const lineCount = wrapper.split('\n').length;
-            expect(lineCount, `应 <= 5 行, got ${lineCount}`).toBeLessThanOrEqual(5);
-            expect(wrapper).toContain('ui.animateCardToPlayer');
-        });
-
-        it('Game_check.js.animateCardToPlayer 委托给 ui', () => {
-            const code = read('js/core/Game_check.js');
             const wrapper = extract(code, 'animateCardToPlayer');
             expect(wrapper).toBeTruthy();
             const lineCount = wrapper.split('\n').length;

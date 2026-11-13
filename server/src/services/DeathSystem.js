@@ -120,18 +120,20 @@ export class DeathSystem {
 
         if (e.gameState === 'ended') return;
 
-        // Bug 4 修复（2026-07-29）：跟踪本次濒死事件是否发生过濒死亮将
-        //   脱离濒死状态后设置 _dyingRevealUsed，后续濒死事件不再触发濒死亮将
+        // Bug3 修复（方案C）：每次濒死事件重置 _dyingRevealUsed，保证每次濒死都能亮一个暗将。
+        //   原实现设置后永不重置，导致第一次濒死亮将后整局游戏永远阻断濒死亮将，
+        //   庞统+黄盖组合第二次濒死时黄盖无法亮将，hp=1 仍判死亡。
+        //   用户规则：一次濒死最多亮一个暗将，亮完直接进入后续流程；每次濒死独立计算。
+        target._dyingRevealUsed = false;
         let dyingRevealHappened = false;
 
         const revealedAtStart = await e.checkAndPromptRevealHero(target, 'dying_start');
         if (revealedAtStart) dyingRevealHappened = true;
 
         if (target.hp > 0) {
-            // 日志完善（2026-07-26）：明确说明"亮将导致体力上限变化"是脱离濒死的机制
-            //   双暗将模式下，濒死时亮将可能使 maxHp 增加（亮出更高血量武将），
-            //   hp 随之增加从而脱离濒死状态（非桃/酒救援）
-            // Bug 4 修复：发生过濒死亮将且脱离濒死 → 标记已用，后续濒死不再亮将
+            // 设计机制（2026-07-30 用户确认）：亮将导致 maxHp 增加，hp 同步增加可脱离濒死状态。
+            //   这是专门设计的"亮将脱离濒死"机制，为濒死状态提供除桃/酒/技能救援外的第四种回血途径。
+            //   标记 _dyingRevealUsed 防止本次濒死事件重复触发濒死亮将（dying_end 不再亮将）。
             if (dyingRevealHappened) target._dyingRevealUsed = true;
             e.log(`${e.getPlayerLogName(target)} 亮将后体力上限变化，体力恢复至${target.hp}，脱离濒死状态`, 'heal', { playerId: target.id, currentHp: target.hp, reason: 'reveal_hero' });
             e.emit('player_saved', { playerId: target.id, currentHp: target.hp, reason: 'reveal_hero', gameState: e.getGameState() });
@@ -348,10 +350,8 @@ export class DeathSystem {
             if (revealedAtEnd) dyingRevealHappened = true;
 
             if (target.hp > 0) {
-                // 日志完善（2026-07-26）：明确说明"亮将导致体力上限变化"是脱离濒死的机制
-                //   双暗将模式下，濒死时亮将可能使 maxHp 增加（亮出更高血量武将），
-                //   hp 随之增加从而脱离濒死状态（非桃/酒救援）
-                // Bug 4 修复：发生过濒死亮将且脱离濒死 → 标记已用，后续濒死不再亮将
+                // 设计机制（2026-07-30 用户确认）：亮将导致 maxHp 增加，hp 同步增加可脱离濒死状态。
+                //   这是专门设计的"亮将脱离濒死"机制，为濒死状态提供除桃/酒/技能救援外的第四种回血途径。
                 if (dyingRevealHappened) target._dyingRevealUsed = true;
                 e.log(`${e.getPlayerLogName(target)} 亮将后体力上限变化，体力恢复至${target.hp}，脱离濒死状态`, 'heal', { playerId: target.id, currentHp: target.hp, reason: 'reveal_hero' });
                 e.emit('player_saved', { playerId: target.id, currentHp: target.hp, reason: 'reveal_hero', gameState: e.getGameState() });
@@ -409,6 +409,16 @@ export class DeathSystem {
                 if (secondaryHero && secondaryHero.status === 'hidden') {
                     await e.revealHeroForPlayer(player, 'secondary', 'death_auto');
                 }
+            }
+
+            // Bug3 修复（方案C）：death_auto 亮将可能导致 hp 恢复到正数（maxHp 增加 → hp 同步增加）。
+            //   若 hp > 0，说明亮将救活了玩家，应撤销死亡判定，不执行后续死亡处理。
+            //   原实现不检查 hp，导致 hp=1 仍判死亡的严重 bug。
+            if (player.hp > 0) {
+                player.isDead = false;
+                e.log(`${e.getPlayerLogName(player)} 亮将后体力上限变化，体力恢复至${player.hp}，脱离濒死状态`, 'heal', { playerId: player.id, currentHp: player.hp, reason: 'reveal_hero' });
+                e.emit('player_saved', { playerId: player.id, currentHp: player.hp, reason: 'reveal_hero', gameState: e.getGameState() });
+                return;
             }
         }
 

@@ -92,6 +92,6 @@ export const PAOXIAO_META = {
     behavior: SKILL_BEHAVIORS.PASSIVE,
     targetType: 'SELF',
     triggers: [],  // 2026-07-17 修正：查询式锁定技，无时点触发
-    revealBehavior: 'prompt',  // 主动亮将：使用杀时由 askRevealHiddenSkillsForCardUse 询问
+    revealBehavior: 'prompt',  // 主动亮将：使用杀时由 askRevealHiddenSkillsForCardUse 询问（与 shared/skills.js 对齐）
     description: '锁定技，出牌阶段，你可以使用任意张【杀】。'
 };

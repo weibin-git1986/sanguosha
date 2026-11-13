@@ -227,26 +227,20 @@ export class Player {
                     s.hidden = false;
                 }
             });
-            
+
             // 暗双将模式：亮主将时设置血量等属性
             if (this.dualHeroSubMode === 'an' && slot === 'primary') {
                 this.heroKey = heroInfo.key;
                 let newMaxHp = heroInfo.data.hp;
                 if (this.role === 'lord') newMaxHp += 1;
-                const hpIncrease = newMaxHp - this.maxHp;
-                this.maxHp = newMaxHp;
-                if (hpIncrease > 0) {
-                    this.hp += hpIncrease;
-                } else {
-                    this.hp = Math.min(this.hp, this.maxHp);
-                }
+                this._adjustMaxHpForReveal(newMaxHp);
                 this.faction = heroInfo.data.faction;
                 this.gender = heroInfo.data.gender;
                 const secondaryHero = this.heroes.find(h => h.slot === 'secondary');
                 const secondaryName = secondaryHero && secondaryHero.status === 'revealed' && secondaryHero.data ? secondaryHero.data.name : '???';
                 this.heroDisplayName = `${heroInfo.data.name}/${secondaryName}`;
             }
-            
+
             // 暗双将模式：亮副将时调整血量
             if (this.dualHeroSubMode === 'an' && slot === 'secondary') {
                 const primaryHero = this.heroes.find(h => h.slot === 'primary');
@@ -256,20 +250,37 @@ export class Player {
                     const maxHp = Math.max(hp1, hp2);
                     let newMaxHp = (hp1 === hp2 && maxHp >= 4) ? maxHp + 1 : maxHp;
                     if (this.role === 'lord') newMaxHp += 1;
-                    const hpIncrease = newMaxHp - this.maxHp;
-                    this.maxHp = newMaxHp;
-                    if (hpIncrease > 0) {
-                        this.hp += hpIncrease;
-                    } else {
-                        this.hp = Math.min(this.hp, this.maxHp);
-                    }
+                    this._adjustMaxHpForReveal(newMaxHp);
                     this.heroDisplayName = `${primaryHero.data.name}/${heroInfo.data.name}`;
                 }
             }
-            
+
             return true;
         }
         return false;
+    }
+
+    /**
+     * 亮将时调整体力上限与当前体力的公共辅助函数
+     *
+     * 设计机制（2026-07-30 用户确认）：亮将导致体力上限变化时，hp 始终随 maxHp 同步增减，
+     * 不区分是否濒死状态。这是专门设计的"亮将脱离濒死"机制，为濒死状态提供另一条回血途径
+     *（除桃/酒/技能救援之外的第四种救援方式）。
+     *   - maxHp 增加：hp 同步增加（含濒死状态，hp 从 ≤0 增至 >0 可脱离濒死）
+     *   - maxHp 减少：hp 按新上限截断
+     *
+     * @param {number} newMaxHp - 亮将后的新体力上限
+     */
+    _adjustMaxHpForReveal(newMaxHp) {
+        const hpIncrease = newMaxHp - this.maxHp;
+        this.maxHp = newMaxHp;
+        if (hpIncrease > 0) {
+            // maxHp 增加：hp 同步增加（含濒死状态，设计机制）
+            this.hp += hpIncrease;
+        } else {
+            // maxHp 减少或不变：截断到新上限
+            this.hp = Math.min(this.hp, this.maxHp);
+        }
     }
     
     isHeroRevealed(slot) {
@@ -360,6 +371,27 @@ export class Player {
         return this.skills.find(s => {
             if (typeof s === 'string') return s === skillNameOrId;
             return s.id === skillNameOrId || s.name === skillNameOrId;
+        });
+    }
+
+    /**
+     * 按技能名或 ID 查找已亮将（hidden=false）的技能对象
+     *
+     * Bug 4 修复（2026-07-30）：双武将同名技能暗将状态判定
+     *   场景：双暗将模式下，主将和副将可能拥有同名技能（如马超/马岱/庞德共有"马术"）。
+     *   问题：findSkillByNameOrId 返回第一个匹配项，若主将未亮将而副将已亮将，
+     *         isHidden() 会错误返回 true（取到主将的 hidden=true），导致已亮将的副将技能不生效。
+     *   修复：新增此方法返回第一个已亮将（hidden=false）的同名技能，供暗将相关判定使用。
+     *   规则对齐：双武将同名技能，任一武将已亮将则该技能视为已亮将（可生效）。
+     *
+     * @param {string} skillNameOrId - 技能 ID 或中文名
+     * @returns {object|undefined} 已亮将的技能对象，未找到返回 undefined
+     */
+    findRevealedSkillByNameOrId(skillNameOrId) {
+        if (!skillNameOrId) return undefined;
+        return this.skills.find(s => {
+            if (typeof s === 'string') return false;  // 字符串形式无 hidden 字段
+            return (s.id === skillNameOrId || s.name === skillNameOrId) && !s.hidden;
         });
     }
 

@@ -2754,7 +2754,8 @@ export class GameEngine extends EventEmitter {
         const logName = this.getPlayerLogName(player);
         this.log(`${logName} 亮出${slotLabel}：${heroName}`, 'skill', { playerId: player.id, heroKey: heroInfo.key, slot, reason });
 
-        // 亮将导致 maxHp/hp 变化时补充日志（用户确认亮将回血是架构设计，此处仅完善语义日志）
+        // 亮将导致 maxHp/hp 变化时补充日志
+        // 注：亮将增加 maxHp 时 hp 同步增加（含濒死状态，这是专门设计的"亮将脱离濒死"机制）
         if (player.maxHp !== oldMaxHp || player.hp !== oldHp) {
             const hpChange = player.hp - oldHp;
             const maxHpChange = player.maxHp - oldMaxHp;
@@ -2906,6 +2907,12 @@ export class GameEngine extends EventEmitter {
 
     async revealHiddenSkillIfNeeded(player, skillNameOrId) {
         if (!player.isDualHeroMode || player.dualHeroSubMode !== 'an') return true;
+        // Bug 4 修复（2026-07-30）：双武将同名技能，任一已亮将则无需再亮将
+        //   原实现：findSkillByNameOrId 返回第一个匹配项，若主将未亮将而副将已亮将，
+        //           会错误地尝试亮将主将（已亮将的副将技能本应直接生效）。
+        //   修复：优先用 findRevealedSkillByNameOrId 查找已亮将的同名技能。
+        const revealedSkill = player.findRevealedSkillByNameOrId(skillNameOrId);
+        if (revealedSkill) return true;  // 任一武将已亮将则无需再亮将
         const skill = player.findSkillByNameOrId(skillNameOrId);
         if (!skill || typeof skill === 'string') return true;
         if (!skill.hidden) return true;
@@ -2917,6 +2924,12 @@ export class GameEngine extends EventEmitter {
     checkAndRevealForSkill(player, skillName, reason = 'skill_trigger') {
         if (!player.isDualHeroMode || player.dualHeroSubMode !== 'an') return;
         if (!skillName) return;
+        // Bug 4 修复（2026-07-30）：双武将同名技能，任一已亮将则无需再亮将
+        //   原实现：findSkillByNameOrId 返回第一个匹配项，若主将未亮将而副将已亮将，
+        //           会错误地尝试亮将主将（已亮将的副将技能本应直接生效）。
+        //   修复：优先用 findRevealedSkillByNameOrId 查找已亮将的同名技能。
+        const revealedSkill = player.findRevealedSkillByNameOrId(skillName);
+        if (revealedSkill) return;  // 任一武将已亮将则无需再亮将
         // 复用 Player.findSkillByNameOrId 公共辅助函数（修复 2026-07-16 Bug #1）
         //   根因：原代码 `s.name || s.id` 短路求值，s.name（中文）永远为真值，
         //         s.id（英文）分支永不执行。而 activateSkill 入口传入的是英文 skillId，
@@ -4230,6 +4243,47 @@ export class GameEngine extends EventEmitter {
             this.log(`${this.getPlayerLogName(player)} 发动【${this._getSkillDisplayName(skillId)}】预选目标：${targetDistInfo}`, 'skill', {
                 playerId, skillId, targetIds: targets.map(t => t.id)
             });
+        }
+
+        // Bug 3 修复（2026-07-30）：暗将主动技需先亮将才能发动
+        // 官方规则：暗将的武将技能不发挥作用，主动技需先亮将
+        // 根因：服务端 activateSkill 入口缺少暗将守卫，AI 通过 AIBrain → activateSkill
+        //   路径直接调用时，暗将技能会被 triggerTiming('onActivateSkill') 执行，
+        //   亮将发生在技能执行之后（P47 修复后），违反"暗将技能不发挥作用"的官方规则。
+        //   客户端 Game.activateSkill 已有暗将询问（askRevealForSkill），但服务端无防御性守卫。
+        // 修复：在 triggerTiming 之前检查暗将状态
+        //   - AI：已通过 ActionDecisionEngine 决定发动技能，直接亮将（亮将是发动的前提）
+        //   - 真人联机模式：客户端应已完成亮将询问，此处作为防御性检查直接拒绝
+        // 设计原则：
+        //   - 不硬编码技能名：通过 isHidden() 统一接口判定
+        //   - 复用基础设施：走 checkAndRevealForSkill 统一亮将入口
+        //   - 责权明确：本守卫只管"暗将主动技需先亮将"，技能效果由各自钩子生效
+        //   - 入口统一：所有主动技发动都走 activateSkill 入口，守卫统一生效
+        // 与 P47 关系：P47 修复"系统自动亮将"（非暗将技能成功后才亮将）；
+        //   本守卫处理"玩家/AI 主动亮将"（暗将技能发动的必要前提），两者不冲突
+        const skillInstanceForReveal = this.skillRegistry?.getPlayerSkill(player, skillId);
+        if (skillInstanceForReveal && typeof skillInstanceForReveal.isHidden === 'function'
+            && skillInstanceForReveal.isHidden()) {
+            if (player.isAI) {
+                // AI：已通过 ActionDecisionEngine.selectBestAction 决定发动技能，直接亮将
+                // player.revealHero 同步设置 skill.hidden=false，checkAndRevealForSkill 内部调用
+                this.checkAndRevealForSkill(player, skillId, 'skill_activation');
+                // 防御性检查：亮将失败则取消发动
+                if (skillInstanceForReveal.isHidden()) {
+                    this.log(`${this.getPlayerLogName(player)} 暗将亮将失败，取消发动【${this._getSkillDisplayName(skillId)}】`, 'skill', {
+                        playerId, skillId, reason: 'reveal_failed'
+                    });
+                    return { success: false, error: 'reveal_failed' };
+                }
+            } else {
+                // 真人联机模式：客户端 Game.activateSkill 已通过 askRevealForSkill 处理亮将询问，
+                //   走到此处说明客户端未正确处理或绕过了暗将检查，作为防御性检查直接拒绝
+                // 单机模式下不会走到这里（客户端 activateSkill 已处理暗将询问）
+                this.log(`${this.getPlayerLogName(player)} 暗将技能未亮将，拒绝发动【${this._getSkillDisplayName(skillId)}】`, 'skill', {
+                    playerId, skillId, reason: 'skill_hidden'
+                });
+                return { success: false, error: 'skill_hidden' };
+            }
         }
 
         await this.triggerTiming('onActivateSkill', activateCtx, { skipPlayerDispatch: true });

@@ -2,8 +2,8 @@
 // 覆盖：
 // 1) 4 个动画方法（playPindianAnimation / showPindianResult / playChainBindAnimation / playChainUnbindAnimation）
 //    已在 SkillAnimationManager.js 中实现
-// 2) Game.js / Game_check.js 中 4 个方法均为 thin wrapper，调用 this.skillAnimationManager.xxx
-// 3) Game.js / Game_check.js 中 4 个方法已无原始实现（return new Promise + setTimeout + DOM 操作）
+// 2) Game.js 中 4 个方法均为 thin wrapper，调用 this.skillAnimationManager.xxx
+// 3) Game.js 中 4 个方法已无原始实现（return new Promise + setTimeout + DOM 操作）
 // 4) 4 个方法在文件中的位置在 class 内（紧邻 class 闭合前）
 
 import { describe, it, expect } from 'vitest';
@@ -84,22 +84,8 @@ describe('阶段 7 拼点/横置/重置动画统一到 SkillAnimationManager', (
     });
 
     // =====================================================================
-    // 3) Game_check.js 4 方法均为 thin wrapper（同步镜像）
+    // 3) Game.js 4 方法均为 thin wrapper（原 Game_check.js 镜像已删除）
     // =====================================================================
-    describe('Game_check.js thin wrapper', () => {
-        for (const method of METHODS) {
-            it(`Game_check.js ${method} 是 thin wrapper`, () => {
-                const code = read('js/core/Game_check.js');
-                const re = new RegExp(`async ${method}\\([\\s\\S]*?\\n    \\}`);
-                const m = code.match(re);
-                expect(m).toBeTruthy();
-                expect(m[0]).toContain('this.skillAnimationManager.' + method);
-                expect(m[0]).not.toContain('return new Promise');
-                expect(m[0]).not.toContain('createElement');
-                expect(m[0]).not.toContain('appendChild');
-            });
-        }
-    });
 
     // =====================================================================
     // 4) 4 方法在 class 内（紧邻 class 闭合前）
