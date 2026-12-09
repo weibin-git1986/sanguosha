@@ -169,6 +169,40 @@
     box-shadow: 0 5px 20px rgba(0,0,0,0.3);
 }
 
+/* 键盘快捷键提示：Enter 确定 / Esc 取消 */
+.response-keyboard-hint {
+    margin-top: 10px;
+    text-align: center;
+    font-size: 12px;
+    color: rgba(212, 175, 55, 0.65);
+    letter-spacing: 0.5px;
+    user-select: none;
+}
+
+.response-keyboard-hint kbd {
+    display: inline-block;
+    padding: 1px 6px;
+    margin: 0 2px;
+    font-family: inherit;
+    font-size: 11px;
+    color: #e8d9a0;
+    background: rgba(20, 12, 6, 0.7);
+    border: 1px solid rgba(212, 175, 55, 0.4);
+    border-radius: 4px;
+}
+
+.response-keyboard-hint .hint-sep {
+    margin: 0 8px;
+    opacity: 0.5;
+}
+
+/* 触屏设备不显示键盘提示（无物理键盘） */
+@media (hover: none) and (pointer: coarse) {
+    .response-keyboard-hint {
+        display: none;
+    }
+}
+
 .response-timer {
     font-size: 16px;
     color: #e74c3c;
@@ -671,4 +705,188 @@
     border-top: 1px solid rgba(139, 69, 19, 0.3);
     color: #888;
     font-size: 12px;
+}
+
+/* ==================== V12（2026-12-08）：选将卡牌仿真实三国杀卡牌 ====================
+   左侧头像大图（点击=武将详情弹窗）+ 左上角势力徽章（高对比色块金边），
+   右侧武将名 + 勾玉血量 + 技能名标签（PC 悬停 / 触屏按住 显示描述 tooltip）。
+   点卡片本体只选中，不再弹详情。 */
+.random-hero-card .rh-avatar-wrap,
+.dual-hero-card .rh-avatar-wrap {
+    position: relative;
+    width: 56px;
+    min-width: 56px;
+    height: 72px;
+    border-radius: 6px;
+    overflow: hidden;
+    border: 2px solid rgba(212, 175, 55, 0.55);
+    background: #1a1208;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+.random-hero-card .rh-avatar-wrap img,
+.dual-hero-card .rh-avatar-wrap img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+.random-hero-card .rh-avatar-fallback,
+.dual-hero-card .rh-avatar-fallback {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    font-size: 26px;
+    font-weight: bold;
+    color: #ffd700;
+}
+.random-hero-card .rh-avatar-wrap::after,
+.dual-hero-card .rh-avatar-wrap::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, transparent 55%, rgba(0, 0, 0, 0.55) 100%);
+    pointer-events: none;
+}
+.random-hero-card .rh-faction-badge,
+.dual-hero-card .rh-faction-badge {
+    /* V13：徽章从头像左上角（遮挡立绘）移到名字行内，改为行内小色块 */
+    position: static;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    padding: 1px 6px;
+    font-size: 12px;
+    font-weight: bold;
+    color: #fff;
+    border-radius: 4px;
+    border: 1px solid rgba(255, 215, 0, 0.8);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+    pointer-events: none;
+}
+.rh-faction-badge.fb-wei { background: linear-gradient(145deg, #2e5d8a, #1b3a5c); }
+.rh-faction-badge.fb-shu { background: linear-gradient(145deg, #c0392b, #7e251a); }
+.rh-faction-badge.fb-wu  { background: linear-gradient(145deg, #1e8449, #12562e); }
+.rh-faction-badge.fb-qun { background: linear-gradient(145deg, #6d7a84, #46525a); }
+
+/* V13：头像边框跟随势力色——势力感知双保险（徽章在名字行 + 边框色），
+   立绘完整不被遮挡 */
+.random-hero-card.faction-wei .rh-avatar-wrap,
+.dual-hero-card.faction-wei .rh-avatar-wrap { border-color: rgba(74, 127, 168, 0.85); }
+.random-hero-card.faction-shu .rh-avatar-wrap,
+.dual-hero-card.faction-shu .rh-avatar-wrap { border-color: rgba(192, 57, 43, 0.85); }
+.random-hero-card.faction-wu .rh-avatar-wrap,
+.dual-hero-card.faction-wu .rh-avatar-wrap { border-color: rgba(30, 132, 73, 0.85); }
+.random-hero-card.faction-qun .rh-avatar-wrap,
+.dual-hero-card.faction-qun .rh-avatar-wrap { border-color: rgba(125, 140, 148, 0.85); }
+
+.random-hero-card .rh-info,
+.dual-hero-card .rh-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 2px 2px 0 0;
+}
+.random-hero-card .rh-name-row,
+.dual-hero-card .rh-name-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+.random-hero-card .rh-name,
+.dual-hero-card .rh-name {
+    font-size: 16px;
+    font-weight: bold;
+    color: #ffd700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    letter-spacing: 1px;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+}
+.random-hero-card .rh-hp,
+.dual-hero-card .rh-hp {
+    flex-shrink: 0;
+    font-size: 10px;
+    color: #ff5b5b;
+    letter-spacing: 2px;
+    text-shadow: 0 0 4px rgba(255, 60, 60, 0.6);
+    display: flex;
+    align-items: center;
+    gap: 3px;
+}
+.random-hero-card .rh-hp-num,
+.dual-hero-card .rh-hp-num {
+    font-size: 11px;
+    color: #ffb3b3;
+    letter-spacing: 0;
+    font-weight: bold;
+}
+.random-hero-card .rh-skills,
+.dual-hero-card .rh-skills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+.hero-skill-chip {
+    font-size: 10px;
+    color: #f0d78c;
+    background: linear-gradient(145deg, rgba(212, 175, 55, 0.16), rgba(212, 175, 55, 0.08));
+    border: 1px solid rgba(212, 175, 55, 0.45);
+    border-radius: 8px;
+    padding: 1px 7px;
+    white-space: nowrap;
+    cursor: help;
+    transition: background 0.2s, border-color 0.2s;
+    -webkit-tap-highlight-color: transparent;
+}
+.hero-skill-chip:hover,
+.hero-skill-chip.tooltip-active {
+    background: rgba(212, 175, 55, 0.3);
+    border-color: #ffd700;
+    color: #ffe9a8;
+}
+.random-hero-card .rh-detail-hint,
+.dual-hero-card .rh-detail-hint {
+    font-size: 9px;
+    color: rgba(170, 150, 110, 0.75);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* 技能描述悬浮/长按提示（挂 FxLayer，视觉坐标系，覆盖弹窗层） */
+.hero-skill-tooltip {
+    position: fixed;
+    z-index: 12000;
+    max-width: 280px;
+    max-height: 220px;
+    overflow-y: auto;
+    background: linear-gradient(160deg, rgba(30, 22, 12, 0.97), rgba(16, 12, 7, 0.97));
+    border: 1px solid rgba(212, 175, 55, 0.7);
+    border-radius: 8px;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.65);
+    padding: 8px 10px;
+    pointer-events: none;
+    font-family: "Microsoft YaHei", sans-serif;
+}
+.hero-skill-tooltip .hst-name {
+    font-size: 13px;
+    font-weight: bold;
+    color: #ffd700;
+    margin-bottom: 4px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid rgba(212, 175, 55, 0.3);
+}
+.hero-skill-tooltip .hst-desc {
+    font-size: 11px;
+    line-height: 1.6;
+    color: #e8d5a3;
+    white-space: pre-line;
 }

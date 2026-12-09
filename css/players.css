@@ -185,7 +185,6 @@
     background: linear-gradient(145deg, #3a2216, #25150c);
     border-color: #a0522d;
     box-shadow: 0 6px 16px rgba(0,0,0,0.9), 0 0 10px rgba(160, 82, 45, 0.5);
-    transform: translateY(-2px);
 }
 
 /* 悬停时显示玩家详细信息 */
@@ -548,6 +547,11 @@
 .hp-point.lost {
     background: #34495e;
     border-color: #2c3e50;
+}
+
+/* 血量数字徽章：默认隐藏（桌面显示血点），强制横屏（手机端）下替代血点显示 */
+.hp-badge {
+    display: none;
 }
 
 .equip-area {
@@ -1242,12 +1246,23 @@
     .player-position.right {
         top: 50%;
     }
+}
 
 /* ==================== 武将图像背景模式 ==================== */
 
 /* 玩家面板 - 武将图像背景容器 */
 .player-panel.hero-image-mode {
     position: relative;
+    /* 允许浮层指示器（回合计时器/延时锦囊/横置/翻面）溢出到面板外；
+       原先 overflow:hidden 会裁切这些标签，导致其"变形、位置跑偏" */
+    overflow: visible;
+}
+
+/* 背景装饰层自行裁剪圆角，避免面板 overflow:visible 后图像溢出圆角 */
+.player-panel.hero-image-mode .hero-background-layer,
+.player-panel.hero-image-mode .faction-gradient-layer,
+.player-panel.hero-image-mode .hero-vignette-layer {
+    border-radius: inherit;
     overflow: hidden;
 }
 
@@ -1306,17 +1321,23 @@
     background: linear-gradient(135deg, rgba(127, 140, 141, 0.6) 0%, transparent 60%);
 }
 
-/* 面板内容层 - 确保内容在背景之上 */
+/* 面板内容层 - 流内内容仅提升层级，禁止改变定位方式 */
 .player-panel.hero-image-mode .player-header,
 .player-panel.hero-image-mode .equip-area,
 .player-panel.hero-image-mode .skill-area,
-.player-panel.hero-image-mode .hp-bar,
+.player-panel.hero-image-mode .hp-bar {
+    position: relative;
+    z-index: 2;
+}
+
+/* 浮层指示器 - 必须保持 absolute，避免进入文档流撑高面板、
+   并与基础规则的 top/left/transform 叠加导致标签跑偏变形 */
 .player-panel.hero-image-mode .chain-indicator,
 .player-panel.hero-image-mode .flip-indicator,
 .player-panel.hero-image-mode .turn-timer,
 .player-panel.hero-image-mode .judging-area {
-    position: relative;
-    z-index: 2;
+    position: absolute;
+    z-index: 3;
 }
 
 .player-panel.hero-image-mode .player-info,
@@ -1507,5 +1528,21 @@
     
     .hero-card-optimized.has-faction-border::before {
         width: 3px;
+    }
+}
+
+/* ==================== 移动端可点区域 ==================== */
+@media (max-width: 768px) {
+    /* 技能条原 padding 3px 6px 实际高度约 23px，触控命中区域过小，易点空或点到相邻技能 */
+    .skill-item {
+        min-height: 44px;
+        padding: 8px 8px;
+    }
+    .skill-item .skill-name {
+        font-size: 13px;
+    }
+    .skill-item .skill-action {
+        font-size: 12px;
+        padding: 6px 10px;
     }
 }

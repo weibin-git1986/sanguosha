@@ -1483,3 +1483,488 @@
         min-height: 36px !important;
     }
 }
+
+/* ==================== 强制横屏态紧凑布局 ====================
+   手机竖屏进游戏时 body 旋转 90deg（js/main.js 加 html.force-landscape），
+   等效视口约 844x390 的矮横屏。桌面档面板尺寸（含对手手牌牌面，面板高约
+   200px+）在此空间内上排与底部面板大面积重叠。本块整体紧凑化：隐藏对手
+   手牌牌面（只能看到牌背，信息由"手牌:N"文字承载）、紧凑化装备槽与技能
+   标签、收窄面板并重排槽位，保证 2~5 人局面板互不重叠。 */
+html.force-landscape {
+    --player-position-width: 116px;
+    --player-panel-min-width: 96px;
+    --player-panel-max-width: 118px;
+    --player-avatar-size: 26px;
+    --hero-avatar-size: 26px;
+}
+
+/* 对手手牌牌面：面板高度的主要占用者（牌高约 126px），隐藏 */
+html.force-landscape .player-position .opponent-hand { display: none !important; }
+
+/* 技能标签：紧凑换行并限高，防撑爆面板 */
+html.force-landscape .player-position .skill-area {
+    display: flex !important;
+    flex-wrap: wrap;
+    gap: 2px;
+    max-height: 30px;
+    overflow: hidden;
+}
+html.force-landscape .player-position .skill-item {
+    font-size: 9px !important;
+    padding: 1px 3px !important;
+    margin: 0 !important;
+}
+
+/* 装备槽紧凑化 */
+html.force-landscape .player-position .equip-area { gap: 3px !important; }
+html.force-landscape .player-position .equip-slot {
+    width: 18px !important;
+    height: 18px !important;
+    font-size: 9px !important;
+}
+
+/* 玩家头部区：窄面板（116px）内名字/势力徽章/血量点换行堆叠会把 header 撑到
+   129px（面板总高 231 的主因），统一禁换行 + 收字号 */
+html.force-landscape .player-position .player-header { align-items: center !important; }
+html.force-landscape .player-position .hero-name,
+html.force-landscape .player-position .player-name {
+    white-space: nowrap !important;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+    font-size: 10px !important;
+    line-height: 1.2 !important;
+}
+html.force-landscape .player-position .hero-name-row { flex-wrap: nowrap !important; overflow: hidden; }
+html.force-landscape .player-position .hp-bar { flex-wrap: nowrap !important; }
+html.force-landscape .player-position .faction-badge,
+html.force-landscape .player-position .role-badge { font-size: 8px !important; padding: 1px 2px !important; }
+
+/* 判定区：上移幅度收紧，配合槽位顶部留白避免被 main-area 裁剪 */
+html.force-landscape .player-position .judging-area { top: -24px !important; gap: 3px !important; }
+
+/* 槽位重排（V9）：强制横屏下布局坐标即用户视角坐标（body rotate90+translateY(-100%)
+   与用户逆时针持机两次旋转抵消）。座次必须与 PC 端（players.css）一致：
+   顺时针圈序 = self(左下) → 左列自下而上 → 顶排自左而右 → 右列自上而下 → 回到 self。
+   PC 端语义：身份局布局数组沿顺时针排（4/5 人局 p1=left 中位；6 人局 p1=left-bottom 上位、
+   p5=right-top 上位；7/8 人局 p1=left-top 下位、p2=left-bottom 上位、p6=right-top 上位、p7=right 下位）；
+   非身份局 simpleLayouts 沿逆时针排（3/4 人局 p1=right 中位、4 人局 p3=left 中位）。
+   注意 PC 端槽位命名与直觉相反：left-top 在左侧低位（bottom:350）、left-bottom 在左上高位（220,90），
+   手机端保持同一圈序而非按名字字面位置摆放 */
+html.force-landscape .player-position { transform: none !important; }
+/* 顶行三联簇（top-center-left / top / top-center-right）：以中心为锚的 calc 定位。
+   横屏 stage 宽度随机型在 620~844 间浮动，固定百分比边距会与中间槽位重叠
+   （6 人局 top 与 top-center-left/top-center-right 三槽同排） */
+html.force-landscape .player-position.top { left: calc(50% - 58px) !important; right: auto !important; top: 26px !important; bottom: auto !important; }
+html.force-landscape .player-position.top-center-left { left: calc(50% - 182px) !important; right: auto !important; top: 26px !important; bottom: auto !important; }
+html.force-landscape .player-position.top-center-right { left: calc(50% + 62px) !important; right: auto !important; top: 26px !important; bottom: auto !important; }
+/* 左列：上位（y26）=4/5 人局 p1（left）、6 人局 p1（left-bottom）、7/8 人局 p2（left-bottom）。
+   注意 PC 端槽位命名与直觉相反：left-top 在左侧低位（bottom:350）、left-bottom 在左上高位（220,90），
+   顺时针座次 self → 左列自下而上 → 顶排自左而右 → 右列自上而下，手机端按同一圈序布位 */
+html.force-landscape .player-position.left { left: 4px !important; right: auto !important; top: 26px !important; bottom: auto !important; }
+html.force-landscape .player-position.left-bottom { left: 4px !important; right: auto !important; top: 26px !important; bottom: auto !important; }
+/* 右列：上位（y26）=3/4 人局非身份 p1（right）、身份 4 人局 p3、6 人局 p5（right-top）、7/8 人局 p6（right-top）。
+   不下探到右列中部：真实设备（meta=844 桌面档）牌堆簇宽约 268px（user-x 414-682），右中位会压牌堆 */
+html.force-landscape .player-position.right { left: auto !important; right: 4px !important; top: 26px !important; bottom: auto !important; }
+html.force-landscape .player-position.right-top { left: auto !important; right: 4px !important; top: 26px !important; bottom: auto !important; }
+html.force-landscape .player-position.top-left { left: 4px !important; right: auto !important; top: 142px !important; bottom: auto !important; }
+html.force-landscape .player-position.top-right { left: auto !important; right: 4px !important; top: 142px !important; bottom: auto !important; }
+html.force-landscape .player-position.bottom,
+html.force-landscape .player-position.bottom-left { left: 12px !important; right: auto !important; top: auto !important; bottom: 8px !important; }
+html.force-landscape .player-position.bottom-right { left: auto !important; right: 12px !important; top: auto !important; bottom: 8px !important; }
+/* 7/8 人局（data-slot-count 由 Game.setupPlayerPositions 写入 #main-area）：
+   左列 p1=left-top 下位(y138) → p2=left-bottom 上位(y20)；右列 p6=right-top 上位(y20) → p7=right 下位(y138)，
+   顺时针与 PC 一致。横屏 390px 高度塞不下三行全尺寸面板，双列面板缩放 0.7（transform 覆盖上方的 none），
+   self 仍在左下不受影响。不用 :has 判定——隐藏槽位的初始 class 会造成误判 */
+html.force-landscape #main-area[data-slot-count="7"] .player-position.left-top,
+html.force-landscape #main-area[data-slot-count="8"] .player-position.left-top { left: 4px !important; right: auto !important; top: 138px !important; bottom: auto !important; transform: scale(0.7) !important; transform-origin: top left !important; }
+html.force-landscape #main-area[data-slot-count="7"] .player-position.left-bottom,
+html.force-landscape #main-area[data-slot-count="8"] .player-position.left-bottom { left: 4px !important; right: auto !important; top: 20px !important; bottom: auto !important; transform: scale(0.7) !important; transform-origin: top left !important; }
+html.force-landscape #main-area[data-slot-count="7"] .player-position.right-top,
+html.force-landscape #main-area[data-slot-count="8"] .player-position.right-top { left: auto !important; right: 4px !important; top: 20px !important; bottom: auto !important; transform: scale(0.7) !important; transform-origin: top right !important; }
+html.force-landscape #main-area[data-slot-count="7"] .player-position.right,
+html.force-landscape #main-area[data-slot-count="8"] .player-position.right { left: auto !important; right: 4px !important; top: 138px !important; bottom: auto !important; transform: scale(0.7) !important; transform-origin: top right !important; }
+/* 手牌区/操作提示条：桌面布局左右 300~350px 边距在 620~844 stage
+   下会把手牌区压成几十像素宽，改用面板宽度基准的边距（面板 116 + 余量）。
+   #action-buttons 用 left:50% + translateX(-50%) 自居中，不参与左右边距覆盖 */
+html.force-landscape .hand-area,
+html.force-landscape #operation-context-bar { left: 140px !important; right: 140px !important; }
+
+/* 牌堆区：矮横屏下内移居中，避免贴边出屏 */
+/* V7 实测修正：强制横屏下布局坐标即用户视角坐标。
+   顶部对手面板带 y≈26-142，操作按钮带 y≈181-253（x 236-408），手牌带 y≥267。
+   原 top:40% 使牌堆/弃牌堆落在 y≈118-193，压住顶部面板带；
+   V9 实测（meta=844 桌面档、stage 644）：牌堆簇布局宽约 268px，+226px 会把右缘推到
+   x≈682 越过屏幕（644）且压 7/8 人局右列下位面板。改为 +164px（簇心 x≈486）并压缩
+   簇内容（padding/min-width/字号）：簇宽 ≈120px、x≈426-546，避开按钮带（x≤408）与
+   右列面板（x≥555）；标签 11px、计数 20px 保持可读（不用整体 scale——文字会缩到不可辨）。 */
+html.force-landscape #center-area { top: 52% !important; left: calc(50% + 164px) !important; }
+/* 关键：清掉桌面档 .center-piles 的 padding-right:150px（原本给右侧日志留空），
+   否则簇盒被撑到 268px 且内容偏在盒左侧，实际牌堆位置不可控 */
+html.force-landscape #center-area .center-piles { gap: 8px !important; padding: 0 !important; }
+html.force-landscape #center-area .pile-area { padding: 4px !important; min-width: 0 !important; border-radius: 8px !important; }
+html.force-landscape #center-area .pile-label { font-size: 11px !important; margin-bottom: 2px !important; }
+html.force-landscape #center-area .pile-count { font-size: 20px !important; }
+html.force-landscape #center-area .discard-pile { min-width: 0 !important; }
+html.force-landscape #center-area .discard-display { min-height: 40px !important; margin-bottom: 2px !important; padding: 4px !important; }
+html.force-landscape #center-area .discard-placeholder { font-size: 10px !important; }
+/* 弃牌堆展示区限尺寸，防止牌堆积压后撑大、侵入右列面板 */
+html.force-landscape .discard-display { max-height: 48px !important; max-width: 52px !important; overflow: hidden !important; }
+
+/* V7：历史记录入口收成圆形悬浮钮，固定在右下角空区
+   （右列面板 y≤223 下方、手牌带 x≤504 右侧，不与任何面板重叠） */
+html.force-landscape #game-log {
+    top: auto !important;
+    bottom: 4px !important;
+    right: 8px !important;
+    left: auto !important;
+    width: 44px !important;
+    height: 44px !important;
+    max-height: 44px !important;
+    min-height: 44px !important;
+    padding: 0 !important;
+    transform: none !important;
+    border-radius: 50% !important;
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden !important;
+    z-index: 140 !important;
+    background: rgba(12, 16, 24, 0.82) !important;
+    border: 1px solid rgba(212, 175, 55, 0.5) !important;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4) !important;
+}
+html.force-landscape #game-log .log-header {
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    margin: 0 !important;
+    padding: 0 !important;
+    gap: 0 !important;
+    width: 100%;
+    height: 100%;
+    font-size: 0 !important;
+}
+html.force-landscape #game-log .log-header > span:first-child { font-size: 18px !important; line-height: 1 !important; }
+html.force-landscape #game-log .log-header > span:last-child { display: none !important; }
+html.force-landscape #game-log .log-preview { display: none !important; }
+
+/* V7：游戏信息面板（模式/轮次/阶段/身份统计）紧凑化，放右下角日志钮上方
+   （right:8 保证 x≥528，避开手牌带 x≤504；bottom:72 保证在日志钮上方不重叠） */
+html.force-landscape #game-info-panel {
+    bottom: 59px !important;
+    right: 8px !important;
+    padding: 3px 6px !important;
+    font-size: 10px !important;
+    min-width: 0 !important;
+    max-width: 116px !important;
+    line-height: 1.25 !important;
+}
+/* V9：6 人局 left-bottom 槽已从右下角移回左列（座次与 PC 一致），右下角只剩
+   信息面板与日志钮，无需再为 6 人局做专属隐藏/上移 */
+
+/* V7：日志弹窗限高改用 --fl-h 基准（旋转态 vh 基于竖屏 ICB 远大于实际内容高，
+   80vh/60vh 会把弹窗与底部"关闭"按钮推出可视区，表现为无法关闭） */
+html.force-landscape .log-modal-content { max-height: calc(var(--fl-h) - 20px) !important; }
+html.force-landscape .log-modal-body { max-height: calc(var(--fl-h) - 150px) !important; }
+
+/* V7：血量数字徽章——手机端面板小、8px 血点难以辨识，用 "❤ 当前/上限" 徽章替代 */
+/* V14（2026-12-08）：徽章改为绝对定位，悬挂在面板底缘外侧（横屏视角），即真实武将牌
+   血量勾玉的挂边位置。此前徽章占面板流内空间，V12 名字行加势力徽章后面板 header 增高，
+   紧凑档下徽章被面板边界/相邻元素裁切遮挡（用户报"右边的血量显示不全"）。
+   改挂边后彻底脱离面板流布局：
+   - 不受名字行/装备区/技能区高度变化影响，面板内容同步更宽松（hp-bar 不再占位）
+   - z-index 独立抬升 + 强阴影，不被相邻面板/浮层覆盖
+   - 字号加大（11→13px），旋转缩放后仍清晰可读 */
+html.force-landscape .player-position .hp-bar .hp-point { display: none !important; }
+/* V14：触屏 tap 会粘滞 :hover 使 .player-info 变为定位上下文导致徽章锚点漂移，横屏档禁用。
+   注：hero-image-mode 的 .player-header / .hp-bar 保持 relative（z-index 内容层级用途，
+   players.css L1324-1331），徽章包含块 = .player-header，因此锚点用 top:100%（header 底缘）
+   而非相对面板定位 */
+html.force-landscape .player-panel:hover .player-info { position: static; }
+html.force-landscape .player-position .hp-bar .hp-badge {
+    display: inline-flex !important;
+    align-items: center;
+    gap: 3px;
+    position: absolute !important;
+    top: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    margin-top: 2px;
+    font-size: 13px !important;
+    font-weight: bold;
+    line-height: 1;
+    color: #fff;
+    background: rgba(10, 12, 16, 0.92);
+    border: 1.5px solid rgba(212, 175, 55, 0.85);
+    border-radius: 10px;
+    padding: 3px 8px;
+    white-space: nowrap;
+    z-index: 30;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+}
+html.force-landscape .player-position .hp-bar .hp-badge::before {
+    content: '❤';
+    font-size: 11px;
+}
+/* 濒危（血量≤1）：徽章转红提醒 */
+html.force-landscape .player-position .hp-bar .hp-badge[data-low="1"] {
+    color: #ff6b6b;
+    border-color: rgba(255, 107, 107, 0.85);
+    background: rgba(60, 10, 10, 0.6);
+}
+
+/* ==================== 强制横屏态：全屏界面 vh 修正 ====================
+   旋转态下 vh 基于竖屏 ICB 高（844+），远大于实际内容高 var(--fl-h)（约 390），
+   各全屏界面内 max-height:*vh 的滚动区会被推出可视区导致内容不可见/无法操作，
+   统一改用 --fl-h 基准（main.js 旋转激活时设置）。 */
+/* 随机选将/自由选将网格：全屏界面为 flex column 且内容总高超过横屏视口时，
+   grid 会被 flex-shrink 压扁（卡片 overflow:hidden 裁剪成空白不可见），
+   必须禁止收缩，改由容器 overflow-y:auto 滚动；max-height 改用 --fl-h 基准 */
+html.force-landscape #random-hero-grid {
+    /* 头部（标题/身份框/提示）与底部按钮条之外的剩余高度给网格；
+       上限随 --fl-h 自适应，卡片区自身 overflow-y 滚动 */
+    max-height: max(150px, calc(var(--fl-h) - 190px)) !important;
+    flex-shrink: 0 !important;
+    /* 行高以内容为准，防止容器限高时行被均分压扁（卡片 overflow:hidden 裁剪成空白） */
+    grid-auto-rows: min-content !important;
+    align-content: start !important;
+    align-items: stretch !important;
+}
+html.force-landscape #hero-grid-optimized {
+    max-height: calc(var(--fl-h) * 0.4) !important;
+    flex-shrink: 0 !important;
+}
+/* 操作按钮条：粘底固定（相对 body，旋转后即为屏幕底部），不随内容流滚动 */
+html.force-landscape #random-hero-buttons {
+    position: fixed !important;
+    bottom: 8px !important;
+    left: 0 !important;
+    right: 0 !important;
+    justify-content: center !important;
+    padding: 8px 0 !important;
+    background: rgba(0, 0, 0, 0.78);
+    z-index: 10005;
+}
+/* 身份展示框：横屏视口空间有限，改横排一行并收紧 */
+html.force-landscape #random-identity-reveal {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: center !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+    padding: 4px 12px !important;
+    margin-bottom: 4px !important;
+    font-size: 13px !important;
+}
+html.force-landscape #random-select-title { font-size: 16px !important; margin-bottom: 2px !important; }
+html.force-landscape #random-select-hint { font-size: 12px !important; margin-bottom: 2px !important; }
+/* 选将界面容器：横屏高度有限，顶部内边距收紧（底部内边距给粘底按钮条留空间） */
+html.force-landscape #random-hero-select-screen { padding: 8px 12px 62px 12px !important; gap: 6px !important; }
+/* 已选武将信息条：单行紧凑，避免挤压网格 */
+html.force-landscape #random-selected-hero-info { padding: 3px 10px !important; }
+html.force-landscape #random-selected-hero-info #random-selected-label { font-size: 11px !important; }
+html.force-landscape #random-selected-hero-info #random-selected-hero-name { font-size: 14px !important; }
+html.force-landscape #custom-config-screen { max-height: calc(var(--fl-h) - 30px) !important; }
+html.force-landscape #custom-player-configs { max-height: calc(var(--fl-h) * 0.42) !important; }
+html.force-landscape #hero-modal-grid { max-height: calc(var(--fl-h) * 0.48) !important; }
+html.force-landscape .hero-select-container { height: calc(var(--fl-h) - 16px) !important; max-height: none !important; }
+html.force-landscape .hero-modal-content { max-height: calc(var(--fl-h) - 40px) !important; }
+html.force-landscape .dialog-content,
+html.force-landscape .skill-dialog,
+html.force-landscape .game-dialog,
+html.force-landscape .response-dialog { max-height: calc(var(--fl-h) - 50px) !important; }
+html.force-landscape .response-cards { max-height: calc(var(--fl-h) * 0.32) !important; }
+
+/* ==================== V11（2026-12-08）：武将详情弹窗手机适配 ====================
+   #hero-info-modal（点击武将/选将卡片弹出）桌面尺寸为 max-width:500px +
+   头像 120px + 大间距，在强制横屏视口（高仅 ~390px）下竖向溢出、头像占比过大、
+   技能区被推出可视区（表现为"竖长空旷、比例别扭"）。整体紧凑化：
+   弹窗贴近视口高、头像缩到 56px、间距/字号全面收紧，内容一屏可见（超出滚动） */
+html.force-landscape #hero-info-modal { padding: 6px !important; }
+html.force-landscape .hero-info-content {
+    width: 94% !important;
+    max-width: none !important;
+    max-height: calc(var(--fl-h) - 14px) !important;
+    padding: 10px 14px !important;
+    border-radius: 12px !important;
+    border-width: 2px !important;
+    overflow-y: auto !important;
+}
+html.force-landscape .hero-info-header { margin-bottom: 8px !important; padding-bottom: 6px !important; }
+html.force-landscape .hero-info-header h2 { font-size: 18px !important; }
+html.force-landscape .hero-info-header .close-btn { width: 30px !important; height: 30px !important; font-size: 16px !important; }
+html.force-landscape .hero-info-avatar {
+    width: 56px !important;
+    height: 56px !important;
+    border-width: 2px !important;
+    margin: 0 0 8px 0 !important;
+    font-size: 22px !important;
+}
+html.force-landscape .hero-info-avatar img { width: 100%; height: 100%; object-fit: cover; }
+html.force-landscape #hero-info-body { font-size: 12px !important; line-height: 1.5 !important; }
+html.force-landscape .hero-info-section { margin-bottom: 8px !important; padding: 6px 8px !important; border-radius: 6px !important; }
+html.force-landscape .hero-info-section-title { font-size: 13px !important; margin-bottom: 5px !important; }
+html.force-landscape .hero-info-badge { padding: 2px 8px !important; font-size: 11px !important; margin-right: 6px !important; margin-bottom: 3px !important; }
+html.force-landscape .hero-info-skill { margin-bottom: 6px !important; padding: 6px 8px !important; border-left-width: 3px !important; }
+html.force-landscape .hero-info-skill-name { font-size: 13px !important; margin-bottom: 3px !important; }
+html.force-landscape .hero-info-skill-desc { font-size: 11px !important; line-height: 1.5 !important; }
+html.force-landscape .hero-info-footer { padding-top: 6px !important; font-size: 11px !important; }
+
+/* ==================== V11（2026-12-08）：8 人场面板尺寸统一 ====================
+   V9 只给左右双列（left-top/left-bottom/right-top/right）加了 scale(0.7)，
+   顶排三联簇（top/top-center-left/top-center-right，7 人局占 2 槽、8 人局占 3 槽）
+   仍是全尺寸，面板大小明显不一。顶排三槽同样缩放 0.7 与双列一致；
+   transform-origin: top center —— 三槽以 calc(50%±) 中心锚定，缩放后中心不变，
+   槽间距 122px > 缩放后宽 83px，互不重叠 */
+html.force-landscape #main-area[data-slot-count="7"] .player-position.top,
+html.force-landscape #main-area[data-slot-count="8"] .player-position.top,
+html.force-landscape #main-area[data-slot-count="7"] .player-position.top-center-left,
+html.force-landscape #main-area[data-slot-count="8"] .player-position.top-center-left,
+html.force-landscape #main-area[data-slot-count="7"] .player-position.top-center-right,
+html.force-landscape #main-area[data-slot-count="8"] .player-position.top-center-right {
+    transform: scale(0.7) !important;
+    transform-origin: top center !important;
+}
+
+/* ==================== V11（2026-12-08）：游戏信息面板收成小按钮 ====================
+   模式/轮次/阶段/身份统计面板（#game-info-panel）平时占右下角空间，
+   收成 40px 圆形 ⓘ 按钮（与 #game-log 日志钮同风格、上下相邻），
+   点击展开面板，再点收起。桌面端不受影响（按钮默认 display:none） */
+#game-info-toggle { display: none; }
+html.force-landscape #game-info-panel { display: none !important; }
+html.force-landscape #game-info-panel.info-expanded {
+    display: block !important;
+    bottom: 104px !important;
+    right: 8px !important;
+    z-index: 141 !important;
+}
+html.force-landscape #game-info-toggle {
+    display: flex !important;
+    position: fixed !important;
+    bottom: 56px !important;
+    right: 8px !important;
+    width: 40px !important;
+    height: 40px !important;
+    border-radius: 50% !important;
+    align-items: center !important;
+    justify-content: center !important;
+    font-size: 18px !important;
+    color: #ffd700 !important;
+    background: rgba(12, 16, 24, 0.82) !important;
+    border: 1px solid rgba(212, 175, 55, 0.5) !important;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4) !important;
+    z-index: 140 !important;
+    cursor: pointer;
+    user-select: none;
+}
+
+/* ==================== V12（2026-12-08）：暗将亮将动画横屏适配 ====================
+   桌面尺寸：立绘 280x380 + 标题 24px + 名字 52px + 间距 30px，总高 ~520px，
+   在强制横屏视口（高 ~390px）下大幅溢出屏幕。全部改用 --fl-h 基准缩放，
+   总高压到 ~310px 完整可见 */
+html.force-landscape .reveal-hero-container {
+    overflow: hidden;
+}
+html.force-landscape .reveal-hero-content {
+    gap: 8px !important;
+}
+html.force-landscape .reveal-hero-image-wrapper {
+    width: calc(var(--fl-h) * 0.42) !important;
+    height: calc(var(--fl-h) * 0.56) !important;
+    border-width: 3px !important;
+    border-radius: 10px !important;
+}
+html.force-landscape .reveal-hero-title {
+    font-size: 14px !important;
+    padding: 6px 18px !important;
+    border-radius: 14px !important;
+}
+html.force-landscape .reveal-hero-name {
+    font-size: 26px !important;
+    letter-spacing: 4px !important;
+    margin-top: 4px !important;
+}
+html.force-landscape .reveal-hero-faction {
+    font-size: 12px !important;
+    margin-top: -4px !important;
+}
+
+/* ==================== V12：选将卡牌横屏紧凑化 ====================
+   横屏网格限高 ~150px 内，头像 72px 高 + 双行信息可完整展示；字号微调 */
+html.force-landscape .random-hero-card .rh-avatar-wrap,
+html.force-landscape .dual-hero-card .rh-avatar-wrap {
+    width: 48px;
+    min-width: 48px;
+    height: 62px;
+}
+html.force-landscape .random-hero-card .rh-name,
+html.force-landscape .dual-hero-card .rh-name {
+    font-size: 14px;
+    letter-spacing: 0.5px;
+}
+html.force-landscape .random-hero-card .rh-detail-hint,
+html.force-landscape .dual-hero-card .rh-detail-hint {
+    display: none;
+}
+html.force-landscape .hero-skill-tooltip {
+    font-size: 12px;
+}
+
+/* V15（2026-12-09）：双武将头像横屏档紧凑层叠——
+   双将身份场"看不到身份徽章/无法标记"的布局根因：
+   ① .dual-hero-avatar 40px×2 + gap 固定占宽 ~85px（无响应式覆盖），把 .player-info
+     （flex:1 + min-width:0）压缩到极限；
+   ② .hero-name-row 为 flex-wrap:wrap，空间不足时 faction-badge / role-badge 被换行
+     挤出 header 可视区——表现为"右侧区域被挤压，身份标志完全看不到"。
+   修复：副头像缩至 26px 与主头像（34px）层叠（总宽 85→50px，省出 ~35px）；
+   hero-name-row 改 nowrap + 武将名 ellipsis 收缩，徽章（flex-shrink:0，V14 已加）
+   永远保持第一行完整可见。单武将模式的长名挤压问题一并解决 */
+html.force-landscape .player-position .dual-hero-avatar {
+    width: 34px !important;
+    height: 34px !important;
+    font-size: 13px;
+}
+html.force-landscape .player-position .dual-hero-avatar.secondary {
+    width: 26px !important;
+    height: 26px !important;
+    margin-left: -10px !important;
+}
+html.force-landscape .player-position .dual-hero-avatar.hidden-hero::after {
+    font-size: 12px;
+}
+html.force-landscape .player-position .hero-name-row {
+    flex-wrap: nowrap !important;
+}
+html.force-landscape .player-position .hero-name-row .hero-name {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* V12：横屏下身份徽章可见性增强——此前 font-size 8px + padding 1px 2px，
+   手机上几乎不可读（用户反馈"双将身份场看不到玩家身份信息"的实际体感） */
+/* V14（2026-12-08）：补充 flex-shrink:0——hero-name-row 为 flex 布局，空间紧张时
+   徽章（flex item）会被压缩到 0 尺寸（实测出现过"？"徽章 w:0 h:0 不可见不可点，
+   直接导致"无法标记身份"）；同时字号再增强一档 */
+html.force-landscape .player-position .role-badge,
+html.force-landscape .player-position .role-badge-unknown,
+html.force-landscape .player-position .role-badge-team {
+    font-size: 12px !important;
+    padding: 3px 7px !important;
+    border-radius: 8px !important;
+    border-width: 1px !important;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65) !important;
+    letter-spacing: 1px;
+    flex-shrink: 0 !important;
+    min-width: 16px;
+    text-align: center;
+}
+html.force-landscape .player-position .role-badge-unknown {
+    background: rgba(20, 24, 32, 0.85) !important;
+    color: #9fb4cc !important;
+    border-color: rgba(159, 180, 204, 0.5) !important;
+}

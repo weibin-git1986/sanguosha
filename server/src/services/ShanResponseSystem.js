@@ -215,6 +215,17 @@ export class ShanResponseSystem {
         }
 
         // 人类玩家：emit + waitForResponse
+        // 防御（与 GameEngine.askSkillUse 同款）：清理同玩家同类型的残留 pendingResponses。
+        // 上一轮询问超时/被取消后，客户端兜底清理发出的 auto-pass 会在服务端无活跃回调时
+        // 入队 pendingResponses；不清理的话本轮 waitForResponse 会立即用陈旧 'pass' 结算，
+        // 表现为"不弹响应询问直接受伤"。
+        const staleShanCount = e.pendingResponses.length;
+        e.pendingResponses = e.pendingResponses.filter(
+            r => !(r.playerId === player.id && r.responseType === 'shan')
+        );
+        if (e.pendingResponses.length < staleShanCount) {
+            console.warn(`[ShanResponseSystem] 清理 ${staleShanCount - e.pendingResponses.length} 条残留 pendingResponse (playerId=${player.id}, responseType=shan)`);
+        }
         e.emit('response_required', {
             playerId: player.id,
             responseType: 'shan',

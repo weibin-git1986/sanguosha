@@ -63,13 +63,33 @@ const HAND_AREA_MODE_CONFIG = {
 };
 
 /**
+ * 解析卡牌的稳定选牌键
+ * 根因修复（选牌无效果）：原选中态直接以 card.id 为唯一键，而联机同步会整表重建手牌
+ *   数组、并对字符串形态的手牌生成随机 id（见 GameNetworkAdapter.syncPlayersFromState），
+ *   同步后旧 id 失效 → 选中态丢失、getSelectedItems 匹配不到牌。
+ * 处理：id 缺失时回退到 key|suit|rank 的稳定组合，渲染与取牌使用同一函数。
+ * @param {Object} card
+ * @returns {string|null}
+ */
+function resolveCardKey(card) {
+    if (!card) return null;
+    if (card.id !== undefined && card.id !== null && card.id !== '') return String(card.id);
+    let suit = card.suit || '';
+    if (typeof suit === 'object') {
+        suit = suit.name || suit.symbol || '';
+    }
+    const rank = card.rank !== undefined && card.rank !== null ? card.rank : '';
+    return `${card.key || card.name || ''}|${suit}|${rank}`;
+}
+
+/**
  * 生成装备卡的虚拟 key（用于 _selectedCardIds 存储，避免与手牌 id 冲突）
  * @param {string} slot - 装备槽位（weapon/armor/horseMinus/horsePlus）
- * @param {string|number} cardId - 装备卡 id
+ * @param {string|number} cardKey - 装备卡稳定键（resolveCardKey 的结果）
  * @returns {string} 复合 key
  */
-function makeEquipKey(slot, cardId) {
-    return `__equip__${slot}__${cardId}`;
+function makeEquipKey(slot, cardKey) {
+    return `__equip__${slot}__${cardKey}`;
 }
 
 /**
@@ -95,11 +115,16 @@ class HandAreaModeManager {
         this.game = game;
         this._mode = HAND_AREA_MODES.NORMAL;
         // 模式内已选牌的 key 集合
-        // 手牌: 直接用 card.id
-        // 装备: 用 makeEquipKey(slot, cardId) 生成的复合 key
+        // 手牌: resolveCardKey(card)（card.id 优先，缺失时回退 key|suit|rank）
+        // 装备: 用 makeEquipKey(slot, resolveCardKey(card)) 生成的复合 key
         this._selectedCardIds = new Set();
         // 模式参数
         this._params = {};
+        // 模式生命周期归属：'response' | 'discard' | 'card_select' | null
+        // 用于让响应/弃牌等清理逻辑只清理自己拥有的模式，避免误杀其它进行中的选牌
+        this._owner = null;
+        // 关联的联机交互 ID（协议层一次交互对应一次选牌）
+        this._interactionId = null;
         // 模式完成后的回调
         this._onComplete = null;
         this._onCancel = null;
@@ -130,18 +155,34 @@ class HandAreaModeManager {
      * @param {Function} [params.selectableFilter] - 卡牌可选性判断 (card, player, game) => boolean（custom 模式必填）
      * @param {boolean} [params.includeEquips] - 是否包含装备区卡牌（默认 false）
      * @param {Function} [params.equipFilter] - 装备卡可选性判断 (equipCard, slot, player, game) => boolean
+     * @param {string} [params.owner] - 模式归属（response/discard/card_select）
+     * @param {string} [params.interactionId] - 关联的联机交互 ID
+     * @returns {boolean} 是否成功进入模式
      */
     enterMode(mode, params = {}) {
         if (!HAND_AREA_MODE_CONFIG[mode]) {
-            console.warn(`[HandAreaModeManager] 未知模式: ${mode}`);
-            return;
+            // 根因修复：原实现对未知模式仅 warn 后返回，调用方的 Promise 会永久悬挂，
+            //   表现为"提示条已显示但点击手牌完全无效果，只能等超时"。
+            //   这里立即回调 onCancel，让上层流程正常结束。
+            console.error(`[HandAreaModeManager] 未知模式: ${mode}`);
+            if (typeof params.onCancel === 'function') {
+                try {
+                    params.onCancel();
+                } catch (error) {
+                    console.error('[HandAreaModeManager] onCancel 执行失败:', error);
+                }
+            }
+            return false;
         }
         this._mode = mode;
         this._selectedCardIds.clear();
         this._params = params;
+        this._owner = params.owner || null;
+        this._interactionId = params.interactionId || null;
         this._onComplete = params.onComplete || null;
         this._onCancel = params.onCancel || null;
         this._updateContainerClass();
+        return true;
     }
 
     /**
@@ -152,10 +193,36 @@ class HandAreaModeManager {
         this._mode = HAND_AREA_MODES.NORMAL;
         this._selectedCardIds.clear();
         this._params = {};
+        this._owner = null;
+        this._interactionId = null;
         this._onComplete = null;
         this._onCancel = null;
         this._updateContainerClass();
         return previousMode;
+    }
+
+    /**
+     * 当前模式的归属方（非选牌模式返回 null）
+     */
+    getOwner() {
+        return this.isSelectMode() ? this._owner : null;
+    }
+
+    /**
+     * 当前模式是否由指定归属方发起
+     */
+    isOwnedBy(owner) {
+        return this.isSelectMode() && !!owner && this._owner === owner;
+    }
+
+    /**
+     * 仅当模式归属匹配时才退出（不触发回调，供兜底清理使用）
+     * @returns {boolean} 是否执行了退出
+     */
+    exitModeIfOwnedBy(owner) {
+        if (!this.isOwnedBy(owner)) return false;
+        this.exitMode();
+        return true;
     }
 
     /**
@@ -230,11 +297,21 @@ class HandAreaModeManager {
     }
 
     /**
+     * 卡牌稳定键（供外部 filter 与选中态使用同一套键，避免同步重建手牌后失配）
+     * @param {Object} card
+     * @returns {string|null}
+     */
+    getCardKey(card) {
+        return resolveCardKey(card);
+    }
+
+    /**
      * 判断某张手牌在当前模式下是否已选
      * @param {Object} card
      */
     isCardSelected(card) {
-        return this._selectedCardIds.has(card.id);
+        const key = resolveCardKey(card);
+        return key !== null && this._selectedCardIds.has(key);
     }
 
     /**
@@ -243,7 +320,7 @@ class HandAreaModeManager {
      * @param {string} slot
      */
     isEquipSelected(equipCard, slot) {
-        const key = makeEquipKey(slot, equipCard.id);
+        const key = makeEquipKey(slot, resolveCardKey(equipCard));
         return this._selectedCardIds.has(key);
     }
 
@@ -264,7 +341,9 @@ class HandAreaModeManager {
         if (player && this.isCardSelectable(card, player) === false) {
             return null;
         }
-        return this._toggleKey(card.id);
+        const key = resolveCardKey(card);
+        if (key === null) return null;
+        return this._toggleKey(key);
     }
 
     /**
@@ -279,7 +358,7 @@ class HandAreaModeManager {
         if (!this.isEquipSelectable(equipCard, slot)) {
             return null;
         }
-        const key = makeEquipKey(slot, equipCard.id);
+        const key = makeEquipKey(slot, resolveCardKey(equipCard));
         return this._toggleKey(key);
     }
 
@@ -324,7 +403,7 @@ class HandAreaModeManager {
                     items.push({ card: player.equips[parsed.slot], zone: 'equip', slot: parsed.slot });
                 }
             } else {
-                const card = (player.hand || []).find(c => c && c.id === key);
+                const card = (player.hand || []).find(c => c && resolveCardKey(c) === key);
                 if (card) {
                     items.push({ card, zone: 'hand' });
                 }
@@ -418,6 +497,39 @@ class HandAreaModeManager {
      */
     clearSelection() {
         this._selectedCardIds.clear();
+    }
+
+    /**
+     * 清理已失效的选中项（手牌被同步重建后旧键不再存在）
+     * 调用时机：手牌区渲染前（GameUI.renderHandCards），保证选中态与当前手牌一致。
+     * @returns {boolean} 是否有选中项被清理
+     */
+    pruneStaleSelections() {
+        if (!this.isSelectMode()) return false;
+        const player = this.game.humanPlayer;
+        if (!player) return false;
+
+        const validKeys = new Set();
+        const hand = player.hand || player.handCards || [];
+        for (const card of hand) {
+            const key = resolveCardKey(card);
+            if (key !== null) validKeys.add(key);
+        }
+        if (this.shouldIncludeEquips() && player.equips) {
+            for (const slot of Object.keys(player.equips)) {
+                const equipCard = player.equips[slot];
+                if (equipCard) validKeys.add(makeEquipKey(slot, resolveCardKey(equipCard)));
+            }
+        }
+
+        let changed = false;
+        for (const key of [...this._selectedCardIds]) {
+            if (!validKeys.has(key)) {
+                this._selectedCardIds.delete(key);
+                changed = true;
+            }
+        }
+        return changed;
     }
 
     /**

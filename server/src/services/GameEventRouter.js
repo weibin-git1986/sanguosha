@@ -66,6 +66,8 @@ export class GameEventRouter {
             'game_log': this.onGameLog,
             'game_end': this.onGameEnd,
             'player_disconnected': this.onPlayerDisconnected,
+            'player_saved': this.onPlayerSaved,
+            'player_reconnected': this.onPlayerReconnected,
             'judge_start': this.onJudgeStart,
             'judge_result': this.onJudgeResult,
             'player_dying': this.onPlayerDying,
@@ -155,14 +157,22 @@ export class GameEventRouter {
                 });
             }
         } else {
-            this.ctx.io.to(this.ctx.roomId).emit('hero_select_complete', data);
+            // 多玩家信息隐藏：逐玩家下发各自的 gameState（手牌只给自己看）
+            // broadcastToRoom 会用 getGameState(player.id) 覆盖 data.gameState
+            this.ctx.broadcastToRoom('hero_select_complete', data);
         }
         console.log(`[GameEngine] Hero select completed in room ${this.ctx.roomId}`);
     }
 
     onRevealHeroPrompt(data) {
         const targetSocket = data.playerId;
-        this.ctx.io.to(targetSocket).emit('reveal_hero_prompt', data);
+        const interaction = this.ctx.engine.registerInteraction?.({
+            playerId: data.playerId,
+            kind: 'reveal_hero',
+            responseType: 'reveal_hero'
+        });
+        const payload = interaction ? { ...data, ...interaction, responseType: 'reveal_hero' } : data;
+        this.ctx.io.to(targetSocket).emit('reveal_hero_prompt', payload);
         console.log(`[GameEngine] Reveal hero prompt sent to player ${data.playerId}`);
     }
 
@@ -233,7 +243,14 @@ export class GameEventRouter {
 
     onCardDraw(data) {
         console.log(`[GameEngine] card_draw: player=${data.playerId}, count=${data.cardCount}`);
-        this.ctx.broadcastToRoom('card_draw', data);
+        // 多玩家信息隐藏：摸到的具体牌只发给摸牌者本人，其他玩家仅收到数量
+        if (!data || !data.playerId || !Array.isArray(data.cards) || data.cards.length === 0) {
+            this.ctx.broadcastToRoom('card_draw', data);
+            return;
+        }
+        const { cards, ...publicData } = data;
+        this.ctx.broadcastToRoom('card_draw', publicData, null, data.playerId);
+        this.ctx.broadcastToRoom('card_draw', data, data.playerId);
     }
 
     onCardUse(data) {
@@ -248,7 +265,19 @@ export class GameEventRouter {
 
     onResponseRequired(data) {
         console.log(`[GameEngine] response_required: type=${data.responseType || data.requestType}, player=${data.playerId}`);
-        this.ctx.broadcastToRoom('response_required', data, data.playerId);
+        // 先清理同玩家同类型滞留的 'emitted' 僵尸交互（见 GameEngine.purgeStaleEmittedInteractions），
+        // 否则 waitForResponse 会认领最旧僵尸并等它 Ready 超时，新询问反被滞留，级联代答
+        if (data.responseType && data.playerId !== undefined && this.ctx.engine.purgeStaleEmittedInteractions) {
+            this.ctx.engine.purgeStaleEmittedInteractions(data.playerId, 'response', data.responseType);
+        }
+        // play_phase 等持续阶段通知没有对应的 waitForResponse，不能注册一次性交互。
+        const interaction = data.responseType && this.ctx.engine.registerInteraction?.({
+            playerId: data.playerId,
+            kind: 'response',
+            responseType: data.responseType
+        });
+        const payload = interaction ? { ...data, ...interaction } : data;
+        this.ctx.broadcastToRoom('response_required', payload, data.playerId);
     }
 
     onPlayerResponse(data) {
@@ -263,7 +292,13 @@ export class GameEventRouter {
 
     onDiscardRequired(data) {
         console.log(`[GameEngine] discard_required: player=${data.playerId}`);
-        this.ctx.broadcastToRoom('discard_required', data, data.playerId);
+        const interaction = this.ctx.engine.registerInteraction?.({
+            playerId: data.playerId,
+            kind: 'discard',
+            responseType: 'discard'
+        });
+        const payload = interaction ? { ...data, ...interaction, responseType: 'discard' } : data;
+        this.ctx.broadcastToRoom('discard_required', payload, data.playerId);
     }
 
     onSkillActivated(data) {
@@ -337,6 +372,16 @@ export class GameEventRouter {
         this.ctx.broadcastToRoom('player_disconnected', data);
     }
 
+    onPlayerSaved(data) {
+        console.log(`[GameEngine] player_saved: ${data.playerId}`);
+        this.ctx.broadcastToRoom('player_saved', data);
+    }
+
+    onPlayerReconnected(data) {
+        console.log(`[GameEngine] player_reconnected: ${data.playerId}`);
+        this.ctx.broadcastToRoom('player_reconnected', data);
+    }
+
     onJudgeStart(data) {
         const rc = data.resultCard;
         console.log(`[GameEngine] judge_start: player=${data.playerId}, effect=${data.judgeEffectName}, resultCard=${rc ? rc.suit + rc.rank + rc.name : 'null'}`);
@@ -376,7 +421,15 @@ export class GameEventRouter {
 
     onChainChange(data) {
         console.log(`[GameEngine] chain_change: player=${data.playerId}, chained=${data.chained}`);
-        this.ctx.broadcastToRoom(data.chained ? 'chain_bind' : 'chain_unbind', { playerId: data.playerId });
+        // 修复（2026-11-21）：原实现把 chain_change 重新合成为 chain_bind/chain_unbind 广播，
+        //   而 ChainStateSystem 已经单独 emit 过 chain_bind/chain_unbind，导致同一名玩家横置时
+        //   客户端连续收到两条 chain_bind，横置动画（⛓）重复播放两次。
+        //   修复：仅广播 chain_change 本身（旧事件名保留兼容），横置/重置动画统一由
+        //   chain_bind/chain_unbind 事件驱动（入口唯一）。
+        this.ctx.broadcastToRoom('chain_change', {
+            playerId: data.playerId,
+            chained: data.chained
+        });
     }
 
     onWuguCards(data) {

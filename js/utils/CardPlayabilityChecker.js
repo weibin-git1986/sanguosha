@@ -44,6 +44,11 @@ const CardPlayabilityChecker = {
             return { playable: false, reason: '你已满血，不能使用【桃】' };
         }
 
+        // 酒：每个阶段限一次。已用过时置灰，避免"可选中→确认→弃牌但无任何效果"
+        if (card.key === 'jiu' && player.jiuUsedInPhase === player.currentPhase) {
+            return { playable: false, reason: '本阶段已经使用过【酒】了' };
+        }
+
         return { playable: true, reason: null };
     },
 

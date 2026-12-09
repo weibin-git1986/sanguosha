@@ -124,8 +124,13 @@ export class LianhuanSkill extends ActiveSkill {
             return;
         }
 
-        // 3. 选一张梅花手牌
-        let selectedCard = ctx.sourceCard;
+        // 3. 选一张梅花手牌（ctx.sourceCard 已选 或 客户端 additionalData 已选 或 玩家再选）
+        // 客户端 activateConvertSkill 通过 useSkill.additionalData.cardId 上报已选源牌，
+        // 若无 fallback 会重复弹 lianhuan_selectCard，且客户端此时已清空技能状态 → 超时
+        const providedCardId = ctx.additionalData?.cardId
+            || (Array.isArray(ctx.additionalData?.cardIds) ? ctx.additionalData.cardIds[0] : null);
+        let selectedCard = ctx.sourceCard
+            || (providedCardId ? convertibleCards.find(c => c.id === providedCardId) : null);
         if (!selectedCard || !this.canConvert(selectedCard, player)) {
             e.emit('response_required', {
                 playerId: player.id,

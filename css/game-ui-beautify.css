@@ -161,6 +161,111 @@
     text-align: center;
 }
 
+/* ==================== 音效控制 - 右上角 ==================== */
+
+#sound-control-btn {
+    position: fixed;
+    top: 18px;
+    right: 18px;
+    width: 42px;
+    height: 42px;
+    background: rgba(44, 24, 16, 0.85);
+    border: 1px solid rgba(139, 69, 19, 0.5);
+    border-radius: 50%;
+    font-size: 20px;
+    cursor: pointer;
+    /* 需高于开始屏幕(9999)与联机面板，保证大厅/对局内均可操作 */
+    z-index: 10002;
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.4);
+    transition: all 0.3s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+#sound-control-btn:hover {
+    background: rgba(44, 24, 16, 0.95);
+    border-color: rgba(212, 175, 55, 0.6);
+    transform: translateY(-2px);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+}
+
+#sound-settings-panel {
+    position: fixed;
+    top: 68px;
+    right: 18px;
+    width: 220px;
+    background: rgba(44, 24, 16, 0.95);
+    border: 2px solid #d4af37;
+    border-radius: 10px;
+    padding: 14px 16px;
+    z-index: 10003;
+    box-shadow: 0 8px 25px rgba(0, 0, 0, 0.55);
+    display: none;
+    flex-direction: column;
+    gap: 10px;
+}
+
+#sound-settings-panel.open {
+    display: flex;
+    animation: soundPanelIn 0.2s ease-out;
+}
+
+@keyframes soundPanelIn {
+    from { opacity: 0; transform: translateY(-8px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+.sound-panel-title {
+    color: #ffd700;
+    font-size: 15px;
+    font-weight: bold;
+    text-align: center;
+    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(212, 175, 55, 0.3);
+}
+
+.sound-panel-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.sound-row-label {
+    color: #f0e6d2;
+    font-size: 14px;
+}
+
+.sound-toggle-btn {
+    min-width: 52px;
+    padding: 4px 10px;
+    background: rgba(20, 12, 6, 0.8);
+    border: 1px solid #8b4513;
+    border-radius: 12px;
+    color: #ff6b6b;
+    font-size: 13px;
+    cursor: pointer;
+    transition: all 0.25s ease;
+}
+
+.sound-toggle-btn.on {
+    color: #7ec97e;
+    border-color: rgba(126, 201, 126, 0.5);
+    background: rgba(30, 50, 30, 0.6);
+}
+
+.sound-toggle-btn:hover {
+    border-color: rgba(212, 175, 55, 0.6);
+}
+
+#sound-volume-slider {
+    flex: 1;
+    accent-color: #d4af37;
+    cursor: pointer;
+    height: 4px;
+}
+
 /* ==================== 游戏记录面板 - 右上角 ==================== */
 
 #game-log {

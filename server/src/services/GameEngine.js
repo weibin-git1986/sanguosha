@@ -120,6 +120,9 @@ export class GameEngine extends EventEmitter {
         this.pendingActions = [];
         this.responseCallbacks = new Map();
         this.timeoutTimers = new Map();
+        this.interactionRecords = new Map();
+        this.interactionBacklog = [];
+        this._interactionSequence = 0;
         // 死代码清理（2026-07-21 Bug 16）：luoyiPlayers 已由 LuoyiSkill 改用 player.markers.luoyi.active 自管
         this.skipPlayPhasePlayers = new Set();
         this.skipDrawPhasePlayers = new Set();
@@ -150,6 +153,104 @@ export class GameEngine extends EventEmitter {
         this._testMode = false;
         // 游戏胜者（未结束前为 null，自然结束时为 'lord'/'rebel'/'traitor' 等，全死局为 'none'）
         this.gameWinner = null;
+        // 技能发动动画提前播报记录（key: `${playerId}|${skillId}` -> 播报时间戳）
+        // 目的：确认技能发动后立即广播 skill_activated（announce=true）播放动画，
+        //      技能类后续发出的正式 skill_activated 自动标记 announced=true，
+        //      客户端只同步状态不重复播放动画，避免"结算完才看到发动动画"。
+        this._skillAnnouncements = new Map();
+        // 当前正在执行的主动技激活上下文：用于抑制"技能类内部已发正式事件 + 框架收尾再发一次"的重复动画
+        // key: { playerId, skillId, emitted }
+        this._skillActivationEmitState = null;
+        // 同一技能正式 skill_activated 的短时去重记录（key: `${playerId}|${skillId}` -> 时间戳）
+        // 覆盖触发式技能在同一次结算中重复 emit 的场景，避免客户端播放两次动画
+        this._recentFormalSkillEmits = new Map();
+    }
+
+    /**
+     * 技能动画提前播报：在技能"确认发动"后、效果结算前广播
+     * 官方体验要求：技能发动动画先展示，再逐个结算效果
+     * @param {object} player - 技能拥有者
+     * @param {string} skillId - 技能ID
+     * @param {Array} targets - 预选目标（Player 或 id）
+     */
+    announceSkillActivation(player, skillId, targets = []) {
+        if (!player || !skillId || this.gameState === 'ended') return;
+        const instance = this.skillRegistry?.getPlayerSkill?.(player, skillId);
+        if (!instance && !this.skillRegistry?.hasPlayerSkill?.(player, skillId)) return;
+
+        const key = `${player.id}|${skillId}`;
+        const now = Date.now();
+        const existing = this._skillAnnouncements.get(key);
+        // 同一次发动内可能多次调用 announce（如 askSkillUse + 下游流程），短窗口内只播报一次；
+        // 超过窗口视为新的发动，刷新记录并重新播报。
+        if (existing && (now - existing) < 800) return;
+
+        // 清理过期播报记录，避免技能取消后残留导致后续正式事件被误判为"已播报"
+        for (const [k, at] of this._skillAnnouncements) {
+            if (now - at > 10000) this._skillAnnouncements.delete(k);
+        }
+        this._skillAnnouncements.set(key, now);
+
+        this.emit('skill_activated', {
+            playerId: player.id,
+            skillId,
+            targets: (targets || []).map(t => (t && t.id !== undefined ? t.id : t)),
+            announce: true
+        });
+    }
+
+    /**
+     * 清除技能动画提前播报记录（技能取消/失败时调用）
+     */
+    clearSkillAnnouncement(playerId, skillId) {
+        if (!this._skillAnnouncements) return;
+        this._skillAnnouncements.delete(`${playerId}|${skillId}`);
+    }
+
+    /**
+     * 覆写事件发射：为"同一技能已提前播报"的正式 skill_activated 追加 announced 标记
+     * 客户端据此跳过重复动画，但仍同步技能状态（使用次数/结果等）
+     */
+    emit(event, ...args) {
+        // V10 时序统一（2026-12-08）：为所有游戏事件标注单调序列号与服务端时间戳。
+        // 客户端据此测量回放滞后（replay lag），积压超阈值时进入快进模式追赶，
+        // 保证玩家交互窗口与服务端计时对齐（详见 debug-online-turn-timing.md）。
+        if (args.length > 0 && args[0] && typeof args[0] === 'object' && args[0]._seq === undefined) {
+            if (this._eventSeq === undefined) this._eventSeq = 0;
+            args[0] = { ...args[0], _seq: ++this._eventSeq, _ts: Date.now() };
+        }
+        if (event === 'skill_activated' && args[0] && typeof args[0] === 'object') {
+            const data = args[0];
+            if (!data.announce && data.skillId) {
+                const key = `${data.playerId}|${data.skillId}`;
+                // 1) 同一主动技激活内只允许一条正式事件：
+                //    技能类在 onActivateSkill 内部 emit 后，框架收尾不再重复 emit；
+                //    若技能类重复 emit，也在此丢弃，避免客户端动画播放两次。
+                const activeState = this._skillActivationEmitState;
+                if (activeState && activeState.playerId === data.playerId && activeState.skillId === data.skillId) {
+                    if (activeState.emitted) return false;
+                    activeState.emitted = true;
+                } else {
+                    // 2) 触发式技能没有 activateSkill 上下文：对同一技能的连续正式事件做短时去重
+                    const now = Date.now();
+                    const last = this._recentFormalSkillEmits.get(key);
+                    if (last && (now - last) < 250) return false;
+                    this._recentFormalSkillEmits.set(key, now);
+                    if (this._recentFormalSkillEmits.size > 200) {
+                        for (const [k, at] of this._recentFormalSkillEmits) {
+                            if (now - at > 5000) this._recentFormalSkillEmits.delete(k);
+                        }
+                    }
+                }
+                const announceAt = this._skillAnnouncements && this._skillAnnouncements.get(key);
+                if (announceAt && (Date.now() - announceAt) < 10000) {
+                    // 保留播报记录：同一次发动中技能类可能多次 emit（如酒诗 + 转化用牌），
+                    // 全部标记 announced=true，客户端只同步状态不重复播放动画。
+                    args[0] = { ...data, announced: true };
+                }
+            }
+        }
+        return super.emit(event, ...args);
     }
 
     get testMode() {
@@ -175,6 +276,8 @@ export class GameEngine extends EventEmitter {
     }
 
     initGame(room, heroSelectMode = 'random') {
+        this.cancelAllInteractions('game_reset');
+        this.interactionBacklog = [];
         this.roomId = room.id;
         this.gameMode = room.options.gameMode || GAME_MODES.FREE;
         this.heroSelectMode = heroSelectMode;
@@ -1454,6 +1557,16 @@ export class GameEngine extends EventEmitter {
 
     async executePlayPhase(player) {
         return this.turnManager.executePlayPhase(player);
+    }
+
+    /**
+     * 出牌阶段内玩家完成一次有效操作后重置出牌倒计时（延长出牌时间）。
+     * 仅在当前玩家仍处于出牌阶段且无挂起交互时生效。
+     */
+    refreshPlayPhaseTimeout() {
+        if (this.turnManager && typeof this.turnManager.refreshPlayPhaseTimeout === 'function') {
+            this.turnManager.refreshPlayPhaseTimeout();
+        }
     }
 
     getUsableSkills(player) {
@@ -3190,6 +3303,59 @@ export class GameEngine extends EventEmitter {
         return false;
     }
 
+    /**
+     * 玩家重连：取消 AI 托管并广播一次全量状态（由 socket 连接恢复触发）
+     */
+    handlePlayerReconnect(playerId) {
+        const player = this.getPlayer(playerId);
+        if (!player || this.gameState !== 'playing') return false;
+        if (player.wasOriginallyAI) return false;
+
+        // 选将阶段的断线兜底定时器：玩家已回来，取消自动选将
+        const heroFallbackTimer = this._heroSelectFallbackTimers && this._heroSelectFallbackTimers.get(playerId);
+        if (heroFallbackTimer) {
+            clearTimeout(heroFallbackTimer);
+            this._heroSelectFallbackTimers.delete(playerId);
+        }
+
+        player.isConnected = true;
+        // 断线期间由 AI 托管，重连后交还真人操作
+        player.isAI = false;
+        this.log(`${this.getPlayerLogName(player)} 重新连接`, 'system');
+        this.emit('player_reconnected', {
+            playerId: player.id,
+            playerName: this.getPlayerLogName(player)
+        });
+        return true;
+    }
+
+    /**
+     * 选将阶段断线兜底：30 秒内未重连且未选将时自动选择，避免整局卡在选将
+     */
+    _scheduleHeroSelectFallback(player) {
+        if (!this._heroSelectFallbackTimers) {
+            this._heroSelectFallbackTimers = new Map();
+        }
+        if (this._heroSelectFallbackTimers.has(player.id)) return;
+        if (this.heroSelectResults && this.heroSelectResults.has(player.id)) return;
+
+        const timer = setTimeout(() => {
+            this._heroSelectFallbackTimers.delete(player.id);
+            if (this.phase !== GAME_PHASES.HERO_SELECT) return;
+            const current = this.getPlayer(player.id);
+            if (!current || current.isConnected) return;
+            if (this.heroSelectResults && this.heroSelectResults.has(player.id)) return;
+            this.log(`${this.getPlayerLogName(current)} 选将超时，自动选择武将`, 'system');
+            try {
+                this.aiSelectHero(player.id);
+            } catch (err) {
+                console.error('[GameEngine] 选将兜底自动选择失败:', err);
+            }
+        }, 30000);
+        if (typeof timer.unref === 'function') timer.unref();
+        this._heroSelectFallbackTimers.set(player.id, timer);
+    }
+
     handlePlayerDisconnect(playerId) {
         const player = this.getPlayer(playerId);
         if (!player) return;
@@ -3206,6 +3372,7 @@ export class GameEngine extends EventEmitter {
         if (connectedHumans.length === 0) {
             this.gameState = 'ended';
             this.gameWinner = 'none';
+            this.cancelAllInteractions('all_players_disconnected');
             this.log('所有玩家已断开连接，游戏结束', 'system');
 
             this.responseCallbacks.forEach((callback, pid) => {
@@ -3247,6 +3414,7 @@ export class GameEngine extends EventEmitter {
         }
 
         player.isAI = true;
+        this.cancelAllInteractions('disconnect', playerId);
         this.log(`${this.getPlayerLogName(player)} 断开连接，由AI接管`, 'system');
         this.emit('player_disconnected', {
             playerId: player.id,
@@ -3254,13 +3422,19 @@ export class GameEngine extends EventEmitter {
             aiTakeover: true
         });
 
+        // 选将阶段掉线：若一直未重连，30 秒后自动选将，避免整局卡在选将阶段
+        if (this.phase === GAME_PHASES.HERO_SELECT) {
+            this._scheduleHeroSelectFallback(player);
+        }
+
         const currentPlayer = this.getCurrentPlayer();
         if (currentPlayer && currentPlayer.id === playerId && this.phase === 'play') {
             this.log(`${this.getPlayerLogName(player)}(AI接管) 自动结束出牌阶段`, 'system');
             setTimeout(() => {
                 if (this.gameState === 'ended') return;
                 const cp = this.getCurrentPlayer();
-                if (cp && cp.id === playerId) {
+                // 重连成功（isAI 已复位）时不再自动结束其回合
+                if (cp && cp.id === playerId && cp.isAI) {
                     this.endTurn(playerId);
                 }
             }, this.fastMode ? 0 : 1000);
@@ -3292,13 +3466,280 @@ export class GameEngine extends EventEmitter {
         }
     }
 
-    handleResponse(playerId, response, cardId = null, responseType = null, extraData = null) {
+    registerInteraction({ playerId, kind, responseType, timeout = null }) {
+        const interactionId = `interaction_${Date.now().toString(36)}_${++this._interactionSequence}`;
+        const record = {
+            interactionId,
+            playerId,
+            kind,
+            responseType,
+            status: 'emitted',
+            readyReceived: false,
+            readyTimer: null,
+            responseTimer: null,
+            resolve: null,
+            timeout,
+            createdAt: Date.now()
+        };
+        this.interactionRecords.set(interactionId, record);
+        this.interactionBacklog.push(interactionId);
+        return { interactionId, interactionKind: kind };
+    }
+
+    _takeEmittedInteraction(playerId, kind, responseType) {
+        for (let i = 0; i < this.interactionBacklog.length; i++) {
+            const record = this.interactionRecords.get(this.interactionBacklog[i]);
+            if (!record || record.status !== 'emitted') continue;
+            if (record.playerId !== playerId || record.kind !== kind || record.responseType !== responseType) continue;
+            this.interactionBacklog.splice(i, 1);
+            return record;
+        }
+        return null;
+    }
+
+    /**
+     * 清理指定玩家同类型仍处于 'emitted'（未被 waitForResponse 认领）的僵尸交互。
+     * 背景：某次 response_required 事件因流程异常未被 waitForResponse 消费时，记录会
+     * 永久滞留 interactionBacklog；此后每次同类型询问 _takeEmittedInteraction 都命中
+     * 最旧的僵尸记录并等待其 Ready（客户端持有的是新 interactionId，永远不会就绪），
+     * Ready 看门狗超时后代答，僵尸链继续后移——表现为"连续多次不弹响应询问直接受伤"。
+     * 在 GameEventRouter 下发新询问前调用，把僵尸记录取消出队。
+     */
+    purgeStaleEmittedInteractions(playerId, kind, responseType) {
+        let purged = 0;
+        for (const record of [...this.interactionRecords.values()]) {
+            if (record.status === 'emitted' && record.playerId === playerId &&
+                record.kind === kind && record.responseType === responseType) {
+                this._cancelInteraction(record, 'stale_purge');
+                purged++;
+            }
+        }
+        if (purged > 0) {
+            console.warn(`[GameEngine] 清理 ${purged} 条未消费的同类型 emitted 交互 (playerId=${playerId}, kind=${kind}, responseType=${responseType})`);
+        }
+        return purged;
+    }
+
+    getActiveInteraction(playerId, kind = null) {
+        for (const record of this.interactionRecords.values()) {
+            if (record.playerId !== playerId) continue;
+            if (kind && record.kind !== kind) continue;
+            if (['emitted', 'waiting_ready', 'waiting_response', 'settling'].includes(record.status)) {
+                return record;
+            }
+        }
+        return null;
+    }
+
+    hasPendingInteractions() {
+        for (const record of this.interactionRecords.values()) {
+            if (['emitted', 'waiting_ready', 'waiting_response', 'settling'].includes(record.status)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * V10（2026-12-08）：与 hasPendingInteractions 相同，但可排除指定类型。
+     * 出牌阶段计时有效性检查用它排除 play_phase 交互本身——play_phase 交互
+     * 在整个出牌阶段都处于 waiting_response，不能作为"有挂起交互"阻断出牌超时。
+     */
+    hasPendingInteractionsExcluding(excludeKind = null) {
+        for (const record of this.interactionRecords.values()) {
+            if (excludeKind && record.kind === excludeKind) continue;
+            if (['emitted', 'waiting_ready', 'waiting_response', 'settling'].includes(record.status)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * V10（2026-12-08）：结算指定玩家仍活跃的 play_phase 交互并广播 interaction_cancelled，
+     * 让客户端清理出牌阶段交互状态（UI 由随后的 phase_change 事件驱动）。
+     * endTurn（玩家主动/超时兜底）入口必须调用。
+     */
+    settlePlayPhaseInteraction(playerId, reason = 'turn_end') {
+        for (const record of [...this.interactionRecords.values()]) {
+            if (record.playerId !== playerId || record.kind !== 'play_phase') continue;
+            if (!['emitted', 'waiting_ready', 'waiting_response', 'settling'].includes(record.status)) continue;
+            this._clearInteractionTimers(record);
+            this._settleInteraction(record, { playerId, response: 'pass', cancelled: false, reason });
+            this.emit('interaction_cancelled', {
+                interactionId: record.interactionId,
+                playerId,
+                kind: record.kind,
+                reason,
+                timestamp: Date.now()
+            });
+            return true;
+        }
+        return false;
+    }
+
+    _clearInteractionTimers(record) {
+        if (record.readyTimer) clearTimeout(record.readyTimer);
+        if (record.responseTimer) clearTimeout(record.responseTimer);
+        record.readyTimer = null;
+        record.responseTimer = null;
+    }
+
+    _beginInteractionSettlement(record) {
+        if (!record || record.status !== 'waiting_response') return false;
+        this._clearInteractionTimers(record);
+        record.status = 'settling';
+        return true;
+    }
+
+    _settleInteraction(record, result) {
+        if (!record || ['settled', 'cancelled'].includes(record.status)) return false;
+        this._clearInteractionTimers(record);
+        record.status = result?.cancelled ? 'cancelled' : 'settled';
+        this.interactionRecords.delete(record.interactionId);
+        this.interactionBacklog = this.interactionBacklog.filter(id => id !== record.interactionId);
+        const resolve = record.resolve;
+        record.resolve = null;
+        if (resolve) resolve(result);
+        return true;
+    }
+
+    _cancelInteraction(recordOrId, reason = 'cancelled') {
+        const record = typeof recordOrId === 'string'
+            ? this.interactionRecords.get(recordOrId)
+            : recordOrId;
+        if (!record) return false;
+        const result = {
+            playerId: record.playerId,
+            response: 'disconnect',
+            responseType: record.responseType,
+            interactionId: record.interactionId,
+            cancelled: true,
+            reason
+        };
+        return this._settleInteraction(record, result);
+    }
+
+    cancelAllInteractions(reason = 'cancelled', playerId = null) {
+        const records = [...this.interactionRecords.values()];
+        for (const record of records) {
+            if (!playerId || record.playerId === playerId) {
+                this._cancelInteraction(record, reason);
+            }
+        }
+    }
+
+    _handleInteractionTimeout(record, stage) {
+        if (!record || !['waiting_ready', 'waiting_response'].includes(record.status)) return;
+        const payload = {
+            playerId: record.playerId,
+            responseType: record.responseType,
+            interactionId: record.interactionId,
+            interactionKind: record.kind,
+            timeoutStage: stage,
+            timestamp: Date.now()
+        };
+        this.emit('response_timeout', payload);
+        this._settleInteraction(record, {
+            ...payload,
+            response: 'timeout',
+            cardId: null
+        });
+    }
+
+    _activateInteraction(record) {
+        if (!record || record.status !== 'waiting_ready') return false;
+        if (record.readyTimer) clearTimeout(record.readyTimer);
+        record.readyTimer = null;
+        record.status = 'waiting_response';
+        this.emit('response_countdown', {
+            playerId: record.playerId,
+            responseType: record.responseType,
+            // V10：play_phase 倒计时需要 requestType 才能驱动客户端出牌阶段倒计时 UI
+            requestType: record.kind === 'play_phase' ? 'play_phase' : undefined,
+            interactionId: record.interactionId,
+            interactionKind: record.kind,
+            timeout: Math.ceil((record.timeout || TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT) / 1000),
+            timestamp: Date.now()
+        });
+        // V10：play_phase 交互没有 waitForResponse 等待者，出牌计时由 TurnManager
+        // （_playPhaseTimer，每次出牌 refreshPlayPhaseTimeout 重置）权威管理，
+        // 这里不再设置 responseTimer，避免双重计时。
+        if (record.kind !== 'play_phase') {
+            record.responseTimer = setTimeout(() => {
+                this._handleInteractionTimeout(record, 'response');
+            }, record.timeout);
+        }
+        return true;
+    }
+
+    _waitForRegisteredInteraction(record, timeout) {
+        return new Promise(resolve => {
+            record.resolve = resolve;
+            record.timeout = timeout;
+            record.status = 'waiting_ready';
+            record.readyTimer = setTimeout(() => {
+                this._handleInteractionTimeout(record, 'ready');
+            }, TIMEOUT_CONFIG.INTERACTION_READY_TIMEOUT_MS);
+            if (record.readyReceived) this._activateInteraction(record);
+        });
+    }
+
+    handleInteractionReady(playerId, interactionId, interactionKind = null) {
+        const record = this.interactionRecords.get(interactionId);
+        if (!record || record.playerId !== playerId) {
+            return { success: false, error: '交互不存在或已结束' };
+        }
+        if (interactionKind && record.kind !== interactionKind) {
+            return { success: false, error: '交互类型不匹配' };
+        }
+        if (record.status === 'waiting_response') {
+            return { success: true, duplicate: true, interactionId };
+        }
+        if (record.status === 'emitted') {
+            record.readyReceived = true;
+            if (record.kind === 'play_phase') {
+                // V10：出牌阶段交互没有 waitForResponse 等待者，Ready 即激活并通知
+                // TurnManager 从此刻开始 60s 出牌计时（对齐客户端 UI 挂载时刻，
+                // 消除"服务端墙钟先于客户端回放"导致的出牌阶段被跳过）。
+                this._activateInteraction(record);
+                this.turnManager?.onPlayPhaseReady?.(record.playerId);
+            }
+            return { success: true, pending: true, interactionId };
+        }
+        if (record.status !== 'waiting_ready') {
+            return { success: false, error: '交互当前不可就绪' };
+        }
+        this._activateInteraction(record);
+        return { success: true, interactionId };
+    }
+
+    handleResponse(playerId, response, cardId = null, responseType = null, extraData = null, protocol = {}) {
         console.log(`[GameEngine] handleResponse: playerId=${playerId}, response=${response}, cardId=${cardId}, responseType=${responseType}, extraData=`, extraData);
         const resultData = { playerId, response, cardId, responseType, convertedBy: extraData?.convertedBy || null, useAs: extraData?.useAs || null, heroSlot: extraData?.heroSlot || null, targetId: extraData?.targetId || null, targetIds: extraData?.targetIds || null, cardIds: extraData?.cardIds || null, extraData };
+        const interactionId = protocol.interactionId || null;
 
-        // P47 补充：转化技响应亮将兜底
-        // 转化技响应（如武圣当杀/龙胆杀当闪）不走 activateSkill 路径，
-        // 需在 handleResponse 入口检查 convertedBy 字段并兜底亮将（与 activateSkill 入口 checkAndRevealForSkill 对齐）
+        if (protocol.strict || interactionId) {
+            const record = this.interactionRecords.get(interactionId);
+            if (!record || record.playerId !== playerId ||
+                !['response', 'reveal_hero'].includes(record.kind) ||
+                record.status !== 'waiting_response' ||
+                record.responseType !== responseType) {
+                console.warn(`[GameEngine] 拒绝无效或陈旧响应: playerId=${playerId}, interactionId=${interactionId}, responseType=${responseType}`);
+                return false;
+            }
+
+            resultData.responseType = record.responseType;
+            resultData.interactionId = interactionId;
+
+            // 所有副作用都必须放在严格交互校验之后，旧响应不能触发转化技亮将。
+            if (extraData?.convertedBy && response !== 'pass') {
+                const revealPlayer = this.players.find(p => p.id === playerId);
+                if (revealPlayer) {
+                    this.checkAndRevealForSkill(revealPlayer, extraData.convertedBy, 'skill_response');
+                }
+            }
+            this._settleInteraction(record, resultData);
+            return true;
+        }
+
+        // 无 GameEventRouter 的纯引擎测试沿用旧回调协议。
         if (extraData?.convertedBy && response !== 'pass') {
             const revealPlayer = this.players.find(p => p.id === playerId);
             if (revealPlayer) {
@@ -3324,9 +3765,6 @@ export class GameEngine extends EventEmitter {
             }
         }
 
-        // 兜底：客户端对确认型响应（use/pass/弃/摸 等）会发送 action 作为 responseType，
-        // 导致与服务端用原始 responseType 注册的复合 key 不匹配。
-        // 当该玩家仅存在一个挂起的回调时，按"该玩家唯一的待处理响应"匹配，保证技能可正常触发。
         if (!callback) {
             const prefix = `${playerId}:`;
             const matchingKeys = [];
@@ -3341,9 +3779,7 @@ export class GameEngine extends EventEmitter {
                 if (callback) {
                     this.responseCallbacks.delete(matchedKey);
                     const originalType = matchedKey.includes(':') ? matchedKey.split(':').slice(1).join(':') : null;
-                    if (originalType) {
-                        resultData.responseType = originalType;
-                    }
+                    if (originalType) resultData.responseType = originalType;
                     console.log(`[GameEngine] handleResponse: fell back to single pending callback key=${matchedKey}, responseType=${resultData.responseType}`);
                 }
             }
@@ -3354,6 +3790,7 @@ export class GameEngine extends EventEmitter {
         } else {
             this.pendingResponses.push(resultData);
         }
+        return true;
     }
 
     /**
@@ -3377,8 +3814,11 @@ export class GameEngine extends EventEmitter {
 
     waitForResponse(playerId, responseType, timeout = TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT) {
         const player = this.getPlayer(playerId);
+        const kind = responseType === 'reveal_hero' ? 'reveal_hero' : 'response';
+        const interaction = this._takeEmittedInteraction(playerId, kind, responseType);
 
         if (player && player.isAI) {
+            if (interaction) this._cancelInteraction(interaction, 'ai_response');
             const aiResponse = this.getAIResponse(player, responseType);
             const thinkDelay = this.fastMode ? 0 : (this.aiThinkDelay || 1000);
             return new Promise(resolve => {
@@ -3386,6 +3826,10 @@ export class GameEngine extends EventEmitter {
                     resolve(aiResponse);
                 }, thinkDelay);
             });
+        }
+
+        if (interaction) {
+            return this._waitForRegisteredInteraction(interaction, timeout);
         }
 
         return new Promise((resolve) => {
@@ -3425,6 +3869,11 @@ export class GameEngine extends EventEmitter {
     }
 
     waitForDiscard(playerId, excess, timeout = TIMEOUT_CONFIG.GAME_FLOW_TIMEOUTS.DISCARD) {
+        const interaction = this._takeEmittedInteraction(playerId, 'discard', 'discard');
+        if (interaction) {
+            return this._waitForRegisteredInteraction(interaction, timeout);
+        }
+
         return new Promise((resolve) => {
             this.discardCallbacks.set(playerId, resolve);
 
@@ -3765,8 +4214,14 @@ export class GameEngine extends EventEmitter {
                 //   造成"第一次决策发动 → 第二次决策取消 → 取消发动"的噪音日志。
                 //   getGameState(viewerId) 仅供客户端显示，AI 是服务端决策，应有完整信息。
                 const result = this.skillRegistry.aiShouldActivate(player, responseType, context, this.getGameState?.() || {});
-                return result?.activate === true;
+                if (result?.activate === true) {
+                    // 技能动画提前：AI 确认发动后立即播报，再进入技能效果结算
+                    this.announceSkillActivation(player, responseType, extraEmitData?.targetIds || []);
+                    return true;
+                }
+                return false;
             }
+            // responseType 非技能标识（如卡牌响应）→ 不播报技能动画
             return true;
         }
         // 安全校验：timeout 单位为毫秒，若传入值 < 1000 则很可能是误用了 COUNTDOWN_TIMES（秒）
@@ -3793,6 +4248,8 @@ export class GameEngine extends EventEmitter {
         const resp = await this.waitForResponse(player.id, responseType, timeout);
         if (resp.response === 'use' || resp.response === responseType) {
             this.checkAndRevealForSkill(player, skillName);
+            // 技能动画提前：玩家确认发动后立即播报，再进入技能效果结算
+            this.announceSkillActivation(player, responseType, extraEmitData?.targetIds || []);
             return true;
         }
         return false;
@@ -3832,6 +4289,8 @@ export class GameEngine extends EventEmitter {
             if (aiPick) {
                 const decision = await aiPick();
                 if (!decision) return emptyResult();
+                // 技能动画提前：AI 确认发动后立即播报
+                this.announceSkillActivation(player, responseType, decision.targetIds || (decision.targetId ? [decision.targetId] : []));
                 return {
                     used: decision.used !== false,
                     targetId: decision.targetId || null,
@@ -3860,6 +4319,8 @@ export class GameEngine extends EventEmitter {
                 const picked = this._pickAvailCardForAI(player, availCards, maxPick);
                 result.cardIds = picked.map(c => c.cardId || c.id || c);
             }
+            // 技能动画提前：AI 默认推断路径确认发动后立即播报（目标尚未确定，先播横幅）
+            this.announceSkillActivation(player, responseType, result.targetIds || (result.targetId ? [result.targetId] : []));
             return result;
         }
 
@@ -3898,6 +4359,9 @@ export class GameEngine extends EventEmitter {
         }
 
         this.checkAndRevealForSkill(player, skillName);
+
+        // 技能动画提前：玩家确认发动后立即播报，再进入技能效果结算
+        this.announceSkillActivation(player, responseType, resp.targetIds || (resp.targetId ? [resp.targetId] : []));
 
         const result = { used: true, targetId: null, targetIds: null, cardId: null, cardIds: null, raw: resp };
         if (pickFrom === 'target') {
@@ -4079,7 +4543,17 @@ export class GameEngine extends EventEmitter {
         return false;
     }
 
-    async discardCardsByIds(playerId, cardIds) {
+    async discardCardsByIds(playerId, cardIds, protocol = {}) {
+        const interactionId = protocol.interactionId || null;
+        let interaction = null;
+        if (protocol.strict || interactionId) {
+            interaction = this.interactionRecords.get(interactionId);
+            if (!interaction || interaction.playerId !== playerId ||
+                interaction.kind !== 'discard' || interaction.status !== 'waiting_response') {
+                return { success: false, error: '弃牌交互不存在、已结束或不匹配' };
+            }
+        }
+
         const player = this.getPlayer(playerId);
         if (!player) return { success: false, error: '玩家不存在' };
 
@@ -4103,19 +4577,47 @@ export class GameEngine extends EventEmitter {
             return { success: false, error: '没有找到要弃置的牌' };
         }
 
-        const removed = await this.loseCardsFromHandAsync(player, cardsToRemove, {
-            reason: 'phase',
-            destination: 'discard'
-        });
+        // 在任何移牌副作用之前完成协议校验并锁定交互，防止重复提交并发移牌。
+        if (interaction) this._beginInteractionSettlement(interaction);
 
-        // 保留 callback/timer 清理逻辑（waitForDiscard 的 Promise resolve 依赖此机制）
-        const callback = this.discardCallbacks.get(playerId);
-        if (callback) {
-            this.discardCallbacks.delete(playerId);
-            const timer = this.discardTimers.get(playerId);
-            if (timer) clearTimeout(timer);
-            this.discardTimers.delete(playerId);
-            callback();
+        let removed;
+        try {
+            removed = await this.loseCardsFromHandAsync(player, cardsToRemove, {
+                reason: 'phase',
+                destination: 'discard'
+            });
+        } catch (error) {
+            if (interaction) {
+                this._settleInteraction(interaction, {
+                    playerId,
+                    response: 'disconnect',
+                    responseType: 'discard',
+                    interactionId,
+                    cancelled: true,
+                    reason: 'discard_error'
+                });
+            }
+            throw error;
+        }
+
+        if (interaction) {
+            this._settleInteraction(interaction, {
+                playerId,
+                response: 'discard',
+                responseType: 'discard',
+                cardIds,
+                interactionId
+            });
+        } else {
+            // 无 Router 的纯引擎路径保留原 callback/timer 清理逻辑。
+            const callback = this.discardCallbacks.get(playerId);
+            if (callback) {
+                this.discardCallbacks.delete(playerId);
+                const timer = this.discardTimers.get(playerId);
+                if (timer) clearTimeout(timer);
+                this.discardTimers.delete(playerId);
+                callback();
+            }
         }
 
         return {
@@ -4286,13 +4788,36 @@ export class GameEngine extends EventEmitter {
             }
         }
 
-        await this.triggerTiming('onActivateSkill', activateCtx, { skipPlayerDispatch: true });
+        // 技能发动动画提前：确认发动后立即广播动画事件，再进入效果结算
+        // 判定依据：
+        //   - additionalData.confirmed：联机真人已在前端完成确认（P47 参数回收方案）
+        //   - player.isAI：AI 已由 ActionDecisionEngine 决策发动
+        // 未能提前判定的真人旧流程由 askSkillUse 确认时统一补播（见 askSkillUse）
+        if (additionalData?.confirmed === true || player.isAI) {
+            this.announceSkillActivation(player, skillId, targets);
+        }
+
+        // 主动技激活上下文：技能类内部若已 emit 正式 skill_activated，框架收尾不再重复 emit
+        // 使用栈式保存/恢复，兼容技能效果内部嵌套调用 activateSkill 的场景
+        const previousActivationEmitState = this._skillActivationEmitState;
+        const activationEmitState = { playerId, skillId, emitted: false };
+        this._skillActivationEmitState = activationEmitState;
+
+        try {
+            await this.triggerTiming('onActivateSkill', activateCtx, { skipPlayerDispatch: true });
+        } catch (err) {
+            this._skillActivationEmitState = previousActivationEmitState;
+            throw err;
+        }
         // onActivateSkill 是"玩家主动发动特定技能"事件，不是"广播给所有技能"事件
         // handleTimingOnActivateSkill 内部已通过 getPlayerSkill 精准路由到 skillId 对应的技能实例
         // skipPlayerDispatch=true 跳过阶段2，避免对其他玩家做无意义的 dispatchTiming
         // P45 修复：技能可通过设置 activateCtx.cancelled = true 取消发动
         // （如限一次命中、玩家取消 askSkillUse、超时、未选牌等提前 return 路径）
         if (activateCtx.cancelled) {
+            this._skillActivationEmitState = previousActivationEmitState;
+            // 技能已提前播报动画但最终取消 → 清除播报记录，避免影响下次发动
+            this.clearSkillAnnouncement(playerId, skillId);
             // 第 27 批修复（2026-07-09）：使用 Utils.formatCancelReason 将英文 ID 转换为中文
             const rawReason = activateCtx.cancelReason || 'cancelled';
             this.log(`${this.getPlayerLogName(player)} 取消发动【${this._getSkillDisplayName(skillId)}】(原因: ${Utils.formatCancelReason(rawReason)})`, 'skill', {
@@ -4321,13 +4846,16 @@ export class GameEngine extends EventEmitter {
 
         // 技能激活日志由技能类自行输出（含详细效果信息如目标/卡牌/手牌变化），
         // 框架不再重复输出"发动【X】"日志，避免技能层和系统层重复记录。
-        // 仅保留 skill_activated 事件供客户端显示技能动画。
-        this.emit('skill_activated', {
-            playerId,
-            skillId,
-            targets: targetIds,
-            result
-        });
+        // 仅保留 skill_activated 事件供客户端显示技能动画；技能类已发过则不再补发。
+        if (!activationEmitState.emitted) {
+            this.emit('skill_activated', {
+                playerId,
+                skillId,
+                targets: targetIds,
+                result
+            });
+        }
+        this._skillActivationEmitState = previousActivationEmitState;
 
         // testMode：技能结算后输出实际目标（Bug 14 2026-07-25 日志完善）
         //   技能内部可能重选目标，预选目标与实际不一致时输出差值
@@ -5393,9 +5921,12 @@ export class GameEngine extends EventEmitter {
         const previousCount = player.handCards.length;
 
         // 第 5 批 Step 3（2026-06-10）卡牌转移系统：走 loseCardsFromHandAsync 统一入口
+        // 使用中的牌由 card_played/card_used 事件负责播放"使用"动画；
+        // 此处静默 cards_discarded，避免客户端同时播放"弃置"动画（看起来像打出两次）
         const lost = await this.loseCardsFromHandAsync(player, [card], {
             reason,
-            destination: toDiscardPile ? 'discard' : null
+            destination: toDiscardPile ? 'discard' : null,
+            silent: true
         });
         if (lost.length > 0) {
             card = lost[0];
@@ -5422,9 +5953,12 @@ export class GameEngine extends EventEmitter {
         const previousCount = player.handCards.length;
 
         // 第 5 批 Step 3（2026-06-10）卡牌转移系统：走 loseCardsFromHandAsync 统一入口
+        // 响应打出的牌由 card_played/player_response 事件负责播放"打出"动画；
+        // 此处静默 cards_discarded，避免客户端再播放一次"弃置"动画
         const lost = await this.loseCardsFromHandAsync(player, [card], {
             reason,
-            destination: toDiscardPile ? 'discard' : null
+            destination: toDiscardPile ? 'discard' : null,
+            silent: true
         });
         if (lost.length > 0) {
             card = lost[0];

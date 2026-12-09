@@ -52,7 +52,11 @@ class NetworkClient {
     useSocketIO() {
         const ioOpts = {
             transports: ['websocket', 'polling'],
-            reconnection: false,
+            // 启用内置重连：配合服务端 connectionStateRecovery，短暂掉线后可保留 socket.id 与房间，
+            // 重连后由服务端取消 AI 托管并同步状态
+            reconnection: true,
+            reconnectionAttempts: this.maxReconnectAttempts,
+            reconnectionDelay: this.reconnectDelay,
             timeout: 10000,
             forceNew: true
         };
@@ -231,6 +235,8 @@ class NetworkClient {
         this.socket.on('response_countdown', (data) => this.handleMessage('response_countdown', data));
         this.socket.on('response_timeout', (data) => this.handleMessage('response_timeout', data));
         this.socket.on('player_disconnected', (data) => this.handleMessage('player_disconnected', data));
+        this.socket.on('player_saved', (data) => this.handleMessage('player_saved', data));
+        this.socket.on('player_reconnected', (data) => this.handleMessage('player_reconnected', data));
         this.socket.on('fanjian_suit_selected', (data) => this.handleMessage('fanjian_suit_selected', data));
         this.socket.on('fanjian_card_reveal', (data) => this.handleMessage('fanjian_card_reveal', data));
         this.socket.on('reauth_result', (data) => this.handleMessage('reauth_result', data));
@@ -245,6 +251,10 @@ class NetworkClient {
     }
 
     handleMessage(type, data) {
+        // V10（2026-12-08）：带服务端时间戳的事件统一回报，供 adapter 测量回放滞后
+        if (data && typeof data === 'object' && data._ts && typeof this.onServerTimestamp === 'function') {
+            try { this.onServerTimestamp(data._ts); } catch (e) { /* 滞后统计失败不影响消息分发 */ }
+        }
         console.log(`[NetworkClient] Received: ${type}`, data);
         const handlers = this.eventHandlers.get(type) || [];
         for (const handler of handlers) {
@@ -296,7 +306,7 @@ class NetworkClient {
 
     // 需要认证的游戏操作类型列表（与服务端 requireAuth 门控对齐）
     static get AUTH_REQUIRED_EVENTS() {
-        return ['use_card', 'use_skill', 'respond', 'discard', 'end_turn',
+        return ['use_card', 'use_skill', 'respond', 'discard', 'end_turn', 'interaction_ready',
                 'select_option', 'select_target', 'reveal_hero',
                 'debug_add_card', 'debug_set_identity', 'debug_set_hero',
                 'debug_set_dual_hero', 'debug_set_primary_hero', 'debug_set_secondary_hero'];
@@ -372,7 +382,11 @@ class NetworkClient {
         return this.send('use_skill', { skillId, targetIds, cardIds, additionalData });
     }
 
-    sendResponse(response, cardId = null, extraData = null) {
+    sendInteractionReady(interactionId, interactionKind) {
+        return this.send('interaction_ready', { interactionId, interactionKind });
+    }
+
+    sendResponse(response, cardId = null, extraData = null, interactionId = null) {
         // 协议层标准化（2026-06 重构）：见 shared/network_protocol.js
         //   - 必传字段：response, cardId, responseType
         //   - 8 字段标准化返回（server 端 requestResponse 已对齐）：response, cardId, cardIds, virtual, viaSkill, useAs, convertedBy, raw
@@ -385,7 +399,7 @@ class NetworkClient {
         } else if (this._currentResponseType) {
             type = this._currentResponseType;
         }
-        const data = { response, cardId, responseType: type };
+        const data = { response, cardId, responseType: type, interactionId };
         if (extraData) {
             // 仅复制 REQUEST_RESPONSE_FIELDS 标准化字段，避免业务侧散字段污染（同时保持向后兼容：
             // 未在白名单里的字段也会被透传，方便后续扩展，但新代码应使用标准字段）
@@ -425,8 +439,8 @@ class NetworkClient {
         this._currentResponseType = null;
     }
 
-    discardCards(cardIds) {
-        return this.send('discard', { cardIds });
+    discardCards(cardIds, interactionId = null) {
+        return this.send('discard', { cardIds, interactionId });
     }
 
     endTurn() {

@@ -202,6 +202,8 @@ class Player {
     }
     
     _handlePrimaryHeroReveal(heroInfo) {
+        // 联机模式下其他玩家的武将 data 可能被隐藏（data 为 null），此时跳过血量/势力计算
+        if (!heroInfo || !heroInfo.data) return;
         this.hero = heroInfo.data;
         this.heroData = heroInfo.data;
         this.faction = heroInfo.data.faction;
@@ -773,14 +775,14 @@ class Player {
     }
     
     async useCardFromHand(card, game, options = {}) {
-        const { reason = 'use', toDiscardPile = true } = options;
+        const { reason = 'use', toDiscardPile = true, animateDiscard = true } = options;
         
         const previousCount = this.hand.length;
         
         this.loseHand(card);
         
         if (toDiscardPile) {
-            await game.deck.discard(card, { type: 'player', player: this, from: 'hand' }, reason);
+            await game.deck.discard(card, { type: 'player', player: this, from: 'hand' }, reason, { animate: animateDiscard });
         }
         
         if (this.hand.length === 0 && previousCount > 0) {
@@ -793,14 +795,15 @@ class Player {
     }
     
     async playCardFromHand(card, game, options = {}) {
-        const { reason = 'play', toDiscardPile = true } = options;
+        const { reason = 'play', toDiscardPile = true, animateDiscard = true } = options;
         
         const previousCount = this.hand.length;
         
         this.loseHand(card);
         
         if (toDiscardPile) {
-            await game.deck.discard(card, { type: 'player', player: this, from: 'hand' }, reason);
+            // 已播放"打出/响应"动画时传 animateDiscard:false，避免再飞一次弃牌堆看似打出两次
+            await game.deck.discard(card, { type: 'player', player: this, from: 'hand' }, reason, { animate: animateDiscard });
         }
         
         if (this.hand.length === 0 && previousCount > 0) {
@@ -1935,6 +1938,12 @@ class Player {
         
         // 铁索连环目标记录重置
         this.tiesuoTargetsThisTurn = new Set();
+
+        // 阶段跳过标记属于"本回合"状态，回合开始时必须清理，避免上回合残留
+        // 导致本回合一进入就直接跳过出牌阶段（表现为"未操作却提示弃牌"）
+        this.skipPlayPhase = false;
+        this.skipDrawPhase = false;
+        this.skipPlayPhaseReason = '';
     }
     
     getAttackRange() {
@@ -4149,13 +4158,14 @@ class Player {
         const handCardsToDiscard = toDiscard.filter(c => this.hand.includes(c));
         const equipCardsToDiscard = toDiscard.filter(c => !this.hand.includes(c));
         
+        // 技能动画先行：确认发动后先播动画，再结算弃牌/摸牌
+        game.log(`${this.name} 发动【制衡】，弃置${toDiscard.length}张牌`, 'skill');
+        await game.showSkillEffect(this, '制衡');
+
         for (const card of toDiscard) {
             await this.discardCard(card, game, { reason: 'zhiheng' });
         }
         
-        game.log(`${this.name} 发动【制衡】，弃置${toDiscard.length}张牌`, 'skill');
-        
-        game.showSkillEffect(this, '制衡');
         
         const oldHandCount = this.hand.length;
         const drawn = this.draw(game.deck, toDiscard.length, game);
@@ -4233,12 +4243,13 @@ class Player {
         
         if (actualGive.length === 0) return false;
         
+        // 技能动画先行：确认发动后先播动画，再结算送牌/回复
+        game.log(`${this.name} 发动【仁德】给 ${target.name} ${actualGive.length}张牌`, 'skill');
+        await game.showSkillEffect(this, '仁德');
+
         for (const card of actualGive) {
             await this.giveCardFromHand(card, game, target, { reason: 'rende' });
         }
-        
-        game.log(`${this.name} 发动【仁德】给 ${target.name} ${actualGive.length}张牌`, 'skill');
-        game.showSkillEffect(this, '仁德');
         
         if (actualGive.length >= 2 && this.hp < this.maxHp) {
             await this.heal(1, null);
@@ -4267,10 +4278,12 @@ class Player {
         const target2 = maleEnemies[maleEnemies.length - 1];
         
         const discardCard = this.findUselessCards(this.hand)[0];
-        await this.discardCard(discardCard, game, { reason: 'lijian' });
-        
+
+        // 技能动画先行：确认发动后先播动画，再结算弃牌/决斗
         game.log(`${this.name} 发动【离间】弃置【${discardCard.getFullName()}】`, 'skill');
-        game.showSkillEffect(this, '离间', { targets: [target1, target2] });
+        await game.showSkillEffect(this, '离间', { targets: [target1, target2] });
+
+        await this.discardCard(discardCard, game, { reason: 'lijian' });
 
         if (!target1.isDead && !target2.isDead) {
             game.log(`${target1.name} 对 ${target2.name} 发起决斗`, 'battle');
@@ -4302,10 +4315,12 @@ class Player {
         
         const uselessCards = this.findUselessCards(this.hand);
         const card = uselessCards.length > 0 ? uselessCards[0] : this.hand[0];
-        await this.giveCardFromHand(card, game, target, { reason: 'fanjian' });
-        
+
+        // 技能动画先行：确认发动后先播动画，再结算交牌/判定
         game.log(`${this.name} 发动【反间】`, 'skill');
-        game.showSkillEffect(this, '反间', { targets: [target] });
+        await game.showSkillEffect(this, '反间', { targets: [target] });
+
+        await this.giveCardFromHand(card, game, target, { reason: 'fanjian' });
         
         const suitGuess = ['spade', 'heart', 'club', 'diamond'][Utils.randomInt(0, 3)];
         const isCorrect = card.suit === suitGuess;
@@ -4457,11 +4472,12 @@ class Player {
         
         const discardCard = this.findUselessCards(this.hand)[0];
         if (!discardCard) return false;
-        
-        await this.discardCard(discardCard, game, { reason: 'qingnang' });
-        
+
+        // 技能动画先行：确认发动后先播动画，再结算弃牌/回复
         game.log(`${this.name} 发动【青囊】对 ${target.name} 使用`, 'skill');
-        game.showSkillEffect(this, '青囊', { targets: [target] });
+        await game.showSkillEffect(this, '青囊', { targets: [target] });
+
+        await this.discardCard(discardCard, game, { reason: 'qingnang' });
         
         const healed = await target.heal(1, this);
         game.showHeal(target, healed);
@@ -4485,10 +4501,11 @@ class Player {
         const discardCards = this.findUselessCards(this.hand).slice(0, 2);
         if (discardCards.length < 2) return false;
         
-        for (const c of discardCards) await this.discardCard(c, game, { reason: 'jieyin' });
-        
+        // 技能动画先行：确认发动后先播动画，再结算弃牌/回复
         game.log(`${this.name} 发动【结姻】对 ${target.name} 使用`, 'skill');
-        game.showSkillEffect(this, '结姻', { targets: [target] });
+        await game.showSkillEffect(this, '结姻', { targets: [target] });
+
+        for (const c of discardCards) await this.discardCard(c, game, { reason: 'jieyin' });
         
         const healed1 = await this.heal(1, null);
         const healed2 = await target.heal(1, this);
@@ -4514,10 +4531,12 @@ class Player {
         }
 
         const toDiscard = sameSuitCards.slice(0, 2);
-        for (const c of toDiscard) await this.discardCard(c, game, { reason: 'luanji' });
 
+        // 技能动画先行：确认发动后先播动画，再结算弃牌/万箭齐发
         game.log(`${this.name} 发动【乱击】`, 'skill');
-        game.showSkillEffect(this, '乱击');
+        await game.showSkillEffect(this, '乱击');
+
+        for (const c of toDiscard) await this.discardCard(c, game, { reason: 'luanji' });
 
         // 创建虚拟万箭齐发卡牌
         const wanjianCard = new Card('wanjian', toDiscard[0].suit, toDiscard[0].rank);
@@ -4714,10 +4733,13 @@ class Player {
         const target = enemies[0];
         
         const card = blackTricks[0];
+
+        // 技能动画先行：确认发动后先播动画，再结算置顶/弃牌
+        game.log(`${this.name} 发动【灭计】对 ${target.name}`, 'skill');
+        await game.showSkillEffect(this, '灭计');
+
         await this.placeCardToDeck(card, game, { position: 'top', reason: 'mieji' });
         
-        game.log(`${this.name} 发动【灭计】对 ${target.name}`, 'skill');
-        game.showSkillEffect(this, '灭计');
         
         const discardCard = target.hand[Utils.randomInt(0, target.hand.length - 1)];
         await target.discardCard(discardCard, game, { reason: 'mieji' });
@@ -4754,7 +4776,8 @@ class Player {
         }
 
         game.log(`${this.name} 发动【乱武】`, 'skill');
-        game.showSkillEffect(this, '乱武');
+        // 技能动画先行：确认发动后先播动画，再逐个玩家结算
+        await game.showSkillEffect(this, '乱武');
 
         const currentIndex = game.players.indexOf(this);
         const orderedTargets = [];
@@ -4902,13 +4925,26 @@ class Player {
             soundManager.playCardVoice(card.key);
         }
         
-        const playerElement = game.getPlayerElement(this);
+        // 目标收集提前到动画之前：卡牌使用动画需要目标列表来绘制指向箭头
+        let targetPlayers = [];
+        if (card.data.usageType === CARD_USAGE_TYPES.AOE) {
+            // 获取AOE目标，并使用目标过滤机制（帷幕等技能）
+            let aoeTargets = game.players.filter(p => p !== this && !p.isDead);
+            if (game.skillManager) {
+                aoeTargets = game.skillManager.filterTargets(card, this, aoeTargets);
+            }
+            targetPlayers = aoeTargets;
+        } else if (target) {
+            targetPlayers = [target];
+        }
         
         // 虚拟卡牌不重复失去手牌
         if (!isVirtualCard) {
             const isDelay = card.data && card.data.usageType === CARD_USAGE_TYPES.DELAY;
             const toDiscardPile = !(card.type === CARD_TYPES.EQUIP || (card.type === CARD_TYPES.TRICK && isDelay));
-            await this.useCardFromHand(card, game, { reason: 'use', toDiscardPile });
+            // 先完成状态变更（animateDiscard: false 跳过内部弃牌动画）。
+            // 卡牌使用/打出已有独立的"使用动画"，不再叠加"弃置卡牌"动画，避免看成打出两次。
+            await this.useCardFromHand(card, game, { reason: 'use', toDiscardPile, animateDiscard: false });
             
             const jizhi = this.skills.find(s => s.name === '集智');
             if (jizhi && card.type === CARD_TYPES.TRICK) {
@@ -4920,47 +4956,34 @@ class Player {
             }
         }
         
-        let targetElements = [];
-        let targetPlayers = [];
-        if (card.data.usageType === CARD_USAGE_TYPES.AOE) {
-            // 获取AOE目标，并使用目标过滤机制（帷幕等技能）
-            let aoeTargets = game.players.filter(p => p !== this && !p.isDead);
-            if (game.skillManager) {
-                aoeTargets = game.skillManager.filterTargets(card, this, aoeTargets);
-            }
-            
-            aoeTargets.forEach((p) => {
-                const tElement = game.getPlayerElement(p);
-                if (tElement) {
-                    targetElements.push(tElement);
-                    targetPlayers.push(p);
-                    const tPanel = tElement.querySelector('.player-panel');
-                    if (tPanel) {
-                        tPanel.classList.add('selected-target');
-                    }
-                }
-            });
-        } else if (target) {
-            const targetElement = game.getPlayerElement(target);
-            if (targetElement) {
-                targetElements.push(targetElement);
-                targetPlayers.push(target);
-                const targetPanel = targetElement.querySelector('.player-panel');
-                if (targetPanel) {
-                    targetPanel.classList.add('selected-target');
-                }
-            }
+        // 并行播放：卡牌使用动画（含指向箭头）+ 进入弃牌堆动画
+        // 装备牌只进入装备区，不飞向中央牌堆（会被误读为弃置）；若顶替了旧装备，
+        // 旧装备在 Player.equip 中经 deck.discard 播放真实的入弃牌堆动画
+        // 注意：useCardFromHand 内部会 updateUI 重建玩家面板，元素必须在动画前重新获取，
+        //       否则沿用旧引用会得到已脱离文档的节点（getBoundingClientRect 为 0，动画从左上角开始）
+        const animPlayerEl = game.getPlayerElement(this);
+        const targetElements = targetPlayers
+            .map(p => game.getPlayerElement(p))
+            .filter(el => !!el);
+        targetElements.forEach(el => {
+            const panel = el.querySelector('.player-panel');
+            if (panel) panel.classList.add('selected-target');
+        });
+
+        // 卡牌使用动画（含指向箭头）已足够表达"打出"；不再叠加进入弃牌堆的飞行动画
+        const cardAnimations = [];
+        if (animPlayerEl && card.type !== CARD_TYPES.EQUIP) {
+            cardAnimations.push(game.animateCardFly(card, animPlayerEl, null, 1000, targetPlayers, this));
+        }
+        if (cardAnimations.length > 0) {
+            await Promise.all(cardAnimations);
         }
         
-        if (card.type === CARD_TYPES.EQUIP) {
-            if (playerElement) {
-                await game.animateCardFly(card, playerElement, null, 800, targetPlayers, this);
-            }
-        } else if (playerElement) {
-            await game.animateCardFly(card, playerElement, null, 1000, targetPlayers, this);
-        }
-        
-        await Utils.delay(game.animationManager ? game.animationManager.aiActionDelay : 500);
+        // 有卡牌动画时留出观看时间；无动画场景（如新装备直接进入装备区）保持简短停顿，避免"出牌后长时间无反应"
+        const pauseMs = cardAnimations.length > 0
+            ? (game.animationManager ? game.animationManager.aiActionDelay : 500)
+            : 200;
+        await Utils.delay(pauseMs);
         
         game.clearTargetLines();
         
@@ -5277,8 +5300,8 @@ class Player {
             this.usedCardTypesThisTurn.push(card.type);
         }
 
-        // 失去手牌
-        await this.useCardFromHand(card, game, { reason: 'use' });
+        // 失去手牌（进入弃牌堆动画延后到与卡牌使用动画并行播放）
+        await this.useCardFromHand(card, game, { reason: 'use', animateDiscard: false });
         
         // 触发集智技能（黄月英使用锦囊牌时摸一张牌）
         const jizhi = this.skills.find(s => s.name === '集智');
@@ -5297,12 +5320,12 @@ class Player {
         const playerElement = game.getPlayerElement(this);
         if (playerElement && targets.length > 0) {
             if (targets.length === 1) {
-                // 单目标：不播放飞行动画，直接执行效果
-                // 这与人类玩家使用单目标铁索连环时的行为一致
+                // 单目标：使用统一的卡牌效果动画（不再用"弃置卡牌"动画冒充使用）
                 console.log(`[AI铁索连环] useTiesuoWithTargets - 单目标模式`);
+                await game.showCardEffect(this, card, { targets: [targets[0]] });
                 await Utils.delay(game.animationManager ? game.animationManager.aiActionDelay : 300);
             } else {
-                // 多目标：播放飞向所有目标的动画（带箭头线）
+                // 多目标：只播放"使用"飞行动画（带箭头线），不再叠加弃牌堆动画
                 console.log(`[AI铁索连环] useTiesuoWithTargets - 多目标模式，播放动画`);
                 await game.animateCardFly(card, playerElement, null, 1000, targets, this);
                 game.clearTargetLines();
@@ -5410,6 +5433,9 @@ class Player {
                                 game.showTip('请选择流离的目标（点击空白处取消）');
                                 game.showSkillTargets(validTargets, (selectedTarget) => {
                                     resolve(selectedTarget);
+                                }, {
+                                    // 底部取消按钮也必须能结束等待，否则该【杀】响应会永久挂起
+                                    onCancel: () => resolve(null)
                                 });
 
                                 // 委托给 SkillAnimationManager.playCancelButtonAnimation（阶段 13 迁移）
@@ -5643,7 +5669,7 @@ class Player {
                 soundManager.playShan();
                 soundManager.playCardVoice('shan');
             }
-            await target.playCardFromHand(response.card, game, { reason: 'play' });
+            await target.playCardFromHand(response.card, game, { reason: 'play', animateDiscard: false });
             
             await Utils.delay(game.animationManager ? game.animationManager.aiActionDelay : 500);
             
@@ -5953,7 +5979,7 @@ class Player {
                     soundManager.playShan();
                     soundManager.playCardVoice('shan');
                 }
-                await target.playCardFromHand(response.card, game, { reason: 'play' });
+                await target.playCardFromHand(response.card, game, { reason: 'play', animateDiscard: false });
 
                 // 触发 afterUseShan：闪牌或杀当闪（龙胆等转换）
                 if (response.card.key === 'shan' || response.card._convertedBy) {
@@ -6692,7 +6718,7 @@ class Player {
                     soundManager.playShan();
                     soundManager.playCardVoice('shan');
                 }
-                await target.playCardFromHand(response.card, game, { reason: 'play' });
+                await target.playCardFromHand(response.card, game, { reason: 'play', animateDiscard: false });
 
                 // 触发 afterUseShan：闪牌或杀当闪（龙胆等转换）
                 if (response.card.key === 'shan' || (response.card._convertedBy && responseCardKey === 'shan')) {

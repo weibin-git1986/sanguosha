@@ -228,6 +228,15 @@ export class ShaResponseSystem {
         }
 
         // 人类玩家：emit + waitForResponse
+        // 防御（与 GameEngine.askSkillUse 同款）：清理同玩家同类型的残留 pendingResponses，
+        // 防止上一轮超时/取消后的陈旧 auto-pass 导致本轮 waitForResponse 立即返回。
+        const staleShaCount = e.pendingResponses.length;
+        e.pendingResponses = e.pendingResponses.filter(
+            r => !(r.playerId === player.id && r.responseType === 'sha')
+        );
+        if (e.pendingResponses.length < staleShaCount) {
+            console.warn(`[ShaResponseSystem] 清理 ${staleShaCount - e.pendingResponses.length} 条残留 pendingResponse (playerId=${player.id}, responseType=sha)`);
+        }
         e.emit('response_required', {
             playerId: player.id,
             responseType: 'sha',
@@ -263,6 +272,8 @@ export class ShaResponseSystem {
                 });
                 return { success: true, card: shaCard, convertedBy: response.convertedBy };
             }
+            // 诊断：id 回查失败时输出服务端手牌快照，便于定位客户端/服务端卡牌 id 不一致
+            console.warn(`[ShaResponse] cardId 未命中: playerId=${player.id}, cardId=${response.cardId}, response=${response.response}, handIds=${player.handCards.map(c => `${c.key}#${c.id}`).join(',')}`);
         }
         // 合牌模式（丈八蛇矛：两张手牌当杀打出）
         if ((response.response === 'play' || response.response === 'sha') && response.cardIds && response.cardIds.length >= 2) {

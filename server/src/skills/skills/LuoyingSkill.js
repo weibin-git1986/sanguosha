@@ -120,8 +120,15 @@ export class LuoyingSkill extends ActiveSkill {
             }
         }
 
-        // 8. 走卡牌转移系统统一入口（获得侧）
+        // 8. 技能动画先行：确认发动后立即 emit，再执行获得牌结算
+        // 9. 走卡牌转移系统统一入口（获得侧）
         if (gainedCards.length > 0) {
+            e.emit('skill_activated', {
+                playerId: player.id,
+                skillId: 'luoying',
+                result: { success: true, triggered: true, acquiredCards: gainedCards.map(c => c.toJSON ? c.toJSON() : c) }
+            });
+
             await e.gainCardsToHandAsync(player, gainedCards, {
                 reason: 'luoying',
                 source: 'discard',
@@ -133,12 +140,6 @@ export class LuoyingSkill extends ActiveSkill {
                 playerId: player.id,
                 skill: 'luoying',
                 cards: gainedCards.map(c => c.toJSON ? c.toJSON() : c)
-            });
-
-            e.emit('skill_activated', {
-                playerId: player.id,
-                skillId: 'luoying',
-                result: { success: true, triggered: true, acquiredCards: gainedCards.map(c => c.toJSON ? c.toJSON() : c) }
             });
 
             e.emit('card_transfer', {

@@ -84,6 +84,15 @@ export class HangshangSkill extends ActiveSkill {
         const allCardsToDiscard = ctx.allCardsToDiscard || [];
         const gainedCards = allCardsToDiscard.map(item => item.card).filter(c => c);
 
+        // 技能动画先行：确认发动后立即 emit，再执行获得牌结算
+        e.emit('skill_activated', {
+            playerId: self.id,
+            skillId: 'hangshang',
+            targets: [deadPlayer.id],
+            result: { success: true, triggered: true, gainedCount: gainedCards.length },
+            timestamp: Date.now()
+        });
+
         // 第 5 批 Step 3（2026-06-10）卡牌转移系统：走 gainCardsToHandAsync 统一入口
         if (gainedCards.length > 0) {
             await e.gainCardsToHandAsync(self, gainedCards, {
@@ -98,14 +107,6 @@ export class HangshangSkill extends ActiveSkill {
             skill: 'hangshang',
             targetId: deadPlayer.id,
             cardCount: gainedCards.length
-        });
-
-        e.emit('skill_activated', {
-            playerId: self.id,
-            skillId: 'hangshang',
-            targets: [deadPlayer.id],
-            result: { success: true, triggered: true, gainedCount: gainedCards.length },
-            timestamp: Date.now()
         });
 
         e.emit('card_transfer', {

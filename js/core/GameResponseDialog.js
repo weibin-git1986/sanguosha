@@ -99,6 +99,9 @@ class GameResponseDialog {
                 <button class="response-btn confirm" id="response-confirm" onclick="game.confirmResponse()">确定</button>
                 <button class="response-btn cancel" id="response-cancel" onclick="game.cancelResponse()">取消</button>
             </div>
+            <div class="response-keyboard-hint">
+                <kbd>Enter</kbd> 确定<span class="hint-sep">·</span><kbd>Esc</kbd> 取消
+            </div>
             <div class="response-timer" id="response-timer"></div>
         `;
 
@@ -167,7 +170,7 @@ class GameResponseDialog {
             if (titleEl) {
                 // P41 防御性检查：title 必须是 string，否则 DOM 渲染为 [object Object]
                 if (typeof title !== 'string' || !title.trim()) {
-                    console.warn('[GameResponseDialog] showResponseDialog: title is not a valid string, got:', title, 'responseType:', options?.responseType);
+                    console.warn('[GameResponseDialog] showResponseDialog: title is not a valid string, got:', title);
                     title = '需要响应';
                 }
                 titleEl.textContent = title;
@@ -364,26 +367,30 @@ class GameResponseDialog {
             dialog.classList.remove('hidden');
             dialog.style.display = '';
 
-            let timeLeft = timeout;
-            if (timerEl) {
-                timerEl.textContent = `剩余时间: ${timeLeft}秒`;
-                timerEl.classList.remove('urgent');
+            const useServerCountdown = !!g.networkAdapter?.getActiveInteractionId?.('response');
+            if (timerEl) timerEl.style.display = useServerCountdown ? 'none' : 'block';
+            if (!useServerCountdown) {
+                let timeLeft = timeout;
+                if (timerEl) {
+                    timerEl.textContent = `剩余时间: ${timeLeft}秒`;
+                    timerEl.classList.remove('urgent');
+                }
+
+                g.responseTimer = setInterval(() => {
+                    timeLeft--;
+                    if (timerEl) timerEl.textContent = `剩余时间: ${timeLeft}秒`;
+
+                    if (timeLeft <= 5 && timerEl) {
+                        timerEl.classList.add('urgent');
+                    }
+
+                    if (timeLeft <= 0) {
+                        // Bug1/Bug2 修复（方案B）：先 resolve 再 close，避免 closeResponseDialog 抢先用 cancelled resolve
+                        resolve({ confirmed: false, card: null, timeout: true });
+                        this.closeResponseDialog();
+                    }
+                }, 1000);
             }
-
-            g.responseTimer = setInterval(() => {
-                timeLeft--;
-                if (timerEl) timerEl.textContent = `剩余时间: ${timeLeft}秒`;
-
-                if (timeLeft <= 5 && timerEl) {
-                    timerEl.classList.add('urgent');
-                }
-
-                if (timeLeft <= 0) {
-                    // Bug1/Bug2 修复（方案B）：先 resolve 再 close，避免 closeResponseDialog 抢先用 cancelled resolve
-                    resolve({ confirmed: false, card: null, timeout: true });
-                    this.closeResponseDialog();
-                }
-            }, 1000);
         });
     }
 
@@ -397,11 +404,17 @@ class GameResponseDialog {
      */
     _collectResponseCardsWithConverts(responseType, player, context = {}) {
         const cards = [];
-        const hand = player.handCards || player.hand || [];
+        const hand = player.hand || player.handCards || [];
 
         // 清理上次调用残留的转化标记，避免跨响应场景污染
         for (const c of hand) {
             if (c._convertedBy) { delete c._convertedBy; delete c._convertTo; }
+        }
+        // 装备区牌也可能被急救标记为转化牌，必须一并清理，避免上一次响应的标记污染后续判断
+        if (player.equips) {
+            for (const c of Object.values(player.equips)) {
+                if (c && c._convertedBy) { delete c._convertedBy; delete c._convertTo; }
+            }
         }
 
         // 1. 真牌
@@ -434,11 +447,22 @@ class GameResponseDialog {
             //       否则玩家可绕过亮将机制直接使用未亮将的转化技（违反暗将规则）
             //       亮将询问由技能按钮点击触发（Game.activateSkill → askRevealForSkill）
             const hasSkill = context.hasSkill || ((skillId) => {
-                if (!player.skills || !skillId) return false;
-                return player.skills.some(s => {
+                if (!skillId) return false;
+                const matchList = (list) => Array.isArray(list) && list.some(s => {
+                    if (!s) return false;
                     if (typeof s === 'string') return s === skillId;
                     return (s.id === skillId || s.name === skillId) && !s.hidden;
                 });
+                if (matchList(player.skills)) return true;
+                // 双武将：副将技能可能只挂在 heroes[].data.skills 上，
+                // 未合并会导致决斗/响应时收集不到副将转化牌（如武圣红牌当杀、龙胆闪当杀）
+                const heroes = Array.isArray(player.heroes) ? player.heroes : [];
+                for (const hero of heroes) {
+                    if (!hero) continue;
+                    const heroSkills = (hero.data && hero.data.skills) || hero.skills;
+                    if (matchList(heroSkills)) return true;
+                }
+                return false;
             });
 
             // restrict 检查：当前仅 isNotMyTurn（急救：回合外限制）
@@ -564,10 +588,6 @@ class GameResponseDialog {
             return;
         }
 
-        if (g.onlineUI) {
-            g.onlineUI.startResponseTimer(timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30));
-        }
-
         g.openMultiCardSelectDialog(
             title || '丈八蛇矛',
             message || '请选择两张手牌当【杀】使用（丈八蛇矛）',
@@ -685,8 +705,16 @@ class GameResponseDialog {
 
         const confirmBtn = document.getElementById('response-confirm');
         const cancelBtn = document.getElementById('response-cancel');
-        if (confirmBtn) confirmBtn.textContent = '确定';
-        if (cancelBtn) cancelBtn.textContent = '取消';
+        if (confirmBtn) {
+            confirmBtn.textContent = '确定';
+            // 复位为统一入口：避免上一次技能弹窗临时赋值的 onclick 闭包残留，
+            // 导致后续「是/否」弹窗点击「是」时执行旧逻辑（表现为“点是没有反应/直接取消”）
+            confirmBtn.onclick = () => g.confirmResponse();
+        }
+        if (cancelBtn) {
+            cancelBtn.textContent = '取消';
+            cancelBtn.onclick = () => g.cancelResponse();
+        }
 
         const timerEl = document.getElementById('response-timer');
         if (timerEl) timerEl.style.display = 'block';
@@ -1026,10 +1054,6 @@ class GameResponseDialog {
         const dialogTitle = title || '需要响应';
         const dialogMessage = message || reason || '请选择是否响应';
 
-        if (g.onlineUI) {
-            g.onlineUI.startResponseTimer(timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30));
-        }
-
         if (isYesNoType) {
             let yesBtnText = '是';
             let noBtnText = '否';
@@ -1099,10 +1123,6 @@ class GameResponseDialog {
                 return;
             }
 
-            if (g.onlineUI) {
-                g.onlineUI.startResponseTimer(timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30));
-            }
-
             const validTargetPlayers = availableTargets.map(t => g.players.find(p => p && p.id === t.id)).filter(p => p);
 
             g.showTip(`【放逐】请选择一名角色翻面并摸${lostHp}张牌`);
@@ -1147,10 +1167,6 @@ class GameResponseDialog {
                 return;
             }
 
-            if (g.onlineUI) {
-                g.onlineUI.startResponseTimer(timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30));
-            }
-
             g.openMultiCardSelectDialog(
                 '刚烈',
                 '请选择两张手牌弃置',
@@ -1185,10 +1201,6 @@ class GameResponseDialog {
                     g.networkAdapter.sendResponse('pass', null);
                 }
                 return;
-            }
-
-            if (g.onlineUI) {
-                g.onlineUI.startResponseTimer(timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30));
             }
 
             g.openCardSelectDialog(dialogTitle, dialogMessage + '（选择一张牌弃置，或取消不发动）', allCards, [], (result) => {
@@ -1231,10 +1243,6 @@ class GameResponseDialog {
                 return;
             }
 
-            if (g.onlineUI) {
-                g.onlineUI.startResponseTimer(timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30));
-            }
-
             g.openCardSelectDialog(dialogTitle, dialogMessage, allCards, faceDownCards, (result) => {
                 if (g.onlineUI) {
                     g.onlineUI.stopResponseTimer();
@@ -1272,10 +1280,6 @@ class GameResponseDialog {
                     g.networkAdapter.sendResponse('pass', null);
                 }
                 return;
-            }
-
-            if (g.onlineUI) {
-                g.onlineUI.startResponseTimer(timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30));
             }
 
             g.openCardSelectDialog(dialogTitle, dialogMessage, allCards, faceDownCards, (result) => {
@@ -1510,7 +1514,7 @@ class GameResponseDialog {
                 });
                 // 酒当桃自救：酒诗是特殊虚拟牌逻辑，不走 SKILL_CONVERT_MAP
                 if (isSavingSelf) {
-                    const hand = player.handCards || player.hand || [];
+                    const hand = player.hand || player.handCards || [];
                     const jiuCards = hand.filter(c => c.key === 'jiu' && !cards.includes(c));
                     for (const c of jiuCards) cards.push(c);
                 }
@@ -1526,7 +1530,7 @@ class GameResponseDialog {
             }
                 
             case 'wuxie':
-                cards = (player.handCards || player.hand || []).filter(c => c.key === 'wuxie');
+                cards = (player.hand || player.handCards || []).filter(c => c.key === 'wuxie');
                 title = '是否使用【无懈可击】';
                 if (customMessage) {
                     message = customMessage;
@@ -1555,6 +1559,8 @@ class GameResponseDialog {
         const hasRevealableConverts = Object.keys(revealableConverts).length > 0;
 
         if (cards.length === 0 && !hasJiushi && !hasRevealableConverts) {
+            // 诊断：记录响应牌收集为空时的实际手牌，便于定位"有杀/闪却无法响应"的问题
+            console.warn(`[Response] 无可用响应牌: responseType=${responseType}, playerId=${player?.id}, hand=${(player?.hand || player?.handCards || []).map(c => `${c.key}#${c.id}`).join(',')}`);
             return { confirmed: false, card: null, noCard: true };
         }
 

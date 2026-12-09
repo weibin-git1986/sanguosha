@@ -168,6 +168,14 @@ export class LiuliSkill extends BaseSkill {
         }
         if (!discardCard) return;
 
+        // 技能动画先行：确认发动后立即 emit，再执行弃牌与转移结算
+        this.engine.emit('skill_activated', {
+            playerId: player.id,
+            skillId: 'liuli',
+            targets: [source.id, newTarget.id],
+            discardedCard: discardCard.toJSON ? discardCard.toJSON() : discardCard
+        });
+
         // 弃牌（先输出日志，再实际弃置 — 保证落英等 afterCardDiscarded 时点触发的日志在弃牌日志之后）
         this.engine.log(`${player.name} 发动【流离】，弃置${Utils.formatCard(discardCard)}，将杀转移给 ${newTarget.name}`, 'skill');
         await this.engine.discardCard(player, discardCard, { reason: 'liuli', silentLog: true });
@@ -175,13 +183,6 @@ export class LiuliSkill extends BaseSkill {
         // 标记 context 为已重定向
         ctx.redirected = true;
         ctx.newTarget = newTarget;
-
-        this.engine.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'liuli',
-            targets: [source.id, newTarget.id],
-            discardedCard: discardCard.toJSON ? discardCard.toJSON() : discardCard
-        });
 
         // 如果是手牌，触发 afterHandCardLost 时点（连营可能触发）
         const isEquipCard = equipCards.includes(discardCard);

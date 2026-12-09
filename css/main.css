@@ -219,7 +219,11 @@ body {
     display: flex;
     align-items: flex-end;
     overflow-x: auto;
-    overflow-y: visible;
+    /* overflow-x:auto 时 overflow-y:visible 会被计算为 auto 并裁切选中牌上浮，
+       改为 hidden 并预留顶部内边距，保证选中/悬停上浮完整可见 */
+    overflow-y: hidden;
+    padding-top: 32px;
+    margin-top: -32px;
     width: 100%;
     gap: 2px;
     padding-bottom: 2px;
@@ -2802,9 +2806,8 @@ body {
 
 .dual-hero-avatar-container {
     display: flex;
-    gap: 5px;
-    justify-content: center;
     align-items: center;
+    flex-shrink: 0;
 }
 
 .dual-hero-avatar {
@@ -2822,6 +2825,7 @@ body {
     position: relative;
     transition: all 0.3s ease;
     cursor: pointer;
+    flex-shrink: 0;
 }
 
 .dual-hero-avatar:hover {
@@ -2832,10 +2836,19 @@ body {
 
 .dual-hero-avatar.primary {
     border-color: #ff6b6b;
+    z-index: 1;
 }
 
+/* V15（2026-12-09）：副武将头像缩小并与主头像层叠——原布局两个 40px 头像横排
+   （占宽 ~85px 固定），把 .player-info（flex:1）挤压到极限，hero-name-row 内的
+   势力徽章与身份徽章被 flex-wrap 换行挤出视野（用户报"双武将身份场看不到身份、
+   无法标记"）。层叠后总宽 85→60px，右侧信息区显著加宽 */
 .dual-hero-avatar.secondary {
     border-color: #3498db;
+    width: 32px;
+    height: 32px;
+    margin-left: -12px;
+    z-index: 0;
 }
 
 .dual-hero-avatar.hidden-hero {
@@ -2845,7 +2858,7 @@ body {
 
 .dual-hero-avatar.hidden-hero::after {
     content: "?";
-    font-size: 20px;
+    font-size: 16px;
     color: #888;
 }
 

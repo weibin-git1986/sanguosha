@@ -665,6 +665,7 @@ export class DeathSystem {
         gameEndResult.players = playerResults;
         gameEndResult.gameMode = e.gameMode;
         gameEndResult.turnCount = e.turnCount;
+        e.cancelAllInteractions?.('game_end');
         e.emit('game_end', gameEndResult);
     }
 

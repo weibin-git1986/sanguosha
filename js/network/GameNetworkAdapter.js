@@ -13,8 +13,86 @@ class GameNetworkAdapter {
         this._isProcessingAction = false;
         this._isBlocked = false;
         this._blockResolver = null;
+        this._blockingInteraction = null;
+        this._interactions = new Map();
+        this._activeInteraction = null;
+        this._protocolMode = false;
         this._animationDelay = (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.CARD_FADE_OUT_DURATION) || 600;
         this._sequenceId = 0;
+        // V10 时序统一（2026-12-08）：回放滞后跟踪 + 快进模式。
+        // 服务端事件带 _ts（服务端时间戳）；滞后 = 本地时间 - _ts。
+        // V11 语义修正：滞后 > 8s 进入快进（= 全局加速播放，画面照常展示），
+        // < 2s 退出（迟滞防抖）；积压消化完毕也会自动退出。
+        this._serverLagMs = 0;
+        this._fastForward = false;
+        this._timingEventCount = 0;
+        this._lastMessageAt = 0;
+    }
+
+    /** 服务端时间戳回报（NetworkClient.handleMessage 统一挂钩） */
+    noteServerLag(serverTs) {
+        if (!serverTs) return;
+        this._lastMessageAt = Date.now();
+        const lag = Date.now() - serverTs;
+        if (lag < 0) return;
+        this._serverLagMs = lag;
+        if (!this._fastForward && lag > 8000) {
+            this._setFastForwardState(true, `回放滞后 ${Math.round(lag / 1000)}s`);
+        } else if (this._fastForward && lag < 2000) {
+            this._setFastForwardState(false, `回放滞后 ${Math.round(lag / 1000)}ms`);
+        }
+    }
+
+    /**
+     * V11：快进状态切换的唯一入口。
+     * 快进 = "加速播放"而非"跳过画面"：
+     *   - AnimationSpeed.setFast 缩放 ANIMATION_CONFIG 时长/过渡 + Utils.delay；
+     *   - animationManager.aiActionDelay 是构造时快照（普通属性），此处同步为缩放值；
+     *   - ClientEventRouter._visual 不再跳过，视觉回放照常执行。
+     */
+    _setFastForwardState(on, reason) {
+        if (this._fastForward === on) return;
+        this._fastForward = on;
+        if (typeof AnimationSpeed !== 'undefined') {
+            AnimationSpeed.setFast(on);
+        }
+        if (this.game && this.game.animationManager && typeof ANIMATION_CONFIG !== 'undefined') {
+            this.game.animationManager.aiActionDelay = ANIMATION_CONFIG.AI_ACTION_DELAY;
+        }
+        if (on) {
+            console.warn(`[ActionStream] 进入快进模式（加速播放）：${reason}`);
+        } else {
+            console.log(`[ActionStream] 退出快进模式：${reason}`);
+        }
+    }
+
+    /**
+     * 积压消化完毕后自动退出快进，避免快进模式滞留（表现为整局 3 倍速）。
+     * 条件：动作队列与动画队列均已清空，且（滞后已回落 或 近 3s 无新消息——
+     * 服务端正在等待本客户端 Ready 等场景，不存在可追赶的积压）。
+     */
+    _maybeExitFastForward() {
+        if (!this._fastForward) return;
+        const animEmpty = !this.game?.animationManager || this.game.animationManager.isQueueEmpty();
+        if (!animEmpty || this._actionQueue.length > 0) return;
+        const idleMs = Date.now() - (this._lastMessageAt || 0);
+        if (this._serverLagMs < 2000 || idleMs > 3000) {
+            this._setFastForwardState(false, `积压已消化（空闲 ${idleMs}ms，滞后 ${Math.round(this._serverLagMs)}ms）`);
+        }
+    }
+
+    isFastForward() {
+        return this._fastForward === true;
+    }
+
+    /** 诊断计数：被跳过排队的 timing 事件数量 */
+    noteTimingEvent() {
+        this._timingEventCount++;
+    }
+
+    /** 强制进入快进（仅交互挂载看门狗第一阶段使用） */
+    forceFastForward(reason = 'manual') {
+        this._setFastForwardState(true, reason);
     }
 
     get animationDelay() {
@@ -30,6 +108,7 @@ class GameNetworkAdapter {
             eventName,
             handler,
             blocking: options.blocking || false,
+            interaction: options.interaction || null,
             seqId,
             timestamp: Date.now()
         };
@@ -38,6 +117,274 @@ class GameNetworkAdapter {
         if (!this._isProcessingAction) {
             this._processActionQueue();
         }
+        return actionItem;
+    }
+
+    /**
+     * 一次性联机交互复用动作队列：到队首后挂载 UI，再发送 Ready。
+     * UI 初始化期间的同步自动提交会先暂存，确保服务端先收到 Ready。
+     */
+    queueInteraction(eventName, data, handler, options = {}) {
+        if (!data?.interactionId) {
+            this.queueAction(eventName, handler, options);
+            return null;
+        }
+        if (this._interactions.has(data.interactionId)) {
+            return this._interactions.get(data.interactionId);
+        }
+
+        this._protocolMode = true;
+        const record = {
+            interactionId: data.interactionId,
+            kind: data.interactionKind || options.kind || 'response',
+            responseType: data.responseType || null,
+            data,
+            status: 'queued',
+            submission: null,
+            onCancel: options.onCancel || null,
+            action: null
+        };
+        this._interactions.set(record.interactionId, record);
+
+        // 挂载看门狗（V10 两阶段，2026-12-08 重构）：
+        //   旧实现 10s 后直接把交互动作 unshift 到队首——会跳过前面排队的动画事件，
+        //   造成"AI 还没出杀，客户端已提示出闪"的因果序错乱（8 人场高负载下必现）。
+        //   阶段 1（10s）：不插队，进入快进模式尽快消化积压 + 释放陈旧阻塞（死锁防护）；
+        //   阶段 2（再 10s）：快进后仍未挂载才视为队列死锁，插队强制激活（保底保留）。
+        record._mountWatchdog = setTimeout(() => {
+            record._mountWatchdog = null;
+            if (record.status !== 'queued') return;
+            console.warn(`[Interaction] ${record.interactionId} 入队 10s 未挂载，进入快进模式 (${eventName})`);
+            this.forceFastForward('mount-watchdog-stage1');
+            this.releaseStaleBlock('mount-watchdog-stage1');
+            if (!this._isProcessingAction) {
+                this._processActionQueue();
+            }
+            record._mountWatchdog = setTimeout(() => {
+                record._mountWatchdog = null;
+                if (record.status !== 'queued') return;
+                console.warn(`[Interaction] ${record.interactionId} 快进后仍未挂载，强制激活（死锁兜底） (${eventName})`);
+                const idx = this._actionQueue.indexOf(record.action);
+                if (idx > -1) {
+                    this._actionQueue.splice(idx, 1);
+                    this._actionQueue.unshift(record.action);
+                }
+                this.releaseStaleBlock('mount-watchdog-stage2');
+                if (!this._isProcessingAction) {
+                    this._processActionQueue();
+                }
+            }, 10000);
+        }, 10000);
+
+        record.action = this.queueAction(eventName, async () => {
+            if (record.status !== 'queued') {
+                // 修复（2026-11-22）：该交互在排队期间已被取消/结算（如服务端超时、
+                //   response_timeout、断线、game_end），此时动作队列已为本条动作置位阻塞
+                //   （_processActionQueue 在处理前就 blockActionStream），若不在这里释放，
+                //   动作队列将永久卡死：后续所有事件（含 response_required）都不再挂载 UI，
+                //   表现为"对手对我用【决斗】却从不让我响应，直接结算伤害"。
+                if (this._blockingInteraction === record) {
+                    this._blockingInteraction = null;
+                    this.unblockActionStream();
+                }
+                return;
+            }
+            record.status = 'activating';
+            if (record._mountWatchdog) { clearTimeout(record._mountWatchdog); record._mountWatchdog = null; }
+            this._activeInteraction = record;
+            if (record.kind !== 'play_phase') {
+                this.pendingResponse = data;
+            }
+            try {
+                await handler(record);
+            } catch (error) {
+                console.error(`[Interaction] ${eventName} 初始化失败:`, error);
+                const submission = record.kind === 'discard'
+                    ? { type: 'discard', cardIds: [] }
+                    : { type: 'response', response: 'pass', cardId: null, extraData: { responseType: record.responseType } };
+                this._submitInteraction(record, submission);
+            }
+
+            if (record.status !== 'activating' || this._activeInteraction !== record) return;
+            if (!this.networkClient) {
+                this.cancelInteraction(record.interactionId, 'network_unavailable');
+                return;
+            }
+
+            record.status = 'waiting_response';
+            const readyResult = this.networkClient.sendInteractionReady(record.interactionId, record.kind);
+            if (readyResult === false) {
+                this.cancelInteraction(record.interactionId, 'network_unavailable');
+                return;
+            }
+            // V10：出牌阶段交互只阻塞到"UI 挂载 + Ready 发出"为止。
+            // 出牌阶段期间服务器事件（自己出牌的动画、伤害等）必须继续回放，
+            // 否则玩家整个出牌阶段画面冻结。交互记录保持 waiting_response，
+            // 由玩家点结束回合（completePlayPhaseInteraction）或服务端
+            // interaction_cancelled（超时/结算）收尾。
+            if (record.kind === 'play_phase') {
+                if (this._blockingInteraction === record) {
+                    this._blockingInteraction = null;
+                    this.unblockActionStream();
+                }
+                return;
+            }
+            this._flushInteractionSubmission(record);
+        }, { blocking: true, interaction: record });
+        return record;
+    }
+
+    _submitInteraction(record, submission) {
+        if (!record || this._activeInteraction !== record ||
+            !['activating', 'waiting_response'].includes(record.status) ||
+            record.submission) {
+            return false;
+        }
+
+        // activating 阶段只暂存；queueInteraction 会在 Ready 发出后 flush。
+        record.submission = submission;
+        if (record.status === 'activating') return true;
+        return this._flushInteractionSubmission(record);
+    }
+
+    _flushInteractionSubmission(record) {
+        if (!record || this._activeInteraction !== record ||
+            record.status !== 'waiting_response' || !record.submission) {
+            return false;
+        }
+        if (!this.networkClient) {
+            this.cancelInteraction(record.interactionId, 'network_unavailable');
+            return false;
+        }
+
+        const playerId = this.game.localPlayerId || this.game.humanPlayer?.id;
+        if (playerId) {
+            this.game.onlineProxy?._clearResponseTimer?.(playerId, record.interactionId);
+        }
+
+        const submission = record.submission;
+        let result;
+        try {
+            if (submission.type === 'discard') {
+                result = this.networkClient.discardCards(submission.cardIds, record.interactionId);
+            } else if (submission.type === 'reveal_hero') {
+                result = this.networkClient.send('reveal_hero', {
+                    heroSlot: submission.heroSlot,
+                    interactionId: record.interactionId
+                });
+            } else {
+                result = this.networkClient.sendResponse(
+                    submission.response,
+                    submission.cardId,
+                    submission.extraData,
+                    record.interactionId
+                );
+            }
+        } catch (error) {
+            console.error(`[Interaction] ${record.interactionId} 提交失败:`, error);
+            this.cancelInteraction(record.interactionId, 'submit_error');
+            return false;
+        }
+
+        if (result === false) {
+            this.cancelInteraction(record.interactionId, 'network_unavailable');
+            return false;
+        }
+        this.game.onlineUI?.stopResponseTimer?.();
+        this._completeInteraction(record);
+        return result;
+    }
+
+    _completeInteraction(record) {
+        if (!record || this._interactions.get(record.interactionId) !== record ||
+            ['settled', 'cancelled'].includes(record.status)) {
+            return false;
+        }
+        if (record._mountWatchdog) { clearTimeout(record._mountWatchdog); record._mountWatchdog = null; }
+
+        record.status = 'settled';
+        this._interactions.delete(record.interactionId);
+        if (this.pendingResponse?.interactionId === record.interactionId) {
+            this.pendingResponse = null;
+        }
+        if (this._activeInteraction === record) {
+            this._activeInteraction = null;
+            this.clearCurrentResponseType();
+        }
+        if (this._blockingInteraction === record) {
+            this._blockingInteraction = null;
+            this.unblockActionStream();
+        }
+        return true;
+    }
+
+    cancelInteraction(interactionId, reason = 'cancelled') {
+        const record = this._interactions.get(interactionId);
+        if (!record || ['settled', 'cancelled'].includes(record.status)) return false;
+        if (record._mountWatchdog) { clearTimeout(record._mountWatchdog); record._mountWatchdog = null; }
+
+        const wasActive = this._activeInteraction === record;
+        record.status = 'cancelled';
+        this._interactions.delete(interactionId);
+
+        const playerId = this.game.localPlayerId || this.game.humanPlayer?.id;
+        if (playerId) {
+            this.game.onlineProxy?._clearResponseTimer?.(playerId, interactionId);
+        }
+        if (this.pendingResponse?.interactionId === interactionId) {
+            this.pendingResponse = null;
+        }
+
+        try {
+            if (wasActive) {
+                this._activeInteraction = null;
+                this.clearCurrentResponseType();
+                this.game.onlineUI?.stopResponseTimer?.();
+                // 先关闭 UI 并 resolve 旧 Promise，再解封队列；旧回调无法误投到新交互。
+                record.onCancel?.(record, reason);
+            }
+        } catch (error) {
+            console.error(`[Interaction] ${interactionId} 取消清理失败:`, error);
+        } finally {
+            if (this._blockingInteraction === record) {
+                this._blockingInteraction = null;
+                this.unblockActionStream();
+            }
+        }
+        return true;
+    }
+
+    cancelAllInteractions(reason = 'cancelled') {
+        const interactionIds = [...this._interactions.keys()];
+        for (const interactionId of interactionIds) {
+            this.cancelInteraction(interactionId, reason);
+        }
+    }
+
+    /**
+     * V10（2026-12-08）：玩家点击结束回合时本地完结出牌阶段交互。
+     * 与服务端 endTurn 的 settlePlayPhaseInteraction 幂等（双端先到先结算）。
+     */
+    completePlayPhaseInteraction() {
+        for (const record of this._interactions.values()) {
+            if (record.kind === 'play_phase' && ['activating', 'waiting_response'].includes(record.status)) {
+                return this._completeInteraction(record);
+            }
+        }
+        return false;
+    }
+
+    isInteractionActive(interactionId, kind = null) {
+        const record = this._interactions.get(interactionId);
+        return !!record && this._activeInteraction === record &&
+            ['activating', 'waiting_response'].includes(record.status) &&
+            (!kind || record.kind === kind);
+    }
+
+    getActiveInteractionId(kind = null) {
+        const record = this._activeInteraction;
+        return record && ['activating', 'waiting_response'].includes(record.status) &&
+            (!kind || record.kind === kind) ? record.interactionId : null;
     }
 
     blockActionStream() {
@@ -47,7 +394,9 @@ class GameNetworkAdapter {
     }
 
     unblockActionStream() {
-        if (!this._isBlocked) return;
+        // 协议交互只能由相同 interactionId 完成或取消，旧分支不能误解封新交互。
+        if (this._blockingInteraction) return false;
+        if (!this._isBlocked) return true;
         this._isBlocked = false;
         console.log(`[ActionStream] Unblocked (queueLen=${this._actionQueue.length})`);
         if (this._blockResolver) {
@@ -57,6 +406,7 @@ class GameNetworkAdapter {
         if (!this._isProcessingAction && this._actionQueue.length > 0) {
             this._processActionQueue();
         }
+        return true;
     }
 
     async _waitForUnblock() {
@@ -66,39 +416,85 @@ class GameNetworkAdapter {
         });
     }
 
+    /**
+     * 释放"陈旧阻塞"：仅当阻塞中的交互已不在有效状态（被取消/结算/已移除）时才解封。
+     * 修复（2026-11-22）：服务端 response_timeout（旧协议无 interactionId 分支）只调用了
+     *   unblockActionStream()，但该方法在 _blockingInteraction 仍存在时直接返回 false，
+     *   导致动作队列永久卡死：后续所有事件（含 response_required）都不再挂载 UI，
+     *   表现为"对手对我使用【决斗】却从不让我响应，直接结算伤害"。
+     * @param {string} reason - 释放原因（日志用）
+     * @returns {boolean} 是否已释放
+     */
+    releaseStaleBlock(reason = 'stale') {
+        const record = this._blockingInteraction;
+        if (!record) {
+            this.unblockActionStream();
+            return true;
+        }
+        const stillValid = this._interactions.get(record.interactionId) === record &&
+            ['activating', 'waiting_response'].includes(record.status);
+        if (stillValid) return false;
+        console.warn(`[ActionStream] 释放陈旧阻塞 ${record.interactionId} (${reason})`);
+        this._blockingInteraction = null;
+        this.unblockActionStream();
+        return true;
+    }
+
     async _processActionQueue() {
         if (this._isProcessingAction) return;
         this._isProcessingAction = true;
 
-        while (this._actionQueue.length > 0) {
-            await this._waitForUnblock();
+        try {
+            while (this._actionQueue.length > 0) {
+                await this._waitForUnblock();
+                if (this._actionQueue.length === 0) break;
 
-            if (this._actionQueue.length === 0) break;
+                const action = this._actionQueue.shift();
+                const { eventName, handler, blocking, interaction, seqId } = action;
+                if (interaction && interaction.status !== 'queued') {
+                    console.log(`[ActionStream] Skip cancelled #${seqId} ${eventName}`);
+                    continue;
+                }
+                console.log(`[ActionStream] Processing #${seqId} ${eventName} (blocking=${blocking}, remaining=${this._actionQueue.length})`);
 
-            const { eventName, handler, blocking, seqId } = this._actionQueue.shift();
-            console.log(`[ActionStream] Processing #${seqId} ${eventName} (blocking=${blocking}, remaining=${this._actionQueue.length})`);
+                this._blockingInteraction = blocking ? interaction : null;
+                if (blocking) this.blockActionStream();
 
-            if (blocking) {
-                this.blockActionStream();
+                try {
+                    await handler();
+                } catch (error) {
+                    console.error(`[ActionStream] Error processing #${seqId} ${eventName}:`, error);
+                    if (blocking && !interaction) this.unblockActionStream();
+                }
+
+                // 修复（2026-11-22）：交互处理期间被取消/结算（handler 抛错后被上层取消等）
+                //   时必须释放阻塞，否则动作队列永久卡死、后续响应 UI 全部无法挂载
+                if (interaction && ['cancelled', 'settled'].includes(interaction.status) &&
+                    this._blockingInteraction === interaction) {
+                    this._blockingInteraction = null;
+                    this.unblockActionStream();
+                }
+
+                // V11：快进时也等待动画队列（动画已被 AnimationSpeed 缩放到 ~1/3 时长），
+                //      保证每个动作画面都完整展示后再播下一个（V10 的跳过导致画面缺失）
+                if (this.game && this.game.animationManager && !this.game.animationManager.isQueueEmpty()) {
+                    await this.game.animationManager.waitForQueueEmpty();
+                }
+
+                this._maybeExitFastForward();
+
+                if (!blocking) {
+                    // V11：快进期间动画时长本身已缩短提供节奏，间隔保持 0 以尽快消化积压
+                    const gap = this._fastForward ? 0 : 50;
+                    if (gap > 0) await new Promise(resolve => setTimeout(resolve, gap));
+                }
             }
-
-            try {
-                await handler();
-            } catch (error) {
-                console.error(`[ActionStream] Error processing #${seqId} ${eventName}:`, error);
-            }
-
-            if (this.game && this.game.animationManager && !this.game.animationManager.isQueueEmpty()) {
-                await this.game.animationManager.waitForQueueEmpty();
-            }
-
-            if (!blocking) {
-                await new Promise(resolve => setTimeout(resolve, 50));
+        } finally {
+            this._isProcessingAction = false;
+            if (this._actionQueue.length === 0) {
+                console.log(`[ActionStream] Queue empty, processing complete`);
             }
         }
-
-        this._isProcessingAction = false;
-        console.log(`[ActionStream] Queue empty, processing complete`);
     }
 
     queueAnimationEvent(eventName, handler, options = {}) {
@@ -203,6 +599,8 @@ class GameNetworkAdapter {
             this.networkClient = new NetworkClient(serverUrl);
             this.networkClient.token = ensured.token;
             this.networkClient.user = ensured.user || null;
+            // V10：统一滞后挂钩——所有带服务端时间戳的事件回报回放滞后
+            this.networkClient.onServerTimestamp = (ts) => this.noteServerLag(ts);
         } catch (authErr) {
             console.warn('[GameNetworkAdapter] ensureAuth failed, falling back to localStorage:', authErr?.message || authErr);
             this.networkClient = new NetworkClient(serverUrl);
@@ -505,7 +903,13 @@ class GameNetworkAdapter {
                 
                 // Store original AI name (e.g., "水镜先生") for hover display
                 newPlayer.customName = customName;
-                
+
+                // V14（2026-12-08）：新建玩家时同步存活状态。
+                //   断线重连/中途进房时若场上有已阵亡玩家，新建 Player 不带 isDead 会导致
+                //   阵亡玩家面板显示为存活（身份徽章不公开、血量显示异常）。
+                if (playerState.isDead !== undefined) {
+                    newPlayer.isDead = playerState.isDead;
+                }
                 if (playerState.role) {
                     newPlayer.role = playerState.role;
                 }
@@ -988,6 +1392,13 @@ class GameNetworkAdapter {
             }
         }
 
+        // V14（2026-12-08）：恢复身份场手动标记（localStorage 持久化，幂等补缺）。
+        //   页面刷新/断线重连后 syncPlayersFromState 是所有状态恢复的必经点，
+        //   在此恢复"？"标记，保证阵亡/存活玩家的身份标记不丢。
+        if (this.game._restoreRoleMarks) {
+            this.game._restoreRoleMarks();
+        }
+
     }
 
     handleRemoteCardUse(data) {
@@ -1078,16 +1489,26 @@ class GameNetworkAdapter {
     }
 
     sendResponse(response, cardId = null, extraData = null) {
-        if (!this.networkClient) {
-            return;
-        }
-        // 用户主动响应时，清除 OnlineGameProxy 的协议层超时定时器，
-        // 避免超时后 _autoRespond 再发一个 pass（导致服务器收到两个响应）
-        if (this.game && this.game.onlineProxy && typeof this.game.onlineProxy._clearResponseTimer === 'function') {
-            const playerId = this.game.localPlayerId || this.game.humanPlayer?.id;
-            if (playerId) {
-                this.game.onlineProxy._clearResponseTimer(playerId);
+        const record = this._activeInteraction;
+        if (this._protocolMode) {
+            if (!record || !['response', 'reveal_hero'].includes(record.kind)) return false;
+            const requestedType = extraData?.responseType || this.networkClient?._currentResponseType || response;
+            if (requestedType !== record.responseType) {
+                console.warn(`[Interaction] 响应类型不匹配: expected=${record.responseType}, actual=${requestedType}`);
+                return false;
             }
+            return this._submitInteraction(record, {
+                type: 'response',
+                response,
+                cardId,
+                extraData: { ...(extraData || {}), responseType: record.responseType }
+            });
+        }
+
+        if (!this.networkClient) return;
+        if (this.game?.onlineProxy?._clearResponseTimer) {
+            const playerId = this.game.localPlayerId || this.game.humanPlayer?.id;
+            if (playerId) this.game.onlineProxy._clearResponseTimer(playerId);
         }
         const result = this.networkClient.sendResponse(response, cardId, extraData);
         this.unblockActionStream();
@@ -1112,9 +1533,13 @@ class GameNetworkAdapter {
     }
 
     discardCards(cardIds) {
-        if (!this.networkClient) {
-            return;
+        const record = this._activeInteraction;
+        if (this._protocolMode) {
+            if (!record || record.kind !== 'discard') return false;
+            return this._submitInteraction(record, { type: 'discard', cardIds });
         }
+
+        if (!this.networkClient) return;
         const result = this.networkClient.discardCards(cardIds);
         this.unblockActionStream();
         return result;
@@ -1142,11 +1567,15 @@ class GameNetworkAdapter {
     }
 
     sendRevealHero(heroSlot) {
-        if (!this.networkClient) {
-            return;
+        const record = this._activeInteraction;
+        if (record?.kind === 'reveal_hero') {
+            return this._submitInteraction(record, { type: 'reveal_hero', heroSlot });
         }
+
+        // 技能响应中的主动亮将只是副作用，不能完成或解封当前响应交互。
+        if (!this.networkClient) return;
         const result = this.networkClient.send('reveal_hero', { heroSlot });
-        this.unblockActionStream();
+        if (!this._protocolMode) this.unblockActionStream();
         return result;
     }
 
@@ -1178,6 +1607,8 @@ class GameNetworkAdapter {
     }
 
     async disconnect() {
+        this.cancelAllInteractions('disconnect');
+        this.unblockActionStream();
         if (this.networkClient) {
             this.networkClient.destroy();
             this.networkClient = null;

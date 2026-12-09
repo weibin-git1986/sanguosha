@@ -1,0 +1,925 @@
+/* ============================================================================
+ * 2V2 组队 / 分队动画（独立模块）
+ *
+ * 设计目标：
+ *   1. 一眼看清“谁和谁是队友”：四名玩家的武将头像从各自面板飞入左右两支队伍，
+ *      队伍卡内两名成员之间以能量羁绊线相连，并环亮真实玩家面板。
+ *   2. 电影感：暗场压光 + 蓝红阵营光翼 + 扫描光 + 粒子 + 中央 VS 冲击波。
+ *   3. 与公共技能/卡牌动画链路解耦：所有样式以 tf- 前缀命名，不改动旧
+ *      .team-formation-* 规则，避免与另一条动画重构冲突。
+ *
+ * 动画时长统一通过 --tf-scale 缩放（AnimationSpeed.scale）：
+ *   普通模式为 1，联机快进约 0.35，画面加速但不会被跳过。
+ * ========================================================================== */
+
+.tf-overlay {
+    --tf-scale: 1;
+    position: absolute;
+    inset: 0;
+    z-index: 3500;
+    overflow: hidden;
+    pointer-events: none;
+    font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    color: #fff;
+    contain: layout style paint;
+}
+
+/* ---------------------------------------------------------------- 背景层 */
+.tf-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    opacity: 0;
+    background:
+        radial-gradient(ellipse at 50% 46%, rgba(12, 16, 32, 0.28) 0%, rgba(4, 6, 14, 0.82) 58%, rgba(0, 0, 0, 0.94) 100%);
+}
+
+.tf-active .tf-backdrop {
+    animation: tf-backdrop-in calc(340ms * var(--tf-scale, 1)) ease-out both;
+}
+
+/* 左右阵营光翼 */
+.tf-wing {
+    position: absolute;
+    top: -12%;
+    height: 124%;
+    width: 46%;
+    z-index: 1;
+    opacity: 0;
+    will-change: transform, opacity, filter;
+}
+
+.tf-wing-blue {
+    left: -8%;
+    transform-origin: left center;
+    transform: skewX(-10deg);
+    background: linear-gradient(104deg,
+        rgba(52, 152, 219, 0.46) 0%,
+        rgba(41, 128, 185, 0.18) 38%,
+        rgba(41, 128, 185, 0.03) 62%,
+        transparent 78%);
+}
+
+.tf-wing-red {
+    right: -8%;
+    transform-origin: right center;
+    transform: skewX(10deg);
+    background: linear-gradient(256deg,
+        rgba(231, 76, 60, 0.46) 0%,
+        rgba(192, 57, 43, 0.18) 38%,
+        rgba(192, 57, 43, 0.03) 62%,
+        transparent 78%);
+}
+
+.tf-active .tf-wing-blue {
+    animation: tf-wing-in-left calc(620ms * var(--tf-scale, 1)) cubic-bezier(0.16, 0.9, 0.24, 1) calc(90ms * var(--tf-scale, 1)) both;
+}
+
+.tf-active .tf-wing-red {
+    animation: tf-wing-in-right calc(620ms * var(--tf-scale, 1)) cubic-bezier(0.16, 0.9, 0.24, 1) calc(140ms * var(--tf-scale, 1)) both;
+}
+
+/* 透视网格 */
+.tf-grid {
+    position: absolute;
+    inset: -30% -10%;
+    z-index: 1;
+    opacity: 0;
+    background-image:
+        linear-gradient(rgba(120, 180, 255, 0.075) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(120, 180, 255, 0.075) 1px, transparent 1px);
+    background-size: 64px 64px;
+    transform: perspective(700px) rotateX(64deg) scale(1.5);
+    -webkit-mask-image: radial-gradient(ellipse at 50% 62%, #000 0%, rgba(0, 0, 0, 0.55) 42%, transparent 72%);
+    mask-image: radial-gradient(ellipse at 50% 62%, #000 0%, rgba(0, 0, 0, 0.55) 42%, transparent 72%);
+}
+
+.tf-active .tf-grid {
+    animation:
+        tf-grid-in calc(700ms * var(--tf-scale, 1)) ease-out calc(100ms * var(--tf-scale, 1)) both,
+        tf-grid-drift calc(4200ms * var(--tf-scale, 1)) linear infinite;
+}
+
+/* 横向扫描光 */
+.tf-scan {
+    position: absolute;
+    left: -5%;
+    right: -5%;
+    top: 0;
+    height: 22%;
+    z-index: 2;
+    opacity: 0;
+    background: linear-gradient(180deg,
+        transparent 0%,
+        rgba(255, 240, 190, 0.05) 34%,
+        rgba(255, 246, 214, 0.26) 50%,
+        rgba(255, 240, 190, 0.05) 66%,
+        transparent 100%);
+    filter: blur(1px);
+}
+
+.tf-active .tf-scan {
+    animation: tf-scan-sweep calc(1600ms * var(--tf-scale, 1)) ease-in-out calc(260ms * var(--tf-scale, 1)) both;
+}
+
+/* 光尘粒子 */
+.tf-sparks {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+}
+
+.tf-spark {
+    position: absolute;
+    display: block;
+    border-radius: 50%;
+    background: radial-gradient(circle, #fff 0%, rgba(255, 220, 140, 0.9) 40%, transparent 72%);
+    opacity: 0;
+    animation-name: tf-spark-float;
+    animation-timing-function: ease-in-out;
+    animation-iteration-count: infinite;
+}
+
+/* ---------------------------------------------------------------- 主舞台 */
+.tf-stage {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(10px, 2.2vh, 26px);
+    padding: 3% 4%;
+    box-sizing: border-box;
+}
+
+.tf-kicker {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: clamp(12px, 1.6vw, 17px);
+    font-weight: 700;
+    letter-spacing: 0.42em;
+    text-indent: 0.42em;
+    color: rgba(255, 244, 214, 0.92);
+    text-shadow: 0 0 16px rgba(255, 210, 120, 0.55);
+    opacity: 0;
+}
+
+.tf-kicker-line {
+    width: clamp(28px, 5vw, 80px);
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(255, 226, 150, 0.9));
+    box-shadow: 0 0 8px rgba(255, 210, 120, 0.7);
+}
+
+.tf-kicker-line:last-child {
+    transform: scaleX(-1);
+}
+
+.tf-active .tf-kicker {
+    animation: tf-rise-in calc(460ms * var(--tf-scale, 1)) cubic-bezier(0.2, 0.85, 0.25, 1) calc(130ms * var(--tf-scale, 1)) both;
+}
+
+.tf-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(12px, 2.8vw, 54px);
+    width: 100%;
+}
+
+/* ---------------------------------------------------------------- 队伍卡 */
+.tf-team {
+    --tf-primary: #3498db;
+    --tf-secondary: #2980b9;
+    --tf-accent: #5dade2;
+    --tf-tint: rgba(52, 152, 219, 0.22);
+    --tf-tint-soft: rgba(52, 152, 219, 0.08);
+    --tf-glow: rgba(52, 152, 219, 0.7);
+    position: relative;
+    width: clamp(190px, 26vw, 300px);
+    box-sizing: border-box;
+    padding: clamp(10px, 1.5vw, 18px) clamp(11px, 1.6vw, 18px) clamp(9px, 1.3vw, 15px);
+    border-radius: 18px;
+    border: 1.5px solid var(--tf-primary);
+    background:
+        linear-gradient(158deg, var(--tf-tint) 0%, rgba(9, 13, 24, 0.86) 46%, rgba(6, 9, 17, 0.92) 100%);
+    box-shadow:
+        0 0 0 1px rgba(255, 255, 255, 0.05) inset,
+        0 0 24px var(--tf-glow),
+        0 18px 42px rgba(0, 0, 0, 0.55);
+    opacity: 0;
+    will-change: transform, opacity;
+    overflow: hidden;
+}
+
+/* 队伍徽记水印：让阵营氛围更饱满，不遮挡正文 */
+.tf-team::before {
+    content: var(--tf-icon, "");
+    position: absolute;
+    right: 8px;
+    bottom: -12px;
+    z-index: 1;
+    font-size: clamp(56px, 7vw, 98px);
+    font-weight: 900;
+    line-height: 1;
+    color: rgba(255, 255, 255, 0.07);
+    text-shadow: 0 0 22px var(--tf-glow);
+    pointer-events: none;
+}
+
+.tf-team-head,
+.tf-members,
+.tf-team-motto {
+    position: relative;
+    z-index: 2;
+}
+
+/* 顶部扫光条 */
+.tf-team::after {
+    content: "";
+    position: absolute;
+    left: -40%;
+    top: 0;
+    width: 34%;
+    height: 100%;
+    background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.16), transparent);
+    transform: skewX(-18deg);
+    opacity: 0;
+}
+
+.tf-active .tf-team {
+    animation: tf-team-in calc(520ms * var(--tf-scale, 1)) cubic-bezier(0.18, 0.9, 0.24, 1) both;
+}
+
+.tf-active .tf-team-blue {
+    animation-delay: calc(210ms * var(--tf-scale, 1));
+}
+
+.tf-active .tf-team-red {
+    animation-delay: calc(290ms * var(--tf-scale, 1));
+}
+
+.tf-active .tf-team::after {
+    animation: tf-team-sheen calc(760ms * var(--tf-scale, 1)) ease-in-out calc(1180ms * var(--tf-scale, 1)) both;
+}
+
+.tf-team-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: clamp(8px, 1.3vw, 14px);
+}
+
+.tf-emblem {
+    position: relative;
+    flex: 0 0 auto;
+    width: clamp(38px, 4.4vw, 54px);
+    height: clamp(38px, 4.4vw, 54px);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: clamp(19px, 2.2vw, 27px);
+    font-weight: 900;
+    color: #fff;
+    background: radial-gradient(circle at 34% 28%, var(--tf-accent), var(--tf-secondary) 72%);
+    border: 2px solid rgba(255, 255, 255, 0.55);
+    box-shadow:
+        0 0 16px var(--tf-glow),
+        0 0 34px var(--tf-glow),
+        0 4px 10px rgba(0, 0, 0, 0.5);
+    text-shadow: 0 2px 4px rgba(0, 0, 0, 0.55);
+}
+
+.tf-emblem::before {
+    content: "";
+    position: absolute;
+    inset: -7px;
+    border-radius: 50%;
+    background: conic-gradient(from 0deg, transparent 0%, var(--tf-accent) 22%, transparent 46%, transparent 100%);
+    -webkit-mask: radial-gradient(circle, transparent 56%, #000 58%);
+    mask: radial-gradient(circle, transparent 56%, #000 58%);
+    animation: tf-spin calc(2600ms * var(--tf-scale, 1)) linear infinite;
+}
+
+.tf-team-title {
+    min-width: 0;
+}
+
+.tf-team-name {
+    font-size: clamp(19px, 2.3vw, 28px);
+    font-weight: 900;
+    letter-spacing: 0.12em;
+    line-height: 1.1;
+    color: #fff;
+    text-shadow:
+        0 0 12px var(--tf-glow),
+        0 2px 4px rgba(0, 0, 0, 0.6);
+}
+
+.tf-team-en {
+    margin-top: 2px;
+    font-size: clamp(8px, 0.85vw, 11px);
+    font-weight: 700;
+    letter-spacing: 0.34em;
+    color: var(--tf-accent);
+    opacity: 0.85;
+}
+
+/* 成员 */
+.tf-members {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    gap: clamp(10px, 1.6vw, 20px);
+    padding: 4px 0 2px;
+}
+
+/* 两名队友之间的能量羁绊线 */
+.tf-bond {
+    position: absolute;
+    left: 50%;
+    top: clamp(26px, 3.1vw, 34px);
+    width: clamp(20px, 2.2vw, 28px);
+    height: 3px;
+    transform: translate(-50%, -50%);
+    z-index: 3;
+    pointer-events: none;
+    opacity: 0;
+}
+
+.tf-bond-line {
+    position: absolute;
+    inset: 0;
+    border-radius: 3px;
+    background: linear-gradient(90deg,
+        transparent 0%,
+        var(--tf-accent) 26%,
+        #fff 50%,
+        var(--tf-accent) 74%,
+        transparent 100%);
+    box-shadow: 0 0 10px var(--tf-glow), 0 0 22px var(--tf-glow);
+}
+
+.tf-bond-line::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 0;
+    width: 16%;
+    height: 7px;
+    border-radius: 7px;
+    transform: translateY(-50%);
+    background: radial-gradient(ellipse, #fff 0%, rgba(255, 255, 255, 0.4) 48%, transparent 75%);
+    animation: tf-bond-flow calc(1100ms * var(--tf-scale, 1)) linear infinite;
+}
+
+.tf-bond-label {
+    position: absolute;
+    left: 50%;
+    top: 18px;
+    transform: translate(-50%, 0);
+    padding: 1px 8px;
+    border-radius: 10px;
+    font-size: clamp(9px, 0.95vw, 11px);
+    font-weight: 700;
+    letter-spacing: 0.18em;
+    text-indent: 0.18em;
+    color: #fff;
+    background: linear-gradient(180deg, var(--tf-secondary), rgba(0, 0, 0, 0.72));
+    border: 1px solid var(--tf-accent);
+    box-shadow: 0 0 10px var(--tf-glow);
+    white-space: nowrap;
+}
+
+.tf-active .tf-bond {
+    animation: tf-bond-in calc(520ms * var(--tf-scale, 1)) ease-out calc(1380ms * var(--tf-scale, 1)) both;
+}
+
+.tf-active .tf-team-red .tf-bond {
+    animation-delay: calc(1560ms * var(--tf-scale, 1));
+}
+
+.tf-member {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: clamp(72px, 8.4vw, 100px);
+    padding: 7px 4px 6px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.02));
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.36);
+    opacity: 0;
+    will-change: transform, opacity, filter;
+}
+
+.tf-member-portrait {
+    width: clamp(42px, 5vw, 58px);
+    height: clamp(42px, 5vw, 58px);
+    border-radius: 9px;
+    background-size: cover;
+    background-position: center top;
+    background-color: #1b2233;
+    border: 2px solid var(--tf-accent);
+    box-shadow:
+        0 0 10px var(--tf-glow),
+        0 0 20px rgba(0, 0, 0, 0.45) inset;
+    position: relative;
+    overflow: hidden;
+}
+
+.tf-member-portrait::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, transparent 54%, rgba(0, 0, 0, 0.5) 100%);
+}
+
+.tf-member-name {
+    max-width: 100%;
+    margin-top: 5px;
+    font-size: clamp(10px, 1.05vw, 13px);
+    font-weight: 700;
+    line-height: 1.2;
+    color: #fff;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+}
+
+.tf-member-hero {
+    max-width: 100%;
+    margin-top: 1px;
+    font-size: clamp(8px, 0.85vw, 11px);
+    line-height: 1.2;
+    color: var(--tf-accent);
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    opacity: 0.92;
+}
+
+.tf-check {
+    position: absolute;
+    top: -7px;
+    right: -7px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 900;
+    color: #fff;
+    background: linear-gradient(145deg, var(--tf-accent), var(--tf-secondary));
+    border: 1.5px solid rgba(255, 255, 255, 0.85);
+    box-shadow: 0 0 10px var(--tf-glow);
+    opacity: 0;
+    transform: scale(0.2);
+    transition:
+        opacity calc(260ms * var(--tf-scale, 1)) ease-out,
+        transform calc(320ms * var(--tf-scale, 1)) cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+
+.tf-member.tf-landed .tf-check {
+    opacity: 1;
+    transform: scale(1);
+}
+
+.tf-member.tf-landed {
+    animation: tf-member-settle calc(420ms * var(--tf-scale, 1)) ease-out both;
+}
+
+.tf-team-motto {
+    margin-top: clamp(6px, 1vw, 11px);
+    padding-top: clamp(5px, 0.8vw, 9px);
+    border-top: 1px solid rgba(255, 255, 255, 0.09);
+    font-size: clamp(9px, 0.95vw, 12px);
+    letter-spacing: 0.2em;
+    text-indent: 0.2em;
+    text-align: center;
+    color: rgba(255, 255, 255, 0.62);
+    opacity: 0;
+}
+
+.tf-active .tf-team-motto {
+    animation: tf-fade-in calc(520ms * var(--tf-scale, 1)) ease-out calc(1880ms * var(--tf-scale, 1)) both;
+}
+
+/* ---------------------------------------------------------------- 中央 VS */
+.tf-vs-wrap {
+    position: relative;
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: clamp(86px, 11vw, 150px);
+    opacity: 0;
+}
+
+.tf-active .tf-vs-wrap {
+    animation: tf-vs-in calc(680ms * var(--tf-scale, 1)) cubic-bezier(0.16, 0.9, 0.22, 1) calc(1520ms * var(--tf-scale, 1)) both;
+}
+
+.tf-vs {
+    position: relative;
+    z-index: 2;
+    font-family: "Impact", "Arial Black", "Microsoft YaHei", sans-serif;
+    font-size: clamp(42px, 6vw, 84px);
+    font-weight: 900;
+    line-height: 1;
+    letter-spacing: 0.02em;
+    background: linear-gradient(180deg, #fffbe6 0%, #ffe27a 42%, #f5b93b 72%, #c98a12 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 0 14px rgba(255, 214, 90, 0.8)) drop-shadow(0 3px 0 rgba(80, 45, 0, 0.55));
+}
+
+.tf-vs-label {
+    margin-top: 4px;
+    font-size: clamp(9px, 1vw, 12px);
+    font-weight: 700;
+    letter-spacing: 0.3em;
+    text-indent: 0.3em;
+    color: rgba(255, 236, 186, 0.85);
+    text-shadow: 0 0 10px rgba(255, 200, 90, 0.6);
+}
+
+.tf-vs-ring,
+.tf-vs-burst {
+    position: absolute;
+    left: 50%;
+    top: 44%;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+
+.tf-vs-ring {
+    width: 96px;
+    height: 96px;
+    z-index: 1;
+    border: 2px solid rgba(255, 220, 120, 0.85);
+    box-shadow:
+        0 0 18px rgba(255, 205, 80, 0.7),
+        0 0 40px rgba(255, 190, 60, 0.35),
+        inset 0 0 18px rgba(255, 205, 80, 0.35);
+    opacity: 0;
+}
+
+.tf-active .tf-vs-ring {
+    animation: tf-ring-burst calc(1000ms * var(--tf-scale, 1)) cubic-bezier(0.16, 0.8, 0.2, 1) calc(1900ms * var(--tf-scale, 1)) both;
+}
+
+.tf-vs-burst {
+    width: 40px;
+    height: 40px;
+    z-index: 1;
+    background: radial-gradient(circle, rgba(255, 252, 226, 0.95) 0%, rgba(255, 210, 90, 0.55) 34%, transparent 68%);
+    opacity: 0;
+}
+
+.tf-active .tf-vs-burst {
+    animation: tf-burst calc(760ms * var(--tf-scale, 1)) ease-out calc(1900ms * var(--tf-scale, 1)) both;
+}
+
+.tf-vs-wrap::before,
+.tf-vs-wrap::after {
+    content: "";
+    position: absolute;
+    top: 44%;
+    width: clamp(28px, 4vw, 64px);
+    height: 2px;
+    background: linear-gradient(90deg, transparent, rgba(255, 220, 140, 0.9));
+    box-shadow: 0 0 10px rgba(255, 210, 120, 0.7);
+    opacity: 0;
+}
+
+.tf-vs-wrap::before {
+    right: 50%;
+    margin-right: clamp(30px, 4vw, 62px);
+}
+
+.tf-vs-wrap::after {
+    left: 50%;
+    margin-left: clamp(30px, 4vw, 62px);
+    transform: scaleX(-1);
+}
+
+.tf-active .tf-vs-wrap::before,
+.tf-active .tf-vs-wrap::after {
+    animation: tf-fade-in calc(420ms * var(--tf-scale, 1)) ease-out calc(2050ms * var(--tf-scale, 1)) both;
+}
+
+/* ---------------------------------------------------------------- 页脚 */
+.tf-footer {
+    font-size: clamp(10px, 1.1vw, 14px);
+    font-weight: 600;
+    letter-spacing: 0.36em;
+    text-indent: 0.36em;
+    color: rgba(255, 248, 226, 0.8);
+    text-shadow: 0 0 12px rgba(255, 220, 140, 0.45);
+    opacity: 0;
+}
+
+.tf-active .tf-footer {
+    animation: tf-rise-in calc(520ms * var(--tf-scale, 1)) cubic-bezier(0.2, 0.85, 0.25, 1) calc(2060ms * var(--tf-scale, 1)) both;
+}
+
+/* ---------------------------------------------------------------- 真实面板映射框 */
+.tf-panel-frame {
+    --tf-primary: #3498db;
+    --tf-accent: #5dade2;
+    --tf-glow: rgba(52, 152, 219, 0.7);
+    position: absolute;
+    z-index: 2;
+    border-radius: 12px;
+    border: 2px solid var(--tf-primary);
+    box-shadow:
+        0 0 14px var(--tf-glow),
+        0 0 28px var(--tf-glow),
+        inset 0 0 22px rgba(255, 255, 255, 0.06);
+    pointer-events: none;
+    opacity: 0;
+}
+
+.tf-frame-tag {
+    position: absolute;
+    left: 50%;
+    bottom: 100%;
+    transform: translate(-50%, 6px);
+    padding: 2px 9px;
+    border-radius: 9px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.15em;
+    white-space: nowrap;
+    color: #fff;
+    background: linear-gradient(145deg, var(--tf-accent), var(--tf-primary));
+    border: 1px solid rgba(255, 255, 255, 0.6);
+    box-shadow: 0 0 10px var(--tf-glow);
+}
+
+/* 队友之间的面板级连线 */
+.tf-panel-link {
+    --tf-primary: #3498db;
+    --tf-accent: #5dade2;
+    --tf-glow: rgba(52, 152, 219, 0.7);
+    position: absolute;
+    z-index: 2;
+    height: 3px;
+    border-radius: 3px;
+    transform-origin: left center;
+    pointer-events: none;
+    background: linear-gradient(90deg, transparent, var(--tf-accent) 22%, #fff 50%, var(--tf-accent) 78%, transparent);
+    box-shadow: 0 0 10px var(--tf-glow), 0 0 22px var(--tf-glow);
+}
+
+.tf-panel-link::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 0;
+    width: 16%;
+    height: 8px;
+    border-radius: 8px;
+    transform: translateY(-50%);
+    background: radial-gradient(ellipse, #fff 0%, rgba(255, 255, 255, 0.45) 46%, transparent 74%);
+    animation: tf-bond-flow calc(1200ms * var(--tf-scale, 1)) linear infinite;
+}
+
+.tf-panel-link-label {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    padding: 1px 8px;
+    border-radius: 10px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-indent: 0.16em;
+    white-space: nowrap;
+    color: #fff;
+    background: linear-gradient(180deg, var(--tf-primary), rgba(0, 0, 0, 0.75));
+    border: 1px solid var(--tf-accent);
+    box-shadow: 0 0 10px var(--tf-glow);
+}
+
+/* ---------------------------------------------------------------- 离场 */
+.tf-overlay.tf-leaving {
+    animation: tf-overlay-out calc(560ms * var(--tf-scale, 1)) ease-in both;
+}
+
+/* ---------------------------------------------------------------- 关键帧 */
+@keyframes tf-backdrop-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes tf-wing-in-left {
+    0% { opacity: 0; filter: blur(8px); }
+    60% { opacity: 1; }
+    100% { opacity: 1; filter: blur(0); }
+}
+
+@keyframes tf-wing-in-right {
+    0% { opacity: 0; filter: blur(8px); }
+    60% { opacity: 1; }
+    100% { opacity: 1; filter: blur(0); }
+}
+
+@keyframes tf-grid-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes tf-grid-drift {
+    0% { background-position: 0 0, 0 0; }
+    100% { background-position: 0 64px, 64px 0; }
+}
+
+@keyframes tf-scan-sweep {
+    0% { top: -25%; opacity: 0; }
+    18% { opacity: 1; }
+    82% { opacity: 1; }
+    100% { top: 105%; opacity: 0; }
+}
+
+@keyframes tf-spark-float {
+    0% { opacity: 0; transform: translate3d(0, 14px, 0) scale(0.6); }
+    25% { opacity: 0.9; }
+    70% { opacity: 0.55; }
+    100% { opacity: 0; transform: translate3d(0, -46px, 0) scale(1.15); }
+}
+
+@keyframes tf-rise-in {
+    from { opacity: 0; transform: scale(0.96); }
+    to { opacity: 1; transform: none; }
+}
+
+@keyframes tf-fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes tf-team-in {
+    0% { opacity: 0; transform: scale(0.92); }
+    60% { opacity: 1; }
+    100% { opacity: 1; transform: none; }
+}
+
+@keyframes tf-team-sheen {
+    0% { left: -40%; opacity: 0; }
+    20% { opacity: 1; }
+    100% { left: 118%; opacity: 0; }
+}
+
+@keyframes tf-spin {
+    to { transform: rotate(360deg); }
+}
+
+@keyframes tf-bond-in {
+    from { opacity: 0; transform: translate(-50%, -50%) scaleX(0.1); }
+    to { opacity: 1; transform: translate(-50%, -50%) scaleX(1); }
+}
+
+@keyframes tf-bond-flow {
+    0% { left: -8%; opacity: 0; }
+    20% { opacity: 1; }
+    80% { opacity: 1; }
+    100% { left: 92%; opacity: 0; }
+}
+
+@keyframes tf-member-settle {
+    0% { box-shadow: 0 0 0 rgba(255, 255, 255, 0); }
+    42% { box-shadow: 0 0 22px var(--tf-glow), 0 0 42px var(--tf-glow); }
+    100% { box-shadow: 0 6px 16px rgba(0, 0, 0, 0.36); }
+}
+
+@keyframes tf-vs-in {
+    0% { opacity: 0; transform: scale(0.3) rotate(-8deg); filter: blur(6px); }
+    58% { opacity: 1; transform: scale(1.18) rotate(1.5deg); filter: blur(0); }
+    78% { transform: scale(0.96) rotate(0deg); }
+    100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes tf-ring-burst {
+    0% { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
+    24% { opacity: 1; }
+    100% { opacity: 0; transform: translate(-50%, -50%) scale(2.5); }
+}
+
+@keyframes tf-burst {
+    0% { opacity: 0; transform: translate(-50%, -50%) scale(0.2); }
+    18% { opacity: 1; transform: translate(-50%, -50%) scale(1.5); }
+    100% { opacity: 0; transform: translate(-50%, -50%) scale(4.4); }
+}
+
+@keyframes tf-overlay-out {
+    0% { opacity: 1; transform: scale(1); }
+    100% { opacity: 0; transform: scale(1.035); }
+}
+
+/* ---------------------------------------------------------------- 紧凑横屏 */
+@media (max-height: 430px) {
+    .tf-stage {
+        gap: 8px;
+        padding: 2% 3%;
+    }
+
+    .tf-row {
+        gap: clamp(8px, 2vw, 24px);
+    }
+
+    .tf-team {
+        width: clamp(168px, 25vw, 240px);
+        padding: 8px 10px 7px;
+        border-radius: 14px;
+    }
+
+    .tf-team-head {
+        margin-bottom: 6px;
+    }
+
+    .tf-emblem {
+        width: 34px;
+        height: 34px;
+        font-size: 17px;
+    }
+
+    .tf-team-name {
+        font-size: 18px;
+    }
+
+    .tf-team-en {
+        font-size: 8px;
+    }
+
+    .tf-member {
+        width: clamp(64px, 8vw, 88px);
+        padding: 5px 3px 4px;
+    }
+
+    .tf-member-portrait {
+        width: 40px;
+        height: 40px;
+    }
+
+    .tf-member-name {
+        font-size: 10px;
+    }
+
+    .tf-member-hero {
+        font-size: 8px;
+    }
+
+    .tf-bond {
+        top: 22px;
+    }
+
+    .tf-bond-label {
+        top: 18px;
+        font-size: 9px;
+        padding: 0 6px;
+    }
+
+    .tf-vs {
+        font-size: 40px;
+    }
+
+    .tf-vs-label {
+        font-size: 8px;
+    }
+
+    .tf-vs-wrap {
+        width: 72px;
+    }
+
+    .tf-team-motto {
+        margin-top: 5px;
+        padding-top: 4px;
+        font-size: 8px;
+    }
+
+    .tf-kicker {
+        font-size: 11px;
+    }
+
+    .tf-footer {
+        font-size: 9px;
+    }
+}

@@ -743,7 +743,7 @@ class GameUI {
     }
 
     async showDamage(player, amount, damageType) {
-        if (player.isDead) return;
+        // 致死伤害也播放一次飘字（playDamageAnimation 内部对已死亡玩家跳过震动）
         soundManager.playDamage();
         return this.game.skillAnimationManager.playDamageAnimation(player, amount, damageType);
     }
@@ -1264,6 +1264,10 @@ class GameUI {
 
         // 接入 HandAreaModeManager 与 CardPlayabilityChecker
         const modeManager = g.handAreaModeManager;
+        // 手牌可能被联机同步整表重建，渲染前清理已失效的选中键，保持选中态与手牌一致
+        if (modeManager && typeof modeManager.pruneStaleSelections === 'function') {
+            modeManager.pruneStaleSelections();
+        }
         const isSelectMode = modeManager && modeManager.isSelectMode();
         const currentPlayer = g.players ? g.players[g.currentPlayerIndex] : null;
         const isMyPlayPhase = currentPlayer && g.humanPlayer && currentPlayer.id === g.humanPlayer.id &&
@@ -1362,6 +1366,10 @@ class GameUI {
             cardEl.innerHTML = cardFrontHtml;
 
             cardEl.onclick = () => g.selectCard(cardEl, card);
+            cardEl.ondblclick = (e) => {
+                e.preventDefault();
+                g.onHandCardDoubleClick(cardEl, card);
+            };
             inner.appendChild(cardEl);
         });
 
@@ -1416,15 +1424,32 @@ class GameUI {
         const g = this.game;
         const existingPanel = container.querySelector('.player-panel');
         const isSelf = g.humanPlayer && player.id === g.humanPlayer.id;
-        
+
         if (existingPanel && container._lastRenderedPlayerId === player.id) {
             g._updatePlayerPanelInPlace(existingPanel, player, isActive, isSelf, container);
             return;
         }
-        
+
         const reason = !existingPanel ? '首次渲染' : `玩家ID变更(${container._lastRenderedPlayerId}→${player.id})`;
         // 全量重建玩家面板
         g._buildPlayerPanelFull(container, player, isActive, isSelf);
+
+        // V11：整块面板可点击查看武将详情。此前只有头像绑了 onclick，
+        //      手机强制横屏下头像缩放后仅 ~26px，玩家点面板其他区域无响应，
+        //      表现为"右边的玩家面板点击后不显示武将信息"。
+        //      目标选择期间（卡牌/技能选目标，panel.onclick 或 mainArea 委托）整体让路，
+        //      不拦事件、不 stopPropagation，保证原有选目标链路不受影响。
+        container.onclick = (ev) => {
+            if (g.skillTargetIds || g.cardTargetIds) return;
+            // V14（2026-12-08）：排除列表补充 role-badge-unknown / role-badge-mark。
+            //   '.role-badge' 只匹配 class 恰为 role-badge 的元素，而"？"未标记徽章的
+            //   class 是 role-badge-unknown、"忠/反/内"已标记徽章的 class 是
+            //   role-badge role-badge-mark ... 之外的 role-badge-mark（见 _buildRoleBadgeHtml），
+            //   未在排除列表中时点击会冒泡到面板 onclick，弹出武将详情弹窗（z-index 11000）
+            //   盖住身份标记弹窗（z-index 2000），表现为"无法标记身份"。
+            if (ev.target.closest('.skill-item, .skill-btn, .equip-slot, .judging-card, .role-badge, .role-badge-unknown, .role-badge-mark, button')) return;
+            g.showHeroInfo(player.id, null);
+        };
         
         if (g.isOnlineMode && g.playerSlotMap && g.playerSlotMap[player.id] !== undefined) {
             const slotIndex = g.playerSlotMap[player.id];
@@ -1534,7 +1559,7 @@ class GameUI {
                 if (headerEl) {
                     const primaryName = (primaryHero.revealed || isSelf) && primaryHero.data ? primaryHero.data.name : '?';
                     const secondaryName = (secondaryHero.revealed || isSelf) && secondaryHero.data ? secondaryHero.data.name : '?';
-                    const dualHtml = `<div class="dual-hero-avatar-container"><div class="dual-hero-avatar primary" style="background-image:url('${primaryImg}');background-size:cover;background-position:center;cursor:pointer;" onclick="game.showHeroInfo('${player.id}', '${HERO_SLOT.PRIMARY}')"><span style="display:none;">${primaryName[0]}</span></div><div class="dual-hero-avatar secondary" style="background-image:url('${secondaryImg}');background-size:cover;background-position:center;cursor:pointer;" onclick="game.showHeroInfo('${player.id}', '${HERO_SLOT.SECONDARY}')"><span style="display:none;">${secondaryName[0]}</span></div></div>`;
+                    const dualHtml = `<div class="dual-hero-avatar-container"><div class="dual-hero-avatar primary" style="background-image:url('${primaryImg}');background-size:cover;background-position:center;cursor:pointer;" onclick="event.stopPropagation(); game.showHeroInfo('${player.id}', '${HERO_SLOT.PRIMARY}')"><span style="display:none;">${primaryName[0]}</span></div><div class="dual-hero-avatar secondary" style="background-image:url('${secondaryImg}');background-size:cover;background-position:center;cursor:pointer;" onclick="event.stopPropagation(); game.showHeroInfo('${player.id}', '${HERO_SLOT.SECONDARY}')"><span style="display:none;">${secondaryName[0]}</span></div></div>`;
                     headerEl.insertAdjacentHTML('afterbegin', dualHtml);
                 }
             }
@@ -1549,7 +1574,7 @@ class GameUI {
                 const headerEl = panel.querySelector('.player-header');
                 if (headerEl) {
                     const heroName = player.hero && player.hero.name ? player.hero.name : (player.name || '?');
-                    const avatarHtml = `<div class="hero-avatar" style="background-image:url('${heroAvatar}');background-size:cover;background-position:center;cursor:pointer;" onclick="game.showHeroInfo('${player.id}', null)"><span style="display:none;">${heroName[0]}</span></div>`;
+                    const avatarHtml = `<div class="hero-avatar" style="background-image:url('${heroAvatar}');background-size:cover;background-position:center;cursor:pointer;" onclick="event.stopPropagation(); game.showHeroInfo('${player.id}', null)"><span style="display:none;">${heroName[0]}</span></div>`;
                     headerEl.insertAdjacentHTML('afterbegin', avatarHtml);
                 }
             }
@@ -1589,6 +1614,9 @@ class GameUI {
             for (let i = 0; i < effectiveMaxHp; i++) {
                 hpHtml += `<div class="hp-point ${i >= effectiveHp ? 'lost' : ''}"></div>`;
             }
+            // 血量数字徽章：强制横屏（手机端）下面板空间小、血点（8px）难以辨识，
+            // 用 "❤ 当前/上限" 徽章替代血点（CSS 控制：桌面显示血点，force-landscape 显示徽章）
+            hpHtml += `<div class="hp-badge" data-low="${effectiveHp <= 1 ? 1 : 0}">${effectiveHp}/${effectiveMaxHp}</div>`;
             hpBar.innerHTML = hpHtml;
         }
         
@@ -1607,6 +1635,7 @@ class GameUI {
         if (!player.isDead) {
             let handArea = panel.querySelector('.opponent-hand');
             let handCountEl = panel.querySelector('.opponent-card-count');
+            let handAreaRecreated = false;
             
             // 如果手牌区域不存在（可能之前手牌为0或已死亡），需要创建
             if (!handArea) {
@@ -1615,13 +1644,15 @@ class GameUI {
                     equipAreaEl.insertAdjacentHTML('afterend', g.renderOpponentHand(player));
                     handArea = panel.querySelector('.opponent-hand');
                     handCountEl = panel.querySelector('.opponent-card-count');
+                    handAreaRecreated = true;
                 }
             }
             
             if (handCountEl) {
                 handCountEl.textContent = `手牌: ${handCount}`;
             }
-            if (handArea && !g.testMode) {
+            // 仅在数量变化或手牌区重建时重绘，避免每次 updateUI 重建 DOM 造成闪烁
+            if (handArea && !g.testMode && (handAreaRecreated || container._lastRenderedHandCount !== handCount)) {
                 const displayCount = Math.min(handCount, 10);
                 let cardsHtml = '';
                 for (let i = 0; i < displayCount; i++) {
@@ -1702,13 +1733,15 @@ class GameUI {
         // 注：主动亮将按钮已移除（用户需求：亮将仅通过技能触发或主动发动技能两种方式实现）
         //     亮将询问统一走 SkillManager.askRevealForSkill → Game.revealHeroBySlot 入口
         
-        // 每次增量更新都刷新武将背景层 - 确保与当前player状态完全一致
-        const oldBgLayers = panel.querySelectorAll('.hero-background-layer, .faction-gradient-layer, .hero-vignette-layer');
-        oldBgLayers.forEach(el => el.remove());
-        
+        // 仅在背景内容变化时重建背景层（避免每次 updateUI 都移除重插导致闪烁）
         const heroBackgroundHtml = g._buildHeroBackgroundHtml(player, isSelf);
-        if (heroBackgroundHtml) {
-            panel.insertAdjacentHTML('afterbegin', heroBackgroundHtml);
+        if (container._lastRenderedBgHtml !== heroBackgroundHtml) {
+            const oldBgLayers = panel.querySelectorAll('.hero-background-layer, .faction-gradient-layer, .hero-vignette-layer');
+            oldBgLayers.forEach(el => el.remove());
+            if (heroBackgroundHtml) {
+                panel.insertAdjacentHTML('afterbegin', heroBackgroundHtml);
+            }
+            container._lastRenderedBgHtml = heroBackgroundHtml;
         }
         
         // 更新阵营徽章
@@ -1758,6 +1791,8 @@ class GameUI {
         for (let i = 0; i < effectiveMaxHp; i++) {
             hpHtml += `<div class="hp-point ${i >= effectiveHp ? 'lost' : ''}"></div>`;
         }
+        // 血量数字徽章：见 updatePath 中的说明（手机端替代过小的血点）
+        hpHtml += `<div class="hp-badge" data-low="${effectiveHp <= 1 ? 1 : 0}">${effectiveHp}/${effectiveMaxHp}</div>`;
         
         const equipsHtml = g._buildEquipsHtml(player, isSelf);
         const judgingHtml = g._buildJudgingHtml(player);
@@ -1793,7 +1828,7 @@ class GameUI {
             const primaryName = (primaryHero.revealed || isSelf) && primaryHero.data ? primaryHero.data.name : '?';
             const secondaryName = (secondaryHero.revealed || isSelf) && secondaryHero.data ? secondaryHero.data.name : '?';
             
-            avatarHtml = `<div class="dual-hero-avatar-container"><div class="dual-hero-avatar primary" style="background-image:url('${primaryImg}');background-size:cover;background-position:center;cursor:pointer;" onclick="game.showHeroInfo('${player.id}', '${HERO_SLOT.PRIMARY}')"><span style="display:none;">${primaryName[0]}</span></div><div class="dual-hero-avatar secondary" style="background-image:url('${secondaryImg}');background-size:cover;background-position:center;cursor:pointer;" onclick="game.showHeroInfo('${player.id}', '${HERO_SLOT.SECONDARY}')"><span style="display:none;">${secondaryName[0]}</span></div></div>`;
+            avatarHtml = `<div class="dual-hero-avatar-container"><div class="dual-hero-avatar primary" style="background-image:url('${primaryImg}');background-size:cover;background-position:center;cursor:pointer;" onclick="event.stopPropagation(); game.showHeroInfo('${player.id}', '${HERO_SLOT.PRIMARY}')"><span style="display:none;">${primaryName[0]}</span></div><div class="dual-hero-avatar secondary" style="background-image:url('${secondaryImg}');background-size:cover;background-position:center;cursor:pointer;" onclick="event.stopPropagation(); game.showHeroInfo('${player.id}', '${HERO_SLOT.SECONDARY}')"><span style="display:none;">${secondaryName[0]}</span></div></div>`;
 
             // 注：主动亮将按钮已移除（用户需求：亮将仅通过技能触发或主动发动技能两种方式实现）
             //     未亮将的武将在出牌阶段可通过技能按钮点击触发亮将询问（Game.activateSkill → askRevealForSkill）
@@ -1802,7 +1837,7 @@ class GameUI {
             // 单武将模式
             const heroAvatar = g._normalizePath(player.hero && player.hero.avatar ? player.hero.avatar : 'images/heroes/wujiangbeimian.jpg');
             const heroName = player.hero && player.hero.name ? player.hero.name : (player.name || '?');
-            avatarHtml = `<div class="hero-avatar" style="background-image:url('${heroAvatar}');background-size:cover;background-position:center;cursor:pointer;" onclick="game.showHeroInfo('${player.id}', null)"><span style="display:none;">${heroName[0]}</span></div>`;
+            avatarHtml = `<div class="hero-avatar" style="background-image:url('${heroAvatar}');background-size:cover;background-position:center;cursor:pointer;" onclick="event.stopPropagation(); game.showHeroInfo('${player.id}', null)"><span style="display:none;">${heroName[0]}</span></div>`;
         }
 
         // 横置状态指示器 - 始终渲染但通过CSS控制可见性，避免高度跳动
@@ -1837,7 +1872,7 @@ class GameUI {
                     </div>
                 </div>
                 <div class="equip-area" style="position:relative;z-index:2;">${equipsHtml}</div>
-                ${!player.isDead ? g.renderOpponentHand(player) : ''}
+                ${!player.isDead && !isSelf ? g.renderOpponentHand(player) : ''}
                 ${skillsHtml}
             </div>
         `;
@@ -1867,6 +1902,7 @@ class GameUI {
         container._lastRenderedJudgingKey = g._getJudgingKey(player);
         container._lastRenderedSkillsKey = g._getSkillsKey(player);
         container._lastRenderedRoleKey = g._getRoleKey(player, isSelf);
+        container._lastRenderedBgHtml = heroBackgroundHtml;
 
         if (g.testMode && player.isAI && !player.isDead) {
             const panelEl = container.querySelector('.player-panel');
@@ -2047,23 +2083,36 @@ class GameUI {
         }
 
         titleEl.textContent = '【观星】';
-        messageEl.textContent = '拖拽卡牌到不同区域或调换顺序，点击确认完成';
-        
+        messageEl.textContent = '点击卡牌在顶/底之间移动；点击两张同区卡牌调换顺序（也可拖拽），点击确认完成';
+
         const bottomPileCards = [];
         const allCards = [...cards];
-        
+
         let draggedCard = null;
         let draggedFromLocation = null;
+
+        // 点选交换状态（移动端友好：HTML5 拖拽在触屏不可用，用"点两张卡调换"替代）
+        let tappedCard = null;
+        let tappedElement = null;
+
+        const clearTapSelection = () => {
+            if (tappedElement) {
+                tappedElement.style.outline = '';
+                tappedElement.style.boxShadow = '';
+            }
+            tappedCard = null;
+            tappedElement = null;
+        };
         
         const renderGuanxingUI = () => {
             cardsContainer.innerHTML = `
                 <div style="margin-bottom: 20px;">
-                    <div style="font-size: 14px; color: #aaa; margin-bottom: 10px; text-align: center; border-bottom: 1px solid #666; padding-bottom: 5px;">牌堆顶部（左侧先摸，点击移到下方）</div>
+                    <div style="font-size: 14px; color: #aaa; margin-bottom: 10px; text-align: center; border-bottom: 1px solid #666; padding-bottom: 5px;">牌堆顶部（左侧先摸；先点一张卡，再点另一张即可调换/移动）</div>
                     <div id="guanxing-hand" style="min-height: 110px; display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; padding: 10px; background: rgba(0,0,0,0.2); border-radius: 10px; border: 2px dashed #666;"></div>
                 </div>
-                
+
                 <div style="margin-bottom: 20px;">
-                    <div style="font-size: 14px; color: #aaa; margin-bottom: 10px; text-align: center; border-bottom: 1px solid #666; padding-bottom: 5px;">牌堆底部（左侧先摸底部牌，点击移回上方）</div>
+                    <div style="font-size: 14px; color: #aaa; margin-bottom: 10px; text-align: center; border-bottom: 1px solid #666; padding-bottom: 5px;">牌堆底部（左侧先摸底部牌）</div>
                     <div id="guanxing-bottom" style="min-height: 110px; display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; padding: 10px; background: rgba(0,0,0,0.2); border-radius: 10px; border: 2px dashed #666;"></div>
                 </div>
             `;
@@ -2102,21 +2151,42 @@ class GameUI {
                 cardEl.innerHTML = this.renderCardFront(card);
                 cardEl.style.cursor = 'pointer';
                 cardEl.draggable = true;
-                
+
                 cardEl.onclick = () => {
                     const currentLocation = cardEl.dataset.location;
-                    let targetLocation;
-                    
-                    if (currentLocation === 'bottom') {
-                        targetLocation = 'hand';
-                    } else {
-                        targetLocation = 'bottom';
+
+                    // 1) 点击已选中的卡 → 取消选中
+                    if (tappedCard === card) {
+                        clearTapSelection();
+                        return;
                     }
-                    
-                    moveCard(card, currentLocation, targetLocation);
+
+                    // 2) 有选中且点击同区另一张 → 调换两张位置
+                    if (tappedCard && tappedElement && tappedElement.dataset.location === currentLocation) {
+                        const first = tappedCard;
+                        clearTapSelection();
+                        swapCardsInSameLocation(card, first, currentLocation);
+                        return;
+                    }
+
+                    // 3) 有选中且点击跨区卡 → 把选中的卡移动到当前卡所在区域
+                    if (tappedCard && tappedElement && tappedElement.dataset.location !== currentLocation) {
+                        const first = tappedCard;
+                        const fromLocation = tappedElement.dataset.location;
+                        clearTapSelection();
+                        moveCard(first, fromLocation, currentLocation);
+                        return;
+                    }
+
+                    // 4) 无选中 → 选中该卡（金色高亮，等待第二次点击）
+                    tappedCard = card;
+                    tappedElement = cardEl;
+                    cardEl.style.outline = '3px solid #ffd700';
+                    cardEl.style.boxShadow = '0 0 12px rgba(255, 215, 0, 0.8)';
                 };
                 
                 cardEl.addEventListener('dragstart', (e) => {
+                    clearTapSelection();
                     draggedCard = card;
                     draggedFromLocation = location;
                     cardEl.style.opacity = '0.5';
@@ -2401,6 +2471,74 @@ class GameUI {
                 }, autoCloseMs);
             }
         });
+    }
+
+    /**
+     * 音效设置面板：音效开关 / 语音开关 / 主音量（localStorage 持久化）
+     * 全局可用（单机、联机、大厅），不依赖对局状态
+     */
+    toggleSoundSettingsPanel() {
+        const panel = document.getElementById('sound-settings-panel');
+        if (!panel) return;
+
+        if (panel.classList.contains('open')) {
+            panel.classList.remove('open');
+            if (this._soundPanelOutsideHandler) {
+                document.removeEventListener('click', this._soundPanelOutsideHandler);
+                this._soundPanelOutsideHandler = null;
+            }
+            return;
+        }
+
+        this._syncSoundSettingsPanel();
+        panel.classList.add('open');
+
+        // 点击面板外关闭
+        this._soundPanelOutsideHandler = (e) => {
+            if (!panel.contains(e.target) && e.target.id !== 'sound-control-btn') {
+                panel.classList.remove('open');
+                document.removeEventListener('click', this._soundPanelOutsideHandler);
+                this._soundPanelOutsideHandler = null;
+            }
+        };
+        setTimeout(() => {
+            document.addEventListener('click', this._soundPanelOutsideHandler);
+        }, 0);
+    }
+
+    /**
+     * 同步音效设置面板 UI 与 SoundManager 状态
+     */
+    _syncSoundSettingsPanel() {
+        const sm = window.soundManager || (typeof soundManager !== 'undefined' ? soundManager : null);
+        if (!sm) return;
+
+        const effectsBtn = document.getElementById('sound-effects-toggle');
+        const voiceBtn = document.getElementById('sound-voice-toggle');
+        const slider = document.getElementById('sound-volume-slider');
+
+        if (effectsBtn) {
+            effectsBtn.textContent = sm.enabled ? '开' : '关';
+            effectsBtn.classList.toggle('on', sm.enabled);
+            effectsBtn.onclick = () => {
+                sm.toggleEffects();
+                this._syncSoundSettingsPanel();
+            };
+        }
+        if (voiceBtn) {
+            voiceBtn.textContent = sm.voiceEnabled ? '开' : '关';
+            voiceBtn.classList.toggle('on', sm.voiceEnabled);
+            voiceBtn.onclick = () => {
+                sm.toggleVoice();
+                this._syncSoundSettingsPanel();
+            };
+        }
+        if (slider) {
+            slider.value = Math.round(sm.getMasterVolume() * 100);
+            slider.oninput = () => {
+                sm.setMasterVolume(slider.value / 100);
+            };
+        }
     }
 
 

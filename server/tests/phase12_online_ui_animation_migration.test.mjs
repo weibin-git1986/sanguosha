@@ -1,12 +1,14 @@
-// 阶段 12 烟测：OnlineUIManager 4 个动画方法迁到 SkillAnimationManager（2026-06-08）
+// 阶段 12 烟测：OnlineUIManager 动画方法迁到 SkillAnimationManager（2026-06-08）
 //
 // 覆盖：
 // 1) SkillAnimationManager 新增 2 个方法（playPhaseTransitionAnimation / playPindianStart）
 // 2) ANIMATION_CONFIG 新增 PHASE_TRANSITION_* / DAMAGE_POPUP / HEAL_POPUP / PINDIAN_START_*
-// 3) OnlineUIManager 4 个动画方法（showPhaseTransition / showDamagePopup / showHealPopup / showPindianStart）改 thin wrapper
-// 4) 4 个 wrapper 不再含 createElement/appendChild（DOM 操作全部委托给 SkillAnimationManager）
+// 3) OnlineUIManager 动画方法改 thin wrapper（showPhaseTransition / showPindianStart）
+// 4) wrapper 不再含 createElement/appendChild（DOM 操作全部委托给 SkillAnimationManager）
 // 5) showPhaseTransition / showPindianStart 委托给 sam.playPhaseTransitionAnimation / sam.playPindianStart
-// 6) showDamagePopup / showHealPopup 委托给 sam.playDamageAnimation / sam.playHealAnimation
+// 6) V14（2026-12-08）：showDamagePopup / showHealPopup 已删除（原 main.js 直连监听绕过动作队列，
+//    导致多目标结算时伤害/回血数字早于动画弹出）；伤害/回血视觉统一收敛到动作队列内的
+//    Game.showDamage / showHeal，本测试断言二者保持删除状态防回归
 // 7) OnlineUIManager 中 showPindianAnimation / showPindianResult 保留（纯数据转换 + 委托 game，非动画方法）
 
 import { describe, it, expect } from 'vitest';
@@ -83,16 +85,29 @@ describe('阶段 12 OnlineUIManager 4 动画方法迁移', () => {
     });
 
     // =====================================================================
-    // 3) OnlineUIManager 4 个方法都是 thin wrapper
+    // 3) OnlineUIManager 动画方法 thin wrapper
+    //    V14（2026-12-08）：showDamagePopup / showHealPopup 已删除——其唯一调用者
+    //    是 main.js 直连监听（绕过动作队列，导致贾诩"乱武"等多目标结算时全部
+    //    伤害/回血数字早于动画同时弹出）。直连入口删除后二者成为死代码；伤害/回血
+    //    视觉唯一入口收敛为动作队列内的 Game.showDamage / showHeal（内部飘字动画）。
     // =====================================================================
     const ui = read('js/network/OnlineUIManager.js');
 
     const wrappers = [
         { name: 'showPhaseTransition', delegate: 'playPhaseTransitionAnimation' },
-        { name: 'showDamagePopup', delegate: 'playDamageAnimation' },
-        { name: 'showHealPopup', delegate: 'playHealAnimation' },
         { name: 'showPindianStart', delegate: 'playPindianStart' }
     ];
+
+    // V14：直连 popup 入口必须保持删除状态（防止回归重新引入绕过队列的视觉通道）
+    const removedPopups = ['showDamagePopup', 'showHealPopup'];
+    for (const name of removedPopups) {
+        describe(`${name} V14 删除验证`, () => {
+            it(`${name} 方法体已删除（不再作为 OnlineUIManager 成员存在）`, () => {
+                const re = new RegExp(`${name}\\s*\\(`);
+                expect(ui.match(re), `${name} 不应再出现在 OnlineUIManager 中（伤害/回血视觉统一走动作队列内 Game.showDamage/showHeal）`).toBeFalsy();
+            });
+        });
+    }
 
     for (const w of wrappers) {
         describe(`${w.name} thin wrapper 验证`, () => {

@@ -140,6 +140,15 @@ export class BeigeSkill extends ActiveSkill {
         // 5. 暗双将亮将
         e.checkAndRevealForSkill(self, '悲歌');
 
+        // 5.1 技能动画先行：确认发动后立即 emit，再执行弃牌/判定/效果结算
+        e.emit('skill_activated', {
+            playerId: self.id,
+            skillId: 'beige',
+            targets: [target.id],
+            result: { success: true, triggered: true },
+            timestamp: Date.now()
+        });
+
         // 6. 弃置选中的牌（先输出日志，再实际弃置 — 保证落英等 afterCardDiscarded 时点触发的日志在弃牌日志之后）
         e.log(`${e.getPlayerLogName(self)} 弃置了${Utils.formatCard(discardCard)}`, 'card', { playerId: self.id });
         await e.discardCard(self, discardCard, { reason: 'beige', from: isEquipCard ? 'equip' : 'hand', silentLog: true });
@@ -166,16 +175,8 @@ export class BeigeSkill extends ActiveSkill {
             suit: suitName
         });
 
-        const effect = await this._applyBeigeEffect(target, source, suitName, e, damage);
-
-        // 8. 事件
-        e.emit('skill_activated', {
-            playerId: self.id,
-            skillId: 'beige',
-            targets: [target.id],
-            result: { success: true, triggered: true, effect, suit: suitName, judgeCard: judgeCard.toJSON ? judgeCard.toJSON() : judgeCard },
-            timestamp: Date.now()
-        });
+        // 8. 执行判定结果效果（动画已在确认发动时播报）
+        await this._applyBeigeEffect(target, source, suitName, e, damage);
     }
 
     /**

@@ -145,21 +145,10 @@ export class TuxiSkill extends ActiveSkill {
         //   循环内只输出"获得 X 的 Y牌"结果日志
         e.log(`${e.getPlayerLogName(player)} 发动【突袭】`, 'skill', { playerId: player.id, skill: 'tuxi' });
 
-        const tuxiTargets = [];
-        for (const targetId of targetIds) {
-            const target = e.players.find(p => p.id === targetId);
-            if (target && !target.isDead && target.handCards.length > 0) {
-                tuxiTargets.push(target);
-                const randomIndex = Math.floor(Math.random() * target.handCards.length);
-                const stolenCard = target.handCards[randomIndex];
-                await e.takeCardFromHand(target, stolenCard, player, { reason: 'tuxi' });
-                e.log(
-                    `【突袭】${e.getPlayerLogName(player)} 获得 ${e.getPlayerLogName(target)} 的${Utils.formatCard(stolenCard)}`,
-                    'skill',
-                    { playerId: player.id, skill: 'tuxi', targetId: target.id }
-                );
-            }
-        }
+        // 先确定可拿牌的目标，再提前播报技能动画（动画先行，结算在后）
+        const tuxiTargets = targetIds
+            .map(targetId => e.players.find(p => p.id === targetId))
+            .filter(target => target && !target.isDead && target.handCards.length > 0);
 
         e.emit('skill_activated', {
             playerId: player.id,
@@ -167,6 +156,17 @@ export class TuxiSkill extends ActiveSkill {
             targets: tuxiTargets.map(t => t.id),
             result: { success: true, triggered: true }
         });
+
+        for (const target of tuxiTargets) {
+            const randomIndex = Math.floor(Math.random() * target.handCards.length);
+            const stolenCard = target.handCards[randomIndex];
+            await e.takeCardFromHand(target, stolenCard, player, { reason: 'tuxi' });
+            e.log(
+                `【突袭】${e.getPlayerLogName(player)} 获得 ${e.getPlayerLogName(target)} 的${Utils.formatCard(stolenCard)}`,
+                'skill',
+                { playerId: player.id, skill: 'tuxi', targetId: target.id }
+            );
+        }
 
         // 跳过摸牌
         phaseCtx.skip = true;

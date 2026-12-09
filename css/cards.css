@@ -533,7 +533,9 @@
     border-radius: 15px;
     padding: 20px;
     box-shadow: 0 0 30px rgba(255, 215, 0, 0.5), 0 10px 40px rgba(0, 0, 0, 0.5);
-    z-index: 1000;
+    /* 需低于飞牌层(#card-animation-layer=1000)与响应弹窗(1001)，
+       否则飞牌经过顶部展示区时会被整块遮住 */
+    z-index: 990;
     display: none;
     flex-direction: column;
     align-items: center;

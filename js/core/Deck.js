@@ -42,7 +42,17 @@ class Deck {
         return drawn;
     }
     
-    async discard(cards, source = null, reason = 'discard') {
+    /**
+     * 弃牌（统一入口）
+     * @param {Object|Array} cards - 卡牌
+     * @param {Object} source - 来源
+     * @param {string} reason - 原因
+     * @param {Object} [options] - 额外选项
+     * @param {boolean} [options.animate=true] - 是否播放"飞入弃牌堆"动画。
+     *   置为 false 时仅做状态变更，由调用方把该动画与其他动画（如带指向箭头的卡牌使用动画）并行播放，
+     *   避免出现"先飞弃牌堆、再飞中央"被玩家看成发动了两次
+     */
+    async discard(cards, source = null, reason = 'discard', options = {}) {
         if (!Array.isArray(cards)) cards = [cards];
         
         const game = this.game || (typeof window !== 'undefined' ? window.game : (typeof game !== 'undefined' ? game : null));
@@ -111,7 +121,7 @@ class Deck {
             fromElement = document.getElementById('center-area');
         }
         
-        if (fromElement && typeof game.animateCardFly === 'function' && cardsToActuallyDiscard.length > 0) {
+        if (options.animate !== false && fromElement && typeof game.animateCardFly === 'function' && cardsToActuallyDiscard.length > 0) {
             await game.animateCardsToDiscard(cardsToActuallyDiscard, fromElement);
         }
         

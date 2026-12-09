@@ -2137,3 +2137,841 @@
         max-width: 95vw !important;
     }
 }
+
+/* ===== 移动端统一自适应（最终覆盖层） =====
+ * 目的：在 mobile-beautify.css 末尾统一接管 <=768px 的关键布局，消除
+ * responsive.css / players.css 中多层媒体查询互相覆盖造成的遮挡与信息缺失。
+ * 原则：
+ * 1. 牌桌顶部玩家改为网格流式布局，不再绝对定位重叠；
+ * 2. 手牌 / 操作按钮 / 操作提示条 / 日志 从下到上分层，互不遮挡；
+ * 3. 主操作热区 >= 44px；次要图标（装备/判定）尽量放大；
+ * 4. 关键信息（体力/手牌/装备/判定/身份）在窄屏仍然可见。
+ */
+
+@media (max-width: 768px) {
+    :root {
+        --top-bar-height: 44px;
+        --hand-area-bottom: calc(4px + env(safe-area-inset-bottom, 0px));
+        --hand-area-left: 4px;
+        --hand-area-right: 4px;
+        --hand-area-min-height: 104px;
+        --hand-area-padding: 6px 4px;
+        --card-hand-width: 60px;
+        --card-hand-height: 84px;
+        --operation-bar-height: 32px;
+        /* 操作按钮位于：手牌区 + 操作提示条之上 */
+        --action-bar-bottom: calc(var(--hand-area-bottom) + var(--hand-area-min-height) + var(--operation-bar-height) + 12px);
+    }
+
+    html, body {
+        height: 100%;
+        overflow: hidden;
+        overscroll-behavior: none;
+    }
+
+    #game-container {
+        height: 100vh;
+        height: 100dvh;
+        overflow: hidden;
+        padding-top: env(safe-area-inset-top, 0px);
+    }
+
+    /* ---------- 顶栏 ---------- */
+    #top-bar {
+        height: var(--top-bar-height) !important;
+        min-height: var(--top-bar-height) !important;
+        padding: 0 8px !important;
+        padding-top: env(safe-area-inset-top, 0px) !important;
+    }
+
+    #top-bar .game-title {
+        font-size: 16px !important;
+        letter-spacing: 1px !important;
+    }
+
+    #top-bar .game-info {
+        display: none !important;
+    }
+
+    #top-bar .top-bar-btn {
+        min-width: 44px !important;
+        min-height: 34px !important;
+        padding: 4px 8px !important;
+        font-size: 12px !important;
+    }
+
+    /* ---------- 牌桌：玩家网格 + 中央区 ---------- */
+    #main-area {
+        display: grid !important;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-auto-rows: min-content;
+        align-content: start;
+        align-items: start;
+        gap: 4px;
+        /* 游戏界面无顶栏，顶部仅留 8px 呼吸空间（原 88px 为误判顶栏占位，浪费近 1/8 屏高） */
+        padding: 8px 6px 280px !important;
+        overflow-x: hidden !important;
+        overflow-y: auto !important;
+        -webkit-overflow-scrolling: touch;
+        box-sizing: border-box;
+    }
+
+    /* 所有玩家槽位参与网格流，彻底消除绝对定位重叠 */
+    .player-position,
+    .player-position.top,
+    .player-position.top-left,
+    .player-position.top-right,
+    .player-position.top-center-left,
+    .player-position.top-center-right,
+    .player-position.left,
+    .player-position.left-top,
+    .player-position.left-bottom,
+    .player-position.right,
+    .player-position.right-top,
+    .player-position.right-bottom,
+    .player-position.bottom {
+        position: static !important;
+        top: auto !important;
+        right: auto !important;
+        bottom: auto !important;
+        left: auto !important;
+        transform: none !important;
+        width: 100% !important;
+        min-width: 0 !important;
+        max-width: none !important;
+        margin: 0 !important;
+        z-index: auto !important;
+    }
+
+    /* 自己排在所有对手之后，仍保持“自己最后”的视觉顺序 */
+    .player-position.bottom {
+        order: 100;
+    }
+
+    /* 恢复旧规则在窄屏隐藏的玩家槽位（未使用槽位由内联 display:none 保持隐藏） */
+    .player-position.top-left,
+    .player-position.top-right,
+    .player-position.top-center-left,
+    .player-position.top-center-right,
+    .player-position.left,
+    .player-position.left-top,
+    .player-position.left-bottom,
+    .player-position.right,
+    .player-position.right-top,
+    .player-position.right-bottom,
+    .player-position.bottom {
+        display: flex;
+        flex-direction: column;
+    }
+
+    /* 玩家面板紧凑化 */
+    .player-position .player-panel {
+        width: 100% !important;
+        min-width: 0 !important;
+        /* 旧规则 max-width:100px 会让面板只占网格列的一半，信息被裁切 */
+        max-width: none !important;
+        min-height: 54px;
+        padding: 3px 4px !important;
+        border-radius: 8px !important;
+        box-sizing: border-box;
+        overflow: visible !important;
+        position: relative;
+    }
+
+    .player-position .player-main-info {
+        gap: 3px !important;
+        min-width: 0;
+    }
+
+    .player-position .hero-avatar {
+        width: 26px !important;
+        height: 26px !important;
+        min-width: 26px !important;
+        font-size: 13px !important;
+    }
+
+    .player-position .player-name {
+        max-width: 100%;
+        font-size: 10px !important;
+        line-height: 1.1 !important;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .player-position .hero-name {
+        font-size: 9px !important;
+        max-width: 100%;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .player-position .hp-bar {
+        gap: 1px !important;
+        flex-wrap: wrap;
+        max-height: 12px;
+        overflow: hidden;
+    }
+
+    .player-position .hp-point {
+        width: 5px !important;
+        height: 5px !important;
+    }
+
+    /* 手牌数：保留可读文字，不再只显示牌背 */
+    .player-position .opponent-hand {
+        display: none !important;
+    }
+
+    .player-position .opponent-card-count {
+        display: inline-flex !important;
+        align-items: center;
+        font-size: 9px !important;
+        line-height: 1 !important;
+        padding: 1px 3px !important;
+        border-radius: 4px !important;
+        background: rgba(0, 0, 0, 0.35);
+        white-space: nowrap;
+    }
+
+    /* 装备区 / 判定区：恢复显示，使用紧凑图标 + 扩大点击热区 */
+    .player-position .equip-area {
+        display: flex !important;
+        gap: 1px !important;
+        margin-top: 1px;
+        flex-wrap: nowrap;
+        overflow: hidden;
+    }
+
+    .player-position .equip-slot {
+        position: relative;
+        width: 16px !important;
+        height: 20px !important;
+        min-width: 16px !important;
+        padding: 0 !important;
+        font-size: 8px !important;
+        line-height: 20px !important;
+        border-radius: 3px !important;
+    }
+
+    /* 透明伪元素扩大装备图标的可点击范围 */
+    .player-position .equip-slot::after {
+        content: '';
+        position: absolute;
+        inset: -7px -3px;
+    }
+
+    .player-position .judging-area {
+        display: flex !important;
+        position: static !important;
+        gap: 1px !important;
+        margin-top: 1px;
+        flex-wrap: wrap;
+        max-height: 22px;
+        overflow: hidden;
+    }
+
+    .player-position .judging-card {
+        position: relative;
+        width: 16px !important;
+        height: 20px !important;
+        font-size: 7px !important;
+        border-radius: 3px !important;
+    }
+
+    .player-position .judging-card::after {
+        content: '';
+        position: absolute;
+        inset: -6px -2px;
+    }
+
+    /* 身份/阵营标记：身份模式下属于关键信息，窄屏恢复 */
+    .player-position .role-badge,
+    .player-position .role-badge-team,
+    .player-position .role-badge-unknown {
+        display: inline-flex !important;
+        align-items: center;
+        justify-content: center;
+        font-size: 8px !important;
+        line-height: 1 !important;
+        padding: 1px 3px !important;
+        border-radius: 4px !important;
+    }
+
+    /* 倒计时：hero-image-mode 下被改成 relative 后会在面板内独占一行并被拉伸到 89px，
+       改为绝对定位的小圆角徽标，固定在面板右上角，不参与文档流 */
+    .player-position .turn-timer {
+        position: absolute !important;
+        top: -6px !important;
+        right: -6px !important;
+        width: 22px !important;
+        min-width: 22px !important;
+        max-width: 22px !important;
+        height: 22px !important;
+        padding: 0 !important;
+        font-size: 9px !important;
+        line-height: 22px !important;
+        border-radius: 11px !important;
+    }
+
+    .player-position .chain-indicator,
+    .player-position .flip-indicator {
+        font-size: 9px !important;
+        padding: 1px 2px !important;
+    }
+
+    /* 技能标签在窄屏收起，避免撑破面板 */
+    .player-position .skill-area,
+    .player-position .skills-area {
+        display: none !important;
+    }
+
+    /* 头像背景层降低存在感，保证文字对比度 */
+    .player-position .hero-background-layer,
+    .player-position .hero-background {
+        opacity: 0.28 !important;
+    }
+
+    /* 中央牌堆区：进入文档流，位于玩家网格下方 */
+    #center-area,
+    .center-area {
+        position: static !important;
+        top: auto !important;
+        bottom: auto !important;
+        left: auto !important;
+        right: auto !important;
+        transform: none !important;
+        grid-column: 1 / -1;
+        order: 200;
+        width: 100% !important;
+        max-width: 100% !important;
+        margin: 4px auto 0 !important;
+        padding: 0 !important;
+        z-index: 5 !important;
+    }
+
+    #center-area .center-piles {
+        justify-content: center !important;
+        gap: 18px !important;
+        padding: 0 !important;
+    }
+
+    #center-area .pile-card {
+        transform: scale(0.82);
+        transform-origin: center bottom;
+    }
+
+    #center-area .pile-count {
+        font-size: 11px !important;
+    }
+
+    /* ---------- 阶段提示 ---------- */
+    #phase-indicator {
+        top: calc(var(--top-bar-height) + 4px) !important;
+        padding: 3px 12px !important;
+        font-size: 12px !important;
+        z-index: 90 !important;
+    }
+
+    #phase-indicator .phase-text {
+        font-size: 12px !important;
+    }
+
+    #phase-indicator .phase-icon {
+        font-size: 14px !important;
+    }
+
+    /* ---------- 手牌区 ---------- */
+    #hand-area {
+        left: var(--hand-area-left) !important;
+        right: var(--hand-area-right) !important;
+        bottom: var(--hand-area-bottom) !important;
+        min-height: var(--hand-area-min-height) !important;
+        padding: var(--hand-area-padding) !important;
+        border-radius: 12px !important;
+        z-index: 150 !important;
+    }
+
+    #hand-area .hand-area-inner,
+    #hand-area .hand-cards {
+        display: flex;
+        justify-content: flex-start !important;
+        align-items: flex-end;
+        gap: 4px;
+        overflow-x: auto !important;
+        overflow-y: hidden !important;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior-x: contain;
+        touch-action: pan-x;
+        scroll-snap-type: x proximity;
+        padding-bottom: 2px;
+        scrollbar-width: none;
+    }
+
+    #hand-area .hand-area-inner::-webkit-scrollbar,
+    #hand-area .hand-cards::-webkit-scrollbar {
+        display: none;
+    }
+
+    #hand-area .hand-card-wrapper,
+    #hand-area .card-wrapper,
+    #hand-area .hand-card {
+        scroll-snap-align: center;
+        flex: 0 0 auto;
+    }
+
+    #hand-area .hand-card,
+    #hand-area .card {
+        width: var(--card-hand-width) !important;
+        height: var(--card-hand-height) !important;
+    }
+
+    #hand-area .hand-card-name,
+    #hand-area .card-name {
+        font-size: 10px !important;
+    }
+
+    #hand-area .hand-card-suit,
+    #hand-area .card-suit {
+        font-size: 11px !important;
+    }
+
+    /* ---------- 操作按钮 ---------- */
+    #action-buttons {
+        left: 50% !important;
+        transform: translateX(-50%) !important;
+        bottom: var(--action-bar-bottom) !important;
+        top: auto !important;
+        width: auto !important;
+        max-width: calc(100vw - 12px) !important;
+        display: flex !important;
+        flex-wrap: wrap !important;
+        justify-content: center !important;
+        align-items: center !important;
+        gap: 6px !important;
+        padding: 0 !important;
+        z-index: 160 !important;
+        background: transparent !important;
+        box-shadow: none !important;
+    }
+
+    #action-buttons .action-btn,
+    #action-buttons .btn-end,
+    #action-buttons .btn-confirm,
+    #action-buttons .btn-cancel {
+        display: inline-flex !important;
+        align-items: center;
+        justify-content: center;
+        min-height: 44px !important;
+        padding: 8px 14px !important;
+        font-size: 14px !important;
+        border-radius: 10px !important;
+        box-sizing: border-box;
+    }
+
+    /* 窄屏时只保留核心按钮，技能按钮横向收纳 */
+    #action-buttons .action-btn {
+        min-width: 78px;
+    }
+
+    #action-buttons .btn-end {
+        display: inline-flex !important;
+    }
+
+    /* ---------- 操作提示条 ---------- */
+    #operation-context-bar {
+        left: 6px !important;
+        right: 6px !important;
+        bottom: calc(var(--hand-area-bottom) + var(--hand-area-min-height) + 4px) !important;
+        max-width: none !important;
+        min-height: var(--operation-bar-height);
+        padding: 4px 8px !important;
+        font-size: 12px !important;
+        z-index: 155 !important;
+        box-sizing: border-box;
+    }
+
+    #operation-context-bar .op-bar-icon {
+        font-size: 14px !important;
+    }
+
+    #operation-context-bar .op-bar-text {
+        font-size: 12px !important;
+        line-height: 1.3 !important;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    #operation-context-bar .op-bar-subtext {
+        display: none !important;
+    }
+
+    /* ---------- 游戏日志：收成悬浮圆形按钮，点击打开现有日志弹窗 ---------- */
+    #game-log {
+        position: fixed !important;
+        top: 50% !important;
+        right: 4px !important;
+        left: auto !important;
+        width: 44px !important;
+        height: 44px !important;
+        max-height: 44px !important;
+        min-height: 44px !important;
+        padding: 0 !important;
+        transform: translateY(-50%) !important;
+        border-radius: 50% !important;
+        display: flex !important;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden !important;
+        z-index: 140 !important;
+        background: rgba(12, 16, 24, 0.82) !important;
+        border: 1px solid rgba(212, 175, 55, 0.5) !important;
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4) !important;
+    }
+
+    #game-log .log-header {
+        display: flex !important;
+        align-items: center;
+        justify-content: center;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: none !important;
+        gap: 0 !important;
+        width: 100%;
+        height: 100%;
+        font-size: 0 !important;
+    }
+
+    #game-log .log-header > span:first-child {
+        font-size: 18px !important;
+        line-height: 1 !important;
+    }
+
+    #game-log .log-header > span:last-child {
+        display: none !important;
+    }
+
+    #game-log .log-preview,
+    #game-log .log-content,
+    #game-log .log-entries {
+        display: none !important;
+    }
+
+    /* ---------- 浮动提示 ---------- */
+    #game-tip {
+        top: 46% !important;
+        left: 50% !important;
+        transform: translate(-50%, -50%) !important;
+        max-width: 92vw !important;
+        white-space: normal !important;
+        text-align: center;
+        font-size: 13px !important;
+        padding: 8px 12px !important;
+        z-index: 300 !important;
+    }
+
+    /* 旧的游戏信息面板固定在手牌区右下方，移动端隐藏避免遮挡（信息已分散到顶栏/中央区） */
+    #game-info-panel {
+        display: none !important;
+    }
+
+    /* ---------- 弹窗 / 响应框：底部抽屉 ---------- */
+    .response-dialog {
+        position: fixed !important;
+        top: auto !important;
+        left: 8px !important;
+        right: 8px !important;
+        bottom: calc(8px + env(safe-area-inset-bottom, 0px)) !important;
+        width: auto !important;
+        max-width: none !important;
+        max-height: 82dvh !important;
+        transform: none !important;
+        border-radius: 16px 16px 12px 12px !important;
+        overflow-y: auto !important;
+        z-index: 500 !important;
+        box-sizing: border-box;
+    }
+
+    .response-dialog .response-title {
+        font-size: 16px !important;
+        padding: 10px 14px 4px !important;
+    }
+
+    .response-dialog .response-message {
+        font-size: 13px !important;
+        padding: 4px 14px !important;
+    }
+
+    .response-dialog .response-cards {
+        max-height: 40dvh;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        padding: 6px 10px !important;
+        gap: 8px !important;
+    }
+
+    .response-dialog .response-buttons {
+        position: sticky;
+        bottom: 0;
+        display: flex;
+        gap: 10px;
+        padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px)) !important;
+        background: inherit;
+        z-index: 2;
+    }
+
+    .response-dialog .response-btn {
+        flex: 1 1 0;
+        min-height: 44px !important;
+        font-size: 15px !important;
+        border-radius: 10px !important;
+    }
+
+    /* 选牌/选目标等通用对话框 */
+    #card-select-dialog,
+    #target-select-dialog,
+    .card-select-dialog,
+    .target-select-dialog {
+        left: 8px !important;
+        right: 8px !important;
+        width: auto !important;
+        max-width: none !important;
+        max-height: 82dvh !important;
+        transform: none !important;
+    }
+
+    /* ---------- 武将选择 / 身份选择等开局界面 ---------- */
+    #hero-select-modal > div,
+    #hero-modal-content {
+        width: 94vw !important;
+        max-width: 94vw !important;
+        max-height: 92dvh !important;
+        box-sizing: border-box;
+    }
+
+    #hero-modal-grid,
+    .hero-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 8px !important;
+        max-height: none !important;
+        padding: 8px !important;
+    }
+
+    #hero-modal-grid .hero-card,
+    .hero-grid .hero-card {
+        min-width: 0 !important;
+        width: 100% !important;
+    }
+
+    #hero-select-actions,
+    .hero-select-actions {
+        position: sticky;
+        bottom: 0;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 8px !important;
+        background: rgba(10, 14, 22, 0.92);
+        z-index: 2;
+    }
+
+    #hero-select-actions button,
+    .hero-select-actions button {
+        min-height: 44px !important;
+        flex: 1 1 40%;
+        font-size: 14px !important;
+    }
+
+    /* 日志弹窗 / 设置弹窗 */
+    #log-modal > div,
+    #settings-modal > div {
+        width: 94vw !important;
+        max-width: 94vw !important;
+        max-height: 88dvh !important;
+        box-sizing: border-box;
+    }
+
+    /* 通用：避免任何固定面板盖住手牌 */
+    #discard-pile-modal,
+    #card-zoom-popup,
+    .card-zoom-popup {
+        z-index: 400 !important;
+    }
+}
+
+/* 窄屏手机（<480px）：玩家面板改为 2 列，避免 4 列时每列仅约 90px 挤压信息 */
+@media (max-width: 480px) {
+    #main-area {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 3px;
+        padding-left: 4px !important;
+        padding-right: 4px !important;
+    }
+
+    .player-position .player-panel {
+        min-height: 58px;
+    }
+
+    .player-position .hero-avatar {
+        width: 30px !important;
+        height: 30px !important;
+        min-width: 30px !important;
+    }
+
+    .player-position .player-name {
+        font-size: 11px !important;
+    }
+}
+
+/* 更窄的 360px 级设备：再压缩一档 */
+@media (max-width: 380px) {
+    :root {
+        --card-hand-width: 58px;
+        --card-hand-height: 82px;
+        --hand-area-min-height: 100px;
+    }
+
+    #main-area {
+        gap: 3px;
+        padding-left: 4px !important;
+        padding-right: 4px !important;
+    }
+
+    #top-bar .game-title {
+        font-size: 14px !important;
+    }
+
+    #action-buttons .action-btn,
+    #action-buttons .btn-end {
+        min-width: 72px;
+        padding: 8px 10px !important;
+        font-size: 13px !important;
+    }
+
+    .player-position .player-name {
+        font-size: 9px !important;
+    }
+
+    .player-position .equip-slot,
+    .player-position .judging-card {
+        width: 14px !important;
+        height: 18px !important;
+        min-width: 14px !important;
+        line-height: 18px !important;
+    }
+}
+
+/* 横屏手机：6 列紧凑布局，手牌区进一步压缩 */
+@media (orientation: landscape) and (max-height: 560px) {
+    :root {
+        --top-bar-height: 34px;
+        --hand-area-min-height: 82px;
+        --card-hand-width: 48px;
+        --card-hand-height: 68px;
+        --operation-bar-height: 26px;
+        --action-bar-bottom: calc(var(--hand-area-bottom) + var(--hand-area-min-height) + var(--operation-bar-height) + 8px);
+    }
+
+    #top-bar {
+        height: 34px !important;
+        min-height: 34px !important;
+    }
+
+    #top-bar .game-title {
+        font-size: 14px !important;
+    }
+
+    #main-area {
+        grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+        /* 横屏同样无顶栏，顶部只留 6px */
+        padding: 6px 4px 200px !important;
+        gap: 3px;
+    }
+
+    #phase-indicator {
+        top: 36px !important;
+        padding: 2px 10px !important;
+    }
+
+    .player-position .player-panel {
+        min-height: 46px;
+    }
+
+    .player-position .hero-avatar {
+        width: 22px !important;
+        height: 22px !important;
+        min-width: 22px !important;
+    }
+
+    .player-position .equip-area,
+    .player-position .judging-area {
+        max-height: 18px;
+        overflow: hidden;
+    }
+
+    .player-position .equip-slot,
+    .player-position .judging-card {
+        width: 14px !important;
+        height: 18px !important;
+        min-width: 14px !important;
+        line-height: 18px !important;
+    }
+
+    #hand-area {
+        min-height: var(--hand-area-min-height) !important;
+        padding: 4px !important;
+    }
+
+    #hand-area .hand-card,
+    #hand-area .card {
+        width: var(--card-hand-width) !important;
+        height: var(--card-hand-height) !important;
+    }
+
+    #action-buttons {
+        gap: 4px !important;
+    }
+
+    #action-buttons .action-btn,
+    #action-buttons .btn-end {
+        min-height: 40px !important;
+        padding: 6px 10px !important;
+        font-size: 13px !important;
+    }
+
+    #operation-context-bar {
+        bottom: calc(var(--hand-area-bottom) + var(--hand-area-min-height) + 2px) !important;
+        min-height: 26px;
+        font-size: 11px !important;
+    }
+
+    #game-log {
+        width: 38px !important;
+        height: 38px !important;
+        min-height: 38px !important;
+        max-height: 38px !important;
+    }
+
+    #game-log .log-header > span:first-child {
+        font-size: 15px !important;
+    }
+
+    #center-area .pile-card {
+        transform: scale(0.7);
+    }
+
+    .response-dialog {
+        max-height: 88dvh !important;
+    }
+}
+
+/* iOS Safari / 支持 dvh 的浏览器优先使用动态视口高度 */
+@supports (height: 100dvh) {
+    @media (max-width: 768px) {
+        #game-container {
+            height: 100dvh;
+        }
+    }
+}

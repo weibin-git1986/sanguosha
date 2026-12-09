@@ -87,7 +87,14 @@ export class TianduSkill extends ActiveSkill {
         // 4. 暗双将亮将
         e.checkAndRevealForSkill(self, '天妒');
 
-        // 5. 判定牌直接到手牌（走统一入口 gainCardsToHandAsync，触发 5 个新时点）
+        // 5. 技能动画先行：确认发动后立即 emit，再执行获得判定牌结算
+        e.emit('skill_activated', {
+            playerId: self.id,
+            skillId: 'tiandu',
+            result: { success: true, triggered: true, cardCount: 1 }
+        });
+
+        // 6. 判定牌直接到手牌（走统一入口 gainCardsToHandAsync，触发 5 个新时点）
         //    判定牌尚未进入弃牌堆，无需从弃牌堆移除
         await e.gainCardsToHandAsync(self, [resultCard], {
             reason: 'judge_gain',
@@ -95,16 +102,11 @@ export class TianduSkill extends ActiveSkill {
             fromPlayer: self
         });
 
-        // 6. 日志 + 事件
+        // 7. 日志
         e.log(`${e.getPlayerLogName(self)} 发动【天妒】，获得判定牌`, 'skill', {
             playerId: self.id,
             skill: 'tiandu',
             cardId: resultCard.id
-        });
-        e.emit('skill_activated', {
-            playerId: self.id,
-            skillId: 'tiandu',
-            result: { success: true, triggered: true, cardCount: 1 }
         });
         e.emit('card_transfer', {
             fromId: null,

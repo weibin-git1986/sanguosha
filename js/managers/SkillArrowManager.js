@@ -59,7 +59,9 @@ class SkillArrowManager {
             pointer-events: none;
             z-index: 2400;
         `;
-        document.body.appendChild(this.arrowContainer);
+        // 挂载到视觉特效层：强制横屏时 body 带 transform，挂 body 内会导致
+        // getBoundingClientRect 的视觉坐标与本层坐标系相差一次旋转（见 FxLayer.js）
+        FxLayer.get().appendChild(this.arrowContainer);
     }
 
     /**
@@ -253,7 +255,13 @@ class SkillArrowManager {
                         line.style.strokeDashoffset = '0';
                     });
                     // 等待这条线绘制完成
-                    setTimeout(resolve, config.drawDuration);
+                    setTimeout(() => {
+                        // 画线动画需要 dasharray=全长（实线生长效果），绘制完成后
+                        // 恢复 config.strokeDasharray（默认虚线 '10,5'），否则虚线配置永远不生效
+                        line.style.strokeDasharray = config.strokeDasharray;
+                        line.style.strokeDashoffset = '0';
+                        resolve();
+                    }, config.drawDuration);
                 }, index * staggerDelay);
             });
         });
@@ -287,10 +295,18 @@ class SkillArrowManager {
         const element = this.game.getPlayerElement(player);
         if (!element) return null;
 
-        const rect = element.getBoundingClientRect();
+        // 锚点优先取头像/头部区域：整个 .player-position 还包含装备区、技能区、对手手牌，
+        // 其几何中心明显低于头像视觉中心，会导致箭头"指向屏幕中点偏下"
+        const anchor = element.querySelector('.dual-hero-avatar-container')
+            || element.querySelector('.hero-avatar')
+            || element.querySelector('.player-header')
+            || element;
+
+        const rect = anchor.getBoundingClientRect();
+        const margin = 8;
         return {
-            x: rect.left + rect.width / 2,
-            y: rect.top + rect.height / 2
+            x: Math.min(Math.max(rect.left + rect.width / 2, margin), window.innerWidth - margin),
+            y: Math.min(Math.max(rect.top + rect.height / 2, margin), window.innerHeight - margin)
         };
     }
 

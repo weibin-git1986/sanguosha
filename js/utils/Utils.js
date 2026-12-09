@@ -18,6 +18,11 @@ const Utils = {
     },
     
     delay(ms) {
+        // V11：联机快进模式（AnimationSpeed.scale<1）下全局加速等待；
+        //      单机模式 scale 恒为 1，行为不变
+        if (typeof AnimationSpeed !== 'undefined' && typeof ms === 'number') {
+            ms = AnimationSpeed.scaleMs(ms);
+        }
         return new Promise(resolve => setTimeout(resolve, ms));
     },
     

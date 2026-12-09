@@ -39,12 +39,13 @@ class AnimationManager {
         }
         this._activeAnimations.add(promise);
         // 动画完成（无论成功/失败）后从活跃集合移除，并通知等待者
+        // 注意：finally 之后必须 catch，否则动画内部抛错会变成 unhandled rejection
         promise.finally(() => {
             this._activeAnimations.delete(promise);
             if (this._activeAnimations.size === 0 && this._waiters.length > 0) {
                 this._notifyWaiters();
             }
-        });
+        }).catch(() => {});
         return promise;
     }
 
@@ -67,8 +68,23 @@ class AnimationManager {
         if (this._activeAnimations.size === 0 && !this.isPlaying) {
             return;
         }
+        // 兜底超时：任一动画 Promise 因异常/后台标签页暂停而未 settle 时，
+        // 不能让整个事件流永久阻塞（表现为界面“卡住不动”）
+        const timeout = (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.ANIMATION_QUEUE_WAIT_TIMEOUT) || 8000;
         return new Promise(resolve => {
-            this._waiters.push(resolve);
+            let settled = false;
+            const finish = () => {
+                if (settled) return;
+                settled = true;
+                resolve();
+            };
+            this._waiters.push(finish);
+            setTimeout(() => {
+                if (this._activeAnimations.size > 0) {
+                    console.warn('[AnimationManager] 等待动画队列超时，强制放行。残留动画数:', this._activeAnimations.size);
+                }
+                finish();
+            }, timeout);
         });
     }
 

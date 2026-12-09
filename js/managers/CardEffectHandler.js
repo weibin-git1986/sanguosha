@@ -67,7 +67,7 @@ class CardEffectHandler {
 
     /**
      * 指向性卡牌箭头显示（单机模式统一入口）
-     * 仅对 TARGETED_CARD_KEYS 中的卡牌生效，委托 showSkillEffect 处理
+     * 仅对 TARGETED_CARD_KEYS 中的卡牌生效，走卡牌动画入口（展示卡牌而非武将头像）
      */
     _showCardTargetArrows(card, player, target, secondaryTarget) {
         if (typeof TARGETED_CARD_KEYS === 'undefined' || !TARGETED_CARD_KEYS.includes(card.key)) {
@@ -76,8 +76,7 @@ class CardEffectHandler {
         const arrowTargets = this._resolveCardArrowTargets(card, player, target, secondaryTarget);
         if (arrowTargets.length === 0) return;
 
-        const cardName = card.name || card.key;
-        this.game.showSkillEffect(player, cardName, { targets: arrowTargets, animationType: 'active' });
+        this.game.showCardEffect(player, card, { targets: arrowTargets });
     }
 
     /**
@@ -335,7 +334,8 @@ class CardEffectHandler {
         
         target.judging.push(card);
         card.judgingOwner = target.id;
-        this.game.showSkillEffect(target, '乐不思蜀');
+        // 延时锦囊放置属于卡牌效果，使用卡牌动画（不展示武将技能横幅）
+        this.game.showCardEffect(player, card, { targets: [target] });
         this.game.log(`【乐不思蜀】被放置在 ${target.name} 的判定区`, 'system');
         return { success: true };
     }
@@ -354,7 +354,8 @@ class CardEffectHandler {
         
         target.judging.push(card);
         card.judgingOwner = target.id;
-        this.game.showSkillEffect(target, '兵粮寸断');
+        // 延时锦囊放置属于卡牌效果，使用卡牌动画（不展示武将技能横幅）
+        this.game.showCardEffect(player, card, { targets: [target] });
         this.game.log(`【兵粮寸断】被放置在 ${target.name} 的判定区`, 'system');
         return { success: true };
     }

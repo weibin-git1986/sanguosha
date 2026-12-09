@@ -24,6 +24,11 @@ class RendeHandler extends ActiveSkillHandler {
             return { triggered: false, reason: 'noCards' };
         }
 
+        // 技能动画先行：确认发动后先播动画，再结算送牌/回复
+        if (this.game.showSkillEffect) {
+            await this.game.showSkillEffect(this.player, '仁德', { targets: [target] });
+        }
+
         for (const card of cardsToGive) {
             await this.player.giveCardFromHand(card, this.game, target, { reason: 'rende' });
         }
@@ -35,10 +40,6 @@ class RendeHandler extends ActiveSkillHandler {
             const healAmount = Math.min(1, this.player.maxHp - this.player.hp);
             if (healAmount > 0) {
                 this.player.hp += healAmount;
-
-                if (this.game.showSkillEffect) {
-                    this.game.showSkillEffect(this.player, '仁德', { targets: [target] });
-                }
             }
         }
 
@@ -91,12 +92,13 @@ class FanjianHandler extends ActiveSkillHandler {
 
         const sameSuitCards = this.player.hand.filter(c => c.suit.name === suit);
 
-        for (const card of sameSuitCards) {
-            await this.player.giveCardFromHand(card, this.game, target, { reason: 'fanjian' });
+        // 技能动画先行：确认发动后先播动画，再结算送牌
+        if (this.game.showSkillEffect) {
+            await this.game.showSkillEffect(this.player, '反间', { targets: [target] });
         }
 
-        if (sameSuitCards.length > 0 && this.game.showSkillEffect) {
-            this.game.showSkillEffect(this.player, '反间', { targets: [target] });
+        for (const card of sameSuitCards) {
+            await this.player.giveCardFromHand(card, this.game, target, { reason: 'fanjian' });
         }
 
         return {
@@ -144,6 +146,11 @@ class TuxiHandler extends ActiveSkillHandler {
         const drawnCards = [];
         const drawCount = 2;
 
+        // 技能动画先行：确认发动后先播动画，再结算取牌
+        if (this.game.showSkillEffect) {
+            await this.game.showSkillEffect(this.player, '突袭', { targets: targets });
+        }
+
         for (const target of targets) {
             const targetHand = target.hand || [];
             if (targetHand.length > 0 && drawnCards.length < drawCount) {
@@ -152,10 +159,6 @@ class TuxiHandler extends ActiveSkillHandler {
                 await target.takeCardFromHand(takenCard, this.game, this.player, { reason: 'tuxi' });
                 drawnCards.push(takenCard);
             }
-        }
-
-        if (drawnCards.length > 0 && this.game.showSkillEffect) {
-            this.game.showSkillEffect(this.player, '突袭', { targets: targets });
         }
 
         return {
@@ -206,6 +209,11 @@ class JieyinHandler extends ActiveSkillHandler {
             return { triggered: false, reason: 'notEnoughCards' };
         }
 
+        // 技能动画先行：确认发动后先播动画，再结算弃牌/回复
+        if (this.game.showSkillEffect) {
+            await this.game.showSkillEffect(this.player, '结姻', { targets: [target] });
+        }
+
         for (const card of cardsToUse) {
             await this.player.discardCardFromHand(card, this.game, { reason: 'jieyin' });
         }
@@ -214,10 +222,6 @@ class JieyinHandler extends ActiveSkillHandler {
         if (healAmount > 0) {
             this.player.hp += healAmount;
             target.hp += healAmount;
-
-            if (this.game.showSkillEffect) {
-                this.game.showSkillEffect(this.player, '结姻', { targets: [target] });
-            }
         }
 
         return {
@@ -252,6 +256,11 @@ class XunleiHandler extends ActiveSkillHandler {
 
         const cardsToDiscard = this.player.hand.slice(0, 1);
 
+        // 技能动画先行：确认发动后先播动画，再结算弃牌/摸牌
+        if (this.game.showSkillEffect) {
+            await this.game.showSkillEffect(this.player, '迅雷');
+        }
+
         for (const card of cardsToDiscard) {
             await this.player.discardCardFromHand(card, this.game, { reason: 'xunlei' });
         }
@@ -264,10 +273,6 @@ class XunleiHandler extends ActiveSkillHandler {
                 drawnCards.push(card);
                 this.player.gainCards(card);
             }
-        }
-
-        if (drawnCards.length > 0 && this.game.showSkillEffect) {
-            this.game.showSkillEffect(this.player, '迅雷');
         }
 
         return {
@@ -297,6 +302,11 @@ class FujiHandler extends ActiveSkillHandler {
         const drawCount = 2;
         const drawnCards = [];
 
+        // 技能动画先行：确认发动后先播动画，再结算摸牌
+        if (this.game.showSkillEffect) {
+            await this.game.showSkillEffect(this.player, '父魂');
+        }
+
         for (let i = 0; i < drawCount; i++) {
             const card = this.game.deck.pop();
             if (card) {
@@ -306,10 +316,6 @@ class FujiHandler extends ActiveSkillHandler {
         }
 
         const target = this.game.getNextAlivePlayer(this.player);
-
-        if (drawnCards.length > 0 && this.game.showSkillEffect) {
-            this.game.showSkillEffect(this.player, '父魂');
-        }
 
         return {
             triggered: true,
@@ -342,6 +348,11 @@ class LuanwuHandler extends ActiveSkillHandler {
             !p.isDead && p !== this.player
         );
 
+        // 技能动画先行：确认发动后先播动画，再逐个玩家结算弃牌/伤害
+        if (this.game.showSkillEffect) {
+            await this.game.showSkillEffect(this.player, '乱武');
+        }
+
         for (const target of otherPlayers) {
             const targetHand = target.hand || [];
             if (targetHand.length > 0) {
@@ -351,10 +362,6 @@ class LuanwuHandler extends ActiveSkillHandler {
             }
 
             this.game.dealDamage(target, 1, this.player, null);
-        }
-
-        if (this.game.showSkillEffect) {
-            this.game.showSkillEffect(this.player, '乱武');
         }
 
         return {

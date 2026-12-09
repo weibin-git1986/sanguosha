@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes, viewport-fit=cover">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="mobile-web-app-capable" content="yes">
@@ -17,6 +17,8 @@
     <link rel="stylesheet" href="css/dialogs.css">
     <link rel="stylesheet" href="css/animations.css">
     <link rel="stylesheet" href="css/skill-animations.css">
+    <!-- 2V2 组队/分队动画（独立模块，tf- 前缀，避免与技能/卡牌动画链路冲突） -->
+    <link rel="stylesheet" href="css/team-formation.css">
     <link rel="stylesheet" href="css/responsive.css">
     <link rel="stylesheet" href="css/game-ui-beautify.css">
     <link rel="stylesheet" href="css/sanguosha-theme.css">
@@ -376,16 +378,6 @@
                             <span class="validation-text"></span>
                         </div>
                     </div>
-                    <div class="form-group" id="create-room-identity-sub-group" style="display: none;">
-                        <label class="form-label">
-                            <span class="label-icon">🎴</span>
-                            身份分配方式
-                        </label>
-                        <select id="create-room-identity-sub" class="form-select">
-                            <option value="random">🎲 随机分配 - 系统随机分配身份</option>
-                            <option value="custom">✏️ 自定义 - 手动选择身份</option>
-                        </select>
-                    </div>
                     <div class="form-group">
                         <label class="form-label">
                             <span class="label-icon">👥</span>
@@ -641,14 +633,14 @@
     <div id="game-container" style="display: none;">
 
         <!-- 联机模式选将界面 -->
-        <div id="random-hero-select-screen" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); z-index: 10000; flex-direction: column; gap: 15px; align-items: center; justify-content: flex-start; overflow-y: auto; padding: 30px 20px;">
-            <div style="font-size: 24px; color: #ffd700; margin-bottom: 10px;" id="random-select-title">联机模式 - 选择武将</div>
-            <div id="random-identity-reveal" style="background: rgba(0,0,0,0.5); padding: 15px; border-radius: 10px; border: 1px solid #8b4513; text-align: center; font-size: 18px; margin-bottom: 10px;"></div>
-            <div style="font-size: 16px; color: #aaa; margin-bottom: 10px;" id="random-select-hint">请从以下6名随机武将中选择1名：</div>
-            <div id="random-hero-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin-bottom: 15px; max-height: 55vh; overflow-y: auto; padding: 5px; width: 95%; max-width: 900px;"></div>
-            <div id="random-selected-hero-info" style="background: rgba(0,0,0,0.5); padding: 12px; border-radius: 10px; border: 1px solid #8b4513; text-align: center; display: none;">
-                <div style="color: #ffd700; font-size: 16px; margin-bottom: 5px;" id="random-selected-label">已选择武将</div>
-                <div id="random-selected-hero-name" style="font-size: 20px; font-weight: bold; color: #fff;"></div>
+        <div id="random-hero-select-screen" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); z-index: 10000; flex-direction: column; gap: 8px; align-items: center; justify-content: flex-start; overflow-y: auto; padding: 14px 16px 68px 16px;">
+            <div style="font-size: 18px; color: #ffd700; margin-bottom: 2px;" id="random-select-title">联机模式 - 选择武将</div>
+            <div id="random-identity-reveal" style="background: rgba(0,0,0,0.5); padding: 5px 14px; border-radius: 10px; border: 1px solid #8b4513; text-align: center; font-size: 14px; margin-bottom: 2px;"></div>
+            <div style="font-size: 13px; color: #aaa; margin-bottom: 2px;" id="random-select-hint">请从以下6名随机武将中选择1名：</div>
+            <div id="random-hero-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-bottom: 8px; max-height: 55vh; overflow-y: auto; padding: 4px; width: 96%; max-width: 900px;"></div>
+            <div id="random-selected-hero-info" style="background: rgba(0,0,0,0.5); padding: 5px 12px; border-radius: 10px; border: 1px solid #8b4513; text-align: center; display: none;">
+                <div style="color: #ffd700; font-size: 12px;" id="random-selected-label">已选择武将</div>
+                <div id="random-selected-hero-name" style="font-size: 15px; font-weight: bold; color: #fff;"></div>
             </div>
             <div id="random-hero-buttons" style="display: flex; gap: 20px; justify-content: center; padding: 10px 0;">
                 <button class="mode-btn" onclick="game.backFromRandomHeroSelect();" style="padding: 12px 30px; font-size: 16px; background: linear-gradient(145deg, #7f8c8d, #6c7a7d); color: white; border: 2px solid #ffd700; border-radius: 50px; cursor: pointer; transition: all 0.3s;">返回</button>
@@ -725,6 +717,24 @@
 
         <div id="game-tip"></div>
 
+        <!-- 音效控制（全局可用：单机/联机/大厅） -->
+        <button id="sound-control-btn" onclick="game.ui.toggleSoundSettingsPanel()" title="音效设置">🔊</button>
+        <div id="sound-settings-panel">
+            <div class="sound-panel-title">音效设置</div>
+            <div class="sound-panel-row">
+                <span class="sound-row-label">🔊 音效</span>
+                <button id="sound-effects-toggle" class="sound-toggle-btn"></button>
+            </div>
+            <div class="sound-panel-row">
+                <span class="sound-row-label">🗣️ 语音</span>
+                <button id="sound-voice-toggle" class="sound-toggle-btn"></button>
+            </div>
+            <div class="sound-panel-row sound-volume-row">
+                <span class="sound-row-label">🔈 音量</span>
+                <input type="range" id="sound-volume-slider" min="0" max="100" step="1" aria-label="主音量">
+            </div>
+        </div>
+
         <!-- 游戏信息面板 -->
         <div id="game-info-panel" style="
             position: fixed;
@@ -757,6 +767,10 @@
                 </div>
             </div>
         </div>
+
+        <!-- V11：游戏信息收起/展开按钮（手机强制横屏下显示，桌面隐藏由 CSS 控制）。
+             点击切换 #game-info-panel 的 info-expanded 类 -->
+        <div id="game-info-toggle" title="游戏信息" onclick="document.getElementById('game-info-panel').classList.toggle('info-expanded');">ⓘ</div>
 
         <!-- 判定动画容器 -->
         <div id="judge-animation-container" class="judge-animation-container">
@@ -1044,10 +1058,13 @@
     <script src="js/skills/handlers/MissingSkillHandlers.js"></script>
 
     <!-- 管理器模块 -->
+    <script src="js/managers/FxLayer.js"></script>
     <script src="js/managers/AssetManager.js"></script>
     <script src="js/managers/SoundManager.js"></script>
     <script src="js/managers/AnimationManager.js"></script>
     <script src="js/managers/SkillAnimationManager.js"></script>
+    <!-- 2V2 组队/分队动画（独立模块） -->
+    <script src="js/managers/TeamFormationAnimation.js"></script>
     <script src="js/managers/SkillArrowManager.js"></script>
     <script src="js/managers/SkillManager.js"></script>
     <script src="js/managers/EventManager.js"></script>

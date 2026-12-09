@@ -394,19 +394,24 @@ export class RoomHandler {
 
                 this.io.to(roomId).emit('player_disconnect', {
                     playerId: socket.id,
+                    playerName: player ? (player.nickname || player.username || socket.id) : socket.id,
                     room: room.toJSON()
                 });
 
-                this.roomManager.playerRooms.delete(socket.id);
+                // 保留 playerRooms 映射：socket.io 连接恢复（connectionStateRecovery）后
+                // 仍使用同一 socket.id，需要据此找回房间并取消 AI 托管
                 console.log(`[RoomHandler] Player ${socket.id} disconnected during game (kept in room for AI takeover)`);
                 return;
             }
 
+            const leavingPlayer = room ? room.getPlayer(socket.id) : null;
+            const leavingName = leavingPlayer ? (leavingPlayer.nickname || leavingPlayer.username || socket.id) : socket.id;
             this.roomManager.removePlayerFromRoom(socket.id);
 
             if (room) {
                 this.io.to(roomId).emit('player_disconnect', {
                     playerId: socket.id,
+                    playerName: leavingName,
                     room: room.toJSON()
                 });
 

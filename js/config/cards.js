@@ -464,6 +464,8 @@ const CARD_DATABASE = {
         targetType: CARD_TARGET_TYPES.ONE_OR_TWO,
         strengthScore: 70,
         specialTags: ['chain'],
+        // 声明该卡牌使用/生效时走"卡牌效果动画"（与武将技能动画区分）
+        effectAnimation: 'chain',
         canRecast: true
     },
     'baiyin': { 

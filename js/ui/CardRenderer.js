@@ -34,7 +34,13 @@ class CardRenderer {
         zoom.style.left = left + 'px';
         zoom.style.bottom = bottom + 'px';
 
-        document.body.appendChild(zoom);
+        // 挂载到视觉特效层：强制横屏时 body 带 transform，rect 视觉坐标需要
+        // 与容器坐标系一致（见 FxLayer.js）
+        // 强制横屏：fx 层不随 body 旋转，预览牌需补转 90° 与界面朝向一致
+        zoom.style.transform = (typeof FxLayer !== 'undefined' && FxLayer.orientTransform)
+            ? FxLayer.orientTransform(zoom.style.transform || '')
+            : (zoom.style.transform || '');
+        FxLayer.get().appendChild(zoom);
         this._zoomEl = zoom;
 
         requestAnimationFrame(() => {

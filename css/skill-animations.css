@@ -76,7 +76,193 @@
     white-space: nowrap;
 }
 
-/* 主动技能动画播放状态 */
+/* ==================== 卡牌效果动画（与技能动画区分） ==================== */
+
+.card-effect-animation-wrapper {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 14px 20px 18px;
+    border-radius: 16px;
+    background: linear-gradient(160deg, rgba(10, 30, 50, 0.94), rgba(8, 18, 32, 0.96));
+    border: 2px solid #4fc3f7;
+    box-shadow:
+        0 0 22px rgba(79, 195, 247, 0.55),
+        inset 0 0 24px rgba(79, 195, 247, 0.12);
+    opacity: 0;
+    transform-origin: center center;
+}
+
+.card-effect-badge {
+    padding: 2px 14px;
+    margin-bottom: 10px;
+    border-radius: 12px;
+    background: rgba(79, 195, 247, 0.18);
+    border: 1px solid rgba(79, 195, 247, 0.8);
+    color: #b3e5fc;
+    font-size: 16px;
+    letter-spacing: 4px;
+    font-weight: bold;
+}
+
+.card-effect-card {
+    width: 120px;
+    height: 168px;
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6);
+    position: relative;
+}
+
+.card-effect-card .card-front-inner {
+    width: 100%;
+    height: 100%;
+}
+
+.card-effect-name {
+    margin-top: 12px;
+    padding: 6px 22px;
+    border-radius: 20px;
+    background: linear-gradient(145deg, rgba(2, 60, 90, 0.95), rgba(1, 35, 60, 0.98));
+    border: 2px solid #4fc3f7;
+    color: #e1f5fe;
+    font-size: 24px;
+    font-weight: bold;
+    text-shadow: 0 0 10px rgba(79, 195, 247, 0.7);
+    white-space: nowrap;
+}
+
+.card-effect-animation-playing {
+    animation: card-effect-enter 0.45s cubic-bezier(0.4, 0, 0.2, 1) forwards,
+               card-effect-glow 2s ease-in-out infinite 0.45s;
+}
+
+.card-effect-animation-wrapper.skill-animation-fading {
+    animation: card-effect-fade-out 0.3s ease-out forwards;
+}
+
+@keyframes card-effect-enter {
+    from {
+        opacity: 0;
+        filter: brightness(1.6);
+    }
+    to {
+        opacity: 1;
+        filter: brightness(1);
+    }
+}
+
+@keyframes card-effect-glow {
+    0%, 100% {
+        box-shadow: 0 0 18px rgba(79, 195, 247, 0.45), inset 0 0 20px rgba(79, 195, 247, 0.1);
+    }
+    50% {
+        box-shadow: 0 0 34px rgba(79, 195, 247, 0.8), inset 0 0 26px rgba(79, 195, 247, 0.2);
+    }
+}
+
+@keyframes card-effect-fade-out {
+    to {
+        opacity: 0;
+        filter: brightness(1.4);
+    }
+}
+
+/* 铁索连环等"锁链"类卡牌效果：锁链缠绕 + 横置束缚，不使用卡牌图 */
+
+.card-effect-animation-wrapper.card-effect-chain {
+    background: radial-gradient(circle, rgba(38, 50, 56, 0.96), rgba(8, 14, 18, 0.97));
+    border-color: #90a4ae;
+    box-shadow:
+        0 0 26px rgba(144, 164, 174, 0.55),
+        inset 0 0 28px rgba(176, 190, 197, 0.12);
+}
+
+.card-effect-chain .card-effect-badge {
+    background: rgba(144, 164, 174, 0.18);
+    border-color: rgba(207, 216, 220, 0.8);
+    color: #cfd8dc;
+}
+
+.card-effect-chain .card-effect-name {
+    border-color: #b0bec5;
+    color: #eceff1;
+    text-shadow: 0 0 12px rgba(176, 190, 197, 0.8);
+}
+
+.chain-effect-visual {
+    position: relative;
+    width: 176px;
+    height: 176px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.chain-ring {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    border-radius: 50%;
+    border: 6px solid transparent;
+    border-top-color: #eceff1;
+    border-bottom-color: #78909c;
+    box-shadow: 0 0 18px rgba(176, 190, 197, 0.45);
+    animation: chain-spin 1.1s linear infinite;
+}
+
+.chain-effect-visual .chain-ring:nth-child(1) {
+    width: 168px;
+    height: 168px;
+}
+
+.chain-effect-visual .chain-ring:nth-child(2) {
+    width: 124px;
+    height: 124px;
+    animation-direction: reverse;
+    animation-duration: 1.6s;
+}
+
+.chain-effect-visual .chain-ring:nth-child(3) {
+    width: 82px;
+    height: 82px;
+    animation-duration: 0.85s;
+}
+
+.chain-core {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: radial-gradient(circle, #eceff1, #78909c);
+    box-shadow: 0 0 26px rgba(207, 216, 220, 0.9);
+    animation: chain-pulse 0.7s ease-in-out infinite alternate;
+}
+
+/* 目标武将牌上的锁链缠绕由 chain_bind 事件的 playChainBindAnimation 负责，
+   卡牌动画这里只展示中央锁链特效，避免叠加两层。 */
+
+@keyframes chain-spin {
+    from {
+        transform: rotate(0deg);
+    }
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@keyframes chain-pulse {
+    from {
+        transform: scale(0.85);
+        opacity: 0.7;
+    }
+    to {
+        transform: scale(1.2);
+        opacity: 1;
+    }
+}
+
+/* ==================== 主动技能动画播放状态 ==================== */
 .skill-active-animation-playing .skill-active-avatar-container {
     animation: skill-avatar-appear 0.5s cubic-bezier(0.4, 0, 0.2, 1) forwards;
 }

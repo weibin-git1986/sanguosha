@@ -285,6 +285,8 @@ export class ShaUseSystem {
                         e.log(`${e.getPlayerLogName(attacker)} 发动【${skillName}】，将${Utils.formatCard(continueCard)}当【杀】使用`, 'skill', {
                             playerId: attacker.id, skillId: convertedBy, originalCardKey: continueCard.key, useAs: 'sha'
                         });
+                        // 青龙续杀走 useCardFromHand（不会经过 useCard 的转换播报），
+                        // 因此这里手动发出 skill_activated 是该次转换唯一的技能动画来源。
                         e.emit('skill_activated', {
                             playerId: attacker.id, skillId: convertedBy, skillName,
                             cardId: continueCard.id, originalCardKey: continueCard.key, useAs: 'sha'

@@ -116,7 +116,20 @@ describe('GameEngine event emitter', () => {
         let received = null;
         engine.on('test', (data) => { received = data; });
         engine.emit('test', { foo: 'bar' });
-        expect(received).toEqual({ foo: 'bar' });
+        // V10（2026-12-08）：emit 统一为游戏事件标注 _seq（单调序号）与 _ts（服务端时间戳），
+        // 供客户端测量回放滞后。原有载荷字段保持不变。
+        expect(received).toEqual(expect.objectContaining({ foo: 'bar' }));
+        expect(received._seq).toBe(1);
+        expect(typeof received._ts).toBe('number');
+    });
+
+    it('does not re-stamp events that already carry _seq', () => {
+        const engine = new GameEngine();
+        let received = null;
+        engine.on('test', (data) => { received = data; });
+        engine.emit('test', { foo: 'bar', _seq: 42, _ts: 123456 });
+        expect(received._seq).toBe(42);
+        expect(received._ts).toBe(123456);
     });
 });
 

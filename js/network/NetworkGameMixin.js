@@ -107,25 +107,27 @@ class NetworkGameMixin {
             }
         });
 
-        // 超时处理
-        this._targetSelectTimeout = setTimeout(() => {
-            // 在清理前保存选中状态（clearTargetSelection 会清空 skillTargetSelectedIds）
-            const selectedIdsSnapshot = (game.skillTargetSelectedIds || []).slice();
-            this._cleanupPlayerPanelTargetSelect();
-            if (selectedIdsSnapshot.length > 0 && onConfirm) {
-                // 超时且有选中：按提交处理
-                const selectedPlayers = selectedIdsSnapshot
-                    .map(id => game.players.find(p => p && p.id === id))
-                    .filter(p => p);
-                if (maxTargets === 1) {
-                    onConfirm([selectedPlayers[0].id]);
-                } else {
-                    onConfirm(selectedPlayers.map(p => p.id));
+        // 新协议由服务端 countdown 统一计时，避免本地定时器提前提交。
+        if (!game.networkAdapter?.getActiveInteractionId?.('response')) {
+            this._targetSelectTimeout = setTimeout(() => {
+                // 在清理前保存选中状态（clearTargetSelection 会清空 skillTargetSelectedIds）
+                const selectedIdsSnapshot = (game.skillTargetSelectedIds || []).slice();
+                this._cleanupPlayerPanelTargetSelect();
+                if (selectedIdsSnapshot.length > 0 && onConfirm) {
+                    // 超时且有选中：按提交处理
+                    const selectedPlayers = selectedIdsSnapshot
+                        .map(id => game.players.find(p => p && p.id === id))
+                        .filter(p => p);
+                    if (maxTargets === 1) {
+                        onConfirm([selectedPlayers[0].id]);
+                    } else {
+                        onConfirm(selectedPlayers.map(p => p.id));
+                    }
+                } else if (onCancel) {
+                    onCancel();
                 }
-            } else if (onCancel) {
-                onCancel();
-            }
-        }, (timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30)) * 1000);
+            }, (timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30)) * 1000);
+        }
     }
 
     _cleanupPlayerPanelTargetSelect() {
@@ -156,6 +158,29 @@ class NetworkGameMixin {
         console.log('[Game] Disconnected from server:', data);
         this.game.log(t('network.disconnected'), 'system');
         this.game.isOnlineMode = false;
+
+        // 清理输入锁与挂起状态，避免断线后界面永久卡在“处理中”
+        this._cleanupPlayerPanelTargetSelect?.();
+        this.game._isProcessing = false;
+        this.game.waitingForRemote = false;
+        this.game._skillActivating = false;
+        if (this.game._skillActivatingTimer) {
+            clearTimeout(this.game._skillActivatingTimer);
+            this.game._skillActivatingTimer = null;
+        }
+        // 释放所有等待远端操作的 Promise，防止回合流程永久挂起
+        if (this.game.remoteActionResolvers) {
+            this.game.remoteActionResolvers.forEach((resolve) => {
+                try {
+                    if (typeof resolve === 'function') resolve(null);
+                } catch (err) {
+                    console.error('[Game] resolve remote action error:', err);
+                }
+            });
+            this.game.remoteActionResolvers.clear();
+        }
+        this.game.clearTargetSelection?.();
+
         this.game.updateUI();
     }
 
@@ -246,10 +271,10 @@ class NetworkGameMixin {
     }
 
     onPlayerDisconnected(data) {
-        console.log('[Game] Player disconnected:', data);
-        this.game.log(`${data.playerId} 断开了连接`, 'system');
-        if (data.room) {
-            this.game.updateOnlinePlayerList(data.room.players);
+        // 日志由 ClientEventRouter 统一输出（区分“房间断线”与“AI 接管”），此处只刷新房间状态
+        if (data && data.room) {
+            this.game.roomInfo = data.room;
+            this.game.updateOnlinePlayerList?.(data.room.players);
         }
     }
 
@@ -394,6 +419,16 @@ class NetworkGameMixin {
 
         this.game.phase = phase;
 
+        // 修复（2026-11-21）：同步"玩家当前阶段"到 Player.currentPhase。
+        //   单机由 Game.proceedToXxx 维护，联机此前只更新 game.phase，player.currentPhase
+        //   在回合开始 resetTurnLimits() 清空为空串后一直不再赋值。
+        //   而"酒"的可使用判断是 `jiuUsedInPhase === currentPhase`，两边都是空串 → 恒等成立，
+        //   表现为每个回合都提示"本阶段已经使用过【酒】"，手里的酒永远不可用。
+        const phasePlayer = this.game.players.find(p => p && p.id === playerId);
+        if (phasePlayer) {
+            phasePlayer.currentPhase = phase;
+        }
+
         if (cards && cards.length > 0) {
             const player = this.game.players.find(p => p && p.id === playerId);
             if (player && !player.isDead) {
@@ -425,7 +460,7 @@ class NetworkGameMixin {
         return phaseNames[phase] || phase;
     }
 
-    handleRemoteUseCard(data) {
+    async handleRemoteUseCard(data) {
         console.log('[Game] Remote card use:', data);
         const { playerId, cardId, card, targetIds, result, useAs, convertedBy, effectiveCardName } = data;
 
@@ -443,7 +478,7 @@ class NetworkGameMixin {
 
             if (effectiveKey === 'shunshou' && result && result.gained) {
                 if (playerEl) {
-                    this.game.animateCardFly(result.gained, playerEl, null, 800, targets, player);
+                    await this.game.animateCardFly(result.gained, playerEl, null, 800, targets, player);
                 }
             } else if (effectiveKey === 'lebusishu' || effectiveKey === 'bingliang' || effectiveKey === 'shandian') {
                 if (effectiveKey === 'shandian') {
@@ -463,16 +498,13 @@ class NetworkGameMixin {
             }
         }
 
-        if (result) {
-            if (result.hanbingDiscard) {
-                this.game.showSkillEffect?.(player, '寒冰剑', { equipKey: '寒冰剑', animationType: 'active' });
-            }
-        }
+        // 注意：寒冰剑等装备效果由服务端 equip_effect 事件统一播放动画，
+        // 此处不再根据 result.hanbingDiscard 二次播放，避免同一次装备触发出现两遍动画。
 
         this.game.updateUI();
     }
 
-    handleRemoteDiscard(data) {
+    async handleRemoteDiscard(data) {
         console.log('[Game] Remote discard:', data);
         const { playerId, cards, cardIds, remainingCards } = data;
         const player = this.game.players.find(p => p && p.id === playerId);
@@ -482,11 +514,20 @@ class NetworkGameMixin {
                 this.game.updateUI();
                 return;
             }
+            // 使用/打出/响应中的牌由 card_played / player_response 负责动画；
+            // 若仍收到对应的 cards_discarded，只同步计数，不再播放"弃置"动画。
+            const reason = data.reason || '';
+            if (reason === 'use' || reason === 'play' || reason === 'response') {
+                if (remainingCards !== undefined) this.game.discardCount = remainingCards;
+                else if (data.discardCount !== undefined) this.game.discardCount = data.discardCount;
+                this.game.updateUI();
+                return;
+            }
             const discardCards = cards || [];
             if (discardCards.length > 0) {
                 const playerEl = this.game.getPlayerElement(player);
                 if (playerEl) {
-                    this.game.animateCardsToDiscard(discardCards, playerEl);
+                    await this.game.animateCardsToDiscard(discardCards, playerEl);
                 }
             }
         }
@@ -498,12 +539,20 @@ class NetworkGameMixin {
         this.game.updateUI();
     }
 
-    handleRemoteUseSkill(data) {
+    async handleRemoteUseSkill(data) {
         console.log('[Game] Remote skill use:', data);
         const skillId = data.skillId || data.skill;
         const { playerId, targetIds, result } = data;
 
         const player = this.game.players.find(p => p && p.id === playerId);
+
+        // 技能发动动画提前播报（服务端确认发动后立即下发）：只播放发动动画，
+        // 不重复计数/同步状态；随后到达的正式 skill_activated 带 announced=true
+        if (data.announce === true) {
+            await this._playRemoteSkillAnimation(player, skillId, targetIds || data.targets);
+            return;
+        }
+
         if (player && playerId !== this.game.localPlayerId) {
             const skill = player.skills.find(s => {
                 const id = s.id || s.name;
@@ -514,36 +563,49 @@ class NetworkGameMixin {
             }
         }
 
-        if (player && this.game.showSkillEffect) {
-            if (typeof soundManager !== 'undefined') {
-                soundManager.playSkill();
-            }
-            const targets = ((targetIds || data.targets) || []).map(tid => this.game.players.find(p => p && p.id === tid)).filter(p => p);
-            
-            // 复用 SKILL_DATABASE / CARD_DATABASE 统一查询中文名，避免内联 nameMap 与其他副本不同步
-            let skillName = skillId;
-            let heroKey = null;
-            let equipKey = null;
-
-            // 检查是否是装备（通过 CARD_DATABASE 查询）
-            if (typeof CARD_DATABASE !== 'undefined' && CARD_DATABASE[skillId]) {
-                skillName = CARD_DATABASE[skillId].name || skillId;
-                equipKey = skillName;
-            } else if (typeof SKILL_DATABASE !== 'undefined') {
-                const skillMeta = SKILL_DATABASE[skillId] || Object.values(SKILL_DATABASE).find(s => s.id === skillId);
-                if (skillMeta) {
-                    if (skillMeta.name) skillName = skillMeta.name;
-                    heroKey = skillMeta.heroId || null;
-                }
-            }
-
-            this.game.showSkillEffect(player, skillName, { targets, heroKey, equipKey, animationType: 'active' });
+        // 已提前播报过动画：正式事件只同步状态，避免同一技能动画重复播放
+        if (data.announced !== true) {
+            await this._playRemoteSkillAnimation(player, skillId, targetIds || data.targets);
         }
 
         this.game.updateUI();
     }
 
-    handleRemoteDamage(data) {
+    /**
+     * 播放远端技能发动动画
+     * @param {Player} player - 技能发动者
+     * @param {string} skillId - 技能ID（或装备key）
+     * @param {Array} targetIds - 目标玩家ID列表
+     */
+    async _playRemoteSkillAnimation(player, skillId, targetIds) {
+        if (!player || !this.game.showSkillEffect) return;
+
+        if (typeof soundManager !== 'undefined') {
+            soundManager.playSkill();
+        }
+        const targets = (targetIds || []).map(tid => this.game.players.find(p => p && p.id === tid)).filter(p => p);
+
+        // 复用 SKILL_DATABASE / CARD_DATABASE 统一查询中文名，避免内联 nameMap 与其他副本不同步
+        let skillName = skillId;
+        let heroKey = null;
+        let equipKey = null;
+
+        // 检查是否是装备（通过 CARD_DATABASE 查询）
+        if (typeof CARD_DATABASE !== 'undefined' && CARD_DATABASE[skillId]) {
+            skillName = CARD_DATABASE[skillId].name || skillId;
+            equipKey = skillName;
+        } else if (typeof SKILL_DATABASE !== 'undefined') {
+            const skillMeta = SKILL_DATABASE[skillId] || Object.values(SKILL_DATABASE).find(s => s.id === skillId);
+            if (skillMeta) {
+                if (skillMeta.name) skillName = skillMeta.name;
+                heroKey = skillMeta.heroId || null;
+            }
+        }
+
+        await this.game.showSkillEffect(player, skillName, { targets, heroKey, equipKey, animationType: 'active' });
+    }
+
+    async handleRemoteDamage(data) {
         console.log('[Game] Remote damage:', data);
         const { targetId, sourceId, amount, type, currentHp } = data;
 
@@ -555,14 +617,14 @@ class NetworkGameMixin {
                 soundManager.playDamage();
             }
             if (this.game.showDamage) {
-                this.game.showDamage(target, amount || 1);
+                await this.game.showDamage(target, amount || 1, type);
             }
         }
 
         this.game.updateUI();
     }
 
-    handleCardStolen(data) {
+    async handleCardStolen(data) {
         console.log('[Game] Card stolen:', data);
         const { sourceId, targetId, cardId, zone, gained } = data;
 
@@ -606,9 +668,9 @@ class NetworkGameMixin {
                 }
 
                 if (zone === 'hand') {
-                    this.game.animateCardTransferFaceDown(gainedCard, target, source);
+                    await this.game.animateCardTransferFaceDown(gainedCard, target, source);
                 } else {
-                    this.game.animateCardTransfer(gainedCard, target, source);
+                    await this.game.animateCardTransfer(gainedCard, target, source);
                 }
             }
         }
@@ -647,14 +709,14 @@ class NetworkGameMixin {
         this.game.updateUI();
     }
 
-    handleEquipEffect(data) {
+    async handleEquipEffect(data) {
         console.log('[Game] Equip effect:', data);
         const { playerId, equip, message, discarded } = data;
 
         const player = this.game.players.find(p => p && p.id === playerId);
         if (player && equip) {
             if (this.game.showSkillEffect) {
-                this.game.showSkillEffect(player, equip, { equipKey: equip, animationType: 'active' });
+                await this.game.showSkillEffect(player, equip, { equipKey: equip, animationType: 'active' });
             }
         }
 
@@ -671,7 +733,7 @@ class NetworkGameMixin {
         return typeNames[type] || '普通';
     }
 
-    handleRemotePlayerDeath(data) {
+    async handleRemotePlayerDeath(data) {
         console.log('[Game] Remote player death:', data);
         const { playerId, killerId, role, discardedCards } = data;
 
@@ -714,6 +776,7 @@ class NetworkGameMixin {
             }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.TRANSFER_HIGHLIGHT_DELAY) + 100 || 900);
         }
 
+        const animations = [];
         if (discardedCards && discardedCards.length > 0 && playerElement) {
             const equipCards = discardedCards.filter(c => c.zone === 'equip');
             const judgeCards = discardedCards.filter(c => c.zone === 'judge');
@@ -721,19 +784,20 @@ class NetworkGameMixin {
 
             for (const card of equipCards) {
                 const enriched = this.game._enrichCardForAnimation ? this.game._enrichCardForAnimation(card) : card;
-                this.game.animateDiscardCard(enriched, playerElement, 800);
+                animations.push(this.game.animateDiscardCard(enriched, playerElement, 800));
             }
             for (const card of judgeCards) {
                 const enriched = this.game._enrichCardForAnimation ? this.game._enrichCardForAnimation(card) : card;
-                this.game.animateDiscardCard(enriched, playerElement, 800);
+                animations.push(this.game.animateDiscardCard(enriched, playerElement, 800));
             }
             if (handCount > 0) {
                 for (let i = 0; i < Math.min(handCount, 5); i++) {
-                    this.game.animateDiscardCardFaceDown({}, playerElement, 800);
+                    animations.push(this.game.animateDiscardCardFaceDown({}, playerElement, 800));
                 }
             }
         }
 
+        await Promise.all(animations);
         this.game.updateUI();
     }
 
@@ -828,6 +892,41 @@ class NetworkGameMixin {
         }
     }
 
+    cancelOnlineInteraction(record) {
+        // 先结束手牌区交互并 resolve 旧 Promise，再由适配器解封后续事件。
+        this.game.forceEndResponseHandSelect?.();
+        const handAreaModeManager = this.game.handAreaModeManager;
+        if (handAreaModeManager?.isSelectMode()) {
+            // 按交互归属清理：只有属于本次交互（或旧路径无归属）的选牌模式才取消，
+            // 避免把正在进行的弃牌/响应选牌一起关掉（会导致点击手牌无反应、只能等超时）。
+            const owner = typeof handAreaModeManager.getOwner === 'function'
+                ? handAreaModeManager.getOwner()
+                : null;
+            const expectedOwner = record && record.kind === 'discard' ? 'discard' : 'response';
+            if (!owner || owner === expectedOwner) {
+                // triggerCancel 内部 exitMode 并触发 onCancel，解除上层悬挂的 Promise
+                handAreaModeManager.triggerCancel();
+            }
+        }
+
+        this._cleanupPlayerPanelTargetSelect();
+        this.game._skillTargetCallbacks = null;
+        this.game.closeResponseDialog?.();
+        this.game.closeYesNoDialog?.();
+        this.game.closeCardSelectDialog?.();
+        this.game.closeCardDisplay?.();
+        this.game._removeResponseExtraButtons?.();
+        this.game.clearRevealHeroPrompt?.();
+
+        if (typeof document !== 'undefined') {
+            document.querySelectorAll('.skill-reveal-overlay').forEach(overlay => {
+                if (overlay._revealTimeout) clearTimeout(overlay._revealTimeout);
+                overlay.remove();
+            });
+        }
+        this.game.clearOperationTip?.();
+    }
+
     onResponseRequired(data) {
         try {
             console.log('[Game] Response required:', data);
@@ -860,16 +959,14 @@ class NetworkGameMixin {
                 this.game.networkAdapter.setCurrentResponseType(responseType);
             }
 
-            const matchLocalPlayer = playerId === this.game.localPlayerId ||
-                                     playerId === this.game.humanPlayer?.id ||
-                                     yourPlayerId === this.game.localPlayerId ||
-                                     yourPlayerId === this.game.humanPlayer?.id;
+            // 统一按字符串比较 playerId，避免数字/字符串类型不一致导致本地响应被忽略
+            const normId = (v) => (v === undefined || v === null ? null : String(v));
+            const localIds = [normId(this.game.localPlayerId), normId(this.game.humanPlayer?.id)];
+            const matchLocalPlayer = [normId(playerId), normId(yourPlayerId)]
+                .some(id => id !== null && localIds.includes(id));
 
             if (!matchLocalPlayer) {
                 console.log('[Game] Response required for other player, ignoring. playerId:', playerId, 'yourPlayerId:', yourPlayerId, 'localPlayerId:', this.game.localPlayerId);
-                if (this.game.networkAdapter) {
-                    this.game.networkAdapter.unblockActionStream();
-                }
                 return;
             }
 
@@ -988,14 +1085,16 @@ class NetworkGameMixin {
                 // 桃响应：手牌区选牌 + 酒诗/涅槃特殊按钮
                 this._handleTaoResponseHandSelect(responseTimeout, reason, data, dyingPlayerId);
             } else if (responseType === 'jijiu') {
-                // 急救：手牌框选牌，按服务端 availableCards 过滤可选红色牌
+                // 急救：服务端 availableCards 含手牌与装备区红色牌，客户端必须同步允许选择装备区
                 const enrichedCards = (data.availableCards || []).map(ac => GameNetworkAdapter.enrichCard(ac)).filter(c => c);
                 const availableCardIds = enrichedCards.map(c => c.id);
                 this.game.askForHandSelect({
                     title: '急救',
                     minCount: 1,
                     maxCount: 1,
-                    cardFilter: (c) => availableCardIds.includes(c.id)
+                    includeEquips: true,
+                    cardFilter: (c) => availableCardIds.includes(c.id),
+                    equipFilter: (c) => availableCardIds.includes(c.id)
                 }).then(result => {
                     if (result.confirmed && result.card) {
                         if (this.game.networkAdapter) {
@@ -1008,8 +1107,13 @@ class NetworkGameMixin {
                     }
                 });
             } else if (responseType === 'jiushi') {
+                // 修复（2026-11-21）：酒诗有两个触发场景——濒死自救 / 受伤后翻回正面。
+                //   原实现无条件把标题写成"濒死自救"，受伤翻回正面时也显示"濒死自救"，
+                //   玩家无法判断这是什么询问而直接忽略，等于不会翻回正面。
+                //   现在按服务端上下文（是否有濒死目标）区分标题。
+                const isDyingCtx = dyingPlayerId !== undefined && dyingPlayerId !== null;
                 this.game.showOnlineResponseDialog(buildDialogOptions({
-                    title: '濒死自救'
+                    title: isDyingCtx ? '濒死自救' : '酒诗'
                 }));
             } else if (responseType === 'niepan') {
                 this.game.showOnlineResponseDialog(buildDialogOptions({
@@ -1021,7 +1125,7 @@ class NetworkGameMixin {
                 this.game.showOnlineResponseDialog(buildDialogOptions({ title: '火攻', shownCard }));
             } else if (responseType === 'judge') {
                 this.game.log(reason || '铁骑判定', 'system');
-                if (this.game.networkAdapter) {
+                if (!data.interactionId && this.game.networkAdapter) {
                     this.game.networkAdapter.unblockActionStream();
                 }
             } else if (responseType === 'guohe_select') {
@@ -1191,7 +1295,7 @@ class NetworkGameMixin {
                         mode: 'select'
                     });
                 }
-                if (responseTimeout) {
+                if (responseTimeout && !data.interactionId) {
                     let timeLeft = responseTimeout;
                     this._wuguSelectTimer = setInterval(() => {
                         timeLeft--;
@@ -1319,9 +1423,6 @@ class NetworkGameMixin {
                     }
                     return;
                 }
-                if (this.game.onlineUI) {
-                    this.game.onlineUI.startResponseTimer(responseTimeout);
-                }
                 this.game.askForHandSelect({
                     title: '悲歌-弃牌',
                     minCount: effectiveCount,
@@ -1348,9 +1449,6 @@ class NetworkGameMixin {
             } else if (responseType === 'zhiheng_selectCards') {
                 // 制衡：手牌框选任意张牌（手牌+装备），任意张（无 requiredCount）
                 // 注意：askForHandSelect 以 maxCount>1 判定多选模式，这里用 99 表示"不限上限"
-                if (this.game.onlineUI) {
-                    this.game.onlineUI.startResponseTimer(responseTimeout);
-                }
                 this.game.askForHandSelect({
                     title: '制衡',
                     minCount: 1,
@@ -1428,9 +1526,6 @@ class NetworkGameMixin {
                 const targetPlayer = this.game.players.find(p => p && p.id === targetId);
                 const targetName = targetPlayer ? targetPlayer.name : '目标';
                 const availableIds = Array.isArray(availableCardIds) ? availableCardIds : [];
-                if (this.game.onlineUI) {
-                    this.game.onlineUI.startResponseTimer(responseTimeout);
-                }
                 this.game.askForHandSelect({
                     title: `乱武-选杀（目标：${targetName}）`,
                     minCount: 1,
@@ -1481,13 +1576,36 @@ class NetworkGameMixin {
                 this.game.phase = 'play';
                 this.game.waitingForRemote = false;
                 this.game.updatePlayPhaseUI();
-                if (this.game.networkAdapter) {
+                if (!data.interactionId && this.game.networkAdapter) {
                     this.game.networkAdapter.unblockActionStream();
                 }
             } else if (requestType === 'discard') {
                 this.game.log('请选择要弃置的卡牌', 'system');
-                if (this.game.networkAdapter) {
+                if (!data.interactionId && this.game.networkAdapter) {
                     this.game.networkAdapter.unblockActionStream();
+                }
+            }
+
+            // 弹窗兜底（2026-12-08 修复）：技能类询问（观星等，SKILL_DATABASE 命中）本应
+            // 走通用 yes/no 弹窗。开局第一轮动画积压场景下曾出现处理链在 sync 状态后静默
+            // 中断、弹窗未挂载，玩家完全看不到询问，30 秒后被自动 pass。这里在收尾前
+            // 检查：交互仍处于激活状态但没有任何响应 UI 挂载时，重挂一次通用响应弹窗。
+            if (responseType && data.interactionId &&
+                typeof SKILL_DATABASE !== 'undefined' && SKILL_DATABASE[responseType] &&
+                this.game.networkAdapter?.isInteractionActive?.(data.interactionId, 'response')) {
+                const respDialogEl = document.getElementById('response-dialog');
+                const respCardsEl = document.getElementById('response-cards');
+                const anyResponseUiOpen =
+                    (respDialogEl && !respDialogEl.classList.contains('hidden')) ||
+                    (respCardsEl && !respCardsEl.classList.contains('hidden')) ||
+                    !!(this.game.handAreaModeManager && this.game.handAreaModeManager.isSelectMode && this.game.handAreaModeManager.isSelectMode());
+                if (!anyResponseUiOpen) {
+                    console.warn(`[Game] onResponseRequired: 技能询问弹窗未挂载，兜底重挂 responseType=${responseType}`);
+                    const skillMeta = SKILL_DATABASE[responseType];
+                    this.game.showOnlineResponseDialog(buildDialogOptions({
+                        title: (skillMeta && skillMeta.name) || responseType,
+                        message: reason || `是否发动【${(skillMeta && skillMeta.name) || responseType}】？`
+                    }));
                 }
             }
 
@@ -1495,7 +1613,7 @@ class NetworkGameMixin {
         } catch (error) {
             console.error('[Game] onResponseRequired error:', error);
             if (this.game.networkAdapter) {
-                this.game.networkAdapter.sendResponse('pass', null);
+                this.game.networkAdapter.sendResponse('pass', null, { responseType: data.responseType });
             }
         }
     }
@@ -1661,7 +1779,7 @@ class NetworkGameMixin {
             dialog.style.display = '';
         }
 
-        if (timeout) {
+        if (timeout && !this.game.networkAdapter?.getActiveInteractionId?.('response')) {
             let timeLeft = timeout;
             let timerEl = document.getElementById('card-select-timer');
             if (!timerEl) {
@@ -1685,6 +1803,9 @@ class NetworkGameMixin {
                     }
                 }
             }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.FLOAT_REMOVE_DELAY) || 1000);
+        } else {
+            const timerEl = document.getElementById('card-select-timer');
+            if (timerEl) timerEl.style.display = 'none';
         }
     }
 
@@ -1756,6 +1877,17 @@ class NetworkGameMixin {
      */
     _handleResponseHandSelect(responseType, timeout, reason) {
         const g = this.game;
+        // 修复（2026-11-22）：先按 localPlayerId 刷新 humanPlayer 引用，再收集可用响应牌。
+        //   若沿用陈旧对象（其 hand/handCards 为空），可用牌收集结果为空 → 客户端静默 auto-pass
+        //   → 服务端判为"未打出【杀】"直接结算伤害，表现为"决斗时根本不让我响应"。
+        //   与 GameResponseDialog.showOnlineResponseDialog 的刷新逻辑保持一致。
+        if (g.localPlayerId) {
+            const freshPlayer = (g.players || []).find(p => p && p.id === g.localPlayerId);
+            if (freshPlayer && g.humanPlayer !== freshPlayer) {
+                console.log('[Game] _handleResponseHandSelect: refreshed humanPlayer reference');
+                g.humanPlayer = freshPlayer;
+            }
+        }
         const localPlayer = g.humanPlayer;
         if (!localPlayer) {
             if (g.networkAdapter) g.networkAdapter.sendResponse('pass', null);
@@ -1763,7 +1895,6 @@ class NetworkGameMixin {
         }
 
         // 启动在线倒计时 UI（纯视觉，服务端另有超时逻辑）
-        if (g.onlineUI) g.onlineUI.startResponseTimer(timeout);
 
         const title = responseType === 'shan' ? '需要打出【闪】' : '需要打出【杀】';
         const isNotMyTurn = g.players[g.currentPlayerIndex] !== localPlayer;
@@ -1820,14 +1951,15 @@ class NetworkGameMixin {
             return;
         }
 
-        if (g.onlineUI) g.onlineUI.startResponseTimer(timeout);
 
         const isDyingSelf = dyingPlayerId === localPlayer.id;
         const title = isDyingSelf ? '是否使用【桃】或【酒】' : '是否使用【桃】';
 
-        // 收集可用牌：真桃 + 急救转化
+        // 收集可用牌：真桃（联机通用 tao 弹窗服务端只接受桃/酒）
+        // 急救由服务端 onDyingAskCard 时点单独下发 responseType='jijiu'，不能混入通用 tao，
+        // 否则玩家选中红色非桃会被服务端跳过，造成响应无效/超时
         const isNotMyTurn = g.players[g.currentPlayerIndex] !== localPlayer;
-        const cards = g.responseDialog._collectResponseCardsWithConverts('tao', localPlayer, { isNotMyTurn });
+        const cards = g.responseDialog._collectResponseCardsWithConverts('tao', localPlayer, { isNotMyTurn: false });
 
         // 酒当桃自救（酒诗特殊虚拟牌逻辑，不走 SKILL_CONVERT_MAP）
         const extraCards = [];
@@ -1920,7 +2052,6 @@ class NetworkGameMixin {
             return;
         }
 
-        if (g.onlineUI) g.onlineUI.startResponseTimer(timeout);
 
         const title = '是否使用【无懈可击】';
 
@@ -2027,10 +2158,6 @@ class NetworkGameMixin {
             && (!skillMeta || skillMeta.revealBehavior === 'prompt');
 
         const showTargetDialog = () => {
-            if (this.game.onlineUI) {
-                this.game.onlineUI.startResponseTimer(timeout);
-            }
-
             const validTargetPlayers = availableTargets
                 .map(t => this.game.players.find(p => p && p.id === t.id))
                 .filter(p => p);
@@ -2080,7 +2207,9 @@ class NetworkGameMixin {
             overlay.appendChild(dialog);
             document.body.appendChild(overlay);
 
-            const revealTimeout = setTimeout(() => {
+            const revealTimeout = this.game.networkAdapter?.getActiveInteractionId?.('response')
+                ? null
+                : setTimeout(() => {
                 if (document.body.contains(overlay)) {
                     document.body.removeChild(overlay);
                     this.game.log('你选择不发动【放逐】', 'system');
@@ -2089,6 +2218,7 @@ class NetworkGameMixin {
                     }
                 }
             }, (timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30)) * 1000);
+            overlay._revealTimeout = revealTimeout;
 
             dialog.querySelector('#fangzhu-reveal-yes-btn').addEventListener('click', () => {
                 clearTimeout(revealTimeout);
@@ -2096,7 +2226,10 @@ class NetworkGameMixin {
                     this.game.networkAdapter.sendRevealHero(skill.slot);
                 }
                 document.body.removeChild(overlay);
+                const interactionId = this.game.networkAdapter?.getActiveInteractionId('response');
                 setTimeout(() => {
+                    if (interactionId &&
+                        !this.game.networkAdapter?.isInteractionActive(interactionId, 'response')) return;
                     showTargetDialog();
                 }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.FLOAT_REMOVE_DELAY) || 1000);
             });
@@ -2154,7 +2287,9 @@ class NetworkGameMixin {
             overlay.appendChild(dialog);
             document.body.appendChild(overlay);
 
-            const revealTimeout = setTimeout(() => {
+            const revealTimeout = this.game.networkAdapter?.getActiveInteractionId?.('response')
+                ? null
+                : setTimeout(() => {
                 if (document.body.contains(overlay)) {
                     document.body.removeChild(overlay);
                     if (this.game.networkAdapter) {
@@ -2162,6 +2297,7 @@ class NetworkGameMixin {
                     }
                 }
             }, (timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30)) * 1000);
+            overlay._revealTimeout = revealTimeout;
 
             dialog.querySelector('#liuli-reveal-yes-btn').addEventListener('click', () => {
                 clearTimeout(revealTimeout);
@@ -2169,7 +2305,10 @@ class NetworkGameMixin {
                     this.game.networkAdapter.sendRevealHero(skill.slot);
                 }
                 // 确认发动，发送 'use'，服务器会自动驱动下一步
+                const interactionId = this.game.networkAdapter?.getActiveInteractionId('response');
                 setTimeout(() => {
+                    if (interactionId &&
+                        !this.game.networkAdapter?.isInteractionActive(interactionId, 'response')) return;
                     if (this.game.networkAdapter) {
                         this.game.networkAdapter.sendResponse('use', null);
                     }
@@ -2316,7 +2455,9 @@ class NetworkGameMixin {
             overlay.appendChild(dialog);
             document.body.appendChild(overlay);
 
-            const revealTimeout = setTimeout(() => {
+            const revealTimeout = this.game.networkAdapter?.getActiveInteractionId?.('response')
+                ? null
+                : setTimeout(() => {
                 if (document.body.contains(overlay)) {
                     document.body.removeChild(overlay);
                     if (this.game.networkAdapter) {
@@ -2324,13 +2465,17 @@ class NetworkGameMixin {
                     }
                 }
             }, (timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30)) * 1000);
+            overlay._revealTimeout = revealTimeout;
 
             dialog.querySelector('#liuli-reveal-yes-btn').addEventListener('click', () => {
                 clearTimeout(revealTimeout);
                 if (this.game.networkAdapter) {
                     this.game.networkAdapter.sendRevealHero(skill.slot);
                 }
+                const interactionId = this.game.networkAdapter?.getActiveInteractionId('response');
                 setTimeout(() => {
+                    if (interactionId &&
+                        !this.game.networkAdapter?.isInteractionActive(interactionId, 'response')) return;
                     this._showLiuliTargetSelect(availableTargets, timeout);
                 }, (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.FLOAT_REMOVE_DELAY) || 1000);
                 document.body.removeChild(overlay);
@@ -2477,7 +2622,9 @@ class NetworkGameMixin {
             overlay.appendChild(dialog);
             document.body.appendChild(overlay);
 
-            const revealTimeout = setTimeout(() => {
+            const revealTimeout = this.game.networkAdapter?.getActiveInteractionId?.('response')
+                ? null
+                : setTimeout(() => {
                 if (document.body.contains(overlay)) {
                     console.log('[Game] Skill reveal prompt timed out');
                     if (this.game.networkAdapter) {
@@ -2486,6 +2633,7 @@ class NetworkGameMixin {
                     document.body.removeChild(overlay);
                 }
             }, (timeout || (window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30)) * 1000);
+            overlay._revealTimeout = revealTimeout;
 
             dialog.querySelector('#skill-reveal-yes-btn').addEventListener('click', () => {
                 clearTimeout(revealTimeout);
@@ -2493,7 +2641,10 @@ class NetworkGameMixin {
                 if (this.game.networkAdapter) {
                     this.game.networkAdapter.sendRevealHero(skill.slot);
                 }
+                const interactionId = this.game.networkAdapter?.getActiveInteractionId('response');
                 setTimeout(() => {
+                    if (interactionId &&
+                        !this.game.networkAdapter?.isInteractionActive(interactionId, 'response')) return;
                     if (this.game.networkAdapter) {
                         this.game.networkAdapter.sendResponse(skillType, null);
                     }
@@ -2525,17 +2676,19 @@ class NetworkGameMixin {
         this._cleanupPlayerPanelTargetSelect();
 
         const { playerId, handCardCount, handLimit, discardCount } = data;
+        const interactionId = data.interactionId || null;
+        const isActive = () => !interactionId ||
+            !!this.game.networkAdapter?.isInteractionActive(interactionId, 'discard');
 
         if (playerId !== this.game.localPlayerId && playerId !== this.game.humanPlayer?.id) {
-            if (this.game.networkAdapter) {
-                this.game.networkAdapter.unblockActionStream();
-            }
             return;
         }
 
         this.game.phase = 'discard';
         this.game.waitingForRemote = false;
         this.game._isProcessing = false;
+        // 使 endTurn 的超时兜底失效（服务端已响应）
+        this.game._onlineEndTurnToken = (this.game._onlineEndTurnToken || 0) + 1;
         this.game.log(`需要弃置 ${discardCount} 张牌（手牌${handCardCount}张，上限${handLimit}张）`, 'system');
         
         const localPlayer = this.game.humanPlayer;
@@ -2546,42 +2699,51 @@ class NetworkGameMixin {
             return;
         }
 
-        this.game.askForDiscard(localPlayer, discardCount).then(result => {
-            let selectedCards;
-            let forcedAutomatic = false;
-            
-            if (result.confirmed && result.cards && result.cards.length > 0) {
-                selectedCards = result.cards;
-            } else {
-                selectedCards = localPlayer.handCards.slice(-discardCount);
-                forcedAutomatic = true;
+        const promptDiscard = () => {
+            if (!isActive()) return;
+            // 已有进行中的弃牌选牌模式时直接复用，避免重复 enterMode 清空已选牌
+            const modeManager = this.game.handAreaModeManager;
+            if (modeManager && modeManager.isSelectMode() && modeManager.getOwner?.() === 'discard') {
+                return;
             }
-            
-            const cardIds = selectedCards.map(c => c.id);
-            
-            const playerEl = this.game.getPlayerElement(localPlayer);
-            if (playerEl && selectedCards.length > 1) {
-                this.game.animateCardsToDiscard(selectedCards, playerEl);
-            } else if (selectedCards.length === 1) {
-                this.game.animateDiscardCard(selectedCards[0], localPlayer);
-            }
-            
-            localPlayer.hand = localPlayer.hand.filter(c => !cardIds.includes(c.id));
-            localPlayer.handCards = localPlayer.hand;
-            if (localPlayer.handCardCount !== undefined) {
-                localPlayer.handCardCount = localPlayer.hand.length;
-            }
-            
-            this.game.log(forcedAutomatic 
-                ? `自动弃置了 ${selectedCards.length} 张牌` 
-                : `弃置了 ${selectedCards.length} 张牌`, 'system');
-            
-            if (this.game.networkAdapter) {
-                this.game.networkAdapter.discardCards(cardIds);
-            }
-            
-            this.game.updateUI();
-        });
+            this.game.askForDiscard(localPlayer, discardCount, { interactionId }).then(result => {
+                if (!isActive()) return;
+                // 取消不再静默弃掉最后 N 张：提示后重新进入选牌，服务端超时会兜底处理
+                if (!result.confirmed || !result.cards || result.cards.length === 0) {
+                    if (this.game._gameEndHandled) return;
+                    this.game.showTip(`弃牌阶段需选择 ${discardCount} 张牌弃置`);
+                    promptDiscard();
+                    return;
+                }
+
+                const selectedCards = result.cards;
+                const cardIds = selectedCards.map(c => c.id);
+
+                const playerEl = this.game.getPlayerElement(localPlayer);
+                if (playerEl && selectedCards.length > 1) {
+                    this.game.animateCardsToDiscard(selectedCards, playerEl);
+                } else if (selectedCards.length === 1) {
+                    this.game.animateDiscardCard(selectedCards[0], localPlayer);
+                }
+
+                localPlayer.hand = localPlayer.hand.filter(c => !cardIds.includes(c.id));
+                localPlayer.handCards = localPlayer.hand;
+                if (localPlayer.handCardCount !== undefined) {
+                    localPlayer.handCardCount = localPlayer.hand.length;
+                }
+
+                this.game.log(`弃置了 ${selectedCards.length} 张牌`, 'system');
+
+                if (this.game.networkAdapter) {
+                    this.game.networkAdapter.discardCards(cardIds);
+                }
+
+                this.game.updateUI();
+            }).catch(err => {
+                if (isActive()) console.error('[Game] askForDiscard error:', err);
+            });
+        };
+        promptDiscard();
     }
 
     onActionResult(data) {
@@ -2598,6 +2760,8 @@ class NetworkGameMixin {
             }
         }
         this.game._isProcessing = false;
+        // 服务端已回包，使 endTurn 的超时兜底失效
+        this.game._onlineEndTurnToken = (this.game._onlineEndTurnToken || 0) + 1;
     }
 
     async onOnlineGameEnd(data) {
@@ -2612,6 +2776,10 @@ class NetworkGameMixin {
         this.game._gameEndHandled = true;
         // 提前标记 gameState='ended'，防止 checkGameEnd 重复触发暗将展示
         this.game.gameState = 'ended';
+        // 游戏结束必须停止回合计时器，避免倒计时归零后误触发 endTurn
+        if (typeof this.game.stopTurnTimer === 'function') {
+            this.game.stopTurnTimer();
+        }
 
         // 同步服务端玩家统计到本地
         if (serverPlayers && Array.isArray(serverPlayers)) {
@@ -2871,7 +3039,7 @@ class NetworkGameMixin {
         }
 
         let timerEl = document.getElementById('card-select-timer');
-        if (timeout) {
+        if (timeout && !this.game.networkAdapter?.getActiveInteractionId?.('response')) {
             if (!timerEl) {
                 timerEl = document.createElement('div');
                 timerEl.id = 'card-select-timer';
@@ -3011,6 +3179,10 @@ class NetworkGameMixin {
             this._yesNoTimer = null;
         }
 
+        // 倒计时显示（2026-12-08 修复）：原条件在联机交互模式下恒为 false（getActiveInteractionId
+        // 总是有值），导致响应弹窗从不显示剩余时间，玩家不知道操作有 30 秒时限（观星等询问
+        // 超时后被静默自动 pass）。现在只要给了 timeout 就显示本地倒计时；到时触发 onNo
+        // 与服务端超时代答行为一致（同为 pass），无竞态副作用。
         if (timerEl && timeout) {
             timerEl.style.display = '';
             let timeLeft = timeout;
@@ -3160,7 +3332,7 @@ class NetworkGameMixin {
         this.game.closeCardDisplay();
     }
 
-    handleRemoteWuguSelected(data) {
+    async handleRemoteWuguSelected(data) {
         console.log('[Game] Remote wugu selected:', data);
         const { playerId, cardId, card, remainingCards, cardOwners, autoAssigned } = data;
 
@@ -3175,7 +3347,7 @@ class NetworkGameMixin {
             if (this.game.animateCardFly) {
                 const playerEl = this.game.getPlayerElement(player);
                 if (playerEl) {
-                    this.game.animateCardFly(card, null, playerEl, 800);
+                    await this.game.animateCardFly(card, null, playerEl, 800);
                 }
             }
         }

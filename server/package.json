@@ -15,7 +15,6 @@
     "test:coverage": "vitest run --coverage"
   },
   "devDependencies": {
-    "@messageformat/core": "^3.4.0",
     "@vitest/coverage-v8": "^4.1.8",
     "eslint": "^8.57.0",
     "prettier": "^3.2.5",
@@ -27,6 +26,7 @@
     "express": "^4.18.2",
     "jsonwebtoken": "^9.0.3",
     "socket.io": "^4.7.2",
-    "uuid": "^9.0.0"
+    "uuid": "^9.0.0",
+    "@messageformat/core": "^3.4.0"
   }
 }

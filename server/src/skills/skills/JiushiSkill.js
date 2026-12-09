@@ -126,7 +126,26 @@ export class JiushiSkill extends ActiveSkill {
         });
         if (!useJiushi) return;
 
-        // 6. 翻面（flipped false → true，正面朝上 → 背面朝上）
+        // 6. 技能动画先行：确认发动后立即 emit，再执行翻面/视为使用酒结算
+        //    onDyingAskCard 不走 activateSkill 框架，需手动 emit 供客户端显示技能动画
+        const virtualJiu = this._createVirtualJiuCard(player);
+        e.emit('skill_activated', {
+            playerId: player.id,
+            skillId: 'jiushi',
+            skillName: '酒诗',
+            targets: [],
+            result: {
+                success: true,
+                triggered: true,
+                isConvert: true,
+                convertedTo: 'jiu',
+                usedAsJiu: true,
+                virtualCardId: virtualJiu.id,
+                message: '酒诗：翻面视为使用酒'
+            }
+        });
+
+        // 7. 翻面（flipped false → true，正面朝上 → 背面朝上）
         // 修复（2026-07-27 Bug4）：原直接操作 player.flipped 绕过 FlipStateSystem 统一入口，
         //   违反"让入口尽量统一"硬约束；且不触发 beforeFlip/afterFlip 时点。
         //   改为调 flipPlayerAsync（与 onAfterDamage 的 unflipPlayerAsync 对称）
@@ -143,9 +162,6 @@ export class JiushiSkill extends ActiveSkill {
             playerId: player.id,
             skillId: 'jiushi'
         });
-
-        // 7. 构造虚拟酒牌（基于 VIRTUAL_CARDS.jiu 协议，与 onActivateSkill 一致）
-        const virtualJiu = this._createVirtualJiuCard(player);
 
         // 8. 走 useCard 统一入口（与 onActivateSkill 一致）
         //    useCard 内部完成：beforeUseCard → executeCardEffect('jiu') → executeJiu（设置 jiuUsedPlayers）
@@ -177,26 +193,6 @@ export class JiushiSkill extends ActiveSkill {
             e.log(`${e.getPlayerLogName(player)} 发动【酒诗】失败：${useResult.error || '使用酒流程被取消'}`, 'skill');
             return;
         }
-
-        // 9. emit skill_activated（与 onActivateSkill 通过 ctx.result 触发的格式一致）
-        //    onDyingAskCard 不走 activateSkill 框架，需手动 emit 供客户端显示技能动画
-        //    useCard 虚拟牌分支不触发转化分支（virtualCard.key==='jiu'，无 useAs），
-        //    所以 skill_activated 不会由 useCard 自动 emit，必须在此手动补齐
-        e.emit('skill_activated', {
-            playerId: player.id,
-            skillId: 'jiushi',
-            skillName: '酒诗',
-            targets: [],
-            result: {
-                success: true,
-                triggered: true,
-                isConvert: true,
-                convertedTo: 'jiu',
-                usedAsJiu: true,
-                virtualCardId: virtualJiu.id,
-                message: '酒诗：翻面视为使用酒'
-            }
-        });
 
         // 10. emit jiu_used（酒诗独有事件：客户端同步 jiuActive 喝酒效果）
         e.emit('jiu_used', { playerId: player.id, fromSkill: 'jiushi' });
@@ -383,20 +379,7 @@ export class JiushiSkill extends ActiveSkill {
         }
         if (!useJiushi) return;
 
-        // 5. 翻回正面（走 FlipStateSystem 统一入口，不手动 set flipped）
-        await e.flipStateSystem.unflipPlayerAsync(player, {
-            reason: 'jiushi_damage',
-            skill: 'jiushi',
-            source: ctx.source
-        });
-
-        // 6. 输出技能激活日志
-        e.log(`${e.getPlayerLogName(player)} 发动【酒诗】，将武将牌翻回正面`, 'skill', {
-            playerId: player.id,
-            skillId: 'jiushi'
-        });
-
-        // 7. emit skill_activated（供客户端显示技能动画）
+        // 5. 技能动画先行：确认发动后立即 emit，再执行翻面结算
         e.emit('skill_activated', {
             playerId: player.id,
             skillId: 'jiushi',
@@ -407,6 +390,19 @@ export class JiushiSkill extends ActiveSkill {
                 triggered: true,
                 message: '酒诗：受伤后翻回正面'
             }
+        });
+
+        // 6. 翻回正面（走 FlipStateSystem 统一入口，不手动 set flipped）
+        await e.flipStateSystem.unflipPlayerAsync(player, {
+            reason: 'jiushi_damage',
+            skill: 'jiushi',
+            source: ctx.source
+        });
+
+        // 7. 输出技能激活日志
+        e.log(`${e.getPlayerLogName(player)} 发动【酒诗】，将武将牌翻回正面`, 'skill', {
+            playerId: player.id,
+            skillId: 'jiushi'
         });
 
         // 注意：不调用 recordSkillUsed，"受伤翻回正面"不限次

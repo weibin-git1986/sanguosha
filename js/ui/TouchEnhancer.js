@@ -32,7 +32,8 @@ class TouchEnhancer {
 
     /* ========== 手牌长按放大 ========== */
     _enhanceHandCards() {
-        const handArea = document.getElementById('hand-cards');
+        // 手牌容器实际 id 为 hand-area（index.html），原 hand-cards 不存在导致长按放大完全失效
+        const handArea = document.getElementById('hand-area');
         if (!handArea) return;
 
         handArea.addEventListener('touchstart', (e) => {
@@ -63,7 +64,12 @@ class TouchEnhancer {
         handArea.addEventListener('touchend', () => {
             clearTimeout(this._longPressTimer);
             this._longPressTimer = null;
-            this._hideCardZoomPopup();
+            // 长按已触发放大弹窗时不在此关闭：否则弹窗在松手瞬间即被关闭（闪现），
+            // 用户根本看不清内容，且 overlay 的"点击关闭"逻辑永远无法触发。
+            // 改为由 overlay 的 touchstart 关闭（用户点弹窗外的遮罩才关闭）。
+            if (!this._longPressTriggered) {
+                this._hideCardZoomPopup();
+            }
         }, { passive: true });
     }
 
@@ -83,7 +89,10 @@ class TouchEnhancer {
         document.addEventListener('touchend', () => {
             clearTimeout(this._longPressTimer);
             this._longPressTimer = null;
-            this._hideCardZoomPopup();
+            // 同手牌长按：弹窗存在期间不随松手关闭，点击遮罩才关闭
+            if (!this._longPressTriggered) {
+                this._hideCardZoomPopup();
+            }
         }, { passive: true });
     }
 
@@ -93,7 +102,9 @@ class TouchEnhancer {
             const cardEl = e.target.closest('.hero-card-optimized');
             if (!cardEl) return;
 
+            this._longPressTriggered = false;
             this._longPressTimer = setTimeout(() => {
+                this._longPressTriggered = true;
                 this._showHeroDetailPopup(cardEl);
             }, 600);
         }, { passive: true });
@@ -101,7 +112,10 @@ class TouchEnhancer {
         document.addEventListener('touchend', () => {
             clearTimeout(this._longPressTimer);
             this._longPressTimer = null;
-            this._hideHeroDetailPopup();
+            // 同手牌长按：弹窗存在期间不随松手关闭，点击遮罩才关闭
+            if (!this._longPressTriggered) {
+                this._hideHeroDetailPopup();
+            }
         }, { passive: true });
     }
 
@@ -240,11 +254,16 @@ class TouchEnhancer {
 
     /* ========== Viewport Meta 修复 ========== */
     _addViewportMetaFix() {
+        // 仅在 meta 缺失时补建：HTML 已声明的 viewport（含 viewport-fit=cover、maximum-scale=5.0）
+        // 不得强制覆盖——覆盖会丢失刘海屏/手势区适配（viewport-fit=cover），违反项目移动端适配规则
         const meta = document.querySelector('meta[name="viewport"]');
-        if (meta) {
-            meta.setAttribute('content',
-                'width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes'
+        if (!meta) {
+            const m = document.createElement('meta');
+            m.name = 'viewport';
+            m.setAttribute('content',
+                'width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes, viewport-fit=cover'
             );
+            document.head.appendChild(m);
         }
     }
 

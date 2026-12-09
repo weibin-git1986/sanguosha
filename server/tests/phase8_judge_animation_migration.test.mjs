@@ -134,7 +134,9 @@ describe('阶段 8 判定动画统一到 SkillAnimationManager', () => {
             const m = code.match(/async executeQianxi\(game, source, target\) \{[\s\S]*?\n    \}\n/);
             expect(m).toBeTruthy();
             expect(m[0]).not.toContain("getElementById('judge-");
-            expect(m[0]).toContain('this.game.skillAnimationManager.playJudgeAnimation');
+            // 潜袭改为委托统一判定入口 Game.judge()（内部已走 skillAnimationManager.playJudgeAnimation），
+            // 不再自行播放两次判定动画，因此这里断言委托调用而非直接调用动画方法。
+            expect(m[0]).toContain('game.judge(');
         });
 
         it('SkillManager.js executeDingpin 中无直接 DOM', () => {

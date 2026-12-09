@@ -21,7 +21,10 @@ const RESPONSE_TIMEOUTS = {
     TARGET_SELECT: 30000,
     
     // 技能选择超时
-    SKILL_SELECT: 30000
+    SKILL_SELECT: 30000,
+    
+    // 出牌阶段（服务端下发倒计时值优先，此处仅作兜底默认值）
+    PLAY_PHASE: 60000
 };
 
 // UI倒计时显示（秒）
@@ -32,7 +35,8 @@ const COUNTDOWN_TIMES = {
     LONG: 60,
     HERO_SELECT: 30,
     TARGET_SELECT: 30,
-    SKILL_SELECT: 30
+    SKILL_SELECT: 30,
+    PLAY_PHASE: 60
 };
 
 // 游戏流程相关超时

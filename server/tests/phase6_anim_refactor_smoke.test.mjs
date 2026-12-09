@@ -204,7 +204,9 @@ describe('阶段 6 动画系统重构', () => {
 
         it('SkillAnimationManager.js 行数控制（~1034 phase6-8 + ~424 phase10 + ~155 phase11 + ~117 phase12 + ~117 phase13 = ~1847）', () => {
             const lines = read('js/managers/SkillAnimationManager.js').split(/\r?\n/).length - 1;
-            expect(lines).toBeLessThan(1900);
+            // V5/V6 强制横屏朝向修正（_orientTransform + 各飞牌补转 90°）合法增量 ~60 行（当前 ~1908），
+            // 阈值调整为 2000，仍可防止把已迁移到 GameUI/Game 的旧播放逻辑加回来。
+            expect(lines).toBeLessThan(2000);
         });
     });
 });

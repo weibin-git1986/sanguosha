@@ -423,25 +423,11 @@ class OnlineUIManager {
         }
     }
 
-    showDamagePopup(targetId, amount, type) {
-        // 委托给 SkillAnimationManager.playDamageAnimation（阶段 12 迁移）
-        if (!this.game || !this.game.players) return;
-        const sam = this.game.skillAnimationManager;
-        if (!sam || typeof sam.playDamageAnimation !== 'function') return;
-        const player = this.game.players.find(p => p && p.id === targetId);
-        if (!player) return;
-        return sam.playDamageAnimation(player, amount, type || 'normal');
-    }
-
-    showHealPopup(targetId, amount) {
-        // 委托给 SkillAnimationManager.playHealAnimation（阶段 12 迁移）
-        if (!this.game || !this.game.players) return;
-        const sam = this.game.skillAnimationManager;
-        if (!sam || typeof sam.playHealAnimation !== 'function') return;
-        const player = this.game.players.find(p => p && p.id === targetId);
-        if (!player) return;
-        return sam.playHealAnimation(player, amount);
-    }
+    // V14（2026-12-08）：删除 showDamagePopup / showHealPopup 直连入口。
+    //   原入口被 main.js 直连监听调用（绕过动作队列），导致伤害/回血数字先于
+    //   队列中的动画弹出（贾诩"乱武"多目标结算时全部 popup 同时涌现）。
+    //   队列内 handleRemoteDamage → Game.showDamage / showHeal 已包含飘字动画，
+    //   该视觉唯一入口收敛到动作队列，时序与画面一致。
 
     updateOnlinePlayerList(players) {
         const listEl = document.getElementById('online-player-list');

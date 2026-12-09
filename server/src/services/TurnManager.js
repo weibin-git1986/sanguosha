@@ -20,6 +20,10 @@ export class TurnManager {
 
         this._isExtraTurn = false;
         this._isProcessingEndTurn = null;
+        // 出牌阶段兜底超时定时器（防止真人玩家 AFK 导致整局卡死）
+        this._playPhaseTimer = null;
+        // 出牌阶段开始后的客户端动画宽限定时器（宽限期间不计入出牌时间）
+        this._playPhaseGraceTimer = null;
     }
 
     /**
@@ -79,6 +83,7 @@ export class TurnManager {
      * 开始一个回合（编排器入口）
      */
     async startTurn() {
+        this._clearPlayPhaseTimeout();
         const e = this.engine;
         if (e.gameState === 'ended') return;
 
@@ -232,8 +237,15 @@ export class TurnManager {
     }
 
     async endTurn(playerId) {
+        this._clearPlayPhaseTimeout();
         const e = this.engine;
         if (e.gameState === 'ended') return { success: false, error: '游戏已结束' };
+
+        // V10（2026-12-08）：结算出牌阶段交互并广播 interaction_cancelled，
+        // 让客户端清理出牌交互状态（幂等：客户端主动结束回合时已本地完结）。
+        if (typeof e.settlePlayPhaseInteraction === 'function') {
+            e.settlePlayPhaseInteraction(playerId, 'turn_end');
+        }
 
         // 防重入：如果该玩家的 endTurn 正在处理中（通常卡在 waitForDiscard 等待弃牌），
         // 直接返回，避免并发 executeDiscardPhase 导致 discardCallbacks 被覆盖、Promise 链错乱
@@ -505,13 +517,148 @@ export class TurnManager {
             gameState: e.getGameState()
         });
 
+        // V10（2026-12-08）：真人玩家的出牌阶段升级为 interaction 协议（Ready 握手）。
+        // 服务端 60s 出牌计时从客户端 Ready（UI 实际挂载）后才开始，消除
+        // "客户端回放积压 > 计时窗口 → 玩家没看到出牌阶段就被自动结束回合"。
+        // AI 回合与 fastMode（无浏览器客户端的测试环境）保持旧路径。
+        let playInteractionId = null;
+        if (!player.isAI && !e.fastMode && typeof e.registerInteraction === 'function') {
+            const reg = e.registerInteraction({
+                playerId: player.id,
+                kind: 'play_phase',
+                responseType: null,
+                timeout: TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.PLAY_PHASE
+            });
+            playInteractionId = reg?.interactionId || null;
+        }
+
         e.emit('response_required', {
             playerId: player.id,
             requestType: 'play_phase',
+            interactionId: playInteractionId || undefined,
+            interactionKind: playInteractionId ? 'play_phase' : undefined,
             canUseSkills: e.getUsableSkills(player),
             canUseCards: e.getUsableCards(player),
-            timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT
+            timeout: TIMEOUT_CONFIG.COUNTDOWN_TIMES.PLAY_PHASE
         });
+
+        // 计时起点：
+        //   - 交互路径：Ready 前 30s 兜底（客户端断线/积压极端情况），Ready 后 onPlayPhaseReady
+        //     重置为正常 60s 计时；
+        //   - 旧路径（AI/fastMode）：保持 3s 宽限原行为。
+        this._schedulePlayPhaseTimeout(
+            player,
+            playInteractionId ? TIMEOUT_CONFIG.INTERACTION_READY_TIMEOUT_MS : TIMEOUT_CONFIG.PLAY_PHASE_READY_GRACE_MS
+        );
+    }
+
+    /**
+     * V10（2026-12-08）：客户端出牌阶段 UI 挂载完成并发送 Ready 后回调。
+     * 清除 Ready 前的兜底计时，按正常 60s 出牌窗口重新计时。
+     */
+    onPlayPhaseReady(playerId) {
+        const e = this.engine;
+        if (e.gameState !== 'playing' || e.phase !== GAME_PHASES.PLAY) return;
+        const current = e.getCurrentPlayer();
+        if (!current || current.id !== playerId || current.isAI || current.isDead) return;
+        this._clearPlayPhaseTimeout();
+        this._schedulePlayPhaseTimeout(current, 0);
+    }
+
+    /**
+     * 出牌阶段兜底超时：真人玩家长时间无操作时自动结束回合，避免全房间永久等待。
+     * 只在仍是同一玩家的出牌阶段、且没有挂起的响应/弃牌时触发。
+     * @param {object} player 当前回合玩家
+     * @param {number} graceMs 宽限时间（客户端阶段过渡/动画），宽限结束后才开始计时并下发倒计时
+     */
+    _schedulePlayPhaseTimeout(player, graceMs = 0) {
+        this._clearPlayPhaseTimeout();
+        const e = this.engine;
+        if (!player || player.isAI || player.isDead || e.fastMode) return;
+
+        const timeoutMs = TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.PLAY_PHASE;
+        const startCountdown = () => {
+            this._playPhaseGraceTimer = null;
+            if (!this._isPlayPhaseTimeoutValid(player)) return;
+
+            // 广播倒计时：客户端只用于 UI 展示，结算仍以服务端为准
+            this._emitPlayPhaseCountdown(player, timeoutMs);
+
+            this._playPhaseTimer = setTimeout(async () => {
+                this._playPhaseTimer = null;
+                if (!this._isPlayPhaseTimeoutValid(player)) return;
+
+                e.log(`${e.getPlayerLogName(player)} 出牌阶段超时，自动结束回合`, 'system', {
+                    playerId: player.id,
+                    phase: 'play_timeout'
+                });
+                try {
+                    await this.endTurn(player.id);
+                } catch (err) {
+                    console.error('[TurnManager] 出牌阶段超时结束回合失败:', err);
+                }
+            }, timeoutMs);
+            if (this._playPhaseTimer && typeof this._playPhaseTimer.unref === 'function') {
+                this._playPhaseTimer.unref();
+            }
+        };
+
+        if (graceMs > 0) {
+            this._playPhaseGraceTimer = setTimeout(startCountdown, graceMs);
+            if (typeof this._playPhaseGraceTimer.unref === 'function') {
+                this._playPhaseGraceTimer.unref();
+            }
+            return;
+        }
+        startCountdown();
+    }
+
+    /** 出牌阶段超时是否仍然有效（同一玩家、仍在出牌阶段、无挂起交互） */
+    _isPlayPhaseTimeoutValid(player) {
+        const e = this.engine;
+        if (e.gameState !== 'playing' || e.phase !== GAME_PHASES.PLAY) return false;
+        const current = e.getCurrentPlayer();
+        if (!current || current.id !== player.id || current.isDead || current.isAI) return false;
+        if (e.responseCallbacks.size > 0 || e.discardCallbacks.size > 0) return false;
+        if (typeof e.hasPendingInteractionsExcluding === 'function'
+            ? e.hasPendingInteractionsExcluding('play_phase')
+            : (typeof e.hasPendingInteractions === 'function' && e.hasPendingInteractions())) return false;
+        return true;
+    }
+
+    /** 广播出牌阶段倒计时（客户端据此显示倒计时 UI） */
+    _emitPlayPhaseCountdown(player, timeoutMs) {
+        if (!this.engine || typeof this.engine.emit !== 'function') return;
+        this.engine.emit('response_countdown', {
+            playerId: player.id,
+            requestType: 'play_phase',
+            timeout: Math.ceil(timeoutMs / 1000),
+            timestamp: Date.now()
+        });
+    }
+
+    /**
+     * 玩家在出牌阶段完成一次出牌/技能后调用：重置出牌倒计时（相当于延长出牌时间）。
+     * 由 GameEngine.useCard / activateSkill 成功后触发。
+     */
+    refreshPlayPhaseTimeout() {
+        const e = this.engine;
+        if (!e || e.gameState !== 'playing' || e.phase !== GAME_PHASES.PLAY) return;
+        const current = e.getCurrentPlayer();
+        if (!current || current.isAI || current.isDead) return;
+        if (!this._isPlayPhaseTimeoutValid(current)) return;
+        this._schedulePlayPhaseTimeout(current, 0);
+    }
+
+    _clearPlayPhaseTimeout() {
+        if (this._playPhaseGraceTimer) {
+            clearTimeout(this._playPhaseGraceTimer);
+            this._playPhaseGraceTimer = null;
+        }
+        if (this._playPhaseTimer) {
+            clearTimeout(this._playPhaseTimer);
+            this._playPhaseTimer = null;
+        }
     }
 
     async executeDiscardPhase(player) {

@@ -71,19 +71,19 @@ export class BiyueSkill extends ActiveSkill {
             skill: 'biyue'
         });
 
-        // 3. 摸一张牌（P5 摸牌流程统一，2026-06-11：走 executeDraw 触发完整时点）
-        const drawResult = await e.drawCardsAsync(player, 1, {
+        // 3. 技能动画先行：确认发动后立即 emit，再执行摸牌结算
+        //    drawCardsAsync 内部会 emit('card_draw')
+        e.emit('skill_activated', {
+            playerId: player.id,
+            skillId: 'biyue',
+            result: { success: true, triggered: true, cardCount: 1 }
+        });
+
+        // 4. 摸一张牌（P5 摸牌流程统一，2026-06-11：走 executeDraw 触发完整时点）
+        await e.drawCardsAsync(player, 1, {
             phase: 'skill',
             reason: 'biyue'
         });
-        if (drawResult.cards && drawResult.cards.length > 0) {
-            e.emit('skill_activated', {
-                playerId: player.id,
-                skillId: 'biyue',
-                result: { success: true, triggered: true, cardCount: drawResult.cards.length }
-            });
-            // drawCardsAsync 内部已 emit('card_draw')
-        }
     }
 
     /**

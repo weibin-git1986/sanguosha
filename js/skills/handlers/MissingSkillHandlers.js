@@ -315,92 +315,6 @@ class BeigeHandler extends PassiveSkillHandler {
     }
 }
 
-class HangshangHandler extends PassiveSkillHandler {
-    constructor(skillMeta, player, game) {
-        super(skillMeta, player, game);
-        this.state.killCount = 0;
-    }
-
-    async doExecute(context = {}) {
-        const { killed, killer } = context;
-
-        if (!killed || killer !== this.player) {
-            return { triggered: false, reason: 'notAKill' };
-        }
-
-        this.state.killCount++;
-
-        if (this.player.maxHp < 5) {
-            this.player.maxHp++;
-            this.player.hp++;
-        }
-
-        this.game.showSkillEffect(this.player, '行殇');
-
-        return {
-            triggered: true,
-            skillId: this.skillId,
-            kills: this.state.killCount,
-            maxHpBonus: 1,
-            hpBonus: 1
-        };
-    }
-
-    shouldTrigger(context = {}) {
-        return context.event === 'kill' && context.killer === this.player;
-    }
-
-    reset() {
-        super.reset();
-        this.state.killCount = 0;
-    }
-}
-
-class QianxiHandler extends PassiveSkillHandler {
-    constructor(skillMeta, player, game) {
-        super(skillMeta, player, game);
-    }
-
-    async doExecute(context = {}) {
-        const { target, card, distance } = context;
-
-        if (!target) {
-            return { triggered: false, reason: 'noTarget' };
-        }
-
-        if (card && !isShaCard(card)) {
-            return { triggered: false, reason: 'notSha' };
-        }
-
-        if (distance !== 1) {
-            return { triggered: false, reason: 'notAdjacent' };
-        }
-
-        const judgeCard = this.game.deck.draw(1)[0];
-
-        this.game.showSkillEffect(this.player, '潜袭');
-
-        const suitName = typeof judgeCard.suit === 'object' ? judgeCard.suit.name : judgeCard.suit;
-        if (suitName !== 'heart') {
-            return {
-                triggered: true,
-                skillId: this.skillId,
-                cancelled: true,
-                prevented: true,
-                judgeResult: judgeCard,
-                effect: 'reduceMaxHp',
-                target: target
-            };
-        }
-
-        return { triggered: false, reason: 'judgeResultHeart' };
-    }
-
-    shouldTrigger(context = {}) {
-        return context.event === 'beforeDamage' && context.source === this.player;
-    }
-}
-
 class JiuyuanHandler extends LordSkillHandler {
     constructor(skillMeta, player, game) {
         super(skillMeta, player, game);
@@ -475,8 +389,6 @@ if (typeof module !== 'undefined' && module.exports) {
         QingnangHandler,
         LuanjiHandler,
         BeigeHandler,
-        HangshangHandler,
-        QianxiHandler,
         JiuyuanHandler,
         CardLostHandler
     };
@@ -492,8 +404,6 @@ if (typeof window !== 'undefined') {
     window.QingnangHandler = QingnangHandler;
     window.LuanjiHandler = LuanjiHandler;
     window.BeigeHandler = BeigeHandler;
-    window.HangshangHandler = HangshangHandler;
-    window.QianxiHandler = QianxiHandler;
     window.JiuyuanHandler = JiuyuanHandler;
     window.CardLostHandler = CardLostHandler;
 }

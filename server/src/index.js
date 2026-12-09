@@ -81,7 +81,13 @@ const io = new Server(httpServer, {
     methods: ['GET', 'POST']
   },
   pingTimeout: 60000,
-  pingInterval: 25000
+  pingInterval: 25000,
+  // 断线恢复：短暂掉线（2 分钟内）重连时保留 socket.id、房间与 socket.data，
+  // 使 carry-over 的对局能继续由原玩家操作（否则重连后是新 socket，服务端无法关联旧角色）
+  connectionStateRecovery: {
+    maxDisconnectionDuration: 2 * 60 * 1000,
+    skipMiddlewares: false
+  }
 });
 
 const roomManager = new RoomManager();
@@ -118,7 +124,7 @@ function getOrCreateGameEngine(roomId) {
     // I-1 修复：所有 engine.on 路由抽到 GameEventRouter（见 server/src/services/GameEventRouter.js）
     // 原 425 行手写事件路由（line 118-543）现已集中到 GameEventRouter 类中
     // 这里只保留 broadcastToRoom 闭包（依赖 roomManager/roomId/engine 局部变量）
-    function broadcastToRoom(eventName, data, targetPlayerId = null) {
+    function broadcastToRoom(eventName, data, targetPlayerId = null, excludePlayerId = null) {
       const room = roomManager.getRoom(roomId);
       if (!room) return;
 
@@ -129,6 +135,7 @@ function getOrCreateGameEngine(roomId) {
         viewerState.heroSelectCandidates = engine.heroSelectCandidates.get(player.id) || [];
 
         if (targetPlayerId && player.id !== targetPlayerId) continue;
+        if (excludePlayerId && player.id === excludePlayerId) continue;
 
         io.to(player.id).emit(eventName, {
           ...data,
@@ -248,6 +255,16 @@ io.use((socket, next) => {
 io.on('connection', (socket) => {
   console.log(`[Server] Client connected: ${socket.id}${socket.username ? ` (${socket.username})` : socket.authenticated ? ' (authenticated)' : ' (guest)'}`);
 
+  // 连接恢复：同一 socket.id 重连成功时，取消 AI 托管并同步一次全量状态
+  if (socket.recovered) {
+    const recoveredRoomId = roomManager.playerRooms.get(socket.id);
+    const recoveredEngine = recoveredRoomId ? gameEngines.get(recoveredRoomId) : null;
+    if (recoveredEngine && recoveredEngine.gameState === 'playing') {
+      console.log(`[Server] Connection recovered for ${socket.id} in room ${recoveredRoomId}`);
+      recoveredEngine.handlePlayerReconnect?.(socket.id);
+    }
+  }
+
   if (socket.userId) {
     authHandler.socketToUser.set(socket.id, socket.userId);
     authHandler.authenticatedSockets.add(socket.id);
@@ -288,6 +305,7 @@ io.on('connection', (socket) => {
   socket.on('use_card', (data) => { if (requireAuth('game_error')) handleUseCard(socket, data); });
   socket.on('use_skill', (data) => { if (requireAuth('game_error')) handleUseSkill(socket, data); });
   socket.on('respond', (data) => { if (requireAuth('game_error')) handleRespond(socket, data); });
+  socket.on('interaction_ready', (data) => { if (requireAuth('game_error')) handleInteractionReady(socket, data); });
   socket.on('discard', (data) => { if (requireAuth('game_error')) handleDiscard(socket, data); });
   socket.on('end_turn', (data) => { if (requireAuth('game_error')) handleEndTurn(socket, data); });
   socket.on('select_option', (data) => { if (requireAuth('game_error')) handleSelectOption(socket, data); });
@@ -600,6 +618,8 @@ async function handleUseCard(socket, data) {
 
     if (result.success) {
       socket.emit('action_result', { success: true, action: 'useCard', cardId, targetIds });
+      // 出牌后重置出牌阶段倒计时（相当于延长玩家出牌时间）
+      gameEngine.refreshPlayPhaseTimeout();
 
       const currentPlayer = gameEngine.getCurrentPlayer();
       if (currentPlayer && currentPlayer.id === socket.id && currentPlayer.isDead && gameEngine.gameState !== 'ended') {
@@ -669,9 +689,37 @@ async function handleUseSkill(socket, data) {
     // GameEngine 内部已统一通过 emit('skill_activated', ...) → engine.on('skill_activated', ...) → broadcastToRoom 转发
     // （参见 line 325-331）。原来这里的直接 emit 会导致客户端收到两次 skill_activated，UI 闪烁。
     // fanjian 等"额外 result 字段"已包含在 GameEngine 内部 emit 的 data 中（如 targets, message, drawnCards 等）。
+
+    // 出牌阶段发动技能后重置出牌倒计时（相当于延长玩家出牌时间）
+    gameEngine.refreshPlayPhaseTimeout();
   } catch (error) {
     console.error('[GameHandler] Use skill error:', error);
     socket.emit('game_error', { code: 'USE_SKILL_ERROR', message: error.message });
+  }
+}
+
+function handleInteractionReady(socket, data) {
+  try {
+    const room = roomManager.findRoomByPlayer(socket.id);
+    if (!room) {
+      socket.emit('game_error', { code: 'NOT_IN_ROOM', message: '不在房间内' });
+      return;
+    }
+    const gameEngine = gameEngines.get(room.id);
+    if (!gameEngine) {
+      socket.emit('game_error', { code: 'NO_GAME', message: '游戏未开始' });
+      return;
+    }
+    const { interactionId, interactionKind } = data || {};
+    const result = gameEngine.handleInteractionReady(socket.id, interactionId, interactionKind);
+    socket.emit('action_result', {
+      ...result,
+      action: 'interaction_ready',
+      interactionId
+    });
+  } catch (error) {
+    console.error('[GameHandler] Interaction ready error:', error);
+    socket.emit('game_error', { code: 'INTERACTION_READY_ERROR', message: error.message });
   }
 }
 
@@ -689,10 +737,20 @@ async function handleRespond(socket, data) {
       return;
     }
 
-    const { response, cardId, responseType, ...extraData } = data;
+    const { response, cardId, responseType, interactionId, ...extraData } = data;
     const hasExtra = Object.keys(extraData).length > 0;
 
-    gameEngine.handleResponse(socket.id, response, cardId, responseType, hasExtra ? extraData : null);
+    const accepted = gameEngine.handleResponse(
+      socket.id,
+      response,
+      cardId,
+      responseType,
+      hasExtra ? extraData : null,
+      { strict: true, interactionId }
+    );
+    if (!accepted) {
+      socket.emit('action_result', { success: false, action: 'respond', interactionId, error: '响应已过期或与当前交互不匹配' });
+    }
   } catch (error) {
     console.error('[GameHandler] Respond error:', error);
     socket.emit('game_error', { code: 'RESPOND_ERROR', message: error.message });
@@ -713,8 +771,8 @@ async function handleDiscard(socket, data) {
       return;
     }
 
-    const { cardIds } = data;
-    const result = await gameEngine.discardCardsByIds(socket.id, cardIds);
+    const { cardIds, interactionId } = data;
+    const result = await gameEngine.discardCardsByIds(socket.id, cardIds, { strict: true, interactionId });
 
     if (result.success) {
       const remainingCardsCount = result.removedCount || 0;
@@ -807,20 +865,40 @@ async function handleRevealHero(socket, data) {
       return;
     }
 
-    const { heroSlot } = data;
-    console.log(`[GameHandler] reveal_hero: player=${socket.id}, heroSlot=${heroSlot}`);
+    const { heroSlot, interactionId } = data;
+    console.log(`[GameHandler] reveal_hero: player=${socket.id}, heroSlot=${heroSlot}, interactionId=${interactionId}`);
 
-    const hasPendingRevealPrompt = gameEngine.pendingResponses.some(r => r.playerId === socket.id && r.responseType === 'reveal_hero');
-    const hasRevealCallback = gameEngine.responseCallbacks.has(socket.id);
+    const revealPrompt = gameEngine.getActiveInteraction(socket.id, 'reveal_hero');
+    const skillResponse = gameEngine.getActiveInteraction(socket.id, 'response');
 
-    if (hasPendingRevealPrompt) {
-      console.log(`[GameHandler] reveal_hero as response to pending reveal_hero prompt for player=${socket.id}`);
-      gameEngine.handleResponse(socket.id, 'reveal_hero', null, 'reveal_hero', { heroSlot });
-    } else if (hasRevealCallback) {
+    if (interactionId) {
+      if (!revealPrompt || revealPrompt.interactionId !== interactionId) {
+        socket.emit('action_result', { success: false, action: 'reveal_hero', interactionId, error: '亮将提示已过期' });
+        return;
+      }
+      const accepted = gameEngine.handleResponse(
+        socket.id,
+        'reveal_hero',
+        null,
+        'reveal_hero',
+        { heroSlot },
+        { strict: true, interactionId }
+      );
+      if (!accepted) {
+        socket.emit('action_result', { success: false, action: 'reveal_hero', interactionId, error: '亮将响应与当前提示不匹配' });
+      }
+      return;
+    }
+
+    if (revealPrompt) {
+      socket.emit('action_result', { success: false, action: 'reveal_hero', error: '亮将提示缺少交互标识' });
+      return;
+    }
+
+    if (skillResponse || gameEngine.responseCallbacks.has(socket.id)) {
       console.log(`[GameHandler] reveal_hero during skill response, revealing first then continuing for player=${socket.id}`);
       const player = gameEngine.players.find(p => p.id === socket.id);
       if (player && player.isDualHeroMode) {
-        // I-10 修复：检查 revealHeroForPlayer 返回值，失败时给玩家反馈
         const result = gameEngine.revealHeroForPlayer(player, heroSlot, 'skill_trigger');
         if (result === false || (result && result.success === false)) {
           socket.emit('game_error', { code: 'REVEAL_FAILED', message: result?.error || '亮将失败' });
@@ -828,21 +906,22 @@ async function handleRevealHero(socket, data) {
           socket.emit('action_result', { success: true, action: 'reveal_hero' });
         }
       }
-    } else {
-      console.log(`[GameHandler] reveal_hero as active reveal for player=${socket.id}, heroSlot=${heroSlot}`);
-      const player = gameEngine.players.find(p => p.id === socket.id);
-      if (!player) {
-        socket.emit('game_error', { code: 'PLAYER_NOT_FOUND', message: '玩家不存在' });
-        return;
-      }
-      if (!player.isDualHeroMode) {
-        socket.emit('game_error', { code: 'NOT_DUAL_HERO', message: '当前模式不允许亮将' });
-        return;
-      }
-      const result = gameEngine.revealHeroForPlayer(player, heroSlot, 'active');
-      if (!result) {
-        socket.emit('game_error', { code: 'REVEAL_FAILED', message: '亮将失败' });
-      }
+      return;
+    }
+
+    console.log(`[GameHandler] reveal_hero as active reveal for player=${socket.id}, heroSlot=${heroSlot}`);
+    const player = gameEngine.players.find(p => p.id === socket.id);
+    if (!player) {
+      socket.emit('game_error', { code: 'PLAYER_NOT_FOUND', message: '玩家不存在' });
+      return;
+    }
+    if (!player.isDualHeroMode) {
+      socket.emit('game_error', { code: 'NOT_DUAL_HERO', message: '当前模式不允许亮将' });
+      return;
+    }
+    const result = gameEngine.revealHeroForPlayer(player, heroSlot, 'active');
+    if (!result) {
+      socket.emit('game_error', { code: 'REVEAL_FAILED', message: '亮将失败' });
     }
   } catch (error) {
     console.error('[GameHandler] Reveal hero error:', error);

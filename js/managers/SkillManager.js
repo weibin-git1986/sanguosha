@@ -270,10 +270,27 @@ class SkillManager {
     
     autoRegisterHooks() {
         if (typeof SKILL_DATABASE === 'undefined') return;
+
+        // 闭月：SKILL_DATABASE 声明了 trigger='endPhase'，但该技能没有 HandlerClass。
+        // 若不在此处补一个方法级 handler，autoRegisterHooks 会注册 handler=undefined 的空 hook，
+        // 导致结束阶段【闭月】静默不发动（表现：技能存在但从不摸牌）。
+        if (!this.skillHandlers.has('biyue') && typeof this.handleBiyue === 'function') {
+            this.skillHandlers.set('biyue', this.handleBiyue.bind(this));
+        }
+
+        // 潜袭：技能实现为 SkillManager.handleQianxi 方法（不在 SkillRegistry 的 Handler 类列表中），
+        // 若不在此处补注册，autoRegisterHooks 会注册 handler=undefined 的空 hook，
+        // 导致单机【潜袭】静默不触发。
+        if (!this.skillHandlers.has('qianxi') && typeof this.handleQianxi === 'function') {
+            this.skillHandlers.set('qianxi', this.handleQianxi.bind(this));
+        }
         
         const triggerToEvent = {
             'afterDamage': EVENT_TYPES.DAMAGE_AFTER,
             'beforeDamage': EVENT_TYPES.DAMAGE_BEFORE,
+            // 客户端无独立 beforeShaHit 时点：Player.takeDamage 在【杀】闪避判定后、扣血前 emit DAMAGE_BEFORE，
+            // 与服端 beforeShaHit 语义等价（潜袭）
+            'beforeShaHit': EVENT_TYPES.DAMAGE_BEFORE,
             'drawPhase': 'game:drawOn',
             'afterJudge': EVENT_TYPES.JUDGE_AFTER,
             'beforeJudge': EVENT_TYPES.JUDGE_BEFORE,
@@ -549,13 +566,18 @@ class SkillManager {
                     game.networkAdapter.sendRevealHero(heroInfo.slot);
                 }
                 player.revealHero(heroInfo.slot, game);
-                return player.canUseSkill(skill);
+                // 以武将实际亮将状态判定成功，避免 canUseSkill 的 heroKey 精确匹配误判
+                return player.isHeroRevealed(heroInfo.slot);
             }
             // 单机模式：执行本地亮将（含首亮奖励摸牌、血量调整、动画）
             const revealed = await game.revealHeroBySlot(player.id, heroInfo.slot);
             if (revealed) {
                 // 亮将动画已在 revealHeroBySlot 内 await 完成，无需额外 delay
-                return player.canUseSkill(skill);
+                const isRevealed = player.isHeroRevealed(heroInfo.slot);
+                if (!isRevealed) {
+                    console.warn(`[askRevealForSkill] ${player.name} 亮将后状态仍为隐匿（slot=${heroInfo.slot}），技能【${skill.name}】无法发动`);
+                }
+                return isRevealed;
             }
         }
 
@@ -689,8 +711,25 @@ class SkillManager {
     handleBiyue(context) {
         const { player, game } = context;
 
-        if (!player || !this.getPlayerSkill(player, 'biyue')) {
+        if (!player || player.isDead || !this.getPlayerSkill(player, 'biyue')) {
             return null;
+        }
+
+        // 时点触发型技能：hook 分发前已处理暗将亮将询问，这里执行实际效果。
+        // 原实现只返回 { drawBonus: 1 }，没有任何消费方，等于结束阶段永远不摸牌。
+        if (game) {
+            if (typeof game.log === 'function') {
+                game.log(`${player.name} 发动【闭月】摸一张牌`, 'skill');
+            }
+            if (typeof game.showSkillEffect === 'function') {
+                game.showSkillEffect(player, '闭月');
+            }
+            if (game.deck && typeof player.draw === 'function') {
+                player.draw(game.deck, 1, game);
+            }
+            if (typeof game.updateUI === 'function') {
+                game.updateUI();
+            }
         }
 
         return { drawBonus: 1 };
@@ -1304,9 +1343,10 @@ class SkillManager {
         }
         
         if (useLuoying) {
-            player.gainCards(card);
+            // 技能动画先行：确认发动后先播动画，再结算获得牌
             game.log(`${player.name} 发动【落英】，获得了【${card.getFullName()}】`, 'skill');
-            game.showSkillEffect(player, '落英');
+            await game.showSkillEffect(player, '落英');
+            player.gainCards(card);
             game.updateUI();
             return true;
         }
@@ -1457,8 +1497,17 @@ class SkillManager {
         if (!qianxiPlayer.isAI) {
             useQianxi = await game.askForYesNo('潜袭', `是否发动【潜袭】，进行判定防止此伤害并令${qianxiTarget.name}减1点体力上限？`);
         } else {
-            // AI逻辑：优先对体力上限高的敌人使用
-            useQianxi = qianxiTarget.maxHp > 3 || (qianxiTarget.maxHp > 2 && Math.random() > 0.3);
+            // AI逻辑：与服务端 QianxiSkill.aiShouldActivate 对齐
+            // - maxHp > 2：倾向发动（减 1 后仍可存活）
+            // - maxHp === 2：按 0.3 概率发动
+            // - maxHp <= 1：不发动（已是最小体力上限，收益极低）
+            if (qianxiTarget.maxHp <= 1) {
+                useQianxi = false;
+            } else if (qianxiTarget.maxHp > 2) {
+                useQianxi = true;
+            } else {
+                useQianxi = Math.random() > 0.3;
+            }
         }
         
         if (!useQianxi) {
@@ -1472,39 +1521,21 @@ class SkillManager {
     async executeQianxi(game, source, target) {
         game.log(`${source.name} 发动【潜袭】`, 'skill');
         game.showSkillEffect(source, '潜袭', { targets: [target] });
-        
-        // 进行判定
-        const judgeCard = game.deck.draw(1)[0];
-        
-        await this.game.skillAnimationManager.playJudgeAnimation(source, judgeCard, {
-            judgeEffectName: '潜袭',
-            showResult: false,
-            flipDelay: (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.JUDGE_FLIP_DELAY) || 500,
-            cleanupDelay: (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.PASSIVE_SKILL_DURATION) || 1500
-        });
 
-        game.log(`${source.name} 的判定牌为【${judgeCard.getFullName()}】`, 'card');
-        
-        // 判定结果展示（用统一入口的 resultMessage 选项）
-        const _qianxiResultMsg = judgeCard.suit !== SUITS.HEART
-            ? '判定成功！体力上限减1'
-            : '判定失败！红桃';
-        await this.game.skillAnimationManager.playJudgeAnimation(source, judgeCard, {
-            judgeEffectName: '潜袭',
-            showResult: true,
-            flipDelay: 0,         // 立即翻牌 (已经翻过了)
-            resultDelay: 0,        // 立即显示结果
-            cleanupDelay: (typeof ANIMATION_CONFIG !== 'undefined' && ANIMATION_CONFIG.PASSIVE_SKILL_DURATION) || 1500,
-            resultMessage: _qianxiResultMsg
-        });
+        // 统一判定入口：包含判定动画、判定结果日志、鬼才/鬼道改判、afterJudge 时点
+        const judgeCard = await game.judge(source, null, null, '潜袭');
+        // 判定牌进入弃牌堆（转化牌在此还原原始属性）
+        await game.discardJudgeCard(judgeCard, source, 'judge');
+
+        const suitName = typeof judgeCard.suit === 'object' ? judgeCard.suit.name : judgeCard.suit;
 
         // 判定结果不为红桃则减体力上限并防止伤害
-        if (judgeCard.suit !== SUITS.HEART) {
+        if (suitName !== 'heart') {
             target.maxHp = Math.max(1, target.maxHp - 1);
             if (target.hp > target.maxHp) {
                 target.hp = target.maxHp;
             }
-            game.log(`${target.name} 的体力上限减1，当前体力上限为${target.maxHp}`, 'damage');
+            game.log(`【潜袭】判定结果不为红桃，${target.name} 体力上限减1，当前体力上限为${target.maxHp}`, 'skill');
             game.updateUI();
             // 返回cancelled: true表示防止此伤害
             return { success: true, reducedMaxHp: true, cancelled: true };
@@ -1803,8 +1834,9 @@ class SkillManager {
     }
     
     async executeLuanwu(game, player) {
+        // 动画时序：应由调用方（Game.activateLuanwu）在"确认发动"后、结算前统一播放，
+        // 此处不再重复播放，避免同一技能出现二次发动动画。
         game.log(`${player.name} 发动【乱武】`, 'skill');
-        game.showSkillEffect(player, '乱武');
         
         // 标记技能已使用
         const skill = this.getPlayerSkill(player, 'luanwu');
@@ -2109,7 +2141,7 @@ class SkillManager {
     
     async executeMieji(game, player, target, card) {
         game.log(`${player.name} 发动【灭计】`, 'skill');
-        game.showSkillEffect(player, '灭计');
+        // 动画由上层统一入口（Game.executeMieji / 服务端 skill_activated）播放，此处不再重复
         
         await player.placeCardToDeck(card, game, { position: 'top', reason: 'mieji' });
         
@@ -2200,7 +2232,7 @@ class SkillManager {
     
     async executeFencheng(game, player) {
         game.log(`${player.name} 发动【焚城】`, 'skill');
-        game.showSkillEffect(player, '焚城');
+        // 动画由上层统一入口（Game.activateFencheng）播放，此处不再重复
         
         // 标记技能已使用
         const skill = this.getPlayerSkill(player, 'fencheng');

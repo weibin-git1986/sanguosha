@@ -4,13 +4,16 @@ class SoundManager {
         this.audioContext = null;
         this.enabled = true;
         this.masterVolume = 0.5;
-        
+
         // 语音配置 - 使用Web Speech API作为默认实现
         this.voiceEnabled = true;
         this.voiceVolume = 1.0;
         this.voiceRate = 1.0;
         this.voicePitch = 1.0;
-        
+
+        // 从 localStorage 恢复用户音效偏好（设置面板入口写入）
+        this._loadPersistedSettings();
+
         // 卡牌语音映射表
         this.cardVoiceMap = {
             'sha': '杀',
@@ -35,6 +38,35 @@ class SoundManager {
         // 备用音频文件路径（如果 Web Speech API 不可用）
         this.useAudioFiles = false;  // 是否使用音频文件
         this.audioCache = {};        // 音频缓存
+    }
+
+    /**
+     * 从 localStorage 恢复音效设置（音效开关/音量/语音开关）
+     */
+    _loadPersistedSettings() {
+        try {
+            const raw = localStorage.getItem('sgs-sound-settings');
+            if (!raw) return;
+            const s = JSON.parse(raw);
+            if (typeof s.enabled === 'boolean') this.enabled = s.enabled;
+            if (typeof s.voiceEnabled === 'boolean') this.voiceEnabled = s.voiceEnabled;
+            if (typeof s.masterVolume === 'number' && s.masterVolume >= 0 && s.masterVolume <= 1) {
+                this.masterVolume = s.masterVolume;
+            }
+        } catch (e) { /* 解析失败时保持默认，不阻断游戏 */ }
+    }
+
+    /**
+     * 持久化音效设置
+     */
+    _persistSettings() {
+        try {
+            localStorage.setItem('sgs-sound-settings', JSON.stringify({
+                enabled: this.enabled,
+                voiceEnabled: this.voiceEnabled,
+                masterVolume: this.masterVolume
+            }));
+        } catch (e) { /* 存储不可用时静默降级 */ }
     }
     
     init() {
@@ -351,7 +383,8 @@ class SoundManager {
         
         // 创建新的音频对象
         const audio = new Audio(audioPath);
-        audio.volume = this.voiceVolume;
+        // 音量联动 masterVolume
+        audio.volume = this.voiceVolume * this.masterVolume;
         
         // 添加加载超时
         const loadTimeout = setTimeout(() => {
@@ -420,7 +453,8 @@ class SoundManager {
         const utterance = new SpeechSynthesisUtterance(text);
         utterance.rate = options.rate || this.voiceRate;
         utterance.pitch = options.pitch || this.voicePitch;
-        utterance.volume = options.volume || this.voiceVolume;
+        // 音量联动 masterVolume（主音量控制面板可全局调节）
+        utterance.volume = options.volume || (this.voiceVolume * this.masterVolume);
         utterance.lang = 'zh-CN';
         
         // 使用预选的男声，如果没有则不设置（使用系统默认）
@@ -459,7 +493,7 @@ class SoundManager {
         // 尝试播放
         try {
             window.speechSynthesis.speak(utterance);
-            
+
             // Chrome 兼容性处理：定期调用 resume()
             this.speechResumeInterval = setInterval(() => {
                 if (window.speechSynthesis.paused) {
@@ -470,14 +504,25 @@ class SoundManager {
                     window.speechSynthesis.resume();
                 }
             }, 100);
-            
+
             // 设置超时，如果语音长时间未开始播放，自动清理
             setTimeout(() => {
                 if (!hasStarted) {
                     clearInterval(this.speechResumeInterval);
                 }
             }, 5000);
-            
+
+            // 兜底保护：Chrome 已知 bug——语音开始后 onend 可能不触发，
+            // 此时 resume interval 会永久运行（每 100ms 一次）。
+            // 按文本长度估算最长播放时长（中文约 4 字/秒），超时强制清理。
+            const maxMs = Math.min((text.length / 4) * 1000 / (utterance.rate || 1) + 5000, 30000);
+            setTimeout(() => {
+                if (this.speechResumeInterval) {
+                    clearInterval(this.speechResumeInterval);
+                    this.speechResumeInterval = null;
+                }
+            }, maxMs);
+
         } catch (err) {
             clearInterval(this.speechResumeInterval);
         }
@@ -530,15 +575,55 @@ class SoundManager {
      */
     setVoiceEnabled(enabled) {
         this.voiceEnabled = enabled;
+        this._persistSettings();
     }
-    
+
     /**
      * 切换语音开关状态
      * @returns {boolean} 切换后的状态
      */
     toggleVoice() {
         this.voiceEnabled = !this.voiceEnabled;
+        this._persistSettings();
         return this.voiceEnabled;
+    }
+
+    // ========== 音效控制接口（设置面板入口） ==========
+
+    /**
+     * 设置音效开关（Web Audio 合成音效）
+     * @param {boolean} enabled - 是否启用
+     */
+    setEnabled(enabled) {
+        this.enabled = enabled;
+        this._persistSettings();
+    }
+
+    /**
+     * 切换音效开关状态
+     * @returns {boolean} 切换后的状态
+     */
+    toggleEffects() {
+        this.enabled = !this.enabled;
+        this._persistSettings();
+        return this.enabled;
+    }
+
+    /**
+     * 设置主音量（同时影响合成音效与语音）
+     * @param {number} v - 0~1
+     */
+    setMasterVolume(v) {
+        this.masterVolume = Math.max(0, Math.min(1, Number(v) || 0));
+        this._persistSettings();
+    }
+
+    /**
+     * 获取主音量
+     * @returns {number} 0~1
+     */
+    getMasterVolume() {
+        return this.masterVolume;
     }
     
     // ========== 原有音效方法 ==========

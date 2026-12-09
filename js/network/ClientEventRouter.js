@@ -28,14 +28,15 @@ class ClientEventRouter {
      *   匹配 localPlayerId 或 humanPlayer.id）。
      */
     _isLocalPlayerInteraction(data) {
-        const playerId = data.playerId;
-        const yourPlayerId = data.yourPlayerId;
-        const localPlayerId = this.game.localPlayerId;
-        const humanPlayerId = this.game.humanPlayer?.id;
-        return playerId === localPlayerId ||
-               playerId === humanPlayerId ||
-               yourPlayerId === localPlayerId ||
-               yourPlayerId === humanPlayerId;
+        // 统一按字符串比较：服务端 player.id 可能是数字，本地 localPlayerId 可能是字符串，
+        // 严格相等会导致本地玩家的响应被误判为"他人的交互"而直接丢弃（表现为无法响应）。
+        const norm = (v) => (v === undefined || v === null ? null : String(v));
+        const playerId = norm(data.playerId);
+        const yourPlayerId = norm(data.yourPlayerId);
+        const localPlayerId = norm(this.game.localPlayerId);
+        const humanPlayerId = norm(this.game.humanPlayer?.id);
+        return (playerId !== null && (playerId === localPlayerId || playerId === humanPlayerId)) ||
+               (yourPlayerId !== null && (yourPlayerId === localPlayerId || yourPlayerId === humanPlayerId));
     }
 
     registerAll(networkClient) {
@@ -44,7 +45,21 @@ class ClientEventRouter {
             'connected': (data) => this.game.onServerConnected?.(data),
             'disconnected': (data) => {
                 this.adapter.isOnlineMode = false;
+                this.adapter.cancelAllInteractions('disconnected');
+                this.adapter.unblockActionStream();
                 this.game.onServerDisconnected?.(data);
+            },
+            // 超时是控制面事件：绕过动画队列，只取消相同 ID 的交互。
+            'response_timeout': (data) => {
+                if (data?.interactionId) {
+                    this.adapter.cancelInteraction(data.interactionId, 'response_timeout');
+                } else {
+                    this.game.cancelOnlineInteraction?.(null);
+                    // 修复（2026-11-22）：旧协议分支无 interactionId 时，unblockActionStream()
+                    //   在 _blockingInteraction 仍存在的情况下会直接拒绝解封，队列永久卡死。
+                    //   改走 releaseStaleBlock：交互仍有效则保留，已失效则强制解封。
+                    this.adapter.releaseStaleBlock?.('response_timeout');
+                }
             },
             'reconnecting': (data) => this.game.onServerReconnecting?.(data),
             'room_created': (data) => {
@@ -84,6 +99,10 @@ class ClientEventRouter {
             'judge_retouch': (data) => this._onJudgeRetouch(data),
             'player_flip': (data) => this._onPlayerFlip(data),
             'jiu_used': (data) => this._onJiuUsed(data),
+            // 房间级断线（RoomHandler 发射；游戏中同时会有 player_disconnected → AI 接管）
+            'player_disconnect': (data) => this._onRoomPlayerDisconnect(data),
+            'player_saved': (data) => this._onPlayerSaved(data),
+            'player_reconnected': (data) => this._onPlayerReconnected(data),
             'player_disconnected': (data) => this._onPlayerDisconnected(data)
         };
         for (const [eventName, handler] of Object.entries(simpleEvents)) {
@@ -157,7 +176,9 @@ class ClientEventRouter {
             'tianyi_lose': this._onTianyiLose,
             'reveal_hero_prompt': this._onRevealHeroPrompt,
             'hero_revealed': this._onHeroRevealed,
-            'teams_assigned': this._onTeamsAssigned
+            'teams_assigned': this._onTeamsAssigned,
+            // V10（2026-12-08）：服务端交互结算/取消广播 → 控制面立即清理客户端交互状态
+            'interaction_cancelled': this._onInteractionCancelled
         };
         for (const [eventName, handler] of Object.entries(complexEvents)) {
             networkClient.on(eventName, (data) => handler.call(this, data));
@@ -182,12 +203,23 @@ class ClientEventRouter {
         }
     }
 
+    /**
+     * V11（2026-12-08）：视觉回放策略入口。
+     * V10 在快进模式下直接 return 跳过回放——真实手机渲染慢、滞后长期超阈值，
+     * 导致整局几乎看不到任何动画。现改为：照常执行回放，动画时长由
+     * AnimationSpeed（ANIMATION_CONFIG Proxy）+ Utils.delay + aiActionDelay
+     * 全局缩放实现"加速播放"，画面完整展示只是速度更快。
+     */
+    async _visual(fn) {
+        await fn();
+    }
+
     _onJudgeRetouch(data) {
         if (data.originalCard) data.originalCard = GameNetworkAdapter.enrichCard(data.originalCard);
         if (data.newCard) data.newCard = GameNetworkAdapter.enrichCard(data.newCard);
         this.queueAction('judge_retouch', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-            this.game.handleRemoteJudgeRetouch?.(data);
+            await this._visual(() => this.game.handleRemoteJudgeRetouch?.(data));
         });
     }
 
@@ -201,7 +233,7 @@ class ClientEventRouter {
     _onJiuUsed(data) {
         this.queueAction('jiu_used', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-            this.game.handleRemoteJiuUsed?.(data);
+            await this._visual(() => this.game.handleRemoteJiuUsed?.(data));
         });
     }
 
@@ -210,6 +242,38 @@ class ClientEventRouter {
             this.game.log(`${data.playerName} 断开连接，由AI接管`, 'system');
         }
         this.game.onPlayerDisconnected?.(data);
+    }
+
+    /**
+     * 房间级断线：刷新房间玩家列表；对局中由 player_disconnected 负责提示，避免重复日志
+     */
+    _onRoomPlayerDisconnect(data) {
+        if (!data) return;
+        if (data.room) {
+            this.game.roomInfo = data.room;
+            this.game.updateOnlinePlayerList?.(data.room.players);
+            this.game.updateOnlineRoomPanel?.(data.room);
+        }
+        const inGame = Array.isArray(this.game.players) &&
+            this.game.players.some(p => p && p.id === data.playerId);
+        if (!inGame) {
+            this.game.log(`${data.playerName || data.playerId} 断开连接`, 'system');
+        }
+    }
+
+    _onPlayerSaved(data) {
+        this.queueAction('player_saved', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.updateUI?.();
+        });
+    }
+
+    _onPlayerReconnected(data) {
+        this.queueAction('player_reconnected', async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            this.game.log(`${data.playerName || data.playerId} 重新连接`, 'system');
+            this.game.updateUI?.();
+        });
     }
 
     // ============================================================
@@ -224,6 +288,12 @@ class ClientEventRouter {
             }
             this.game.onTurnStart?.(data);
             this.game.updateUI();
+            // V14（2026-12-08）：等待提示的清理纳入队列时序（原 main.js 直连监听已删除）。
+            //   回合指示器本体由 updateUI → updateRemoteWaitingIndicator 链路在队列内更新，
+            //   此处只负责隐藏"等待对方操作"类提示，保证新回合动画开始前旧提示已收起。
+            this.game.onlineUI?.hideWaitingIndicator?.();
+            const remoteIndicator = document.getElementById('remote-waiting-indicator');
+            if (remoteIndicator) remoteIndicator.style.display = 'none';
         });
     }
 
@@ -232,6 +302,8 @@ class ClientEventRouter {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
             this.game.onTurnEnd?.(data);
             this.game.updateUI();
+            // V14：纳入队列时序（原 main.js 直连监听已删除）
+            this.game.onlineUI?.hideWaitingIndicator?.();
         });
     }
 
@@ -244,6 +316,26 @@ class ClientEventRouter {
             }
             this.game.onPhaseChange?.(data);
             this.game.updateUI();
+            // V14（2026-12-08）：阶段推进提示框纳入动作队列时序（原 main.js 直连监听已删除）。
+            //   直连监听在 socket 事件到达时立即弹提示框，而队列中前序动作（出牌/技能/伤害
+            //   动画）还在 await 播放，造成"AI 出牌动作没结束就看到阶段推进提示框"。
+            //   移入队列项后：前一动作动画 await 完成后才触发提示框，视觉时序一致。
+            //   showPhaseTransition 为 fire-and-forget（不 await 1.2s 全时长），不阻塞后续事件回放。
+            if (this.game.isOnlineMode && data.phase) {
+                const norm = (v) => (v === undefined || v === null ? null : String(v));
+                const isLocal = (norm(data.playerId) !== null &&
+                    (norm(data.playerId) === norm(this.game.localPlayerId) ||
+                     norm(data.playerId) === norm(this.game.humanPlayer?.id)));
+                if (isLocal) {
+                    this.game.onlineUI?.hideWaitingIndicator?.();
+                    const remoteIndicator = document.getElementById('remote-waiting-indicator');
+                    if (remoteIndicator) remoteIndicator.style.display = 'none';
+                } else {
+                    const player = this.game.players?.find(p => p && p.id === data.playerId);
+                    const playerName = player ? player.name : (data.playerName || '');
+                    this.game.onlineUI?.showPhaseTransition?.(data.phase, playerName);
+                }
+            }
         });
     }
 
@@ -251,7 +343,7 @@ class ClientEventRouter {
         if (data.card) data.card = GameNetworkAdapter.enrichCard(data.card);
         this.queueAction('card_played', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-            this.game.handleRemoteCardPlayed?.(data);
+            await this._visual(() => this.game.handleRemoteCardPlayed?.(data));
         });
     }
 
@@ -259,7 +351,7 @@ class ClientEventRouter {
         this.queueAction('card_draw', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
             const player = this.game.players.find(p => p && p.id === data.playerId);
-            if (player && this.game.animateDrawCard) this.game.animateDrawCard(player, data.cardCount || 2);
+            if (player && this.game.animateDrawCard) await this._visual(() => this.game.animateDrawCard(player, data.cardCount || 2));
             this.game.updateUI();
         });
     }
@@ -300,7 +392,7 @@ class ClientEventRouter {
             }
             // Bug6 修复：await handleRemoteUseCard 确保卡牌飞行动画完成后再处理下一个事件
             //   原实现不 await，导致卡牌使用动画与后续伤害/回血动画顺序错乱
-            await this.game.handleRemoteUseCard?.(data);
+            await this._visual(() => this.game.handleRemoteUseCard?.(data));
             this.game.handleRemoteCardUse?.(data);
         });
     }
@@ -309,7 +401,7 @@ class ClientEventRouter {
         if (data.card) data.card = GameNetworkAdapter.enrichCard(data.card);
         this.queueAction('card_shown', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-            if (this.game.handleRemoteCardShown) await this.game.handleRemoteCardShown(data);
+            if (this.game.handleRemoteCardShown) await this._visual(() => this.game.handleRemoteCardShown(data));
         });
     }
 
@@ -317,15 +409,15 @@ class ClientEventRouter {
         if (data.cards) data.cards = data.cards.map(c => GameNetworkAdapter.enrichCard(c)).filter(c => c);
         this.queueAction('cards_discarded', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-            this.game.handleRemoteDiscard?.(data);
+            await this._visual(() => this.game.handleRemoteDiscard?.(data));
         });
     }
 
     _onCardStolen(data) {
         this.queueAction('card_stolen', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-            if (this.game.handleCardStolen) this.game.handleCardStolen(data);
-            else this.game.handleRemoteCardStolen?.(data);
+            if (this.game.handleCardStolen) await this._visual(() => this.game.handleCardStolen(data));
+            else await this._visual(() => this.game.handleRemoteCardStolen?.(data));
         });
     }
 
@@ -337,7 +429,7 @@ class ClientEventRouter {
                 sourceId: data.toId, targetId: data.fromId,
                 card: data.card, reason: data.reason, zone: 'hand'
             };
-            this.game.handleRemoteCardStolen?.(stolenData);
+            await this._visual(() => this.game.handleRemoteCardStolen?.(stolenData));
         });
     }
 
@@ -346,7 +438,7 @@ class ClientEventRouter {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
             // Bug 修复：await 转移动画完成后再处理下一个事件（与 _onCardUsed 模式一致）
             //   同时移除死调用 handleCardTransfer（全工程无任何定义）
-            await this.game.handleRemoteCardTransfer?.(data);
+            await this._visual(() => this.game.handleRemoteCardTransfer?.(data));
             this.game.updateUI();
         });
     }
@@ -354,7 +446,7 @@ class ClientEventRouter {
     _onCardRemoved(data) {
         this.queueAction('card_removed', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-            this.game.handleRemoteCardRemoved?.(data);
+            await this._visual(() => this.game.handleRemoteCardRemoved?.(data));
             this.game.handleCardRemoved?.(data);
         });
     }
@@ -367,24 +459,24 @@ class ClientEventRouter {
         this.queueAction('skill_activated', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
             if (data.skillId === 'fanjian' && data.phase === 'start') {
-                this.game.handleFanjianStart?.(data);
+                await this.game.handleFanjianStart?.(data);
             } else if (data.skillId === 'fanjian' && data.phase === 'end') {
-                this.game.handleFanjianEnd?.(data);
+                await this.game.handleFanjianEnd?.(data);
             } else {
-                this.game.handleRemoteUseSkill?.(data);
+                await this._visual(() => this.game.handleRemoteUseSkill?.(data));
             }
         });
     }
 
     _onFanjianSuitSelected(data) {
         this.queueAction('fanjian_suit_selected', async () => {
-            this.game.handleFanjianSuitSelected?.(data);
+            await this.game.handleFanjianSuitSelected?.(data);
         });
     }
 
     _onFanjianCardReveal(data) {
         this.queueAction('fanjian_card_reveal', async () => {
-            if (this.game.handleFanjianCardReveal) await this.game.handleFanjianCardReveal(data);
+            if (this.game.handleFanjianCardReveal) await this._visual(() => this.game.handleFanjianCardReveal(data));
         });
     }
 
@@ -392,7 +484,7 @@ class ClientEventRouter {
         this.queueAction('damage', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
             // Bug6 修复：await handleRemoteDamage 确保伤害动画完成后再处理下一个事件
-            await this.game.handleRemoteDamage?.(data);
+            await this._visual(() => this.game.handleRemoteDamage?.(data));
         });
     }
 
@@ -400,7 +492,7 @@ class ClientEventRouter {
         this.queueAction('player_damaged', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
             // Bug6 修复：await handleRemoteDamage 确保伤害动画完成后再处理下一个事件
-            await this.game.handleRemoteDamage?.(data);
+            await this._visual(() => this.game.handleRemoteDamage?.(data));
         });
     }
 
@@ -415,7 +507,7 @@ class ClientEventRouter {
         this.queueAction('player_death', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
             this.game.onlineUI?.hideWaitingIndicator?.();
-            this.game.handleRemotePlayerDeath?.(data);
+            await this._visual(() => this.game.handleRemotePlayerDeath?.(data));
         });
     }
 
@@ -427,7 +519,7 @@ class ClientEventRouter {
             const player = this.game.players.find(p => p && p.id === targetId);
             // Bug6 修复：await showHeal 确保回血动画完成后再处理下一个事件
             //   原实现不 await，导致回血动画与后续卡牌动画顺序错乱（如桃动画后才显示回血）
-            if (player && this.game.showHeal) await this.game.showHeal(player, amount);
+            if (player && this.game.showHeal) await this._visual(() => this.game.showHeal(player, amount));
             if (this.game.onlineUI && data.source === 'tao' && targetId !== this.game.localPlayerId) {
                 this.game.onlineUI.hideWaitingIndicator();
             }
@@ -442,7 +534,7 @@ class ClientEventRouter {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
             // 必须 await 判定动画，否则 queueAction 仅用 50ms 间隔就处理下一个事件
             // （如 response_required 鬼才/鬼道弹窗），导致动画与弹窗重叠
-            await this.game.handleRemoteJudge?.(data);
+            await this._visual(() => this.game.handleRemoteJudge?.(data));
         });
     }
 
@@ -451,7 +543,7 @@ class ClientEventRouter {
         if (data.resultCard) data.resultCard = GameNetworkAdapter.enrichCard(data.resultCard);
         this.queueAction('judge_result', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-            await this.game.handleRemoteJudgeResult?.(data);
+            await this._visual(() => this.game.handleRemoteJudgeResult?.(data));
         });
     }
 
@@ -470,64 +562,61 @@ class ClientEventRouter {
     _onEquipChange(data) {
         this.queueAction('equip_change', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-            this.game.handleRemoteEquipChange?.(data);
+            await this._visual(() => this.game.handleRemoteEquipChange?.(data));
         });
     }
 
     _onChainBind(data) {
         this.queueAction('chain_bind', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-            this.game.handleRemoteChainBind?.(data);
+            await this._visual(() => this.game.handleRemoteChainBind?.(data));
         });
     }
 
     _onChainUnbind(data) {
         this.queueAction('chain_unbind', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-            this.game.handleRemoteChainUnbind?.(data);
+            await this._visual(() => this.game.handleRemoteChainUnbind?.(data));
         });
     }
 
     _onLoseHp(data) {
         this.queueAction('lose_hp', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-            this.game.handleRemoteLoseHp?.(data);
+            await this._visual(() => this.game.handleRemoteLoseHp?.(data));
         });
     }
 
     _onMaxHpChange(data) {
         this.queueAction('max_hp_change', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-            this.game.handleRemoteMaxHpChange?.(data);
+            await this._visual(() => this.game.handleRemoteMaxHpChange?.(data));
         });
     }
 
     _onResponseRequired(data) {
-        try {
-            this.adapter.pendingResponse = data;
-            if (data.shownCard) data.shownCard = GameNetworkAdapter.enrichCard(data.shownCard);
-            // Bug4/Bug5 修复（方案A）：response_required 是需要玩家立即响应的交互事件，
-            // 不应被动画队列阻塞。之前走 queueAction 会被排在前面的 damage 动画（~1s）阻塞，
-            // 导致客户端倒计时（从弹窗显示开始）与服务端超时（从 emit 开始）存在 ~1s 不可见偏差，
-            // 玩家以为还剩 1s 时服务端已超时，遗计/濒死选酒被判无效。
-            // 修复：直接同步处理，不走 queueAction。gameState 同步和 onResponseRequired 立即执行，
-            // 动画在后台继续播放，不影响玩家响应交互。
+        if (data.shownCard) data.shownCard = GameNetworkAdapter.enrichCard(data.shownCard);
+        if (!this._isLocalPlayerInteraction(data)) return;
+
+        const mountInteraction = async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-            this.game.onResponseRequired?.(data);
-            // Bug6 修复：只有本地玩家需要响应时才阻塞动作流。
-            //   原实现：无论是否本地玩家都 blockActionStream，但 onResponseRequired 对非本地玩家
-            //   直接 return（其内部 unblockActionStream 此时无效，因为还没 block），
-            //   导致其他玩家的 response_required（如南蛮入侵时其他玩家需出杀）block 后永远不 unblock，
-            //   后续 damage 事件永远阻塞在 _waitForUnblock，表现为"对方受伤完全没有动画"。
-            //   修复：只有本地玩家需要响应时才 block，玩家响应后 sendResponse → unblock。
-            if (this._isLocalPlayerInteraction(data)) {
-                this.adapter.blockActionStream();
-            }
-        } catch (error) {
-            console.error('[GameNetworkAdapter] response_required handler error:', error);
-            this.adapter.networkClient.sendResponse('pass', null);
-            this.unblockActionStream();
+            await this.game.onResponseRequired?.(data);
+        };
+        // V10（2026-12-08）：出牌阶段升级为 interaction 协议（带 interactionId、无 responseType），
+        // 走 queueInteraction 挂载（队列排到队首=回放已追平）→ UI 挂载 → 自动 Ready →
+        // 服务端从 Ready 时刻开始 60s 出牌计时。交互只阻塞到挂载+Ready 为止（见 adapter）。
+        if (data.interactionId && (data.responseType || data.interactionKind === 'play_phase' || data.requestType === 'play_phase')) {
+            this.adapter.queueInteraction('response_required', data, mountInteraction, {
+                kind: data.interactionKind || (data.requestType === 'play_phase' ? 'play_phase' : 'response'),
+                onCancel: (record, reason) => this.game.cancelOnlineInteraction?.(record, reason)
+            });
+            return;
         }
+
+        // 无 ID 的旧路径不发送 Ready，仍复用同一动作队列。
+        this.queueAction('response_required', mountInteraction, {
+            blocking: !!data.responseType && data.requestType !== 'play_phase'
+        });
     }
 
     _onPlayerResponse(data) {
@@ -538,7 +627,7 @@ class ClientEventRouter {
             // Bug7 修复：await handleRemoteResponse 确保响应卡牌飞牌动画完成后再处理下一个事件
             //   原实现不 await，与 _onCardUsed/​_onDamage/​_onHeal 模式不一致，
             //   导致 updateUI 在动画启动后立即调用，可能影响飞牌元素可见性
-            await this.game.handleRemoteResponse?.(data);
+            await this._visual(() => this.game.handleRemoteResponse?.(data));
         });
     }
 
@@ -563,20 +652,31 @@ class ClientEventRouter {
     }
 
     _onDiscardRequired(data) {
-        // Bug4/Bug5 修复（方案A）：discard_required 是需要玩家立即响应的交互事件，不应被动画队列阻塞
-        if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-        this.game.onDiscardRequired?.(data);
-        // Bug6 修复：只有本地玩家需要弃牌时才阻塞动作流（同 _onResponseRequired）
-        if (this._isLocalPlayerInteraction(data)) {
-            this.adapter.blockActionStream();
+        if (!this._isLocalPlayerInteraction(data)) return;
+        const mountInteraction = async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            await this.game.onDiscardRequired?.(data);
+        };
+        if (data.interactionId) {
+            this.adapter.queueInteraction('discard_required', data, mountInteraction, {
+                kind: 'discard',
+                onCancel: (record, reason) => this.game.cancelOnlineInteraction?.(record, reason)
+            });
+            return;
         }
+        this.queueAction('discard_required', mountInteraction, { blocking: true });
     }
 
     _onEquipEffect(data) {
         this.queueAction('equip_effect', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-            this.game.handleRemoteEquipEffect?.(data);
-            this.game.handleEquipEffect?.(data);
+            // 统一单入口：handleEquipEffect（联机 mixin）与 handleRemoteEquipEffect（基础 Game）
+            // 播放的是同一段装备动画，二者只能调用一个，否则每个装备效果都会播放两次。
+            if (this.game.handleEquipEffect) {
+                await this._visual(() => this.game.handleEquipEffect(data));
+            } else {
+                await this._visual(() => this.game.handleRemoteEquipEffect?.(data));
+            }
         });
     }
 
@@ -604,36 +704,33 @@ class ClientEventRouter {
 
     _onGuanxingCards(data) {
         if (data.cards) data.cards = data.cards.map(c => GameNetworkAdapter.enrichCard(c)).filter(c => c);
-        // Bug4/Bug5 修复（方案A）：guanxing_cards 是需要玩家立即响应的交互事件，不应被动画队列阻塞
-        if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-        this.game.handleRemoteGuanxingCards?.(data);
-        // Bug6 修复：只有本地玩家观星时才阻塞动作流（同 _onResponseRequired）
-        if (this._isLocalPlayerInteraction(data)) {
-            this.adapter.blockActionStream();
-        }
-    }
-
-    _onTiming(data) {
-        this.queueAction('timing', async () => {
+        // 观星展示只顺序化；实际排牌由后续 guanxing_arrange 响应交互完成。
+        this.queueAction('guanxing_cards', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            await this._visual(() => this.game.handleRemoteGuanxingCards?.(data));
         });
     }
 
-    _onGameEnd(data) {
-        // Bug5 修复：game_end 事件到达时，客户端动作队列可能仍有未处理完的事件（伤害/回血/卡牌飞行），
-        //   原实现直接清空 _actionQueue 导致动画中断，用户看到的结算画面莫名其妙。
-        //   修复策略（最小影响 + 入口统一）：
-        //     1. 先 unblock（防止 blocking 事件如 response_required 卡住队列，导致 game_end 永远不被处理）
-        //     2. 不清空动作队列，让 game_end 处理入队作为最后一个动作，_processActionQueue 会自然处理完前置事件
-        //     3. handler 内部先 await animationManager.waitForQueueEmpty()（带超时兜底）确保所有动画完成
-        //     4. 超时兜底防止动画卡死导致永远进不去结算画面
-        // 注意：unblock 不会中断正在执行的 blocking handler（如 onResponseRequired 弹窗），
-        //   handler 会继续执行直到完成（玩家响应或超时），之后 _processActionQueue 继续处理 game_end
-        this.adapter._isBlocked = false;
-        if (this.adapter._blockResolver) {
-            this.adapter._blockResolver();
-            this.adapter._blockResolver = null;
+    _onTiming(data) {
+        // V10（2026-12-08）：timing 是服务端内部时点广播，无 gameState/无动画语义，
+        // 曾占事件流 ~90%（实测 1887/2075），逐条排队回放（每条 ≥50ms）是客户端
+        // 积压失速的最大放大器。不再进入动作队列，仅保留诊断计数。
+        if (this.adapter && typeof this.adapter.noteTimingEvent === 'function') {
+            this.adapter.noteTimingEvent();
         }
+    }
+
+    _onInteractionCancelled(data) {
+        // V10：控制面事件——不排队，立即清理对应交互（含 play_phase 出牌交互）
+        if (data && data.interactionId && this.adapter && this.adapter.cancelInteraction) {
+            this.adapter.cancelInteraction(data.interactionId, data.reason || 'cancelled');
+        }
+    }
+
+    _onGameEnd(data) {
+        // 先取消排队中和活动中的操作，再保留前序动画并排入结算。
+        this.adapter.cancelAllInteractions('game_end');
+        this.adapter.unblockActionStream();
         this.queueAction('game_end', async () => {
             const am = this.game && this.game.animationManager;
             if (am && !am.isQueueEmpty()) {
@@ -778,7 +875,7 @@ class ClientEventRouter {
         }
         this.queueAction('wugu_selected', async () => {
             if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-            this.game.handleRemoteWuguSelected?.(data);
+            await this._visual(() => this.game.handleRemoteWuguSelected?.(data));
         });
     }
 
@@ -906,14 +1003,19 @@ class ClientEventRouter {
     }
 
     _onRevealHeroPrompt(data) {
-        // Bug4/Bug5 修复（方案A）：reveal_hero_prompt 是需要玩家立即响应的交互事件，
-        // 与 response_required 同理，不应被动画队列阻塞。
-        if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
-        this.game.handleRevealHeroPrompt?.(data);
-        // Bug6 修复：只有本地玩家需要亮将时才阻塞动作流（同 _onResponseRequired）
-        if (this._isLocalPlayerInteraction(data)) {
-            this.adapter.blockActionStream();
+        if (!this._isLocalPlayerInteraction(data)) return;
+        const mountInteraction = async () => {
+            if (data.gameState) this.syncPlayersFromState(data.gameState.players, data.gameState);
+            await this.game.handleRevealHeroPrompt?.(data);
+        };
+        if (data.interactionId) {
+            this.adapter.queueInteraction('reveal_hero_prompt', data, mountInteraction, {
+                kind: 'reveal_hero',
+                onCancel: (record, reason) => this.game.cancelOnlineInteraction?.(record, reason)
+            });
+            return;
         }
+        this.queueAction('reveal_hero_prompt', mountInteraction, { blocking: true });
     }
 
     _onHeroRevealed(data) {

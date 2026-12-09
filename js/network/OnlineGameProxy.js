@@ -137,6 +137,10 @@ class OnlineGameProxy {
             .then(() => {
                 this.connected = true;
                 console.log('[OnlineGameProxy] Connection established, this.connected = true');
+                // 立即刷新联机状态 UI（头部状态文字/连接卡片/创建加入按钮）
+                // 此处 'connected' 事件 handler 尚未注册（_setupProxyHandlers 在下方才执行），
+                // 不主动刷新的话头部状态会停留在"未连接"，直到下一次 room 事件才被间接刷新
+                this._updateOnlineStatusUI();
                 // 注意：TCP连接成功不等于进入联机游戏模式
                 // isOnlineMode 应该在收到 game_start 事件后才设为 true
                 // 参见 GameNetworkAdapter.handleGameStart
@@ -168,6 +172,7 @@ class OnlineGameProxy {
             .catch(error => {
                 this.connected = false;
                 console.error('[OnlineGameProxy] Connection failed, this.connected = false:', error);
+                this._updateOnlineStatusUI();
                 this._connectionPromise = null;
                 reject(error);
             });
@@ -184,6 +189,8 @@ class OnlineGameProxy {
             this.connected = false;
             this.inRoom = false;
             this.game.isOnlineMode = false;
+            this._clearAllTimers();
+            if (this.game.onlineUI) this.game.onlineUI.stopResponseTimer();
             this._updateOnlineStatusUI();
             if (this.game.onServerDisconnected) this.game.onServerDisconnected(data);
         });
@@ -243,22 +250,43 @@ class OnlineGameProxy {
         });
 
         this.on('response_countdown', (data) => {
-            if (data && data.playerId === this.localPlayerId && this.game.onlineUI) {
-                const defaultTimeout = window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30;
-                this.game.onlineUI.startResponseTimer(data.timeout || defaultTimeout);
+            if (!data || data.playerId !== this.localPlayerId) return;
+
+            const { interactionId, interactionKind, responseType } = data;
+            if (interactionId && !this.adapter?.isInteractionActive?.(interactionId, interactionKind)) {
+                return;
+            }
+
+            const defaultTimeout = window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.COUNTDOWN_TIMES.DEFAULT : 30;
+            const timeout = Number(data.timeout);
+            const seconds = Number.isFinite(timeout) && timeout > 0 ? timeout : defaultTimeout;
+
+            // 出牌阶段倒计时：驱动 UI 展示（圆形倒计时 + 面板计时器），超时由服务端结算，本地不自动 pass
+            if (data.requestType === 'play_phase') {
+                if (this.game.onlineUI) this.game.onlineUI.startResponseTimer(seconds);
+                if (typeof this.game.startPlayPhaseCountdown === 'function') {
+                    this.game.startPlayPhaseCountdown(seconds);
+                }
+                return;
+            }
+
+            if (this.game.onlineUI) this.game.onlineUI.startResponseTimer(seconds);
+
+            // 普通响应保留客户端自动 pass 兜底；弃牌和亮将由服务端权威超时处理。
+            if (!interactionKind || interactionKind === 'response') {
+                this._startResponseTimer(data.playerId, responseType, seconds, interactionId || null);
             }
         });
 
         this.on('response_timeout', (data) => {
-            if (data && data.playerId === this.localPlayerId) {
-                if (this.game.onlineUI) {
-                    this.game.onlineUI.stopResponseTimer();
-                }
-                if (this.game.closeCardSelectDialog) {
-                    this.game.closeCardSelectDialog();
-                }
-                this.game._currentCardSelectDialog = null;
-            }
+            if (!data || data.playerId !== this.localPlayerId) return;
+            this._clearResponseTimer(data.playerId, data.interactionId || null);
+
+            // 新协议由 Adapter 先按 ID 取消并关闭对应 UI，陈旧 timeout 不得关闭新交互。
+            if (data.interactionId) return;
+            if (this.game.onlineUI) this.game.onlineUI.stopResponseTimer();
+            if (this.game.closeCardSelectDialog) this.game.closeCardSelectDialog();
+            this.game._currentCardSelectDialog = null;
         });
 
         this.on('chat', (data) => {
@@ -272,6 +300,7 @@ class OnlineGameProxy {
 
         this.on('game_end', () => {
             this._clearAllTimers();
+            if (this.game.onlineUI) this.game.onlineUI.stopResponseTimer();
         });
     }
 
@@ -302,7 +331,7 @@ class OnlineGameProxy {
     }
 
     _handleResponseRequired(data) {
-        const { playerId, responseType, requestType, timeout, virtualOptions, targetPlayerId, dyingPlayerId } = data;
+        const { playerId, responseType } = data;
         const isForLocalPlayer = playerId === this.localPlayerId ||
                                   playerId === (this.game.humanPlayer ? this.game.humanPlayer.id : null) ||
                                   data.yourPlayerId === this.localPlayerId;
@@ -319,50 +348,67 @@ class OnlineGameProxy {
                 }
             }
         }
-
-        if (responseType) {
-            this._startResponseTimer(playerId, responseType);
-        }
     }
 
-    _startResponseTimer(playerId, responseType) {
+    _startResponseTimer(playerId, responseType, timeoutSeconds, interactionId = null) {
+        if (!responseType) return false;
+        const key = playerId + '_' + (interactionId || responseType);
+        if (interactionId && this.responseTimers.has(key)) return false;
+
         this._clearResponseTimer(playerId);
-
-        // 协议层超时（2026-06 重构）：优先使用 DEFAULT_TIMEOUTS.DEFAULT_MS，回退到 TIMEOUT_CONFIG
-        // server 端使用 DEFAULT_TIMEOUTS.DEFAULT_MS = 30000 作为 waitForResponse 默认超时
-        const sharedDefaultMs = (window.DEFAULT_TIMEOUTS && window.DEFAULT_TIMEOUTS.DEFAULT_MS) || 30000;
-        const localDefaultMs = window.TIMEOUT_CONFIG ? window.TIMEOUT_CONFIG.RESPONSE_TIMEOUTS.DEFAULT : 30000;
-        const timeout = (this.adapter && this.adapter.responseTimeout) ? this.adapter.responseTimeout : (sharedDefaultMs || localDefaultMs);
-        const timer = setTimeout(() => {
+        // V10（2026-12-08）：本地自动 pass 提前 1.5s 触发。服务端与客户端的超时
+        // 时长相同，若本地在整点到点才发 pass，网络延迟会让服务端先超时结算，
+        // 客户端响应被"拒绝无效或陈旧响应"丢弃（实测 run1/run2 均复现）。
+        // 提前量必须覆盖往返延迟 + 服务端处理耗时。
+        const timeoutMs = Math.max(3000, timeoutSeconds * 1000 - 1500);
+        const entry = {
+            playerId,
+            responseType,
+            interactionId,
+            timer: null
+        };
+        entry.timer = setTimeout(() => {
+            if (this.responseTimers.get(key) !== entry) return;
+            this.responseTimers.delete(key);
             console.warn(`[OnlineGameProxy] Response timeout for ${responseType}`);
-            this._autoRespond(playerId, responseType);
-        }, timeout);
+            this._autoRespond(playerId, responseType, interactionId);
+        }, timeoutMs);
 
-        this.responseTimers.set(playerId + '_' + responseType, timer);
+        this.responseTimers.set(key, entry);
+        return true;
     }
 
-    _clearResponseTimer(playerId) {
-        for (const [key, timer] of this.responseTimers.entries()) {
-            if (key.startsWith(playerId + '_')) {
+    _clearResponseTimer(playerId, interactionId = null) {
+        let cleared = false;
+        for (const [key, entry] of this.responseTimers.entries()) {
+            const timer = entry && typeof entry === 'object' && 'timer' in entry ? entry.timer : entry;
+            const entryPlayerId = entry && typeof entry === 'object' ? entry.playerId : null;
+            const entryInteractionId = entry && typeof entry === 'object' ? entry.interactionId : null;
+            const playerMatches = entryPlayerId ? entryPlayerId === playerId : key.startsWith(playerId + '_');
+            const interactionMatches = !interactionId || entryInteractionId === interactionId;
+            if (playerMatches && interactionMatches) {
                 clearTimeout(timer);
                 this.responseTimers.delete(key);
+                cleared = true;
             }
         }
+        return cleared;
     }
 
     _clearAllTimers() {
-        for (const timer of this.responseTimers.values()) {
-            clearTimeout(timer);
+        for (const entry of this.responseTimers.values()) {
+            clearTimeout(entry && typeof entry === 'object' && 'timer' in entry ? entry.timer : entry);
         }
         this.responseTimers.clear();
     }
 
-    _autoRespond(playerId, responseType) {
-        console.log(`[OnlineGameProxy] Auto-responding 'pass' for ${responseType}`);
-        if (this.adapter) {
-            // 显式传 responseType，避免依赖 _currentResponseType 状态
-            this.adapter.sendResponse('pass', null, { responseType });
+    _autoRespond(playerId, responseType, interactionId = null) {
+        if (!this.adapter) return false;
+        if (interactionId && !this.adapter.isInteractionActive?.(interactionId, 'response')) {
+            return false;
         }
+        console.log(`[OnlineGameProxy] Auto-responding 'pass' for ${responseType}`);
+        return this.adapter.sendResponse('pass', null, { responseType });
     }
 
     _updateOnlineStatusUI() {
@@ -383,6 +429,11 @@ class OnlineGameProxy {
             }
             if (statusText) {
                 statusText.textContent = this.connected ? '已连接' : '未连接';
+            }
+            // 头部联机状态文字（online-status-text）与连接卡片状态（server-status-text）保持一致
+            const headerStatusText = document.getElementById('online-status-text');
+            if (headerStatusText) {
+                headerStatusText.textContent = this.connected ? '已连接' : '未连接';
             }
             if (serverUrlDisplay && this.serverUrl) {
                 serverUrlDisplay.textContent = this.serverUrl.replace('http://', '').replace('https://', '');
@@ -513,11 +564,13 @@ class OnlineGameProxy {
     }
 
     sendResponse(response, cardId = null, extraData = null) {
-        this._clearResponseTimer(this.localPlayerId);
-        if (this.game.onlineUI) {
-            this.game.onlineUI.stopResponseTimer();
-        }
         if (!this.adapter) return;
+        if (this.adapter._protocolMode) {
+            return this.adapter.sendResponse(response, cardId, extraData);
+        }
+
+        this._clearResponseTimer(this.localPlayerId);
+        if (this.game.onlineUI) this.game.onlineUI.stopResponseTimer();
         return this.adapter.sendResponse(response, cardId, extraData);
     }
 
